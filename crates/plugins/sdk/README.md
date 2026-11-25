@@ -88,5 +88,5 @@ path.
 
 Do not use `std::collections::HashMap` or `HashSet` in a plugin: their
 random seed makes the `.wasm` import `wasi:random`, and OTTY refuses a
-plugin that imports anything but `wasi:cli`, `wasi:io` and `otty:*` at
-install. Use `BTreeMap` and `BTreeSet`.
+plugin that imports anything but `wasi:cli`, `wasi:io`, `wasi:clocks` and
+`otty:*` at install. Use `BTreeMap` and `BTreeSet`.

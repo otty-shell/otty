@@ -1390,7 +1390,7 @@ token.
 | Epoch tick | 10 ms (spike: 1.005 s for 1 s) | |
 | Plugin state between refreshes | none: a new instance per refresh of one profile or account (0.1 ms) | Nothing leaks between reads |
 | WASI | Empty context; stderr to the plugin log | |
-| Allowed imports | `wasi:cli/*`, `wasi:io/*`, `otty:*` | Checked at install and at load |
+| Allowed imports | `wasi:cli/*`, `wasi:io/*`, `wasi:clocks/*`, `otty:*` | Checked at install and at load. The clocks only tell the time; newer Rust imports them in any `wasm32-wasip2` build (owner, 2026-11-25) |
 | Compiled cache | `~/.cache/otty/plugins/`, written only by OTTY | 0.5 s compile, 0.3 ms load |
 | Traps | A trap fails that call only; three in a row pause the part whose calls failed, until restart or **Try again**; the plugin's other parts keep working | |
 

@@ -528,8 +528,9 @@ the user gave it in OTTY, [above](#a-refused-key)); the plugin never reads the k
 <Aside type="caution" title="Do not use HashMap or HashSet">
 `std::collections::HashMap` and `HashSet` take a random seed, which makes the `.wasm` import
 `wasi:random`, and OTTY refuses the plugin at install. Use `BTreeMap` and `BTreeSet`. A plugin may
-import only `wasi:cli`, `wasi:io` and OTTY's own interfaces, so `std::fs`, `std::net` and
-`std::time::SystemTime` do not work either: use the SDK's `files`, `http` and `clock`.
+import only `wasi:cli`, `wasi:io`, `wasi:clocks` and OTTY's own interfaces, so `std::fs` and
+`std::net` do not work either: use the SDK's `files` and `http`. For the time use the SDK's `clock`
+too, which also knows the user's offset from UTC.
 </Aside>
 
 Each read gets a new instance of the plugin, so nothing is kept between calls. A call has 2 seconds
@@ -657,5 +658,5 @@ The OTTY team reviews its own plugins against these rules; they are good rules f
   changed".
 
 The official plugins are built and released the same way as the template, each from its own
-repository: `otty-shell/otty-plugin-anthropic`, `otty-shell/otty-plugin-openai` and
+repository: `otty-shell/anthropic-plugin`, `otty-shell/otty-plugin-openai` and
 `otty-shell/otty-plugin-opencode`. Their code is a good place to see these rules at work.
