@@ -45,6 +45,9 @@ pub enum PluginsIntent {
     FolderChanged(String),
     /// Next under the link or the folder: find the plugin there.
     Find,
+    /// Install of a plugin OTTY recommends in Add plugin…: find the plugin
+    /// at the link of its GitHub repository, as Next under that link does.
+    InstallRecommended(String),
     /// The plugin was found and checked, or why not.
     Found(Result<Box<InstallPlan>, InstallError>),
     /// Install of the install dialog.

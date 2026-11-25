@@ -14,7 +14,8 @@ permissions list.
 
 OTTY comes with no plugins. On the first start Plugins mode is empty and Agents mode says that no
 agent plugin is on, with **Manage plugins…**. You install the plugins you want, and they stay
-installed between starts.
+installed between starts. **Add plugin…** shows the plugins OTTY recommends, each with **Install**
+(see [Recommended plugins](#recommended-plugins)).
 
 ## Plugins mode
 
@@ -39,7 +40,8 @@ needs with their plugin selected.
   updates** (or **Reload** for a local plugin), **Show log** (what the plugin wrote to its log) and
   **Remove**. The source is the link of the repository the plugin came from, which opens it in your
   browser, or its folder for a local plugin. With nothing selected, or nothing installed, the main
-  area says what to do and has both ways to add a plugin.
+  area says what to do and has both ways to add a plugin. With nothing installed, it says that
+  **Add plugin…** shows the plugins OTTY recommends.
 
 ## Plugins and parts
 
@@ -99,9 +101,10 @@ After the mark, a sign says when a plugin needs a look:
 
 ## Add a plugin
 
-1. **Add plugin…** (`+` on the left, or **Add plugin…** in the menu of its chevron) → paste the
-   link of the plugin's GitHub repository, such as `https://github.com/owner/otty-plugin-name` →
-   **Next**. Only GitHub links work.
+1. **Add plugin…** (`+` on the left, or **Add plugin…** in the menu of its chevron) → press
+   **Install** on one of the [recommended plugins](#recommended-plugins), or paste the link of the
+   plugin's GitHub repository, such as `https://github.com/owner/otty-plugin-name` → **Next**.
+   Only GitHub links work.
 2. OTTY takes the newest release with a semver tag (`v1.2.0` or `1.2.0`) that this OTTY can run;
    pre-releases are skipped. A repository with no such release is refused.
 3. The install dialog shows the name, version and authors, how far the plugin is trusted (for a
@@ -138,10 +141,21 @@ fails, the progress goes and the reason shows as before. The daily update check 
 built on this computer: type the folder that holds its `otty-plugin.toml`, its `.wasm` and its
 icons, then **Next** and **Install**. For a plugin of your own, see [Write a plugin](../write-a-plugin/#try-it-in-otty).
 
+### Recommended plugins
+
+The **Add plugin** dialog starts with **Recommended**: a short list of plugins built into OTTY, so it
+shows with no network. Today it holds the three official plugins. Each is a tile with its icon (the
+first letter of its name), its name, one line on what it brings and **Install**. **Install** puts
+the link of the plugin's repository in the field and goes on as **Next** does: the same progress,
+then the same install dialog with its permissions. A plugin that is installed shows a muted
+**Installed** in place of **Install**. While OTTY looks for a release, every **Install** is off. The
+tiles stand side by side while they fit, and one under another in a narrow window.
+
 ## Install the official plugins
 
 Each [official plugin](../official-plugins/anthropic/) lives in its own repository of the OTTY
-team, which releases it:
+team, which releases it, and each is in the [recommended plugins](#recommended-plugins) of **Add
+plugin…**:
 
 | Plugin                                           | Repository                                         |
 | ------------------------------------------------ | -------------------------------------------------- |
@@ -149,7 +163,8 @@ team, which releases it:
 | [OpenAI](../official-plugins/openai/)            | `https://github.com/otty-shell/openai-plugin`    |
 | [OpenCode](../official-plugins/opencode/)        | `https://github.com/otty-shell/opencode-plugin`  |
 
-**Add plugin…** → paste the link of its repository → **Next** → **Install**. It is marked
+**Add plugin…** → **Install** on its tile (or paste the link of its repository → **Next**) →
+**Install** in the install dialog. It is marked
 **Official** and updates from the releases of its repository. To try a build of your own, build it
 from a copy of its repository as its README says and install the folder with **Add plugin from
 folder…**; it is then marked **Local**.

@@ -1817,6 +1817,17 @@ pub enum Key {
     PluginsUrlLabel,
     /// Placeholder of the field of the GitHub link.
     PluginsUrlHint,
+    /// Heading of the plugins OTTY recommends in the Add plugin dialog.
+    PluginsRecommended,
+    /// Muted mark of a recommended plugin that is installed, in place of
+    /// its Install button.
+    PluginsRecommendedInstalled,
+    /// What the recommended Anthropic plugin brings, one line.
+    PluginsRecommendedAnthropic,
+    /// What the recommended OpenAI plugin brings, one line.
+    PluginsRecommendedOpenai,
+    /// What the recommended OpenCode plugin brings, one line.
+    PluginsRecommendedOpencode,
     /// Title of the Add plugin from folder dialog.
     PluginsAddFromFolderTitle,
     /// Label of the field of the folder of a local plugin.
@@ -2084,7 +2095,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 969] = [
+    pub(super) const ALL: [Self; 974] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2929,6 +2940,11 @@ impl Key {
         Self::PluginsAddPluginTitle,
         Self::PluginsUrlLabel,
         Self::PluginsUrlHint,
+        Self::PluginsRecommended,
+        Self::PluginsRecommendedInstalled,
+        Self::PluginsRecommendedAnthropic,
+        Self::PluginsRecommendedOpenai,
+        Self::PluginsRecommendedOpencode,
         Self::PluginsAddFromFolderTitle,
         Self::PluginsFolderLabel,
         Self::PluginsFolderHint,

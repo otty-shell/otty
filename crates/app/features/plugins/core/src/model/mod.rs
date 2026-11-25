@@ -7,6 +7,7 @@ mod dialogs;
 pub(crate) mod permissions;
 mod plugin_menu;
 mod progress;
+mod recommended;
 mod side_panel;
 
 #[cfg(test)]
@@ -24,6 +25,9 @@ pub(crate) use dialogs::{
 use otty_app_i18n::{self as i18n, Key};
 pub(crate) use plugin_menu::PluginMenuViewModel;
 pub(crate) use progress::ProgressViewModel;
+pub(crate) use recommended::RecommendedViewModel;
+#[cfg(test)]
+pub(crate) use recommended::recommended_tiles;
 #[cfg(test)]
 pub(crate) use side_panel::PluginSign;
 pub(crate) use side_panel::{PluginListRowViewModel, SidePanelViewModel};
@@ -34,7 +38,7 @@ use crate::types::ListedPlugin;
 /// What the open dialog shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DialogViewModel<'a> {
-    /// Add plugin…: the GitHub link.
+    /// Add plugin…: the plugins OTTY recommends and the GitHub link.
     AddUrl {
         /// The link typed so far.
         url: &'a str,
@@ -42,6 +46,8 @@ pub(crate) enum DialogViewModel<'a> {
         error: Option<&'a str>,
         /// The step of the look for the plugin while it runs.
         progress: Option<ProgressViewModel>,
+        /// A tile for each plugin OTTY recommends.
+        recommended: Vec<RecommendedViewModel>,
     },
     /// Add plugin from folder…: the folder.
     AddFolder {
@@ -91,6 +97,7 @@ impl<'a> DialogViewModel<'a> {
                 url,
                 error,
                 progress: progress::dialog_progress(state, Key::PluginsLooking),
+                recommended: recommended::recommended_tiles(state),
             },
             Dialog::AddFolder { folder } => Self::AddFolder {
                 folder,

@@ -99,3 +99,21 @@ pub(crate) fn fork() -> ListedPlugin {
         icon: None,
     }
 }
+
+/// The template plugin under the id `id`, installed from the releases of
+/// `repository`, such as one of the plugins OTTY recommends (issue 28 of
+/// spec 2026-11-23-accounts-apart-from-profiles).
+pub(crate) fn with_id(id: &str, repository: &str) -> ListedPlugin {
+    let text = example_manifest("0.1.0")
+        .replace("id = \"example\"", &format!("id = \"{id}\""));
+    let source = Source::Release {
+        url: repository.to_string(),
+    };
+
+    ListedPlugin {
+        installed: installed(&text, source),
+        manifest: Ok(Manifest::parse(&text).expect("valid")),
+        folder: PathBuf::from(format!("/plugins/{id}/0.1.0")),
+        icon: None,
+    }
+}

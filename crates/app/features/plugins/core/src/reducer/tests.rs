@@ -15,7 +15,7 @@ use crate::model::{
     DialogViewModel, MainViewModel, PluginPageViewModel, ProgressViewModel,
 };
 use crate::testing::{
-    agent, fork, official_example, provider, released_example,
+    agent, fork, official_example, provider, released_example, with_id,
 };
 use crate::types::RunningPlugin;
 
@@ -1330,4 +1330,86 @@ fn a_step_while_nothing_runs_shows_nowhere() {
 
     assert_eq!(state.step(), None);
     assert_eq!(page(&state).progress, None);
+}
+
+/// The repository of the OpenAI plugin OTTY recommends.
+const OPENAI_REPOSITORY: &str = "https://github.com/otty-shell/openai-plugin";
+
+/// Issue 28 of spec 2026-11-23-accounts-apart-from-profiles: Install of a
+/// recommended plugin in Add plugin… looks for the release of its
+/// repository, as Next under its pasted link does, and the field shows the
+/// link.
+#[test]
+fn install_of_a_recommended_plugin_looks_for_its_release() {
+    let mut state = open_state(Vec::new());
+    let _ = reduce(&mut state, PluginsIntent::AddPlugin);
+
+    let outcomes = reduce(
+        &mut state,
+        PluginsIntent::InstallRecommended(String::from(OPENAI_REPOSITORY)),
+    );
+
+    assert_eq!(
+        outcomes,
+        [PluginsOutcome::FindRelease(String::from(OPENAI_REPOSITORY))]
+    );
+    assert!(state.is_busy());
+    assert_eq!(
+        state.dialog(),
+        Some(&Dialog::AddUrl {
+            url: String::from(OPENAI_REPOSITORY)
+        })
+    );
+}
+
+/// Issue 28: while a look for a release runs, Install of a recommended
+/// plugin does nothing, and the link of the first look stays.
+#[test]
+fn install_of_a_recommended_plugin_waits_for_the_look_that_runs() {
+    let mut state = open_state(Vec::new());
+    let _ = reduce(&mut state, PluginsIntent::AddPlugin);
+    let _ = reduce(
+        &mut state,
+        PluginsIntent::InstallRecommended(String::from(OPENAI_REPOSITORY)),
+    );
+
+    let again = reduce(
+        &mut state,
+        PluginsIntent::InstallRecommended(String::from(
+            "https://github.com/otty-shell/opencode-plugin",
+        )),
+    );
+
+    assert!(again.is_empty());
+    assert_eq!(
+        state.dialog(),
+        Some(&Dialog::AddUrl {
+            url: String::from(OPENAI_REPOSITORY)
+        })
+    );
+}
+
+/// Issue 28: the Add plugin dialog shows the plugins OTTY recommends, the
+/// installed one marked installed.
+#[test]
+fn the_add_plugin_dialog_shows_the_recommended_plugins() {
+    let mut state = open_state(vec![with_id(
+        "anthropic",
+        "https://github.com/otty-shell/anthropic-plugin",
+    )]);
+    let _ = reduce(&mut state, PluginsIntent::AddPlugin);
+
+    let recommended = match DialogViewModel::from_state(&state) {
+        Some(DialogViewModel::AddUrl { recommended, .. }) => recommended,
+        other => panic!("the Add plugin dialog: {other:?}"),
+    };
+
+    let installed: Vec<(&str, bool)> = recommended
+        .iter()
+        .map(|tile| (tile.name, tile.is_installed))
+        .collect();
+    assert_eq!(
+        installed,
+        [("Anthropic", true), ("OpenAI", false), ("OpenCode", false)]
+    );
 }

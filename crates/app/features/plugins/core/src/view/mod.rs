@@ -1,7 +1,7 @@
 //! The views of Plugins mode: the left panel of the installed plugins,
 //! the Add plugin menu under its chevron and the menu of a plugin, the
 //! page of the selected plugin in the main area, and the dialogs over the
-//! window.
+//! window, Add plugin… with the plugins OTTY recommends.
 
 pub(crate) mod add_menu;
 mod can_access;
@@ -10,6 +10,7 @@ mod forms;
 mod permissions;
 pub(crate) mod plugin_menu;
 mod progress;
+mod recommended;
 pub(crate) mod side_panel;
 
 pub(crate) use forms::{FOLDER_FIELD, URL_FIELD};
@@ -29,7 +30,8 @@ pub(crate) fn dialog<'a>(
             url,
             error,
             progress,
-        } => forms::add_url(url, error, progress, palette),
+            recommended,
+        } => forms::add_url(url, error, progress, recommended, palette),
         DialogViewModel::AddFolder {
             folder,
             error,

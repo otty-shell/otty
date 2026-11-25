@@ -99,6 +99,9 @@ pub(crate) fn reduce(
             Vec::new()
         },
         PluginsIntent::Find => find(state),
+        PluginsIntent::InstallRecommended(repository) => {
+            install_recommended(state, repository)
+        },
         PluginsIntent::Found(found) => {
             state.set_busy(false);
             match found {
@@ -287,6 +290,25 @@ fn find(state: &mut PluginsState) -> Vec<PluginsOutcome> {
     state.set_busy(true);
 
     vec![outcome]
+}
+
+/// Install of a recommended plugin in Add plugin…: its repository goes in
+/// the field and is looked for, as if the user pasted it and pressed Next
+/// (issue 28 of spec 2026-11-23-accounts-apart-from-profiles).
+fn install_recommended(
+    state: &mut PluginsState,
+    repository: String,
+) -> Vec<PluginsOutcome> {
+    if state.is_busy() {
+        return Vec::new();
+    }
+    let Some(Dialog::AddUrl { url }) = state.dialog_mut() else {
+        return Vec::new();
+    };
+
+    *url = repository;
+
+    find(state)
 }
 
 fn install(state: &mut PluginsState) -> Vec<PluginsOutcome> {

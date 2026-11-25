@@ -1,8 +1,9 @@
 //! Plugins mode of the OTTY app (spec 2026-11-19-agent-plugins,
 //! Decision 12, "Install and update flow", "UI changes"; issue 30): the
 //! installed plugins in the left panel with a search by name, Add
-//! plugin… by a GitHub link and, in the menu under its chevron, Add
-//! plugin from folder…; the page of the
+//! plugin… by a GitHub link or from the plugins OTTY recommends (issue 28
+//! of spec 2026-11-23-accounts-apart-from-profiles) and, in the menu
+//! under its chevron, Add plugin from folder…; the page of the
 //! selected plugin in the main area with a switch for each of its parts,
 //! their permissions and health; the install dialog with the permissions
 //! of each part, the update dialog with the permission changes, and the
@@ -60,6 +61,7 @@ mod ctx;
 mod event;
 mod model;
 mod notes;
+mod recommended;
 mod reducer;
 mod state;
 #[cfg(test)]
