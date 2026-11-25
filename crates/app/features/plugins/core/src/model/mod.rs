@@ -6,6 +6,7 @@ mod details;
 mod dialogs;
 pub(crate) mod permissions;
 mod plugin_menu;
+mod progress;
 mod side_panel;
 
 #[cfg(test)]
@@ -22,6 +23,7 @@ pub(crate) use dialogs::{
 };
 use otty_app_i18n::{self as i18n, Key};
 pub(crate) use plugin_menu::PluginMenuViewModel;
+pub(crate) use progress::ProgressViewModel;
 #[cfg(test)]
 pub(crate) use side_panel::PluginSign;
 pub(crate) use side_panel::{PluginListRowViewModel, SidePanelViewModel};
@@ -38,8 +40,8 @@ pub(crate) enum DialogViewModel<'a> {
         url: &'a str,
         /// Why no plugin was found there.
         error: Option<&'a str>,
-        /// Whether the plugin is looked for.
-        is_busy: bool,
+        /// The step of the look for the plugin while it runs.
+        progress: Option<ProgressViewModel>,
     },
     /// Add plugin from folder…: the folder.
     AddFolder {
@@ -47,8 +49,8 @@ pub(crate) enum DialogViewModel<'a> {
         folder: &'a str,
         /// Why no plugin was found there.
         error: Option<&'a str>,
-        /// Whether the folder is read.
-        is_busy: bool,
+        /// The step of the read of the folder while it runs.
+        progress: Option<ProgressViewModel>,
     },
     /// The install dialog.
     Install(InstallDialogViewModel),
@@ -88,12 +90,12 @@ impl<'a> DialogViewModel<'a> {
             Dialog::AddUrl { url } => Self::AddUrl {
                 url,
                 error,
-                is_busy,
+                progress: progress::dialog_progress(state, Key::PluginsLooking),
             },
             Dialog::AddFolder { folder } => Self::AddFolder {
                 folder,
                 error,
-                is_busy,
+                progress: progress::dialog_progress(state, Key::PluginsLooking),
             },
             Dialog::Install { plan } => {
                 Self::Install(dialogs::install_dialog(state, plan))

@@ -20,6 +20,10 @@
 //! waits as a [`PendingUpdate`] with its [`PermissionDiff`] until the user
 //! agrees. The network is behind [`HttpClient`] and the compiler behind
 //! [`PluginCompiler`], so the rules are tested without either.
+//!
+//! Inside [`Installer::with_steps`] each work reports every
+//! [`InstallStep`] it reaches, a download with the bytes that came, so a
+//! window can show how far it is.
 
 mod choose;
 mod compiler;
@@ -34,6 +38,7 @@ mod installer;
 mod package;
 mod plan;
 mod plugins_file;
+mod progress;
 #[cfg(test)]
 mod testing;
 
@@ -42,7 +47,9 @@ pub use crate::compiler::PluginCompiler;
 pub use crate::diff::{PartChange, PermissionDiff};
 pub use crate::error::InstallError;
 pub use crate::github::{OFFICIAL_ORGANIZATION, RepositoryUrl};
-pub use crate::http::{HttpClient, HttpError, USER_AGENT, UreqClient};
+pub use crate::http::{
+    HttpBody, HttpClient, HttpError, USER_AGENT, UreqClient,
+};
 pub use crate::icon::{IconProblem, MAX_ICON_BYTES};
 pub use crate::installer::updates::UPDATE_CHECK_EVERY;
 pub use crate::installer::{Installer, Places};
@@ -53,3 +60,4 @@ pub use crate::plan::{
 pub use crate::plugins_file::{
     FileHashes, InstalledPart, InstalledPlugin, Source, Trust,
 };
+pub use crate::progress::InstallStep;

@@ -1,20 +1,37 @@
 //! The work Plugins mode asks for, each on a thread of its own: it may
 //! reach GitHub, copy and check files and compile a plugin, so it never
-//! holds up the window. Each answers with the mode's intent.
+//! holds up the window. Each sends the steps the installer reaches as
+//! [`PluginsIntent::Progressed`], then answers with the mode's intent
+//! (issue 27 of spec 2026-11-23-accounts-apart-from-profiles).
 
 use std::path::PathBuf;
 use std::time::SystemTime;
 
 use iced::Task;
-use iced::futures::channel::oneshot;
+use iced::futures::channel::mpsc;
+use iced::futures::{SinkExt, StreamExt};
 use otty_app_plugins::{ChangeAnswer, ListedPlugin, PluginsIntent};
 use otty_plugin_manifest::PartRef;
 use otty_plugin_releases::{
-    InstallError, InstallPlan, Installer, PendingUpdate, UpdateOutcome,
-    UpdateReport,
+    InstallError, InstallPlan, InstallStep, Installer, PendingUpdate,
+    UpdateOutcome, UpdateReport,
 };
 
 use crate::installed::{SharedInstaller, listed};
+
+/// How many intents of one work wait for the window before the work waits
+/// too.
+const WAITING_INTENTS: usize = 16;
+
+/// Where a work sends each step it reaches: to the window, as
+/// [`PluginsIntent::Progressed`].
+type Report = Box<dyn Fn(InstallStep) + Send>;
+
+/// What the thread of a work sends: each step it reaches, then its answer.
+enum Sent<T> {
+    Step(InstallStep),
+    Answer(T),
+}
 
 /// Finds the newest release of the GitHub repository at `url` this OTTY
 /// can run; answers [`PluginsIntent::Found`].
@@ -25,9 +42,13 @@ pub fn find_release(
     let shared = shared.clone();
 
     on_own_thread(
-        move || {
+        move |report| {
             shared
-                .with(|installer| installer.find_release(&url, false))
+                .with(|installer| {
+                    installer.with_steps(report, |installer| {
+                        installer.find_release(&url, false)
+                    })
+                })
                 .map(Box::new)
         },
         stopped,
@@ -44,9 +65,13 @@ pub fn find_local(
     let shared = shared.clone();
 
     on_own_thread(
-        move || {
+        move |report| {
             shared
-                .with(|installer| installer.find_local(&folder))
+                .with(|installer| {
+                    installer.with_steps(report, |installer| {
+                        installer.find_local(&folder)
+                    })
+                })
                 .map(Box::new)
         },
         stopped,
@@ -121,9 +146,12 @@ pub fn reload(shared: &SharedInstaller, plugin: String) -> Task<PluginsIntent> {
     let answer_plugin = plugin.clone();
 
     on_own_thread(
-        move || {
-            let outcome =
-                shared.with(|installer| installer.reload_local(&plugin));
+        move |report| {
+            let outcome = shared.with(|installer| {
+                installer.with_steps(report, |installer| {
+                    installer.reload_local(&plugin)
+                })
+            });
             (outcome, shared.plugins())
         },
         move || (stopped(), Vec::new()),
@@ -149,8 +177,12 @@ pub fn reinstall(
     let answer_plugin = plugin.clone();
 
     on_own_thread(
-        move || {
-            let outcome = shared.with(|installer| installer.reinstall(&plugin));
+        move |report| {
+            let outcome = shared.with(|installer| {
+                installer.with_steps(report, |installer| {
+                    installer.reinstall(&plugin)
+                })
+            });
             (outcome, shared.plugins())
         },
         move || (stopped(), Vec::new()),
@@ -173,9 +205,9 @@ fn change(
     let shared = shared.clone();
 
     on_own_thread(
-        move || -> ChangeAnswer {
+        move |report| -> ChangeAnswer {
             shared.with(|installer| {
-                work(installer)?;
+                installer.with_steps(report, work)?;
                 Ok(listed(installer))
             })
         },
@@ -186,6 +218,7 @@ fn change(
 
 /// Runs the checks `work` and answers with their reports and the
 /// installed plugins after them; `asked` when the user asked for them.
+/// Only a check the user asked for sends its steps.
 fn checks(
     shared: &SharedInstaller,
     asked: bool,
@@ -194,9 +227,14 @@ fn checks(
     let shared = shared.clone();
 
     on_own_thread(
-        move || {
+        move |report| {
             let reports = shared
-                .with(|installer| Ok(work(installer)))
+                .with(|installer| {
+                    if !asked {
+                        return Ok(work(installer));
+                    }
+                    Ok(installer.with_steps(report, work))
+                })
                 .unwrap_or_default();
             (reports, shared.plugins())
         },
@@ -216,39 +254,51 @@ fn stopped<T>() -> Result<T, InstallError> {
     )))
 }
 
-/// Runs `work` on a thread of its own and answers with `answer` of what it
-/// gave, or of what `stopped` gives when the thread could not start or
-/// ended without an answer. Not on the runtime's blocking pool: closing
-/// the runtime waits for that pool, and a download may be slow.
+/// Runs `work` on a thread of its own and sends each step it reports,
+/// then `answer` of what it gave, or of what `stopped` gives when the
+/// thread could not start or ended without an answer. Not on the runtime's
+/// blocking pool: closing the runtime waits for that pool, and a download
+/// may be slow.
 fn on_own_thread<T: Send + 'static>(
-    work: impl FnOnce() -> T + Send + 'static,
+    work: impl FnOnce(Report) -> T + Send + 'static,
     stopped: impl FnOnce() -> T + Send + 'static,
     answer: impl FnOnce(T) -> PluginsIntent + Send + 'static,
 ) -> Task<PluginsIntent> {
-    Task::perform(
-        async move {
-            let (sender, receiver) = oneshot::channel();
+    let intents =
+        iced::stream::channel(WAITING_INTENTS, async move |mut output| {
+            let (sender, mut sent) = mpsc::unbounded();
+            let steps = sender.clone();
+            let report: Report = Box::new(move |step| {
+                let _ = steps.unbounded_send(Sent::Step(step));
+            });
+
             let thread = std::thread::Builder::new()
                 .name(String::from("otty-plugins-io"))
                 .spawn(move || {
-                    let _ = sender.send(work());
+                    let _ = sender.unbounded_send(Sent::Answer(work(report)));
                 });
             if let Err(error) = thread {
                 log::warn!("no thread for the work on the plugins: {error}");
-                return None;
             }
 
-            receiver.await.ok()
-        },
-        move |given| {
-            answer(given.unwrap_or_else(|| {
-                log::warn!(
-                    "the work on the plugins stopped before it answered"
-                );
-                stopped()
-            }))
-        },
-    )
+            while let Some(next) = sent.next().await {
+                match next {
+                    Sent::Step(step) => {
+                        let _ =
+                            output.send(PluginsIntent::Progressed(step)).await;
+                    },
+                    Sent::Answer(given) => {
+                        let _ = output.send(answer(given)).await;
+                        return;
+                    },
+                }
+            }
+
+            log::warn!("the work on the plugins stopped before it answered");
+            let _ = output.send(answer(stopped())).await;
+        });
+
+    Task::stream(intents)
 }
 
 #[cfg(test)]
@@ -266,17 +316,74 @@ mod tests {
     use super::*;
     use crate::installed::places;
 
-    fn run(task: Task<PluginsIntent>) -> PluginsIntent {
+    /// Every intent `task` sends, in order: the steps, then the answer.
+    fn sent(task: Task<PluginsIntent>) -> Vec<PluginsIntent> {
         let stream = into_stream(task).expect("a task");
         let actions: Vec<Action<PluginsIntent>> = block_on(stream.collect());
 
         actions
             .into_iter()
-            .find_map(|action| match action {
+            .filter_map(|action| match action {
                 Action::Output(intent) => Some(intent),
                 _ => None,
             })
-            .expect("an answer")
+            .collect()
+    }
+
+    /// The answer of `task`: the last intent it sends.
+    fn run(task: Task<PluginsIntent>) -> PluginsIntent {
+        sent(task).pop().expect("an answer")
+    }
+
+    /// The steps among `intents`.
+    fn steps_of(intents: &[PluginsIntent]) -> Vec<InstallStep> {
+        intents
+            .iter()
+            .filter_map(|intent| match intent {
+                PluginsIntent::Progressed(step) => Some(step.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Issue 27 of spec 2026-11-23-accounts-apart-from-profiles: finding
+    /// and installing a plugin from a folder send their steps, in order,
+    /// before the answer.
+    #[test]
+    fn a_folder_install_sends_its_steps_before_the_answer() {
+        let folder = TempDir::new("plugins-io-steps");
+        let shared = shared_in(&folder);
+
+        let found = sent(find_local(&shared, template_folder()));
+        let Some(PluginsIntent::Found(Ok(plan))) = found.last().cloned() else {
+            panic!("the template is found: {found:?}");
+        };
+        let installed = sent(install(&shared, *plan));
+
+        assert_eq!(
+            steps_of(&found),
+            [InstallStep::ReadingFolder, InstallStep::Checking]
+        );
+        assert_eq!(
+            steps_of(&installed),
+            [InstallStep::Compiling, InstallStep::PuttingInPlace]
+        );
+        assert!(matches!(
+            installed.last(),
+            Some(PluginsIntent::Changed(Ok(_)))
+        ));
+    }
+
+    /// Issue 27: the daily update check shows no steps; nothing the user
+    /// asked for runs.
+    #[test]
+    fn the_daily_check_sends_no_steps() {
+        let folder = TempDir::new("plugins-io-daily-steps");
+        let shared = shared_in(&folder);
+
+        let checked = sent(check_updates_if_due(&shared));
+
+        assert_eq!(checked.len(), 1);
     }
 
     /// The built example test plugin of `otty-plugin-host`, a copy of the

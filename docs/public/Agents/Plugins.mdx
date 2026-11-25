@@ -114,6 +114,26 @@ at most 20 MiB), the icons (SVG, at most 16 KiB, no scripts, links or embedded i
 `.wasm` uses nothing but what OTTY gives plugins. A check that fails says why, and nothing is
 installed.
 
+### While it installs
+
+After **Next**, **Install** or **Update**, the dialog shows how far OTTY is, next to its buttons,
+which are off until it ends. A download of a file shows a bar that fills, with a line such as
+"Downloading example.wasm, 1.2 MB of 4.7 MB" (when GitHub does not tell the size, the line says how
+much came and no bar shows). The other steps show a turning ring with their line:
+
+| Step                                  | Line                    |
+| ------------------------------------- | ----------------------- |
+| OTTY lists the releases of the repository | "Checking releases…"    |
+| OTTY reads the folder of a local plugin | "Reading the folder…"   |
+| OTTY checks the `.wasm` against the manifest | "Checking the plugin…"  |
+| OTTY compiles the plugin              | "Compiling the plugin…" |
+| OTTY puts the files in place          | "Installing…"           |
+
+The `otty-plugin.toml` and the `.wasm` download after **Next**, while OTTY picks the release; the
+icons download after **Install**. **Reload**, **Reinstall** and **Check for updates** show the same
+steps under the buttons of the plugin's page, and those buttons are off meanwhile. When a step
+fails, the progress goes and the reason shows as before. The daily update check shows nothing.
+
 **Add plugin from folder…** (in the menu of the chevron next to `+` on the left) installs a plugin
 built on this computer: type the folder that holds its `otty-plugin.toml`, its `.wasm` and its
 icons, then **Next** and **Install**. For a plugin of your own, see [Write a plugin](../write-a-plugin/#try-it-in-otty).

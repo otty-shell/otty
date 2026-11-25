@@ -10,9 +10,11 @@
 //! [`set_part_on`], [`remove`] and [`apply_update`] change the installed
 //! plugins; [`check_update`] and [`check_updates_if_due`] check for newer
 //! versions; [`reload`] reads the folder of a local plugin again and
-//! [`reinstall`] installs the source of a broken plugin again. OTTY
-//! installs no plugin by itself. The binary only calls them and wraps
-//! the intent into its message.
+//! [`reinstall`] installs the source of a broken plugin again. Before its
+//! answer, each sends the steps the installer reaches as
+//! [`PluginsIntent::Progressed`](otty_app_plugins::PluginsIntent::Progressed);
+//! the daily update check sends none. OTTY installs no plugin by itself.
+//! The binary only calls them and wraps the intent into its message.
 
 mod installed;
 mod work;

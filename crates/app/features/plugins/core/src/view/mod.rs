@@ -9,6 +9,7 @@ pub(crate) mod details;
 mod forms;
 mod permissions;
 pub(crate) mod plugin_menu;
+mod progress;
 pub(crate) mod side_panel;
 
 pub(crate) use forms::{FOLDER_FIELD, URL_FIELD};
@@ -27,13 +28,13 @@ pub(crate) fn dialog<'a>(
         DialogViewModel::AddUrl {
             url,
             error,
-            is_busy,
-        } => forms::add_url(url, error, is_busy, palette),
+            progress,
+        } => forms::add_url(url, error, progress, palette),
         DialogViewModel::AddFolder {
             folder,
             error,
-            is_busy,
-        } => forms::add_folder(folder, error, is_busy, palette),
+            progress,
+        } => forms::add_folder(folder, error, progress, palette),
         DialogViewModel::Install(dialog) => {
             permissions::install(dialog, palette)
         },

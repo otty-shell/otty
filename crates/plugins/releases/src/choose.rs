@@ -12,6 +12,7 @@ use crate::package::{
     check_contracts, download, parse_manifest, sha256_hex,
 };
 use crate::plugins_file::{InstalledPlugin, Source};
+use crate::progress::InstallStep;
 
 /// The largest releases list OTTY reads.
 const MAX_RELEASES_LIST_BYTES: u64 = 8 * 1024 * 1024;
@@ -43,13 +44,18 @@ pub(crate) struct Picked {
     pub(crate) too_new: Option<SkippedRelease>,
 }
 
-/// The semver releases of `repository`, newest first.
+/// The semver releases of `repository`, newest first. `report` hears
+/// that they are listed.
 pub(crate) fn list_releases(
     http: &dyn HttpClient,
+    report: &dyn Fn(InstallStep),
     repository: &RepositoryUrl,
 ) -> Result<Vec<Release>, InstallError> {
+    report(InstallStep::ListingReleases);
+
     let body = http
-        .get(&repository.releases_api(), MAX_RELEASES_LIST_BYTES)
+        .get(&repository.releases_api())
+        .and_then(|body| body.read(MAX_RELEASES_LIST_BYTES, &|_, _| {}))
         .map_err(|error| match error {
             HttpError::RateLimited => InstallError::RateLimited,
             HttpError::NotFound => {
@@ -67,8 +73,10 @@ pub(crate) fn list_releases(
 /// `include_prereleases`. With an `installed` plugin, only releases newer
 /// than it count, and reaching its own release ends the search; a release
 /// whose tag was installed before must still serve the same manifest.
+/// `report` hears each download and each check of a `.wasm`.
 pub(crate) fn pick_release(
     http: &dyn HttpClient,
+    report: &dyn Fn(InstallStep),
     repository: &RepositoryUrl,
     releases: &[Release],
     installed: Option<&InstalledPlugin>,
@@ -89,7 +97,7 @@ pub(crate) fn pick_release(
             continue;
         };
 
-        let bytes = download(http, asset, MAX_MANIFEST_BYTES)?;
+        let bytes = download(http, report, asset, MAX_MANIFEST_BYTES)?;
 
         if let Some(installed) = installed {
             check_unchanged(installed, release.tag(), &bytes)?;
@@ -109,8 +117,9 @@ pub(crate) fn pick_release(
         let Some(wasm_asset) = release.asset(wasm_name) else {
             return Err(InstallError::MissingFile(wasm_name.to_string()));
         };
-        let wasm = download(http, wasm_asset, MAX_WASM_BYTES)?;
+        let wasm = download(http, report, wasm_asset, MAX_WASM_BYTES)?;
 
+        report(InstallStep::Checking);
         match check_contracts(&manifest, &wasm) {
             Err(InstallError::NeedsNewerOtty(reason)) => {
                 too_new.get_or_insert(SkippedRelease {
@@ -181,9 +190,16 @@ mod tests {
         include_prereleases: bool,
     ) -> Result<Picked, InstallError> {
         let http = github.client();
-        let releases = list_releases(&http, &repository())?;
+        let releases = list_releases(&http, &|_| {}, &repository())?;
 
-        pick_release(&http, &repository(), &releases, None, include_prereleases)
+        pick_release(
+            &http,
+            &|_| {},
+            &repository(),
+            &releases,
+            None,
+            include_prereleases,
+        )
     }
 
     fn picked_tag(picked: &Picked) -> Option<&str> {

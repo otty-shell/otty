@@ -2,7 +2,9 @@
 //! which dialog it shows, what it asks `otty-app-plugins-io` to do, what it
 //! tells the binary when the installed plugins change, and the
 //! notifications of what Reload, Check for updates and an update did
-//! (issue 35).
+//! (issue 35). While a work the user asked for runs, it keeps the step the
+//! work reached, until the answer comes (issue 27 of spec
+//! 2026-11-23-accounts-apart-from-profiles).
 
 use std::path::{Path, PathBuf};
 
@@ -116,11 +118,13 @@ pub(crate) fn reduce(
             vec![PluginsOutcome::CopyText(report)]
         },
         PluginsIntent::CheckForUpdates(plugin) => {
-            vec![PluginsOutcome::CheckUpdate(plugin)]
+            work_on(state, plugin, PluginsOutcome::CheckUpdate)
         },
-        PluginsIntent::Reload(plugin) => vec![PluginsOutcome::Reload(plugin)],
+        PluginsIntent::Reload(plugin) => {
+            work_on(state, plugin, PluginsOutcome::Reload)
+        },
         PluginsIntent::Reinstall(plugin) => {
-            vec![PluginsOutcome::Reinstall(plugin)]
+            work_on(state, plugin, PluginsOutcome::Reinstall)
         },
         PluginsIntent::Review(plugin) => {
             open(state, PluginsPlace::Review(plugin))
@@ -144,6 +148,10 @@ pub(crate) fn reduce(
             Vec::new()
         },
         PluginsIntent::Remove => remove(state),
+        PluginsIntent::Progressed(step) => {
+            state.set_step(step);
+            Vec::new()
+        },
         PluginsIntent::Changed(answer) => changed(state, answer),
         PluginsIntent::Checked {
             reports,
@@ -151,6 +159,7 @@ pub(crate) fn reduce(
             asked,
         } => {
             let request = if asked {
+                state.end_work_on();
                 Request::Check
             } else {
                 Request::DailyCheck
@@ -169,6 +178,7 @@ pub(crate) fn reduce(
             outcome,
             plugins,
         } => {
+            state.end_work_on();
             let told = note_outcome(state, &plugin, outcome, Request::Reload);
 
             let mut outcomes = take_plugins(state, plugins);
@@ -180,6 +190,7 @@ pub(crate) fn reduce(
             outcome,
             plugins,
         } => {
+            state.end_work_on();
             let told =
                 note_outcome(state, &plugin, outcome, Request::Reinstall);
 
@@ -239,6 +250,22 @@ fn open(state: &mut PluginsState, place: PluginsPlace) -> Vec<PluginsOutcome> {
             Vec::new()
         },
     }
+}
+
+/// Reload, Reinstall or Check for updates of the plugin `plugin`: `ask`
+/// the I/O for it, unless such a work runs already.
+fn work_on(
+    state: &mut PluginsState,
+    plugin: String,
+    ask: fn(String) -> PluginsOutcome,
+) -> Vec<PluginsOutcome> {
+    if state.working_on().is_some() {
+        return Vec::new();
+    }
+
+    state.start_work_on(plugin.clone());
+
+    vec![ask(plugin)]
 }
 
 /// Next under the link or the folder: find the plugin there.

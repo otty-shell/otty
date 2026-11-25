@@ -24,6 +24,7 @@ use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{fonts, size, spacing, typography};
 
 use super::can_access::kind_tag;
+use super::progress::progress;
 use crate::event::PluginsIntent;
 use crate::model::{
     MainViewModel, PartRowViewModel, PluginPageViewModel, SourceViewModel,
@@ -235,17 +236,23 @@ fn broken<'a>(
 }
 
 /// Reload for a local plugin, else Check for updates, or Reinstall when
-/// the plugin is broken; Show log; Remove.
+/// the plugin is broken; Show log; Remove. While Reload, Reinstall or
+/// Check for updates runs, its step shows under them, and the first and
+/// Remove are off.
 fn actions<'a>(
     page: &PluginPageViewModel,
     palette: &UiPalette,
 ) -> Element<'a, PluginsIntent> {
     let id = &page.id;
+    let is_running = page.progress.is_some();
     let small = |label: &str, kind: ButtonKind, intent: PluginsIntent| {
-        Button::new(label, palette)
+        let button = Button::new(label, palette)
             .kind(kind)
-            .size(ButtonSize::Small)
-            .on_press(intent)
+            .size(ButtonSize::Small);
+        if is_running {
+            return button;
+        }
+        button.on_press(intent)
     };
 
     let first = if page.is_local {
@@ -267,22 +274,27 @@ fn actions<'a>(
             PluginsIntent::CheckForUpdates(id.clone()),
         )
     };
-    let log = small(
-        i18n::t(Key::PluginsShowLog),
-        ButtonKind::Ghost,
-        PluginsIntent::ShowLog(id.clone()),
-    );
+    let log = Button::new(i18n::t(Key::PluginsShowLog), palette)
+        .kind(ButtonKind::Ghost)
+        .size(ButtonSize::Small)
+        .on_press(PluginsIntent::ShowLog(id.clone()));
     let remove = small(
         i18n::t(Key::PluginsRemove),
         ButtonKind::Danger,
         PluginsIntent::AskRemove(id.clone()),
     );
 
-    Row::with_children([first.into(), log.into(), remove.into()])
+    let buttons = Row::with_children([first.into(), log.into(), remove.into()])
         .spacing(spacing::SPACE_2)
         .wrap()
-        .vertical_spacing(spacing::SPACE_2)
-        .into()
+        .vertical_spacing(spacing::SPACE_2);
+
+    match page.progress.clone() {
+        Some(step) => column![buttons, progress(step, palette)]
+            .spacing(spacing::SPACE_2)
+            .into(),
+        None => buttons.into(),
+    }
 }
 
 /// A title over its block.
@@ -444,7 +456,9 @@ mod tests {
     use otty_plugin_manifest::PartRef;
 
     use super::*;
-    use crate::model::{LastFailureViewModel, TrustTagViewModel};
+    use crate::model::{
+        LastFailureViewModel, ProgressViewModel, TrustTagViewModel,
+    };
 
     fn example() -> PluginPageViewModel {
         PluginPageViewModel {
@@ -479,7 +493,29 @@ mod tests {
             is_local: true,
             error: None,
             is_busy: false,
+            progress: None,
         }
+    }
+
+    /// Issue 27 of spec 2026-11-23-accounts-apart-from-profiles: while
+    /// Reload runs, the line of its step shows under the buttons of the
+    /// page, and Reload and Remove do nothing.
+    #[test]
+    fn a_running_reload_shows_its_step_and_its_buttons_are_off() {
+        let palette = UiPalette::otty_dark();
+        let mut page = example();
+        page.progress = Some(ProgressViewModel {
+            line: String::from("Reading the folder…"),
+            bytes: None,
+        });
+        let mut ui = simulator(page_view(page, &palette));
+
+        let line = ui.find("Reading the folder…");
+        let _ = ui.click(i18n::t(Key::PluginsReload));
+        let _ = ui.click(i18n::t(Key::PluginsRemove));
+
+        assert!(line.is_ok());
+        assert_eq!(ui.into_messages().count(), 0);
     }
 
     /// Issue 17 of spec 2026-11-23-accounts-apart-from-profiles: a broken

@@ -4,6 +4,7 @@
 //! accepts every plugin.
 
 use std::collections::BTreeMap;
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -12,10 +13,11 @@ use otty_plugin_manifest::Manifest;
 use serde_json::json;
 
 use crate::compiler::MockPluginCompiler;
-use crate::http::{HttpError, MockHttpClient};
+use crate::http::{HttpBody, HttpError, MockHttpClient, REPORT_EVERY};
 use crate::installer::{Installer, Places, parts_of};
 use crate::package::MANIFEST_FILE;
 use crate::plugins_file::InstalledPart;
+use crate::progress::InstallStep;
 
 /// The built example test plugin of `otty-plugin-host`, as an installed
 /// plugin folder holds it: a copy of the plugin template.
@@ -28,6 +30,8 @@ static NEXT_DIR: AtomicUsize = AtomicUsize::new(0);
 
 /// What each address of the made-up GitHub answers.
 type Bodies = BTreeMap<String, Result<Vec<u8>, HttpError>>;
+/// The steps an installer reported, in order.
+pub(crate) type Steps = Arc<Mutex<Vec<InstallStep>>>;
 
 /// A folder of its own for one test, removed when dropped.
 pub(crate) struct TempDir {
@@ -110,19 +114,20 @@ impl FakeGithub {
         bodies.insert(url.to_string(), Err(error));
     }
 
-    /// A mocked client that answers from this GitHub; unknown addresses
-    /// are not found.
+    /// A mocked client that answers from this GitHub, each body with its
+    /// length; unknown addresses are not found.
     pub(crate) fn client(&self) -> MockHttpClient {
         let bodies = Arc::clone(&self.bodies);
         let mut client = MockHttpClient::new();
 
-        client.expect_get().returning(move |url, limit| {
+        client.expect_get().returning(move |url| {
             let bodies = bodies.lock().unwrap_or_else(PoisonError::into_inner);
             match bodies.get(url) {
-                Some(Ok(body)) if body.len() as u64 > limit => {
-                    Err(HttpError::TooLarge(limit))
-                },
-                Some(answer) => answer.clone(),
+                Some(Ok(body)) => Ok(HttpBody::new(
+                    Some(body.len() as u64),
+                    Box::new(Cursor::new(body.clone())),
+                )),
+                Some(Err(error)) => Err(error.clone()),
                 None => Err(HttpError::NotFound),
             }
         });
@@ -321,4 +326,46 @@ pub(crate) fn test_installer(folder: &Path, github: &FakeGithub) -> Installer {
         Box::new(accepting_compiler()),
     )
     .expect("an installer")
+}
+
+/// A report of steps that keeps each step in the returned list.
+pub(crate) fn step_recorder() -> (impl Fn(InstallStep) + Send + 'static, Steps)
+{
+    let steps = Steps::default();
+    let kept = Arc::clone(&steps);
+
+    let report = move |step| {
+        kept.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(step);
+    };
+
+    (report, steps)
+}
+
+/// The steps kept in `steps` so far.
+pub(crate) fn recorded(steps: &Steps) -> Vec<InstallStep> {
+    steps.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+/// The steps of the download of the file `name` of `bytes` from the
+/// made-up GitHub: nothing yet, then each 64 KiB that came and the end,
+/// of its length.
+pub(crate) fn download_steps(name: &str, bytes: &[u8]) -> Vec<InstallStep> {
+    let total = bytes.len() as u64;
+    let step = |received, total| InstallStep::Downloading {
+        name: name.to_string(),
+        received,
+        total,
+    };
+
+    let mut steps = vec![step(0, None)];
+    let mut so_far = REPORT_EVERY;
+    while so_far < total {
+        steps.push(step(so_far, Some(total)));
+        so_far += REPORT_EVERY;
+    }
+    steps.push(step(total, Some(total)));
+
+    steps
 }

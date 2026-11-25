@@ -16,13 +16,15 @@ use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{size, spacing};
 
 use super::can_access::part_card;
+use super::progress::progress;
 use crate::event::PluginsIntent;
 use crate::model::{
     InstallDialogViewModel, PartPermissionsViewModel, UpdateDialogViewModel,
 };
 
 /// The install dialog: who reviewed the plugin and who made it, each part
-/// with its permissions, then Cancel and Install.
+/// with its permissions, then Cancel and Install; while the install runs,
+/// its step before them, and they are off.
 pub(super) fn install<'a>(
     dialog: InstallDialogViewModel,
     palette: &UiPalette,
@@ -52,26 +54,27 @@ pub(super) fn install<'a>(
         body = body.push(small_text(error, palette.status_error()));
     }
 
-    let cancel = Button::new(i18n::t(Key::ButtonCancel), palette)
-        .kind(ButtonKind::Ghost)
-        .on_press(PluginsIntent::Back);
+    let mut cancel = Button::new(i18n::t(Key::ButtonCancel), palette)
+        .kind(ButtonKind::Ghost);
     let mut install = Button::new(i18n::t(Key::PluginsInstall), palette)
         .kind(ButtonKind::Primary);
-    if !dialog.is_busy {
+    if dialog.progress.is_none() {
+        cancel = cancel.on_press(PluginsIntent::Back);
         install = install.on_press(PluginsIntent::Install);
     }
 
-    Dialog::new(dialog.title, palette)
+    let mut shown = Dialog::new(dialog.title, palette)
         .width(size::DIALOG_WIDE)
         .on_close(PluginsIntent::Back, i18n::t(Key::ButtonClose))
-        .body(body)
-        .action(cancel)
-        .action(install)
-        .into()
+        .body(body);
+    if let Some(step) = dialog.progress {
+        shown = shown.action(progress(step, palette));
+    }
+    shown.action(cancel).action(install).into()
 }
 
 /// The update dialog: what changed part by part, then Not now and
-/// Update.
+/// Update; while the update runs, its step before them, and they are off.
 pub(super) fn update<'a>(
     dialog: UpdateDialogViewModel,
     palette: &UiPalette,
@@ -85,22 +88,23 @@ pub(super) fn update<'a>(
         body = body.push(small_text(error, palette.status_error()));
     }
 
-    let not_now = Button::new(i18n::t(Key::PluginsNotNow), palette)
-        .kind(ButtonKind::Ghost)
-        .on_press(PluginsIntent::Back);
+    let mut not_now = Button::new(i18n::t(Key::PluginsNotNow), palette)
+        .kind(ButtonKind::Ghost);
     let mut update = Button::new(i18n::t(Key::PluginsUpdate), palette)
         .kind(ButtonKind::Primary);
-    if !dialog.is_busy {
+    if dialog.progress.is_none() {
+        not_now = not_now.on_press(PluginsIntent::Back);
         update = update.on_press(PluginsIntent::ApplyUpdate);
     }
 
-    Dialog::new(dialog.title, palette)
+    let mut shown = Dialog::new(dialog.title, palette)
         .width(size::DIALOG_WIDE)
         .on_close(PluginsIntent::Back, i18n::t(Key::ButtonClose))
-        .body(body)
-        .action(not_now)
-        .action(update)
-        .into()
+        .body(body);
+    if let Some(step) = dialog.progress {
+        shown = shown.action(progress(step, palette));
+    }
+    shown.action(not_now).action(update).into()
 }
 
 /// Each part as its card, "Can access" over its groups.
@@ -121,6 +125,7 @@ mod tests {
     use iced_test::simulator;
 
     use super::*;
+    use crate::model::ProgressViewModel;
     use crate::model::permissions::{
         PermissionGroup, PermissionGroupViewModel, PlaceViewModel,
     };
@@ -138,7 +143,7 @@ mod tests {
             is_trust_warn,
             parts,
             error: None,
-            is_busy: false,
+            progress: None,
         }
     }
 
@@ -218,6 +223,50 @@ mod tests {
         assert!(matches!(sent.as_slice(), [PluginsIntent::Install]));
     }
 
+    /// Issue 27 of spec 2026-11-23-accounts-apart-from-profiles: while the
+    /// install runs, the button row shows the line of its step, and Cancel
+    /// and Install do nothing.
+    #[test]
+    fn a_running_install_shows_its_step_and_its_buttons_are_off() {
+        let palette = UiPalette::otty_dark();
+        let mut dialog = install_dialog("Community plugin", true, Vec::new());
+        dialog.progress = Some(ProgressViewModel {
+            line: String::from("Downloading example.wasm, 1.2 MB of 4.7 MB"),
+            bytes: Some((1_200_000, 4_700_000)),
+        });
+        let mut ui = simulator(install(dialog, &palette));
+
+        let line = ui.find("Downloading example.wasm, 1.2 MB of 4.7 MB");
+        let _ = ui.click(i18n::t(Key::PluginsInstall));
+        let _ = ui.click(i18n::t(Key::ButtonCancel));
+
+        assert!(line.is_ok());
+        assert_eq!(ui.into_messages().count(), 0);
+    }
+
+    /// Issue 27: a step with no known size shows its line too, in the
+    /// update dialog, whose Update does nothing meanwhile.
+    #[test]
+    fn a_running_update_shows_its_step_and_update_is_off() {
+        let palette = UiPalette::otty_dark();
+        let dialog = UpdateDialogViewModel {
+            title: String::from("Update Example 0.1.0 → 0.2.0"),
+            parts: vec![cloud()],
+            error: None,
+            progress: Some(ProgressViewModel {
+                line: String::from("Compiling the plugin…"),
+                bytes: None,
+            }),
+        };
+        let mut ui = simulator(update(dialog, &palette));
+
+        let line = ui.find("Compiling the plugin…");
+        let _ = ui.click(i18n::t(Key::PluginsUpdate));
+
+        assert!(line.is_ok());
+        assert_eq!(ui.into_messages().count(), 0);
+    }
+
     /// Issue 36: the update dialog shows the parts as cards too, without
     /// the line that everything else is refused.
     #[test]
@@ -227,7 +276,7 @@ mod tests {
             title: String::from("Update Example 0.1.0 → 0.2.0"),
             parts: vec![cloud()],
             error: None,
-            is_busy: false,
+            progress: None,
         };
         let mut ui = simulator(update(dialog, &palette));
 

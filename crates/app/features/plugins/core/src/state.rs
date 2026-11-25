@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use otty_plugin_manifest::PartRef;
-use otty_plugin_releases::{InstallPlan, PendingUpdate};
+use otty_plugin_releases::{InstallPlan, InstallStep, PendingUpdate};
 use otty_ui_kit::components::context_menu::MenuPlace;
 
 use crate::types::{ListedPlugin, PluginLoadFailure, RunningPlugin};
@@ -100,6 +100,8 @@ pub(crate) struct PluginsState {
     search: String,
     error: Option<String>,
     is_busy: bool,
+    working_on: Option<String>,
+    step: Option<InstallStep>,
     home: PathBuf,
 }
 
@@ -175,6 +177,17 @@ impl PluginsState {
         self.is_busy
     }
 
+    /// The plugin whose Reload, Reinstall or Check for updates runs: the
+    /// buttons of its page do nothing meanwhile.
+    pub(crate) fn working_on(&self) -> Option<&str> {
+        self.working_on.as_deref()
+    }
+
+    /// The step the work that runs reached, before its answer comes.
+    pub(crate) fn step(&self) -> Option<&InstallStep> {
+        self.step.as_ref()
+    }
+
     /// The user's home folder, which `~` in a typed folder stands for.
     pub(crate) fn home(&self) -> &Path {
         &self.home
@@ -194,6 +207,8 @@ impl PluginsState {
             search: String::new(),
             error: None,
             is_busy: false,
+            working_on: None,
+            step: None,
             home: PathBuf::from("/"),
         }
     }
@@ -208,14 +223,14 @@ impl PluginsState {
     pub(crate) fn show(&mut self, dialog: Dialog) {
         self.dialog = Some(dialog);
         self.error = None;
-        self.is_busy = false;
+        self.set_busy(false);
     }
 
     /// Closes the open dialog, with no error and nothing waited for.
     pub(crate) fn close_dialog(&mut self) {
         self.dialog = None;
         self.error = None;
-        self.is_busy = false;
+        self.set_busy(false);
     }
 
     /// Opens the menu `menu` of a plugin in the left panel.
@@ -302,7 +317,32 @@ impl PluginsState {
         self.error = error;
     }
 
+    /// Waits for the I/O of a dialog, or stops waiting: the step of the
+    /// work that ended goes.
     pub(crate) fn set_busy(&mut self, is_busy: bool) {
         self.is_busy = is_busy;
+        if !is_busy {
+            self.step = None;
+        }
+    }
+
+    /// Reload, Reinstall or Check for updates of the plugin `plugin`
+    /// started.
+    pub(crate) fn start_work_on(&mut self, plugin: String) {
+        self.working_on = Some(plugin);
+    }
+
+    /// The work on the page of a plugin ended: its step goes.
+    pub(crate) fn end_work_on(&mut self) {
+        self.working_on = None;
+        self.step = None;
+    }
+
+    /// Keeps `step` as where the work that runs is; a step of a work the
+    /// user did not ask for, such as the daily update check, is dropped.
+    pub(crate) fn set_step(&mut self, step: InstallStep) {
+        if self.is_busy || self.working_on.is_some() {
+            self.step = Some(step);
+        }
     }
 }

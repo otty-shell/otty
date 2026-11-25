@@ -1827,6 +1827,26 @@ pub enum Key {
     PluginsNext,
     /// Line while OTTY looks for the plugin.
     PluginsLooking,
+    /// Line under the progress of an install: the releases are listed.
+    PluginsStepListing,
+    /// Line under the progress of an install: a download starts. `{name}`
+    /// is the file.
+    TplPluginsStepDownload,
+    /// Line under the progress of an install: a download whose size is
+    /// known. `{name}` is the file, `{done}` and `{total}` sizes such as
+    /// "1.2 MB".
+    TplPluginsStepDownloadOf,
+    /// Line under the progress of an install: a download whose size is
+    /// not known. `{name}` is the file, `{done}` a size such as "1.2 MB".
+    TplPluginsStepDownloadSoFar,
+    /// Line under the progress of an install: the folder is read.
+    PluginsStepReadingFolder,
+    /// Line under the progress of an install: the `.wasm` is checked.
+    PluginsStepChecking,
+    /// Line under the progress of an install: the plugin is compiled.
+    PluginsStepCompiling,
+    /// Line under the progress of an install: the files are put in place.
+    PluginsStepInstalling,
     /// Title of the install dialog: {name}, {version}.
     TplPluginsInstallTitle,
     /// Authors of a plugin in the install dialog: {authors}.
@@ -2064,7 +2084,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 961] = [
+    pub(super) const ALL: [Self; 969] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2914,6 +2934,14 @@ impl Key {
         Self::PluginsFolderHint,
         Self::PluginsNext,
         Self::PluginsLooking,
+        Self::PluginsStepListing,
+        Self::TplPluginsStepDownload,
+        Self::TplPluginsStepDownloadOf,
+        Self::TplPluginsStepDownloadSoFar,
+        Self::PluginsStepReadingFolder,
+        Self::PluginsStepChecking,
+        Self::PluginsStepCompiling,
+        Self::PluginsStepInstalling,
         Self::TplPluginsInstallTitle,
         Self::TplPluginsAuthors,
         Self::PluginsOfficialNote,

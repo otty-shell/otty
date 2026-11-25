@@ -93,7 +93,7 @@ impl Installer {
             return Err(InstallError::NotLocal(plugin_id.to_string()));
         };
 
-        let package = Package::of_folder(folder)?;
+        let package = Package::of_folder(folder, &self.report)?;
         let pending = self.pending_update(installed, package)?;
 
         self.update_or_wait(pending)
@@ -117,9 +117,11 @@ impl Installer {
         };
         let repository = RepositoryUrl::parse(url)?;
 
-        let releases = list_releases(self.http.as_ref(), &repository)?;
+        let releases =
+            list_releases(self.http.as_ref(), &self.report, &repository)?;
         let picked = pick_release(
             self.http.as_ref(),
+            &self.report,
             &repository,
             &releases,
             None,
@@ -154,9 +156,11 @@ impl Installer {
         };
         let repository = RepositoryUrl::parse(url)?;
 
-        let releases = list_releases(self.http.as_ref(), &repository)?;
+        let releases =
+            list_releases(self.http.as_ref(), &self.report, &repository)?;
         let picked = pick_release(
             self.http.as_ref(),
+            &self.report,
             &repository,
             &releases,
             Some(installed),
@@ -221,7 +225,7 @@ impl Installer {
         };
         let manifest = package.manifest();
 
-        let files = package.fetch(self.http.as_ref())?;
+        let files = package.fetch(self.http.as_ref(), &self.report)?;
         let hashes = hashes_of(&files);
         check_same_files(&old, package, &hashes)?;
         self.put_in_place(package, &files)?;

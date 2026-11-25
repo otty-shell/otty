@@ -4,7 +4,8 @@ use iced::widget::Id;
 use otty_app_domain::plugins::{PluginNotes, PluginsPlace};
 use otty_plugin_manifest::PartRef;
 use otty_plugin_releases::{
-    InstallError, InstallPlan, PendingUpdate, UpdateOutcome, UpdateReport,
+    InstallError, InstallPlan, InstallStep, PendingUpdate, UpdateOutcome,
+    UpdateReport,
 };
 
 use crate::types::{
@@ -91,6 +92,9 @@ pub enum PluginsIntent {
     AskRemove(String),
     /// Remove of that dialog.
     Remove,
+    /// The work that runs reached this step, such as a download: the open
+    /// dialog or the page that started it shows it until the answer comes.
+    Progressed(InstallStep),
     /// A change finished: an install, a switch, a removal or an update the
     /// user agreed to.
     Changed(ChangeAnswer),
@@ -134,7 +138,9 @@ pub enum PluginsIntent {
     },
 }
 
-/// What Plugins mode reports to the binary.
+/// What Plugins mode reports to the binary. The work that finds, installs,
+/// updates, reloads or reinstalls a plugin sends each step it reaches as
+/// [`PluginsIntent::Progressed`] before its answer.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PluginsOutcome {
     /// Move the keyboard focus to this field, such as the GitHub link of

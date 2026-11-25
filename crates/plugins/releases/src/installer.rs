@@ -21,6 +21,7 @@ use crate::plan::InstallPlan;
 use crate::plugins_file::{
     FileHashes, InstalledPart, InstalledPlugin, PluginsFile,
 };
+use crate::progress::InstallStep;
 
 /// Where the installed plugins live on disk.
 ///
@@ -41,6 +42,7 @@ pub struct Installer {
     http: Box<dyn HttpClient>,
     compiler: Box<dyn PluginCompiler>,
     file: PluginsFile,
+    report: Box<dyn Fn(InstallStep) + Send>,
 }
 
 impl Installer {
@@ -77,7 +79,36 @@ impl Installer {
             http,
             compiler,
             file,
+            report: Box::new(no_report),
         })
+    }
+
+    /// Runs `work` on this installer with each step of the installs,
+    /// updates and reloads it does sent to `report` as it reaches it, so
+    /// a window can show how far the work is. Outside `work` the steps go
+    /// nowhere.
+    ///
+    /// ```no_run
+    /// # use otty_plugin_releases::{InstallError, InstallStep, Installer};
+    /// # fn find(installer: &mut Installer) -> Result<(), InstallError> {
+    /// let url = "https://github.com/someone/otty-plugin-example";
+    /// let plan = installer.with_steps(
+    ///     |step: InstallStep| println!("{step:?}"),
+    ///     |installer| installer.find_release(url, false),
+    /// )?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn with_steps<T>(
+        &mut self,
+        report: impl Fn(InstallStep) + Send + 'static,
+        work: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        self.report = Box::new(report);
+        let given = work(self);
+        self.report = Box::new(no_report);
+
+        given
     }
 
     /// The newest release of the GitHub repository `url` this OTTY can
@@ -90,9 +121,11 @@ impl Installer {
     ) -> Result<InstallPlan, InstallError> {
         let repository = RepositoryUrl::parse(url)?;
 
-        let releases = list_releases(self.http.as_ref(), &repository)?;
+        let releases =
+            list_releases(self.http.as_ref(), &self.report, &repository)?;
         let picked = pick_release(
             self.http.as_ref(),
+            &self.report,
             &repository,
             &releases,
             None,
@@ -116,7 +149,7 @@ impl Installer {
         &self,
         folder: &Path,
     ) -> Result<InstallPlan, InstallError> {
-        let package = Package::of_folder(folder)?;
+        let package = Package::of_folder(folder, &self.report)?;
 
         self.plan_for(package)
     }
@@ -214,7 +247,7 @@ impl Installer {
         &mut self,
         package: &Package,
     ) -> Result<(), InstallError> {
-        let files = package.fetch(self.http.as_ref())?;
+        let files = package.fetch(self.http.as_ref(), &self.report)?;
         let hashes = hashes_of(&files);
         self.put_in_place(package, &files)?;
 
@@ -263,6 +296,7 @@ impl Installer {
                 .map_err(disk("write the plugin files"))?;
         }
 
+        (self.report)(InstallStep::Compiling);
         let compiled = self
             .compiler
             .compile(manifest, &staging.join(manifest.plugin().wasm()));
@@ -276,6 +310,7 @@ impl Installer {
             return Err(InstallError::Compile(reason));
         }
 
+        (self.report)(InstallStep::PuttingInPlace);
         if target.exists() {
             fs::remove_dir_all(&target)
                 .map_err(disk("replace the plugin folder"))?;
@@ -326,6 +361,9 @@ pub(crate) fn parts_of(manifest: &Manifest) -> Vec<InstalledPart> {
         })
         .collect()
 }
+
+/// Where the steps go outside [`Installer::with_steps`]: nowhere.
+fn no_report(_: InstallStep) {}
 
 /// `<plugins folder>/<id>/<version>/`.
 fn version_folder(plugins_folder: &Path, id: &str, version: &str) -> PathBuf {

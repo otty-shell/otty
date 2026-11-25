@@ -18,6 +18,7 @@ use otty_plugin_releases::{Source, Trust};
 
 use super::broken_reason;
 use super::permissions::granted_groups;
+use super::progress::{ProgressViewModel, page_progress};
 use crate::state::{PluginNews, PluginsState};
 use crate::types::{ListedPlugin, part_description};
 use crate::words::{error_text, kind_text, trust_note, trust_text};
@@ -92,6 +93,9 @@ pub(crate) struct PluginPageViewModel {
     pub(crate) error: Option<String>,
     /// Whether a change runs: the switches do nothing.
     pub(crate) is_busy: bool,
+    /// The step of its Reload, Reinstall or Check for updates while it
+    /// runs, under its buttons, which are off.
+    pub(crate) progress: Option<ProgressViewModel>,
 }
 
 /// The tag of who reviewed a plugin, such as "Official", with its note in
@@ -235,6 +239,7 @@ fn page(
         is_local: installed.trust() == Trust::Local,
         error,
         is_busy: state.is_busy(),
+        progress: page_progress(state, id),
     }
 }
 

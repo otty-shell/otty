@@ -13,6 +13,7 @@ use super::permissions::{
     PermissionGroupViewModel, PlaceMark, granted_groups, granted_place,
     grouped, part_places,
 };
+use super::progress::{ProgressViewModel, dialog_progress};
 use crate::state::PluginsState;
 use crate::types::{ListedPlugin, part_description, part_name};
 use crate::words::{kind_text, trust_note};
@@ -53,8 +54,8 @@ pub(crate) struct InstallDialogViewModel {
     pub(crate) parts: Vec<PartPermissionsViewModel>,
     /// Why the install failed.
     pub(crate) error: Option<String>,
-    /// Whether the install runs.
-    pub(crate) is_busy: bool,
+    /// The step of the install while it runs: its buttons are off.
+    pub(crate) progress: Option<ProgressViewModel>,
 }
 
 /// The update dialog of a waiting update.
@@ -66,8 +67,8 @@ pub(crate) struct UpdateDialogViewModel {
     pub(crate) parts: Vec<PartPermissionsViewModel>,
     /// Why the update failed.
     pub(crate) error: Option<String>,
-    /// Whether the update runs.
-    pub(crate) is_busy: bool,
+    /// The step of the update while it runs: its buttons are off.
+    pub(crate) progress: Option<ProgressViewModel>,
 }
 
 /// The Can access dialog of one part of an installed plugin.
@@ -135,7 +136,7 @@ pub(crate) fn install_dialog(
         is_trust_warn: plan.trust() == Trust::Community,
         parts,
         error: state.error().map(String::from),
-        is_busy: state.is_busy(),
+        progress: dialog_progress(state, Key::PluginsStepInstalling),
     }
 }
 
@@ -166,7 +167,7 @@ pub(crate) fn update_dialog(
         ),
         parts,
         error: state.error().map(String::from),
-        is_busy: state.is_busy(),
+        progress: dialog_progress(state, Key::PluginsStepInstalling),
     }
 }
 

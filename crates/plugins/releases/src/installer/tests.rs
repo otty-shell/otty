@@ -10,9 +10,11 @@ use crate::github::OFFICIAL_ORGANIZATION;
 use crate::package::{MANIFEST_FILE, sha256_hex};
 use crate::plan::{UpdateOutcome, UpdateReport};
 use crate::plugins_file::{Source, Trust};
+use crate::progress::InstallStep;
 use crate::testing::{
-    FakeGithub, FakeRelease, TempDir, agent_only_wasm, example_files,
-    needs_agent_0_2, places_in, rebuilt_wasm, test_installer, write_folder,
+    FakeGithub, FakeRelease, TempDir, agent_only_wasm, download_steps,
+    example_files, needs_agent_0_2, places_in, rebuilt_wasm, recorded,
+    step_recorder, test_installer, write_folder,
 };
 
 const REPO: &str = "someone/otty-plugin-example";
@@ -810,6 +812,96 @@ fn a_local_plugin_is_never_updated_on_its_own() {
     assert!(reports.is_empty());
     assert_eq!(*on_demand.outcome(), Ok(UpdateOutcome::UpToDate));
     assert_eq!(version_of(&installer, "example"), "0.1.0");
+}
+
+/// Issue 27 of spec 2026-11-23-accounts-apart-from-profiles: finding and
+/// installing a release reports each step in order, each download with
+/// the bytes received and the total; the manifest and the `.wasm` come
+/// while the release is found, the icons while it installs.
+#[test]
+fn a_release_reports_its_steps_in_order_with_the_bytes_of_each_download() {
+    let folder = TempDir::new();
+    let github = FakeGithub::new();
+    github.publish(REPO, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
+    let mut installer = test_installer(folder.path(), &github);
+    let (report, steps) = step_recorder();
+
+    installer.with_steps(report, |installer| {
+        install_from(installer, REPO);
+    });
+
+    let files = example_files("0.1.0");
+    let mut expected = vec![InstallStep::ListingReleases];
+    expected.extend(download_steps(MANIFEST_FILE, &files[MANIFEST_FILE]));
+    expected.extend(download_steps("example.wasm", &files["example.wasm"]));
+    expected.push(InstallStep::Checking);
+    for icon in ["example-agent.svg", "example-cloud.svg"] {
+        expected.extend(download_steps(icon, &files[icon]));
+    }
+    expected.extend([InstallStep::Compiling, InstallStep::PuttingInPlace]);
+    assert_eq!(recorded(&steps), expected);
+}
+
+/// Issue 27: finding and installing a plugin from a folder reports
+/// reading the folder, the check, the compile and putting it in place;
+/// after the work, the steps go nowhere.
+#[test]
+fn a_folder_reports_its_steps_in_order() {
+    let folder = TempDir::new();
+    let github = FakeGithub::new();
+    let local = TempDir::new();
+    write_folder(local.path(), &example_files("0.1.0"));
+    let mut installer = test_installer(folder.path(), &github);
+    let (report, steps) = step_recorder();
+
+    installer.with_steps(report, |installer| {
+        let plan = installer.find_local(local.path()).expect("a plan");
+        installer.install(&plan).expect("installed");
+    });
+    let reload = installer.reload_local("example");
+
+    assert!(reload.is_ok());
+    assert_eq!(
+        recorded(&steps),
+        [
+            InstallStep::ReadingFolder,
+            InstallStep::Checking,
+            InstallStep::Compiling,
+            InstallStep::PuttingInPlace,
+        ]
+    );
+}
+
+/// Issue 27: Reinstall of a plugin from a repository reports the steps of
+/// a release, and a compile that fails ends them at the compile.
+#[test]
+fn a_reinstall_reports_its_steps_and_a_failed_compile_ends_them() {
+    let folder = TempDir::new();
+    let github = FakeGithub::new();
+    github.publish(REPO, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
+    let mut installer = test_installer(folder.path(), &github);
+    install_from(&mut installer, REPO);
+    let mut refusing = MockPluginCompiler::new();
+    refusing
+        .expect_compile()
+        .returning(|_, _| Err(String::from("it does not run")));
+    refusing.expect_remove_compiled().returning(|_| Ok(()));
+    let mut broken = Installer::open(
+        places_in(folder.path()),
+        Box::new(github.client()),
+        Box::new(refusing),
+    )
+    .expect("an installer");
+    let (report, steps) = step_recorder();
+
+    let reinstalled =
+        broken.with_steps(report, |installer| installer.reinstall("example"));
+
+    let steps = recorded(&steps);
+    assert!(matches!(reinstalled, Err(InstallError::Compile(_))));
+    assert_eq!(steps.first(), Some(&InstallStep::ListingReleases));
+    assert!(steps.contains(&InstallStep::Checking));
+    assert_eq!(steps.last(), Some(&InstallStep::Compiling));
 }
 
 #[test]

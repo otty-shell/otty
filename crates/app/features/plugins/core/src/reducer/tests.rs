@@ -4,14 +4,16 @@ use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_host::fixtures::paused_health;
 use otty_plugin_host::{PartHealth, PluginLog};
 use otty_plugin_manifest::PluginVersion;
-use otty_plugin_releases::InstallPlan;
 use otty_plugin_releases::fixtures::{
     example_manifest, install_plan, pending_update, report, with_part_on,
 };
+use otty_plugin_releases::{InstallPlan, InstallStep};
 use otty_ui_kit::components::context_menu::MenuPlace;
 
 use super::*;
-use crate::model::{DialogViewModel, MainViewModel, PluginPageViewModel};
+use crate::model::{
+    DialogViewModel, MainViewModel, PluginPageViewModel, ProgressViewModel,
+};
 use crate::testing::{
     agent, fork, official_example, provider, released_example,
 };
@@ -1129,4 +1131,203 @@ fn the_menu_of_a_removed_plugin_closes() {
     );
 
     assert!(state.menu().is_none());
+}
+
+/// What the install dialog shows of the install that runs, if any.
+fn install_progress(state: &PluginsState) -> Option<ProgressViewModel> {
+    match DialogViewModel::from_state(state) {
+        Some(DialogViewModel::Install(dialog)) => dialog.progress,
+        other => panic!("the install dialog: {other:?}"),
+    }
+}
+
+/// What the Add plugin dialog shows of the look that runs, if any.
+fn find_progress(state: &PluginsState) -> Option<ProgressViewModel> {
+    match DialogViewModel::from_state(state) {
+        Some(DialogViewModel::AddUrl { progress, .. }) => progress,
+        other => panic!("the Add plugin dialog: {other:?}"),
+    }
+}
+
+/// The step of a download of `example.wasm`: 1.2 of 4.7 MB.
+fn downloading_wasm() -> InstallStep {
+    InstallStep::Downloading {
+        name: String::from("example.wasm"),
+        received: 1_200_000,
+        total: Some(4_700_000),
+    }
+}
+
+/// Issue 27 of spec 2026-11-23-accounts-apart-from-profiles: while an
+/// install runs, the install dialog shows the step it reached, a download
+/// with its bytes for the bar; its answer ends the progress.
+#[test]
+fn an_install_shows_each_step_until_it_ends() {
+    let mut state = open_state(vec![official_example()]);
+    let _ = reduce(&mut state, PluginsIntent::Found(Ok(Box::new(fork_plan()))));
+    let _ = reduce(&mut state, PluginsIntent::Install);
+
+    let started = install_progress(&state);
+    let _ = reduce(&mut state, PluginsIntent::Progressed(downloading_wasm()));
+    let downloading = install_progress(&state);
+    let _ = reduce(
+        &mut state,
+        PluginsIntent::Progressed(InstallStep::Compiling),
+    );
+    let compiling = install_progress(&state);
+    let _ = reduce(
+        &mut state,
+        PluginsIntent::Changed(Ok(vec![official_example(), fork()])),
+    );
+
+    assert_eq!(
+        started,
+        Some(ProgressViewModel {
+            line: i18n::t(Key::PluginsStepInstalling).to_string(),
+            bytes: None,
+        })
+    );
+    assert_eq!(
+        downloading,
+        Some(ProgressViewModel {
+            line: i18n::filled(
+                Key::TplPluginsStepDownloadOf,
+                &[
+                    ("name", "example.wasm"),
+                    ("done", "1.2 MB"),
+                    ("total", "4.7 MB")
+                ]
+            ),
+            bytes: Some((1_200_000, 4_700_000)),
+        })
+    );
+    assert_eq!(
+        compiling,
+        Some(ProgressViewModel {
+            line: i18n::t(Key::PluginsStepCompiling).to_string(),
+            bytes: None,
+        })
+    );
+    assert_eq!(state.step(), None);
+    assert_eq!(state.dialog(), None);
+}
+
+/// Issue 27: a failed install ends its progress and shows why in the
+/// dialog, and Install can be pressed again.
+#[test]
+fn a_failed_install_ends_its_progress_and_says_why() {
+    let mut state = open_state(vec![official_example()]);
+    let _ = reduce(&mut state, PluginsIntent::Found(Ok(Box::new(fork_plan()))));
+    let _ = reduce(&mut state, PluginsIntent::Install);
+    let _ = reduce(&mut state, PluginsIntent::Progressed(downloading_wasm()));
+    let failure = InstallError::Compile(String::from("it does not run"));
+
+    let _ = reduce(&mut state, PluginsIntent::Changed(Err(failure.clone())));
+    let after = match DialogViewModel::from_state(&state) {
+        Some(DialogViewModel::Install(dialog)) => dialog,
+        other => panic!("the install dialog stays: {other:?}"),
+    };
+    let again = reduce(&mut state, PluginsIntent::Install);
+
+    assert_eq!(after.progress, None);
+    assert_eq!(after.error, Some(error_text(&failure)));
+    assert_eq!(again.len(), 1);
+}
+
+/// Issue 27: Next under a link shows the steps of the look for the
+/// release in the Add plugin dialog, and the plugin found ends them.
+#[test]
+fn next_under_a_link_shows_its_steps() {
+    let mut state = open_state(Vec::new());
+    let _ = reduce(&mut state, PluginsIntent::AddPlugin);
+    let _ = reduce(&mut state, PluginsIntent::UrlChanged(String::from("x")));
+    let _ = reduce(&mut state, PluginsIntent::Find);
+
+    let looking = find_progress(&state);
+    let _ = reduce(
+        &mut state,
+        PluginsIntent::Progressed(InstallStep::ListingReleases),
+    );
+    let listing = find_progress(&state);
+    let _ = reduce(&mut state, PluginsIntent::Found(Ok(Box::new(fork_plan()))));
+
+    assert_eq!(
+        looking.map(|progress| progress.line),
+        Some(i18n::t(Key::PluginsLooking).to_string())
+    );
+    assert_eq!(
+        listing.map(|progress| progress.line),
+        Some(i18n::t(Key::PluginsStepListing).to_string())
+    );
+    assert_eq!(state.step(), None);
+}
+
+/// Issue 27: Reload shows its steps under the buttons of the page, which
+/// are off meanwhile, so a second Reload asks for nothing; its answer
+/// ends the progress.
+#[test]
+fn reload_shows_its_steps_on_the_page_until_it_ends() {
+    let mut state = open_state(vec![crate::testing::local_example()]);
+
+    let asked =
+        reduce(&mut state, PluginsIntent::Reload(String::from("example")));
+    let again =
+        reduce(&mut state, PluginsIntent::Reload(String::from("example")));
+    let _ = reduce(
+        &mut state,
+        PluginsIntent::Progressed(InstallStep::ReadingFolder),
+    );
+    let reading = page(&state).progress;
+    let _ = reloaded(
+        &mut state,
+        Ok(UpdateOutcome::Updated {
+            from: version("0.1.0"),
+            to: version("0.1.0"),
+        }),
+    );
+
+    assert_eq!(asked, [PluginsOutcome::Reload(String::from("example"))]);
+    assert!(again.is_empty(), "the first reload runs");
+    assert_eq!(
+        reading.map(|progress| progress.line),
+        Some(i18n::t(Key::PluginsStepReadingFolder).to_string())
+    );
+    assert_eq!(page(&state).progress, None);
+    assert_eq!(state.step(), None);
+}
+
+/// Issue 27: Reinstall shows its steps on the page until it ends, also
+/// when it fails.
+#[test]
+fn reinstall_shows_its_steps_until_it_fails() {
+    let mut state = open_state(vec![released_example()]);
+
+    let _ = reduce(
+        &mut state,
+        PluginsIntent::Reinstall(String::from("example")),
+    );
+    let _ = reduce(&mut state, PluginsIntent::Progressed(downloading_wasm()));
+    let downloading = page(&state).progress;
+    let _ = reinstalled(&mut state, Err(InstallError::NoRelease));
+
+    assert_eq!(
+        downloading.and_then(|progress| progress.bytes),
+        Some((1_200_000, 4_700_000))
+    );
+    assert_eq!(page(&state).progress, None);
+}
+
+/// Issue 27: a step that comes while nothing the user asked for runs,
+/// such as one of the daily update check, shows nowhere.
+#[test]
+fn a_step_while_nothing_runs_shows_nowhere() {
+    let mut state = open_state(vec![official_example()]);
+
+    let _ = reduce(
+        &mut state,
+        PluginsIntent::Progressed(InstallStep::ListingReleases),
+    );
+
+    assert_eq!(state.step(), None);
+    assert_eq!(page(&state).progress, None);
 }

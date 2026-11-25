@@ -1,6 +1,6 @@
 # 27 Installing or updating a plugin shows its progress
 
-Status: ready
+Status: done
 Blocked by: 26
 
 ## Why
@@ -41,3 +41,24 @@ of what is happening; the owner wants a progress bar while it installs.
 - The checks of `AGENTS.md` pass.
 
 ## Comments
+
+- 2026-11-25, done. `otty-plugin-releases` has `InstallStep` (listing
+  releases, downloading a file with the bytes that came and the size when
+  the server tells it, reading a folder, checking, compiling, putting in
+  place) and `Installer::with_steps`, which sends each step of the work
+  it runs to a callback. `HttpClient::get` now gives an `HttpBody` (a
+  reader and the `Content-Length`), and the crate reads it within the size
+  limit, reporting each 64 KiB: mockall can not mock a closure argument,
+  and this way the counting is tested with the made-up GitHub. In
+  `otty-app-plugins-io` each work runs on its own thread as before and
+  streams `PluginsIntent::Progressed` before its answer, through one
+  `Task::stream`, the way the image pull of Containers mode streams; the
+  daily update check sends no steps. The mode keeps the last step while
+  a dialog waits or while Reload, Reinstall or Check for updates of a
+  page runs (Check for updates too, since it may install). The kit has no
+  indeterminate bar, so a step with no size shows the kit `Spinner`
+  before its line, and a download with a size the kit `ProgressBar` over
+  its line, both before the buttons of the dialog, which are off, or
+  under the buttons of the page. The `.wasm` downloads after Next, while
+  the release is picked, so the Add plugin dialog shows the steps too.
+  Sizes are "2 kB" under a megabyte, else "1.2 MB".

@@ -17,6 +17,7 @@ use crate::github::{Release, ReleaseAsset};
 use crate::http::{HttpClient, HttpError};
 use crate::icon::{MAX_ICON_BYTES, check_icon};
 use crate::plugins_file::{FileHashes, Source};
+use crate::progress::InstallStep;
 
 /// The manifest's file name in a release or a folder.
 pub const MANIFEST_FILE: &str = "otty-plugin.toml";
@@ -98,8 +99,13 @@ impl Package {
     }
 
     /// The plugin in the local folder `folder`: its manifest, its `.wasm`,
-    /// whose contracts fit the manifest's parts, and its icons.
-    pub(crate) fn of_folder(folder: &Path) -> Result<Self, InstallError> {
+    /// whose contracts fit the manifest's parts, and its icons. `report`
+    /// hears reading the folder, then the check.
+    pub(crate) fn of_folder(
+        folder: &Path,
+        report: &dyn Fn(InstallStep),
+    ) -> Result<Self, InstallError> {
+        report(InstallStep::ReadingFolder);
         let folder = fs::canonicalize(folder)
             .map_err(|error| InstallError::disk("open the folder", &error))?;
 
@@ -121,6 +127,7 @@ impl Package {
         let Some(wasm) = files.get(wasm_name) else {
             return Err(InstallError::MissingFile(wasm_name.to_string()));
         };
+        report(InstallStep::Checking);
         check_contracts(&manifest, wasm)?;
 
         Ok(Self {
@@ -133,10 +140,12 @@ impl Package {
 
     /// The files the plugin needs, by name: the manifest, the `.wasm` and
     /// the icons, downloaded when they come from a release. Each is within
-    /// its size limit and each icon passed its check.
+    /// its size limit and each icon passed its check. `report` hears each
+    /// download.
     pub(crate) fn fetch(
         &self,
         http: &dyn HttpClient,
+        report: &dyn Fn(InstallStep),
     ) -> Result<BTreeMap<String, Vec<u8>>, InstallError> {
         let mut files = BTreeMap::new();
 
@@ -158,7 +167,7 @@ impl Package {
                         else {
                             return Err(InstallError::MissingFile(name));
                         };
-                        download(http, asset, limit)?
+                        download(http, report, asset, limit)?
                     }
                 },
                 PackageFiles::Ready(ready) => {
@@ -251,13 +260,27 @@ pub(crate) fn check_contracts(
     }
 }
 
-/// The release file `asset`, at most `limit` bytes.
+/// The release file `asset`, at most `limit` bytes. `report` hears the
+/// download start, then how much of it came.
 pub(crate) fn download(
     http: &dyn HttpClient,
+    report: &dyn Fn(InstallStep),
     asset: &ReleaseAsset,
     limit: u64,
 ) -> Result<Vec<u8>, InstallError> {
-    http.get(asset.url(), limit).map_err(|error| match error {
+    let downloading = |received, total| {
+        report(InstallStep::Downloading {
+            name: asset.name().to_string(),
+            received,
+            total,
+        });
+    };
+
+    downloading(0, None);
+    let body = http
+        .get(asset.url())
+        .and_then(|body| body.read(limit, &downloading));
+    body.map_err(|error| match error {
         HttpError::TooLarge(_) => InstallError::TooLarge {
             name: asset.name().to_string(),
             limit,
@@ -353,9 +376,10 @@ mod tests {
         std::fs::write(folder.path().join("notes.txt"), b"not needed")
             .expect("write");
 
-        let package = Package::of_folder(folder.path()).expect("a plugin");
+        let package =
+            Package::of_folder(folder.path(), &|_| {}).expect("a plugin");
         let files = package
-            .fetch(&crate::http::MockHttpClient::new())
+            .fetch(&crate::http::MockHttpClient::new(), &|_| {})
             .expect("files");
 
         assert_eq!(package.id(), "example");
@@ -379,7 +403,8 @@ mod tests {
         files.remove("example-cloud.svg");
         write_folder(folder.path(), &files);
 
-        let error = Package::of_folder(folder.path()).expect_err("refused");
+        let error =
+            Package::of_folder(folder.path(), &|_| {}).expect_err("refused");
 
         assert_eq!(
             error,
@@ -398,7 +423,8 @@ mod tests {
         files.insert("example.wasm".to_string(), wasm_with_agent_0_2());
         write_folder(folder.path(), &files);
 
-        let error = Package::of_folder(folder.path()).expect_err("refused");
+        let error =
+            Package::of_folder(folder.path(), &|_| {}).expect_err("refused");
 
         assert_eq!(
             error,
@@ -415,7 +441,8 @@ mod tests {
         files.insert("example.wasm".to_string(), agent_only_wasm());
         write_folder(folder.path(), &files);
 
-        let error = Package::of_folder(folder.path()).expect_err("refused");
+        let error =
+            Package::of_folder(folder.path(), &|_| {}).expect_err("refused");
 
         assert!(
             matches!(&error, InstallError::Compile(reason) if reason.contains("provider part `example-cloud`")),
@@ -431,7 +458,7 @@ mod tests {
             Package::of_files(files, test_folder()).expect("a plugin");
 
         let error = package
-            .fetch(&crate::http::MockHttpClient::new())
+            .fetch(&crate::http::MockHttpClient::new(), &|_| {})
             .expect_err("refused");
 
         assert_eq!(
@@ -454,7 +481,7 @@ mod tests {
             Package::of_files(files, test_folder()).expect("a plugin");
 
         let error = package
-            .fetch(&crate::http::MockHttpClient::new())
+            .fetch(&crate::http::MockHttpClient::new(), &|_| {})
             .expect_err("refused");
 
         assert!(matches!(error, InstallError::BadIcon { .. }), "{error}");

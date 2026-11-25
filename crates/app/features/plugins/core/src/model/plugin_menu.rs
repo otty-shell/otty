@@ -21,7 +21,8 @@ pub(crate) struct PluginMenuViewModel {
     pub(crate) is_broken: bool,
     /// Whether an update waits for the user's OK: Review update….
     pub(crate) has_waiting_update: bool,
-    /// Whether a change runs: the items that change the plugin do nothing.
+    /// Whether a change, or a Reload, Reinstall or Check for updates, runs:
+    /// the items that change the plugin do nothing.
     pub(crate) is_busy: bool,
     /// Where the menu opens.
     pub(crate) place: MenuPlace,
@@ -40,7 +41,7 @@ impl PluginMenuViewModel {
             is_local: plugin.installed.trust() == Trust::Local,
             is_broken: broken_reason(state, plugin).is_some(),
             has_waiting_update: state.waiting_update(id).is_some(),
-            is_busy: state.is_busy(),
+            is_busy: state.is_busy() || state.working_on().is_some(),
             place: menu.place(),
         })
     }

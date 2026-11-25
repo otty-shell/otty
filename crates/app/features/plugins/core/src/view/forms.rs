@@ -13,24 +13,26 @@ use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{fonts, size, spacing};
 
 use crate::event::PluginsIntent;
+use crate::model::ProgressViewModel;
 
 /// Widget id of the GitHub link field.
 pub(crate) const URL_FIELD: Id = Id::new("plugins_url");
 /// Widget id of the folder field.
 pub(crate) const FOLDER_FIELD: Id = Id::new("plugins_folder");
 
-/// Add plugin…: the GitHub link, Next and Cancel.
+/// Add plugin…: the GitHub link, Next and Cancel, and the step of the look
+/// for the release while it runs.
 pub(super) fn add_url<'a>(
     url: &'a str,
     error: Option<&'a str>,
-    is_busy: bool,
+    progress: Option<ProgressViewModel>,
     palette: &UiPalette,
 ) -> Element<'a, PluginsIntent> {
     let mut field = TextField::new(i18n::t(Key::PluginsUrlLabel), url, palette)
         .id(URL_FIELD)
         .placeholder(i18n::t(Key::PluginsUrlHint))
         .on_escape(PluginsIntent::Back);
-    if !is_busy {
+    if progress.is_none() {
         field = field
             .on_input(PluginsIntent::UrlChanged)
             .on_submit(PluginsIntent::Find);
@@ -40,17 +42,18 @@ pub(super) fn add_url<'a>(
         i18n::t(Key::PluginsAddPluginTitle),
         field.into(),
         error,
-        is_busy,
+        progress,
         !url.trim().is_empty(),
         palette,
     )
 }
 
-/// Add plugin from folder…: the folder, Next and Cancel.
+/// Add plugin from folder…: the folder, Next and Cancel, and the step of
+/// the read of the folder while it runs.
 pub(super) fn add_folder<'a>(
     folder: &'a str,
     error: Option<&'a str>,
-    is_busy: bool,
+    progress: Option<ProgressViewModel>,
     palette: &UiPalette,
 ) -> Element<'a, PluginsIntent> {
     let mut field =
@@ -58,7 +61,7 @@ pub(super) fn add_folder<'a>(
             .id(FOLDER_FIELD)
             .placeholder(i18n::t(Key::PluginsFolderHint))
             .on_escape(PluginsIntent::Back);
-    if !is_busy {
+    if progress.is_none() {
         field = field
             .on_input(PluginsIntent::FolderChanged)
             .on_submit(PluginsIntent::Find);
@@ -68,7 +71,7 @@ pub(super) fn add_folder<'a>(
         i18n::t(Key::PluginsAddFromFolderTitle),
         field.into(),
         error,
-        is_busy,
+        progress,
         !folder.trim().is_empty(),
         palette,
     )
@@ -140,42 +143,42 @@ fn back<'a>(palette: &UiPalette) -> Element<'a, PluginsIntent> {
         .into()
 }
 
-/// A dialog with one field, the line that it is looked for or why it was
-/// not found, and Cancel and Next.
+/// A dialog with one field and why no plugin was found there, then
+/// Cancel and Next; while the plugin is looked for, the step of the look
+/// before them, and they are off.
 fn find_dialog<'a>(
     title: &str,
     field: Element<'a, PluginsIntent>,
     error: Option<&'a str>,
-    is_busy: bool,
+    progress: Option<ProgressViewModel>,
     has_text: bool,
     palette: &UiPalette,
 ) -> Element<'a, PluginsIntent> {
     let mut body = column![field].spacing(spacing::SPACE_2);
-    if is_busy {
-        body = body.push(small_text(
-            i18n::t(Key::PluginsLooking),
-            palette.text_muted(),
-        ));
-    }
     if let Some(error) = error {
         body = body.push(small_text(error, palette.status_error()));
     }
-    let cancel = Button::new(i18n::t(Key::ButtonCancel), palette)
-        .kind(ButtonKind::Ghost)
-        .on_press(PluginsIntent::Back);
+
+    let is_running = progress.is_some();
+    let mut cancel = Button::new(i18n::t(Key::ButtonCancel), palette)
+        .kind(ButtonKind::Ghost);
     let mut next = Button::new(i18n::t(Key::PluginsNext), palette)
         .kind(ButtonKind::Primary);
-    if has_text && !is_busy {
+    if !is_running {
+        cancel = cancel.on_press(PluginsIntent::Back);
+    }
+    if has_text && !is_running {
         next = next.on_press(PluginsIntent::Find);
     }
 
-    Dialog::new(title, palette)
+    let mut dialog = Dialog::new(title, palette)
         .width(size::DIALOG_WIDE)
         .body(body)
-        .on_close(PluginsIntent::Back, i18n::t(Key::ButtonClose))
-        .action(cancel)
-        .action(next)
-        .into()
+        .on_close(PluginsIntent::Back, i18n::t(Key::ButtonClose));
+    if let Some(progress) = progress {
+        dialog = dialog.action(super::progress::progress(progress, palette));
+    }
+    dialog.action(cancel).action(next).into()
 }
 
 #[cfg(test)]
@@ -191,7 +194,7 @@ mod tests {
         let mut ui = simulator(add_url(
             "https://github.com/someone/plugin",
             None,
-            false,
+            None,
             &palette,
         ));
 
@@ -207,11 +210,34 @@ mod tests {
         let mut ui = simulator(add_folder(
             "/work/nothing",
             Some("The plugin has no file `otty-plugin.toml`"),
-            false,
+            None,
             &palette,
         ));
 
         assert!(ui.find("The plugin has no file `otty-plugin.toml`").is_ok());
+    }
+
+    /// Issue 27 of spec 2026-11-23-accounts-apart-from-profiles: while the
+    /// release is looked for, the button row shows the line of its step,
+    /// and Next does nothing.
+    #[test]
+    fn a_running_look_shows_its_step_and_next_is_off() {
+        let palette = UiPalette::otty_dark();
+        let mut ui = simulator(add_url(
+            "https://github.com/someone/plugin",
+            None,
+            Some(ProgressViewModel {
+                line: String::from("Checking releases…"),
+                bytes: None,
+            }),
+            &palette,
+        ));
+
+        let line = ui.find("Checking releases…");
+        let _ = ui.click(i18n::t(Key::PluginsNext));
+
+        assert!(line.is_ok());
+        assert_eq!(ui.into_messages().count(), 0);
     }
 
     /// Issue 33: a long log scrolls in the body of the dialog, the only
