@@ -293,6 +293,36 @@ pub(crate) fn download(
     })
 }
 
+/// The file `name` of `folder`, refused when larger than `limit`.
+pub(crate) fn read_limited(
+    folder: &Path,
+    name: &str,
+    limit: u64,
+) -> Result<Vec<u8>, InstallError> {
+    let path = folder.join(name);
+    let file = fs::File::open(&path).map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound => {
+            InstallError::MissingFile(name.to_string())
+        },
+        _ => InstallError::disk(&format!("read {}", path.display()), &error),
+    })?;
+
+    let mut bytes = Vec::new();
+    file.take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| {
+            InstallError::disk(&format!("read {}", path.display()), &error)
+        })?;
+    if bytes.len() as u64 > limit {
+        return Err(InstallError::TooLarge {
+            name: name.to_string(),
+            limit,
+        });
+    }
+
+    Ok(bytes)
+}
+
 /// The manifest, the `.wasm` and each icon the manifest names, once each.
 fn needed_files(manifest: &Manifest) -> Vec<String> {
     let mut names = vec![
@@ -322,36 +352,6 @@ fn limit_of(manifest: &Manifest, name: &str) -> u64 {
     } else {
         MAX_ICON_BYTES
     }
-}
-
-/// The file `name` of `folder`, refused when larger than `limit`.
-fn read_limited(
-    folder: &Path,
-    name: &str,
-    limit: u64,
-) -> Result<Vec<u8>, InstallError> {
-    let path = folder.join(name);
-    let file = fs::File::open(&path).map_err(|error| match error.kind() {
-        std::io::ErrorKind::NotFound => {
-            InstallError::MissingFile(name.to_string())
-        },
-        _ => InstallError::disk(&format!("read {}", path.display()), &error),
-    })?;
-
-    let mut bytes = Vec::new();
-    file.take(limit + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| {
-            InstallError::disk(&format!("read {}", path.display()), &error)
-        })?;
-    if bytes.len() as u64 > limit {
-        return Err(InstallError::TooLarge {
-            name: name.to_string(),
-            limit,
-        });
-    }
-
-    Ok(bytes)
 }
 
 #[cfg(test)]

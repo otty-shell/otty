@@ -859,6 +859,7 @@
     "tpl_plugins_reinstall_failed": "Не удалось переустановить плагин {name}: {reason}",
     "tpl_plugins_manifest_unreadable": "Манифест версии {version} не читается: {reason}",
     "tpl_plugins_load_failed": "Плагин не загрузился: {reason}",
+    "tpl_plugins_files_changed": "Файлы плагина {name} изменены вне OTTY",
     "plugins_add_plugin_title": "Добавить плагин",
     "plugins_url_label": "Репозиторий GitHub",
     "plugins_url_hint": "https://github.com/owner/repository",

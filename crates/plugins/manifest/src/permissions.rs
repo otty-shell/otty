@@ -4,6 +4,7 @@
 
 mod check;
 mod declared;
+mod otty_folders;
 mod starts;
 mod words;
 

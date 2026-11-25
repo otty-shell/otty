@@ -337,8 +337,8 @@ impl AgentsState {
     }
 
     /// Open the page of `place` a notification leads to: the profile or
-    /// the account, while it is listed. One no longer listed changes
-    /// nothing.
+    /// the account, while it is listed. One no longer listed, or a place
+    /// of another mode, changes nothing.
     pub(crate) fn open_place(&mut self, place: &AppPlace) {
         match place {
             AppPlace::AgentsProfile { agent, folder } => {
@@ -366,6 +366,7 @@ impl AgentsState {
                     self.select_account(found);
                 }
             },
+            _ => {},
         }
     }
 

@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use iced::widget::Id;
+use otty_app_domain::place::AppPlace;
 use otty_app_domain::plugins::{PluginNotes, PluginsPlace};
 use otty_plugin_manifest::PartRef;
 use otty_plugin_releases::{
@@ -208,4 +209,14 @@ pub enum PluginsOutcome {
     /// Tell the user why an action failed, such as "Plugin Example could
     /// not be reloaded: …": an error notification (issue 35).
     Failed(String),
+    /// Tell the user about a broken plugin, such as "The files of plugin
+    /// Example changed outside OTTY": an error notification whose press
+    /// opens `place`, the plugin's page (issue 23 of spec
+    /// 2026-11-25-agents-review).
+    FailedWithPlace {
+        /// The text, in the user's language.
+        text: String,
+        /// The place a press opens.
+        place: AppPlace,
+    },
 }

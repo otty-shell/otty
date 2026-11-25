@@ -1,9 +1,11 @@
 //! Made-up plugin records for the tests of other crates, such as the
 //! Plugins mode: an installed plugin, an install plan, a waiting update
-//! and the report of an update check, each from the text of a manifest.
-//! Only with the `fixtures` feature, which only test builds turn on.
+//! and the report of an update check, each from the text of a manifest,
+//! and a plugin folder as an install of it records it. Only with the
+//! `fixtures` feature, which only test builds turn on.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use otty_plugin_manifest::{Manifest, PartRef};
 
@@ -11,7 +13,7 @@ use crate::choose::SkippedRelease;
 use crate::diff::PermissionDiff;
 use crate::error::InstallError;
 use crate::installer::parts_of;
-use crate::package::{MANIFEST_FILE, Package};
+use crate::package::{MANIFEST_FILE, Package, hashes_of};
 use crate::plan::{InstallPlan, PendingUpdate, UpdateOutcome, UpdateReport};
 use crate::plugins_file::{InstalledPlugin, Source};
 
@@ -72,6 +74,33 @@ pub fn installed(manifest: &str, source: Source) -> InstalledPlugin {
         hashes: BTreeMap::new(),
         parts: parts_of(&parsed),
     }
+}
+
+/// The plugin in the folder `folder` as `plugins.json` records it after
+/// an install of that folder: from the folder, all its parts on, with the
+/// SHA-256 of its manifest and its `.wasm`, so
+/// [`InstalledFiles::read`](crate::InstalledFiles::read) reads it.
+///
+/// # Panics
+///
+/// When the folder holds no valid manifest or no `.wasm`.
+pub fn installed_in(folder: &Path) -> InstalledPlugin {
+    let manifest =
+        std::fs::read(folder.join(MANIFEST_FILE)).expect("the manifest");
+    let text = String::from_utf8(manifest.clone()).expect("a text manifest");
+    let source = Source::Local {
+        folder: folder.to_path_buf(),
+    };
+    let mut plugin = installed(&text, source);
+
+    let wasm = std::fs::read(folder.join(plugin.wasm())).expect("the .wasm");
+    let files = BTreeMap::from([
+        (MANIFEST_FILE.to_string(), manifest),
+        (plugin.wasm().to_string(), wasm),
+    ]);
+    plugin.hashes.insert(plugin.tag.clone(), hashes_of(&files));
+
+    plugin
 }
 
 /// `plugin` with the part `part` turned on or off.

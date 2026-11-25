@@ -859,6 +859,7 @@
     "tpl_plugins_reinstall_failed": "プラグイン {name} を再インストールできませんでした: {reason}",
     "tpl_plugins_manifest_unreadable": "バージョン {version} のマニフェストを読めません: {reason}",
     "tpl_plugins_load_failed": "プラグインを読み込めませんでした: {reason}",
+    "tpl_plugins_files_changed": "プラグイン {name} のファイルが OTTY の外で変更されました",
     "plugins_add_plugin_title": "プラグインを追加",
     "plugins_url_label": "GitHub リポジトリ",
     "plugins_url_hint": "https://github.com/owner/repository",

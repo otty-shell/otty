@@ -657,6 +657,30 @@ mod tests {
         }));
     }
 
+    /// Issue 23 of spec 2026-11-25-agents-review: a plugin whose
+    /// installed files are not the ones OTTY installed is shown broken
+    /// with "changed outside OTTY", whether the listing or the load found
+    /// it.
+    #[test]
+    fn a_plugin_whose_files_changed_is_shown_broken() {
+        let mut listed = released_example();
+        listed.manifest =
+            Err(otty_plugin_releases::InstalledFilesError::Changed {
+                file: String::from("otty-plugin.toml"),
+            });
+        let mut loaded = selected(vec![released_example()]);
+        loaded
+            .set_load_failures(vec![crate::testing::files_changed("example")]);
+
+        let from_listing = page_of(&selected(vec![listed]), SystemTime::now());
+        let from_load = page_of(&loaded, SystemTime::now());
+
+        let text =
+            i18n::filled(Key::TplPluginsFilesChanged, &[("name", "Example")]);
+        assert_eq!(from_listing.broken, Some(text.clone()));
+        assert_eq!(from_load.broken, Some(text));
+    }
+
     /// Issue 17: a plugin the binary could not load is shown broken with
     /// the host's reason; a part that is off stays "Off".
     #[test]

@@ -5,7 +5,9 @@ release of its author's repository or from a local folder that holds a
 built copy; OTTY carries no plugin of its own. This crate finds the newest
 release this OTTY can run, downloads and checks its files, keeps them in
 the plugins folder, records them in `plugins.json`, and compares the
-permissions of a new version with the ones the user granted.
+permissions of a new version with the ones the user granted. At every
+load it reads an installed plugin's manifest and `.wasm` back, checked
+against the hashes it recorded, so files changed outside OTTY never load.
 
 It is a separate crate so that the network, the files on disk and the
 user's choices stay apart from running plugins (`otty-plugin-host`) and

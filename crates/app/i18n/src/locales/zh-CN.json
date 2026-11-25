@@ -859,6 +859,7 @@
     "tpl_plugins_reinstall_failed": "无法重新安装插件 {name}：{reason}",
     "tpl_plugins_manifest_unreadable": "无法读取版本 {version} 的清单：{reason}",
     "tpl_plugins_load_failed": "插件加载失败：{reason}",
+    "tpl_plugins_files_changed": "插件 {name} 的文件在 OTTY 之外被更改",
     "plugins_add_plugin_title": "添加插件",
     "plugins_url_label": "GitHub 仓库",
     "plugins_url_hint": "https://github.com/owner/repository",

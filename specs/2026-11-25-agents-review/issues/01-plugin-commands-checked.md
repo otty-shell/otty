@@ -1,6 +1,6 @@
 # 01 Commands from plugins are checked against the manifest
 
-Status: ready-for-agent
+Status: done
 Severity: high (checked by the coordinator)
 
 ## Problem

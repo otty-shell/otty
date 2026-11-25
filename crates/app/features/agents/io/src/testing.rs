@@ -137,6 +137,7 @@ fn readers_in(
         .expect("the engine");
     let plugins = [crate::plugin_parts::InstalledParts {
         folder: folder.to_path_buf(),
+        plugin: otty_plugin_releases::fixtures::installed_in(folder),
         on: on.to_vec(),
     }];
 
@@ -144,6 +145,7 @@ fn readers_in(
         &engine,
         &plugins,
         home.to_path_buf(),
+        &[],
         |_| None,
         &[],
     )

@@ -37,6 +37,11 @@ otty-plugin-host = { path = "../../../../plugins/host", version = "0.1.0" }
 # Runs an agent's program in a hidden pseudo-terminal and keeps its screen
 # with OTTY's own terminal engine, for a source that reads the screen.
 otty-libterm = { path = "../../../../libterm", version = "0.1.0" }
+# Reads the manifest and the `.wasm` of each installed plugin checked
+# against the hashes `plugins.json` recorded, so a plugin whose files
+# changed outside OTTY is not loaded (issue 23 of spec
+# 2026-11-25-agents-review).
+otty-plugin-releases = { path = "../../../../plugins/releases", version = "0.1.0" }
 # The errors of reading and writing `agents.json`, with their text in the
 # user's language.
 thiserror = { workspace = true }
@@ -51,3 +56,5 @@ nix = { workspace = true, features = ["signal"] }
 iced_test = "0.14"
 otty-agents = { path = "../../../../agents", version = "0.1.0", features = ["fixtures"] }
 otty-app-testing = { path = "../../../testing", version = "0.1.0" }
+# `fixtures` records a plugin folder of the tests as an install of it does.
+otty-plugin-releases = { path = "../../../../plugins/releases", version = "0.1.0", features = ["fixtures"] }

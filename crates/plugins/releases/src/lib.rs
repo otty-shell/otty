@@ -24,6 +24,11 @@
 //! Inside [`Installer::with_steps`] each work reports every
 //! [`InstallStep`] it reaches, a download with the bytes that came, so a
 //! window can show how far it is.
+//!
+//! At every load the app reads an installed plugin with
+//! [`InstalledFiles::read`]: its manifest and `.wasm` must have the
+//! SHA-256 OTTY recorded at the install, the update or the Reload that
+//! put them there, or the plugin is not loaded.
 
 mod choose;
 mod compiler;
@@ -34,6 +39,7 @@ pub mod fixtures;
 mod github;
 mod http;
 mod icon;
+mod installed_files;
 mod installer;
 mod package;
 mod plan;
@@ -51,6 +57,7 @@ pub use crate::http::{
     HttpBody, HttpClient, HttpError, USER_AGENT, UreqClient,
 };
 pub use crate::icon::{IconProblem, MAX_ICON_BYTES};
+pub use crate::installed_files::{InstalledFiles, InstalledFilesError};
 pub use crate::installer::updates::UPDATE_CHECK_EVERY;
 pub use crate::installer::{Installer, Places};
 pub use crate::package::{MANIFEST_FILE, MAX_WASM_BYTES};

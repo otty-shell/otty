@@ -23,6 +23,7 @@ pub(crate) use dialogs::{
     UpdateDialogViewModel,
 };
 use otty_app_i18n::{self as i18n, Key};
+use otty_plugin_releases::InstalledFilesError;
 pub(crate) use plugin_menu::PluginMenuViewModel;
 pub(crate) use progress::ProgressViewModel;
 pub(crate) use recommended::RecommendedViewModel;
@@ -33,7 +34,7 @@ pub(crate) use side_panel::PluginSign;
 pub(crate) use side_panel::{PluginListRowViewModel, SidePanelViewModel};
 
 use crate::state::{Dialog, PluginsState};
-use crate::types::ListedPlugin;
+use crate::types::{ListedPlugin, LoadFailure};
 
 /// What the open dialog shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,22 +156,42 @@ impl<'a> DialogViewModel<'a> {
 /// Why `plugin` is broken, in plain words, or `None` when it reads and
 /// loads fine: the manifest of its installed version can not be read, or
 /// the binary could not load it, as when its `.wasm` does not match its
-/// manifest (issue 17 of spec 2026-11-23-accounts-apart-from-profiles).
+/// manifest (issue 17 of spec 2026-11-23-accounts-apart-from-profiles),
+/// or its files changed outside OTTY, whether the listing or the load
+/// found it (issue 23 of spec 2026-11-25-agents-review).
 pub(crate) fn broken_reason(
     state: &PluginsState,
     plugin: &ListedPlugin,
 ) -> Option<String> {
-    if let Err(reason) = &plugin.manifest {
-        return Some(i18n::filled(
-            Key::TplPluginsManifestUnreadable,
-            &[
-                ("version", &plugin.installed.version().to_string()),
-                ("reason", reason),
-            ],
-        ));
+    if let Err(error) = &plugin.manifest {
+        let reason = match error {
+            InstalledFilesError::Changed { .. } => files_changed_text(plugin),
+            _ => i18n::filled(
+                Key::TplPluginsManifestUnreadable,
+                &[
+                    ("version", &plugin.installed.version().to_string()),
+                    ("reason", &error.to_string()),
+                ],
+            ),
+        };
+        return Some(reason);
     }
 
-    state.load_failure_of(plugin.id()).map(|reason| {
-        i18n::filled(Key::TplPluginsLoadFailed, &[("reason", reason)])
-    })
+    state
+        .load_failure_of(plugin.id())
+        .map(|failure| match failure {
+            LoadFailure::FilesChanged => files_changed_text(plugin),
+            LoadFailure::Refused(reason) => {
+                i18n::filled(Key::TplPluginsLoadFailed, &[("reason", reason)])
+            },
+        })
+}
+
+/// "The files of plugin {name} changed outside OTTY": why `plugin` is
+/// broken, and the error notification that tells it.
+pub(crate) fn files_changed_text(plugin: &ListedPlugin) -> String {
+    i18n::filled(
+        Key::TplPluginsFilesChanged,
+        &[("name", plugin.installed.name())],
+    )
 }

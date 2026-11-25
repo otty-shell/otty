@@ -1,5 +1,40 @@
 //! Test-only values shared by the tests of this crate: the manifests of
-//! the spec's plugins.
+//! the spec's plugins and a temporary folder.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The number of the next temporary folder of this test run.
+static NEXT_DIR: AtomicUsize = AtomicUsize::new(0);
+
+/// A folder under the system temp folder, removed with what it holds
+/// when the value goes.
+pub(crate) struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub(crate) fn new() -> Self {
+        let number = NEXT_DIR.fetch_add(1, Ordering::Relaxed);
+        let name =
+            format!("otty-plugin-manifest-{}-{number}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+
+        std::fs::create_dir_all(&path).expect("create test dir");
+
+        Self { path }
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
 
 /// The manifest of the spec's OpenAI plugin: one agent part and one
 /// provider part.

@@ -859,6 +859,7 @@
     "tpl_plugins_reinstall_failed": "No se pudo reinstalar el plugin {name}: {reason}",
     "tpl_plugins_manifest_unreadable": "No se puede leer el manifiesto de la versión {version}: {reason}",
     "tpl_plugins_load_failed": "El plugin no se pudo cargar: {reason}",
+    "tpl_plugins_files_changed": "Los archivos del plugin {name} cambiaron fuera de OTTY",
     "plugins_add_plugin_title": "Añadir plugin",
     "plugins_url_label": "Repositorio de GitHub",
     "plugins_url_hint": "https://github.com/owner/repository",

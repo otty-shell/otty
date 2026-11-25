@@ -1,4 +1,4 @@
-//! A place in the app that a notification leads to (issue 01 of spec
+//! A place in the app that a notification leads to (issues 01 and 23 of spec
 //! 2026-11-25-agents-review): pressing the notification opens it, so the
 //! notifications feature names a place of another feature without knowing
 //! its types.
@@ -43,5 +43,12 @@ pub enum AppPlace {
         plugin: String,
         /// The part's id of the account.
         account: String,
+    },
+    /// The page of an installed plugin in Plugins mode, such as one whose
+    /// files changed outside OTTY (issue 23 of spec
+    /// 2026-11-25-agents-review).
+    Plugin {
+        /// The plugin id.
+        plugin: String,
     },
 }

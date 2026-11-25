@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use otty_plugin_host::{PartHealth, PluginLog};
 use otty_plugin_manifest::{Manifest, PartKind, PartRef};
-use otty_plugin_releases::{InstalledPlugin, Source};
+use otty_plugin_releases::{InstalledFilesError, InstalledPlugin, Source};
 
 /// One installed plugin as the mode lists it: its record in
 /// `plugins.json`, the manifest of its installed version or why it can not
@@ -17,8 +17,9 @@ pub struct ListedPlugin {
     /// The record in `plugins.json`.
     pub installed: InstalledPlugin,
     /// The manifest of the installed version, or why it can not be read,
-    /// such as "unknown field `api`": the plugin is broken then.
-    pub manifest: Result<Manifest, String>,
+    /// such as "unknown field `api`" or files that changed outside OTTY:
+    /// the plugin is broken then.
+    pub manifest: Result<Manifest, InstalledFilesError>,
     /// The folder of the installed version.
     pub folder: PathBuf,
     /// The SVG of the icon of its first part, when it can be read.
@@ -67,6 +68,7 @@ impl ListedPlugin {
 
         PartsToLoad {
             folder: self.folder.clone(),
+            plugin: self.installed.clone(),
             on,
         }
     }
@@ -78,6 +80,9 @@ impl ListedPlugin {
 pub struct PartsToLoad {
     /// The folder of the installed version.
     pub folder: PathBuf,
+    /// The record of the plugin in `plugins.json`, with the hashes its
+    /// files must have to load.
+    pub plugin: InstalledPlugin,
     /// The parts that are on.
     pub on: Vec<PartRef>,
 }
@@ -95,15 +100,25 @@ pub struct RunningPlugin {
     pub parts: Vec<(PartRef, PartHealth)>,
 }
 
-/// A plugin the binary could not load into Agents mode: its id and the
-/// host's reason, such as a `.wasm` that does not match its manifest. A
-/// plain bag: the plugin is broken until it loads.
+/// A plugin the binary could not load into Agents mode: its id and why,
+/// such as a `.wasm` that does not match its manifest. A plain bag: the
+/// plugin is broken until it loads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginLoadFailure {
     /// The plugin id.
     pub plugin: String,
-    /// Why it was not loaded, in the host's words.
-    pub reason: String,
+    /// Why it was not loaded.
+    pub reason: LoadFailure,
+}
+
+/// Why the binary could not load a plugin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoadFailure {
+    /// Its files are not the ones OTTY installed: they changed outside
+    /// OTTY (issue 23 of spec 2026-11-25-agents-review).
+    FilesChanged,
+    /// The engine refused it, with the host's reason.
+    Refused(String),
 }
 
 /// The name of `part` in `manifest`, or its id.

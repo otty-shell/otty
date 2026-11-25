@@ -5,9 +5,11 @@ use std::path::PathBuf;
 
 use otty_plugin_manifest::{Manifest, PartRef};
 use otty_plugin_releases::fixtures::{example_manifest, installed};
-use otty_plugin_releases::{OFFICIAL_ORGANIZATION, Source};
+use otty_plugin_releases::{
+    InstalledFilesError, OFFICIAL_ORGANIZATION, Source,
+};
 
-use crate::types::{ListedPlugin, PluginLoadFailure};
+use crate::types::{ListedPlugin, LoadFailure, PluginLoadFailure};
 
 /// The agent part of the template plugin.
 pub(crate) fn agent() -> PartRef {
@@ -69,7 +71,9 @@ pub(crate) fn released_example() -> ListedPlugin {
 /// 2026-11-23-accounts-apart-from-profiles).
 pub(crate) fn broken_local_example() -> ListedPlugin {
     let mut plugin = local_example();
-    plugin.manifest = Err(String::from("unknown field `api`"));
+    plugin.manifest = Err(InstalledFilesError::Manifest(String::from(
+        "unknown field `api`",
+    )));
 
     plugin
 }
@@ -79,7 +83,16 @@ pub(crate) fn broken_local_example() -> ListedPlugin {
 pub(crate) fn load_failure(plugin: &str, reason: &str) -> PluginLoadFailure {
     PluginLoadFailure {
         plugin: plugin.to_string(),
-        reason: reason.to_string(),
+        reason: LoadFailure::Refused(reason.to_string()),
+    }
+}
+
+/// What the binary says when the files of the plugin `plugin` are not the
+/// ones OTTY installed (issue 23 of spec 2026-11-25-agents-review).
+pub(crate) fn files_changed(plugin: &str) -> PluginLoadFailure {
+    PluginLoadFailure {
+        plugin: plugin.to_string(),
+        reason: LoadFailure::FilesChanged,
     }
 }
 

@@ -122,10 +122,24 @@ impl PluginEngine {
         let bytes = std::fs::read(wasm)
             .map_err(|error| LoadError::Read(error.to_string()))?;
 
+        self.load_wasm(manifest, &bytes, env)
+    }
+
+    /// The plugin of `manifest` whose component is `wasm`, the bytes of
+    /// its `.wasm`, as [`PluginEngine::load`] loads a file. The app reads
+    /// the `.wasm` once, checks it against the hash it recorded at install
+    /// and loads these very bytes, so the file can not change between the
+    /// check and the load.
+    pub fn load_wasm(
+        &self,
+        manifest: Manifest,
+        wasm: &[u8],
+        env: &Environment,
+    ) -> Result<LoadedPlugin, LoadError> {
         let (component, load_kind) = self
             .shared
             .cache
-            .load(&self.shared.engine, &bytes)
+            .load(&self.shared.engine, wasm)
             .map_err(|error| LoadError::Compile(error.to_string()))?;
 
         let engine = &self.shared.engine;
@@ -292,6 +306,30 @@ mod tests {
         assert_eq!(first.load_kind(), LoadKind::Compiled);
         assert_eq!(second.load_kind(), LoadKind::Cached);
         assert_eq!(second.manifest().plugin().id(), "test-plugin");
+    }
+
+    /// Issue 23 of spec 2026-11-25-agents-review: the app reads the
+    /// `.wasm` once, checks its hash and loads the plugin from those
+    /// bytes, so the file is not read a second time; the second load of
+    /// the same bytes comes from the cache.
+    #[test]
+    fn a_plugin_loads_from_the_bytes_of_its_wasm() {
+        let cache = TempDir::new();
+        let engine =
+            PluginEngine::new(cache.path().to_path_buf()).expect("engine");
+        let bytes = std::fs::read(fixture("minimal")).expect("the .wasm");
+        let manifest = || Manifest::parse(TEST_PLUGIN_MANIFEST).expect("valid");
+
+        let first = engine
+            .load_wasm(manifest(), &bytes, &test_env())
+            .expect("loaded");
+        let second = engine
+            .load_wasm(manifest(), &bytes, &test_env())
+            .expect("loaded again");
+
+        assert_eq!(first.manifest().plugin().id(), "test-plugin");
+        assert_eq!(first.load_kind(), LoadKind::Compiled);
+        assert_eq!(second.load_kind(), LoadKind::Cached);
     }
 
     #[test]

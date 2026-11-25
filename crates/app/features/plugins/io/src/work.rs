@@ -312,6 +312,7 @@ mod tests {
     use iced_test::runtime::task::into_stream;
     use otty_app_testing::temp_dir::TempDir;
     use otty_plugin_host::PluginEngine;
+    use otty_plugin_releases::InstalledFilesError;
 
     use super::*;
     use crate::installed::places;
@@ -480,10 +481,10 @@ mod tests {
         );
     }
 
-    /// Installs the template from its built folder and
-    /// adds `[api]` to the manifest of the installed copy, as the plugins
-    /// installed before issue 15 of spec
-    /// 2026-11-23-accounts-apart-from-profiles have it.
+    /// Installs the template from its built folder and adds `[api]` to
+    /// the manifest of the installed copy outside OTTY, so its files are
+    /// no longer the ones OTTY installed (issue 23 of spec
+    /// 2026-11-25-agents-review).
     fn broken_template(shared: &SharedInstaller) -> PathBuf {
         let PluginsIntent::Found(Ok(plan)) =
             run(find_local(shared, template_folder()))
@@ -504,25 +505,29 @@ mod tests {
         folder
     }
 
-    /// Issue 17 of spec 2026-11-23-accounts-apart-from-profiles: an
-    /// installed manifest that holds `[api]` is listed with the reason it
-    /// can not be read, and no icon.
+    /// Issue 23 of spec 2026-11-25-agents-review: an installed manifest
+    /// changed outside OTTY is listed as changed, with no manifest and no
+    /// icon: the mode shows none of what it says.
     #[test]
-    fn an_installed_manifest_with_api_is_listed_with_why() {
+    fn an_installed_manifest_changed_outside_otty_is_listed_as_changed() {
         let folder = TempDir::new("plugins-io-broken-manifest");
         let shared = shared_in(&folder);
         let _ = broken_template(&shared);
 
         let plugins = shared.plugins();
 
-        let reason = plugins[0].manifest.as_ref().expect_err("not read");
-        assert!(reason.contains("unknown field `api`"), "{reason}");
-        assert!(!reason.starts_with("The manifest"), "{reason}");
+        assert_eq!(
+            plugins[0].manifest,
+            Err(InstalledFilesError::Changed {
+                file: String::from(otty_plugin_releases::MANIFEST_FILE),
+            })
+        );
         assert_eq!(plugins[0].icon, None);
     }
 
-    /// Issue 17: Reload of a local plugin whose installed manifest can not
-    /// be read installs the folder's current version in its place.
+    /// Issue 17 of spec 2026-11-23-accounts-apart-from-profiles and issue
+    /// 23: Reload of a local plugin whose installed files changed installs
+    /// the folder's current version in their place.
     #[test]
     fn reload_of_a_broken_local_plugin_installs_the_folder_again() {
         let folder = TempDir::new("plugins-io-broken-reload");

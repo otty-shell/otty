@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
+use otty_app_domain::place::AppPlace;
 use otty_app_domain::plugins::PluginsPlace;
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_manifest::PartRef;
@@ -16,10 +17,10 @@ use otty_ui_kit::components::context_menu::MenuPlace;
 
 use crate::ctx::PluginsCtx;
 use crate::event::{ChangeAnswer, PluginsIntent, PluginsOutcome};
-use crate::model::failed;
+use crate::model::{failed, files_changed_text};
 use crate::notes::notes;
 use crate::state::{Dialog, PluginMenu, PluginNews, PluginsState};
-use crate::types::ListedPlugin;
+use crate::types::{ListedPlugin, LoadFailure, PluginLoadFailure};
 use crate::view::{FOLDER_FIELD, URL_FIELD};
 use crate::words::error_text;
 
@@ -203,11 +204,15 @@ pub(crate) fn reduce(
         },
         PluginsIntent::UpdateTick => vec![PluginsOutcome::CheckUpdatesIfDue],
         // A plugin that failed to load is broken: Agents mode draws the
-        // broken plugin icon for its parts.
+        // broken plugin icon for its parts. One whose files changed outside
+        // OTTY is told once, with its page.
         PluginsIntent::Running { running, failed } => {
+            let mut outcomes = files_changed_notices(state, &failed);
             state.set_running(running);
             state.set_load_failures(failed);
-            vec![PluginsOutcome::Notes(notes(state))]
+
+            outcomes.push(PluginsOutcome::Notes(notes(state)));
+            outcomes
         },
     }
 }
@@ -467,6 +472,29 @@ fn take_plugins(
     outcomes.push(PluginsOutcome::Notes(notes(state)));
 
     outcomes
+}
+
+/// The error notifications of the plugins of `failed` whose files changed
+/// outside OTTY, each opening the plugin's page; a plugin the latest load
+/// found so already is not told again.
+fn files_changed_notices(
+    state: &PluginsState,
+    failed: &[PluginLoadFailure],
+) -> Vec<PluginsOutcome> {
+    let changed = Some(&LoadFailure::FilesChanged);
+
+    failed
+        .iter()
+        .filter(|failure| failure.reason == LoadFailure::FilesChanged)
+        .filter(|failure| state.load_failure_of(&failure.plugin) != changed)
+        .filter_map(|failure| state.plugin(&failure.plugin))
+        .map(|plugin| PluginsOutcome::FailedWithPlace {
+            text: files_changed_text(plugin),
+            place: AppPlace::Plugin {
+                plugin: plugin.id().to_string(),
+            },
+        })
+        .collect()
 }
 
 /// What `report` says of its plugin: on its page a newer version that

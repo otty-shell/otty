@@ -39,7 +39,7 @@ rules.
 
 | # | Issue | Axis | Status |
 |---|---|---|---|
-| 01 | [Commands from plugins are checked against the manifest](issues/01-plugin-commands-checked.md) | security | ready-for-agent |
+| 01 | [Commands from plugins are checked against the manifest](issues/01-plugin-commands-checked.md) | security | done |
 | 02 | [`key.has-prefix` can not spell out a key](issues/02-key-prefix-oracle.md) | security | ready-for-agent |
 | 03 | [SQLite key databases are key files](issues/03-sqlite-key-databases-are-key-files.md) | security | ready-for-agent |
 | 04 | [Updates compare permissions, not their words](issues/04-permission-diff-by-structure.md) | security | ready-for-agent |
@@ -61,7 +61,7 @@ rules.
 | 20 | [Repeated UI blocks move to the kit](issues/20-ui-blocks-to-kit.md) | dup | ready-for-agent |
 | 21 | [View models: one rule, one place](issues/21-view-model-rules.md) | dup, rules | ready-for-agent |
 | 22 | [Small rule fixes](issues/22-small-rule-fixes.md) | rules | ready-for-agent |
-| 23 | [Installed plugin files are checked at every load](issues/23-installed-files-checked-at-load.md) | security | ready-for-agent |
+| 23 | [Installed plugin files are checked at every load](issues/23-installed-files-checked-at-load.md) | security | done |
 
 ## What the review found sound
 

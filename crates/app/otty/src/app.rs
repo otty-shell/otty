@@ -55,6 +55,10 @@ pub(crate) struct App {
     /// logins of Agents mode too, `<plugin>/accounts/<id>/`, so they go
     /// with their plugin. It is found once at start.
     pub(crate) plugins_folder: PathBuf,
+    /// OTTY's own folders: the config, data and cache folders. No plugin
+    /// part reaches a path inside them, whatever its globs say (issue 23
+    /// of spec 2026-11-25-agents-review).
+    pub(crate) otty_folders: Vec<PathBuf>,
     /// The system shell, read from `SHELL` at start: the default shell of
     /// the settings, used when the saved shell is missing or empty.
     pub(crate) default_shell: String,
@@ -146,6 +150,7 @@ impl App {
             &plugin_io.engine,
             &installed_parts(plugins.parts_to_load()),
             files_home,
+            &[config_dir.clone(), data_dir.clone(), cache_dir.clone()],
             read_variable,
             &hidden_entries(),
         );
@@ -216,6 +221,8 @@ impl App {
         theme_manager.set_theme(saved.theme());
         let plugins_folder =
             otty_app_plugins_io::places(&config_dir, &data_dir).plugins_folder;
+        let otty_folders =
+            vec![config_dir.clone(), data_dir.clone(), cache_dir.clone()];
         // The startup work writes the shell integration files and replaces
         // this session before the first tab can open.
         let shell_session =
@@ -237,6 +244,7 @@ impl App {
             config_dir,
             cache_dir,
             plugins_folder: plugins_folder.clone(),
+            otty_folders,
             screen_size,
             title_bar: TitleBar::new(),
             sidebar: SidebarWidget::new(),
@@ -357,6 +365,7 @@ pub(crate) fn installed_parts(parts: Vec<PartsToLoad>) -> Vec<InstalledParts> {
         .into_iter()
         .map(|parts| InstalledParts {
             folder: parts.folder,
+            plugin: parts.plugin,
             on: parts.on,
         })
         .collect()

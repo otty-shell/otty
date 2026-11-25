@@ -58,6 +58,11 @@ use crate::{Command, HostError, JsonWithKeys, Key, KeyPlace};
 /// The working folder of hidden terminals in the home folder, as OTTY
 /// starts them: `agent-probe` in OTTY's cache folder.
 const TERMINAL_FOLDER: &str = ".cache/otty/agent-probe";
+/// OTTY's own folders in the home folder: its config, data and cache
+/// folders, which no part reaches whatever its globs say (issue 23 of spec
+/// 2026-11-25-agents-review).
+const OTTY_FOLDERS: [&str; 3] =
+    [".config/otty", ".local/share/otty", ".cache/otty"];
 
 thread_local! {
     /// The host and the part of the test running on this thread.
@@ -560,13 +565,18 @@ impl HostState {
         }
     }
 
-    /// The home folder and the variables, as OTTY gives them.
+    /// The home folder, the variables and OTTY's own folders in the home
+    /// folder, which no part reaches, as OTTY gives them.
     fn environment(&self) -> Environment {
+        let env = OTTY_FOLDERS
+            .iter()
+            .fold(Environment::new(self.home.clone()), |env, folder| {
+                env.with_otty_folder(self.home.join(folder))
+            });
+
         self.vars
             .iter()
-            .fold(Environment::new(self.home.clone()), |env, (name, value)| {
-                env.with_var(name, value)
-            })
+            .fold(env, |env, (name, value)| env.with_var(name, value))
     }
 
     /// The variable `name`, if it is set.
@@ -1017,6 +1027,37 @@ mod tests {
 
         assert_eq!(as_agent, Ok(b"{}".to_vec()));
         assert_eq!(as_provider, Err(HostError::NotAllowed(text(&state))));
+    }
+
+    /// Issue 23 of spec 2026-11-25-agents-review: as in OTTY, a part
+    /// reaches nothing inside OTTY's own folders of the home folder, such
+    /// as `~/.config/otty/plugins.json`, even when its globs cover them.
+    #[test]
+    fn a_part_reaches_nothing_in_ottys_own_folders() {
+        let plugin = MadeUpPlugin::new();
+        let plugins_file = plugin.write(".config/otty/plugins.json", b"{}");
+        let other = plugin.write(".config/other/a.json", b"{}");
+        let host = TestHost::new(plugin.folder());
+        let config = text(&host.home().join(".config"));
+        let host = host.with_var("MADE_UP_HOME", &config);
+        let glob = format!("{}/.config/**", text(&host.home()));
+
+        let (read, listed, other_read) = host.as_agent(AGENT, || {
+            (
+                files::read(&text(&plugins_file), 1024),
+                files::list(&glob),
+                files::read(&text(&other), 1024),
+            )
+        });
+
+        assert_eq!(read, Err(HostError::NotAllowed(text(&plugins_file))));
+        let listed: Vec<String> = listed
+            .expect("files")
+            .into_iter()
+            .map(|file| file.path)
+            .collect();
+        assert_eq!(listed, [text(&other)]);
+        assert_eq!(other_read, Ok(b"{}".to_vec()));
     }
 
     #[test]

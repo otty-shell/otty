@@ -5,7 +5,9 @@ use otty_plugin_manifest::PartRef;
 use otty_plugin_releases::{InstallPlan, InstallStep, PendingUpdate};
 use otty_ui_kit::components::context_menu::MenuPlace;
 
-use crate::types::{ListedPlugin, PluginLoadFailure, RunningPlugin};
+use crate::types::{
+    ListedPlugin, LoadFailure, PluginLoadFailure, RunningPlugin,
+};
 
 /// A dialog of Plugins mode, over the window.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,7 +95,7 @@ pub(crate) struct PluginsState {
     menu: Option<PluginMenu>,
     plugins: Vec<ListedPlugin>,
     running: Vec<RunningPlugin>,
-    load_failures: BTreeMap<String, String>,
+    load_failures: BTreeMap<String, LoadFailure>,
     news: BTreeMap<String, PluginNews>,
     too_new: BTreeMap<String, String>,
     selected: Option<String>,
@@ -131,10 +133,9 @@ impl PluginsState {
         self.running.iter().find(|running| running.plugin == id)
     }
 
-    /// Why the binary could not load the plugin `id`, in the host's words,
-    /// when it could not.
-    pub(crate) fn load_failure_of(&self, id: &str) -> Option<&str> {
-        self.load_failures.get(id).map(String::as_str)
+    /// Why the binary could not load the plugin `id`, when it could not.
+    pub(crate) fn load_failure_of(&self, id: &str) -> Option<&LoadFailure> {
+        self.load_failures.get(id)
     }
 
     /// What the checks said about the plugin `id`.

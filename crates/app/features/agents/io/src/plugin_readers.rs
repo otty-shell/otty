@@ -80,9 +80,10 @@ pub fn plugin_engine(
 }
 
 /// The readers of Agents mode now: the parts that are on of `plugins`,
-/// loaded by `engine`. The agents look
-/// at `home` and the variables `variable` gives. The agents and providers
-/// whose ids `hidden` lists are left out, as the owner asks with
+/// loaded by `engine`. The agents look at `home` and the variables
+/// `variable` gives; no part reaches OTTY's own folders `otty_folders`,
+/// its config, data and cache folders. The agents and providers whose ids
+/// `hidden` lists are left out, as the owner asks with
 /// `OTTY_HIDE_ENTRIES` in a debug build to see one no plugin serves. It
 /// may compile a plugin, so it is for the start; [`load_readers`] reads on
 /// a thread of its own.
@@ -90,12 +91,17 @@ pub fn readers_now(
     engine: &PluginEngine,
     plugins: &[InstalledParts],
     home: PathBuf,
+    otty_folders: &[PathBuf],
     variable: ReadVariable,
     hidden: &[String],
 ) -> LoadedReaders {
-    let parts = PluginParts::load(engine, plugins, home.clone(), |name| {
-        variable(name).and_then(|value| value.into_string().ok())
-    });
+    let parts = PluginParts::load(
+        engine,
+        plugins,
+        home.clone(),
+        otty_folders,
+        |name| variable(name).and_then(|value| value.into_string().ok()),
+    );
 
     readers_of(parts, home, variable, hidden)
 }
@@ -106,12 +112,15 @@ pub fn load_readers(
     engine: Arc<PluginEngine>,
     plugins: Vec<InstalledParts>,
     home: PathBuf,
+    otty_folders: Vec<PathBuf>,
     variable: ReadVariable,
     hidden: Vec<String>,
 ) -> Task<LoadedReaders> {
     let fallback_home = home.clone();
     let fallback_hidden = hidden.clone();
-    let work = move || readers_now(&engine, &plugins, home, variable, &hidden);
+    let work = move || {
+        readers_now(&engine, &plugins, home, &otty_folders, variable, &hidden)
+    };
 
     Task::perform(wait_for_thread(work), move |loaded| {
         loaded.unwrap_or_else(|| {
@@ -191,6 +200,7 @@ mod tests {
 
     use otty_app_testing::temp_dir::TempDir;
     use otty_plugin_host::PartRef;
+    use otty_plugin_releases::fixtures::installed_in;
 
     use super::*;
     use crate::testing::{example_copy, run_task};
@@ -209,6 +219,7 @@ mod tests {
             plugin_engine(cache.path(), "/bin/sh").expect("the engine");
         let plugins = vec![InstalledParts {
             folder: example_copy(),
+            plugin: installed_in(&example_copy()),
             on: vec![
                 PartRef::agent("example-agent"),
                 PartRef::provider("example-cloud"),
@@ -219,6 +230,7 @@ mod tests {
             Arc::new(engine),
             plugins,
             home.path().to_path_buf(),
+            Vec::new(),
             no_variable,
             Vec::new(),
         ));
@@ -246,6 +258,7 @@ mod tests {
 
         let plugins = [InstalledParts {
             folder: example_copy(),
+            plugin: installed_in(&example_copy()),
             on: vec![PartRef::agent("example-agent")],
         }];
 
@@ -253,6 +266,7 @@ mod tests {
             &engine,
             &plugins,
             PathBuf::from("/home/user"),
+            &[],
             no_variable,
             &[String::from("example-cloud"), String::from("example-agent")],
         );
@@ -278,6 +292,7 @@ mod tests {
             plugin_engine(cache.path(), "/bin/sh").expect("the engine");
         let plugins = [InstalledParts {
             folder: example_copy(),
+            plugin: installed_in(&example_copy()),
             on: vec![
                 PartRef::agent("example-agent"),
                 PartRef::provider("example-cloud"),
@@ -288,6 +303,7 @@ mod tests {
             &engine,
             &plugins,
             PathBuf::from("/no/such/home"),
+            &[],
             no_variable,
             &[],
         );

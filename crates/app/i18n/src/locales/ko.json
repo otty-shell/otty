@@ -859,6 +859,7 @@
     "tpl_plugins_reinstall_failed": "플러그인 {name}을(를) 다시 설치할 수 없습니다: {reason}",
     "tpl_plugins_manifest_unreadable": "버전 {version}의 매니페스트를 읽을 수 없습니다: {reason}",
     "tpl_plugins_load_failed": "플러그인을 불러오지 못했습니다: {reason}",
+    "tpl_plugins_files_changed": "플러그인 {name}의 파일이 OTTY 밖에서 바뀌었습니다",
     "plugins_add_plugin_title": "플러그인 추가",
     "plugins_url_label": "GitHub 저장소",
     "plugins_url_hint": "https://github.com/owner/repository",

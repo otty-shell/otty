@@ -859,6 +859,7 @@
     "tpl_plugins_reinstall_failed": "無法重新安裝外掛程式 {name}：{reason}",
     "tpl_plugins_manifest_unreadable": "無法讀取版本 {version} 的資訊清單：{reason}",
     "tpl_plugins_load_failed": "外掛程式載入失敗：{reason}",
+    "tpl_plugins_files_changed": "外掛程式 {name} 的檔案在 OTTY 之外被變更",
     "plugins_add_plugin_title": "新增外掛程式",
     "plugins_url_label": "GitHub 存放庫",
     "plugins_url_hint": "https://github.com/owner/repository",

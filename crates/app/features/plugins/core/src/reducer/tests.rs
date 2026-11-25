@@ -1,4 +1,5 @@
 use iced::{Point, Size};
+use otty_app_domain::place::AppPlace;
 use otty_app_domain::plugins::{PluginNotes, WaitingUpdate};
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_host::fixtures::paused_health;
@@ -841,6 +842,42 @@ fn the_plugins_that_failed_to_load_are_kept() {
             &[("reason", "no file")]
         ))
     );
+}
+
+/// Issue 23 of spec 2026-11-25-agents-review: a plugin whose files
+/// changed outside OTTY is broken with that reason, and the user is told
+/// once with an error notification that opens the plugin's page; the
+/// next load that finds it the same tells nothing new.
+#[test]
+fn a_plugin_whose_files_changed_is_told_once_with_its_page() {
+    let mut state = open_state(vec![released_example()]);
+    let running = || PluginsIntent::Running {
+        running: Vec::new(),
+        failed: vec![crate::testing::files_changed("example")],
+    };
+
+    let first = reduce(&mut state, running());
+    let again = reduce(&mut state, running());
+
+    let text =
+        i18n::filled(Key::TplPluginsFilesChanged, &[("name", "Example")]);
+    assert!(
+        first.contains(&PluginsOutcome::FailedWithPlace {
+            text: text.clone(),
+            place: AppPlace::Plugin {
+                plugin: String::from("example"),
+            },
+        }),
+        "{first:?}"
+    );
+    assert!(
+        !again.iter().any(|outcome| matches!(
+            outcome,
+            PluginsOutcome::FailedWithPlace { .. }
+        )),
+        "{again:?}"
+    );
+    assert_eq!(page(&state).broken, Some(text));
 }
 
 #[test]

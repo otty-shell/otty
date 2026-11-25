@@ -346,6 +346,29 @@ mod tests {
         assert!(found[0].changed_ms > 0);
     }
 
+    /// Issue 23 of spec 2026-11-25-agents-review: a listing whose glob
+    /// covers one of OTTY's own folders leaves out every file inside it,
+    /// also one reached through a symlink.
+    #[cfg(unix)]
+    #[test]
+    fn a_listing_leaves_out_ottys_own_folders() {
+        let mut home = Home::new();
+        home.env = home.env.clone().with_otty_folder(home.path(".alpha/otty"));
+        home.write(".alpha/sessions/a.jsonl", b"1");
+        home.write(".alpha/otty/plugins.json", b"{}");
+        home.write(".alpha/otty/plugins/x/0.1.0/otty-plugin.toml", b"");
+        std::os::unix::fs::symlink(
+            home.path(".alpha/otty/plugins/x/0.1.0/otty-plugin.toml"),
+            home.path(".alpha/sessions/manifest.toml"),
+        )
+        .expect("a link into OTTY's folder");
+
+        assert_eq!(
+            home.list("alpha", ".alpha/**"),
+            names(&[".alpha/sessions/a.jsonl"])
+        );
+    }
+
     #[test]
     fn two_stars_and_choices_cross_folders() {
         let home = Home::new();

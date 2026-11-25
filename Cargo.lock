@@ -4198,6 +4198,7 @@ dependencies = [
  "otty-app-testing",
  "otty-libterm",
  "otty-plugin-host",
+ "otty-plugin-releases",
  "thiserror 2.0.18",
 ]
 

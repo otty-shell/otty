@@ -1,6 +1,6 @@
 # 23 Installed plugin files are checked at every load
 
-Status: ready-for-agent
+Status: done
 Severity: high (found 2026-11-25 while discussing issue 01)
 
 ## Problem

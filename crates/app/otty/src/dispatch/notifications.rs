@@ -3,6 +3,8 @@ use std::time::Instant;
 use iced::Task;
 use otty_app_agents::AgentsIntent;
 use otty_app_domain::mode::Mode;
+use otty_app_domain::place::AppPlace;
+use otty_app_domain::plugins::PluginsPlace;
 use otty_app_modes::ModesIntent;
 use otty_app_notifications::{
     Notifications, NotificationsCtx, NotificationsIntent, NotificationsOutcome,
@@ -38,8 +40,12 @@ impl Delivery for NotificationsIntent {
                 deliver(app, TerminalIntent::FocusActive)
             },
             // A press on a notification with a place shows it, wherever
-            // the user was. Every place is a page of Agents mode for now:
-            // the profile or the account whose page shows the need.
+            // the user was: the page of a plugin in Plugins mode, or the
+            // profile or the account in Agents mode whose page shows the
+            // need.
+            NotificationsOutcome::OpenPlace(AppPlace::Plugin { plugin }) => {
+                super::open_plugins_mode(app, PluginsPlace::Plugin(plugin))
+            },
             NotificationsOutcome::OpenPlace(place) => {
                 let shown = deliver(app, ModesIntent::Select(Mode::Agents));
                 let opened = deliver(app, AgentsIntent::OpenPlace(place));
@@ -104,6 +110,32 @@ mod tests {
         assert_ne!(before, Mode::Agents);
         assert_eq!(app.modes.active(), Mode::Agents);
         assert!(!app.notifications.is_list_open());
+    }
+
+    /// Issue 23 of spec 2026-11-25-agents-review: a press on a
+    /// notification that names a plugin, such as one whose files changed
+    /// outside OTTY, shows Plugins mode, wherever the user was; the mode
+    /// selects the plugin there.
+    #[test]
+    fn a_press_on_a_notification_with_a_plugin_shows_plugins_mode() {
+        let mut app = app();
+        let _ = deliver(
+            &mut app,
+            NotificationsIntent::PushWithPlace {
+                text: String::from(
+                    "The files of plugin Example changed outside OTTY",
+                ),
+                place: AppPlace::Plugin {
+                    plugin: String::from("example"),
+                },
+            },
+        );
+        let before = app.modes.active();
+
+        let _ = deliver(&mut app, NotificationsIntent::Open(0));
+
+        assert_ne!(before, Mode::Plugins);
+        assert_eq!(app.modes.active(), Mode::Plugins);
     }
 
     /// Issue 01: a press on a notification with no place changes nothing.

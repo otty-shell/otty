@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use otty_app_plugins::ListedPlugin;
 use otty_plugin_host::PluginEngine;
-use otty_plugin_manifest::{Manifest, ManifestError, PartKind};
+use otty_plugin_manifest::{Manifest, PartKind};
 use otty_plugin_releases::{
-    InstallError, Installer, MANIFEST_FILE, Places, UreqClient,
+    InstallError, InstalledFiles, Installer, Places, UreqClient,
 };
 
 /// The file of the config folder that records the installed plugins.
@@ -80,14 +80,17 @@ pub fn places(config_dir: &Path, data_dir: &Path) -> Places {
 }
 
 /// Each installed plugin of `installer` with the manifest and the icon of
-/// its installed version, or why its manifest can not be read.
+/// its installed version, or why its manifest can not be read, such as
+/// files that changed outside OTTY (issue 23 of spec
+/// 2026-11-25-agents-review).
 pub(crate) fn listed(installer: &Installer) -> Vec<ListedPlugin> {
     installer
         .plugins()
         .iter()
         .map(|plugin| {
             let folder = installer.folder_of(plugin);
-            let manifest = read_manifest(&folder);
+            let manifest = InstalledFiles::read(&folder, plugin)
+                .map(|files| files.into_parts().0);
             let icon = manifest
                 .as_ref()
                 .ok()
@@ -101,25 +104,6 @@ pub(crate) fn listed(installer: &Installer) -> Vec<ListedPlugin> {
             }
         })
         .collect()
-}
-
-/// The manifest in `folder`, or why it can not be read, with a warning:
-/// the reason of the file or the parser, such as "unknown field `api`",
-/// which Plugins mode shows after its own words.
-fn read_manifest(folder: &Path) -> Result<Manifest, String> {
-    let path = folder.join(MANIFEST_FILE);
-
-    let text = std::fs::read_to_string(&path).map_err(|error| {
-        log::warn!("{} can not be read: {error}", path.display());
-        error.to_string()
-    })?;
-    Manifest::parse(&text).map_err(|error| {
-        log::warn!("{} is not a valid manifest: {error}", path.display());
-        match error {
-            ManifestError::Shape(reason) => reason,
-            other => other.to_string(),
-        }
-    })
 }
 
 /// The SVG of the icon of the first part of `manifest`, in `folder`.

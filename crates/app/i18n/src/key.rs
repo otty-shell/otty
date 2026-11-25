@@ -1817,6 +1817,9 @@ pub enum Key {
     /// Why a plugin is broken: it failed to load. Placeholder: `{reason}`,
     /// the host's words.
     TplPluginsLoadFailed,
+    /// Why a plugin is broken, and its error notification: its files are
+    /// not the ones OTTY installed. Placeholder: `{name}`.
+    TplPluginsFilesChanged,
     /// Title of the Add plugin dialog.
     PluginsAddPluginTitle,
     /// Label of the field of the GitHub link.
@@ -2109,7 +2112,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 981] = [
+    pub(super) const ALL: [Self; 982] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2954,6 +2957,7 @@ impl Key {
         Self::TplPluginsReinstallFailed,
         Self::TplPluginsManifestUnreadable,
         Self::TplPluginsLoadFailed,
+        Self::TplPluginsFilesChanged,
         Self::PluginsAddPluginTitle,
         Self::PluginsUrlLabel,
         Self::PluginsUrlHint,

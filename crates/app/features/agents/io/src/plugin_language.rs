@@ -65,6 +65,7 @@ mod tests {
     use otty_agents::{AgentId, Profile, ProfileStatus};
     use otty_app_testing::temp_dir::TempDir;
     use otty_plugin_host::PartRef;
+    use otty_plugin_releases::fixtures::installed_in;
 
     use super::*;
     use crate::plugin_parts::{InstalledParts, PluginParts};
@@ -110,12 +111,14 @@ mod tests {
         );
         let installed = [InstalledParts {
             folder: example_copy(),
+            plugin: installed_in(&example_copy()),
             on: vec![PartRef::agent("example-agent")],
         }];
         let parts = PluginParts::load(
             &engine,
             &installed,
             home.path().to_path_buf(),
+            &[],
             |_| None,
         );
         let readers = parts.into_readers();
@@ -148,14 +151,17 @@ mod tests {
         let engine = Arc::new(
             PluginEngine::new(cache.path().to_path_buf()).expect("the engine"),
         );
+        let folder = english_only_folder(&home);
         let installed = [InstalledParts {
-            folder: english_only_folder(&home),
+            plugin: installed_in(&folder),
+            folder,
             on: vec![PartRef::agent("test-agent")],
         }];
         let parts = PluginParts::load(
             &engine,
             &installed,
             home.path().to_path_buf(),
+            &[],
             |_| None,
         );
         let readers = parts.into_readers();

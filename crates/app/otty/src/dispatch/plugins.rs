@@ -10,15 +10,15 @@ use iced::Task;
 use iced::widget::operation;
 use otty_app_agents::AgentsIntent;
 use otty_app_agents_io::{
-    self as agents_io, FailedPlugin, LoadedReaders, RunningParts,
+    self as agents_io, FailedLoad, FailedPlugin, LoadedReaders, RunningParts,
 };
 use otty_app_domain::mode::Mode;
 use otty_app_domain::plugins::PluginsPlace;
 use otty_app_modes::ModesIntent;
 use otty_app_notifications::NotificationsIntent;
 use otty_app_plugins::{
-    PluginLoadFailure, Plugins, PluginsCtx, PluginsIntent, PluginsOutcome,
-    RunningPlugin,
+    LoadFailure, PluginLoadFailure, Plugins, PluginsCtx, PluginsIntent,
+    PluginsOutcome, RunningPlugin,
 };
 use otty_app_plugins_io as plugins_io;
 
@@ -97,6 +97,7 @@ impl Delivery for PluginsIntent {
                 Arc::clone(&app.plugin_io.engine),
                 installed_parts(parts),
                 app.agents.env().home().to_path_buf(),
+                app.otty_folders.clone(),
                 read_variable,
                 hidden_entries(),
             )
@@ -112,6 +113,11 @@ impl Delivery for PluginsIntent {
             },
             PluginsOutcome::Failed(text) => {
                 deliver(app, NotificationsIntent::Push(text))
+            },
+            // A plugin whose files changed outside OTTY: the press opens
+            // its page (issue 23 of spec 2026-11-25-agents-review).
+            PluginsOutcome::FailedWithPlace { text, place } => {
+                deliver(app, NotificationsIntent::PushWithPlace { text, place })
             },
         }
     }
@@ -164,7 +170,10 @@ pub(crate) fn running_plugins(
         .into_iter()
         .map(|failed| PluginLoadFailure {
             plugin: failed.plugin,
-            reason: failed.reason,
+            reason: match failed.reason {
+                FailedLoad::FilesChanged => LoadFailure::FilesChanged,
+                FailedLoad::Refused(reason) => LoadFailure::Refused(reason),
+            },
         })
         .collect();
 
@@ -228,6 +237,33 @@ mod tests {
                 .is_ok()
         );
         assert_eq!(app.notifications.unseen_count(), 2);
+    }
+
+    /// Issue 23 of spec 2026-11-25-agents-review: a failure of Plugins
+    /// mode that names a plugin is an error notification whose press
+    /// opens Plugins mode.
+    #[test]
+    fn a_failure_with_a_plugin_is_a_notification_that_opens_plugins_mode() {
+        use otty_app_domain::place::AppPlace;
+
+        let mut app = app();
+        let text = "The files of plugin Example changed outside OTTY";
+
+        let _ = PluginsIntent::read(
+            &mut app,
+            PluginsOutcome::FailedWithPlace {
+                text: String::from(text),
+                place: AppPlace::Plugin {
+                    plugin: String::from("example"),
+                },
+            },
+        );
+        let shown = simulator(crate::view::view(&app)).find(text).is_ok();
+        // The first notification of a run has the id 0.
+        let _ = deliver(&mut app, NotificationsIntent::Open(0));
+
+        assert!(shown);
+        assert_eq!(app.modes.active(), Mode::Plugins);
     }
 
     /// Issue 13 of spec 2026-11-23-accounts-apart-from-profiles: Plugins
@@ -301,6 +337,7 @@ mod tests {
             &app.plugin_io.engine,
             &[],
             std::env::temp_dir(),
+            &[],
             |_| None,
             &[String::from("codex")],
         );

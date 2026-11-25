@@ -2,7 +2,9 @@
 //! host operations check them on every call (spec
 //! 2026-11-19-agent-plugins, Decision 7), and for one call with login
 //! folders, what a provider part reads inside them (spec
-//! 2026-11-23-accounts-apart-from-profiles, Decision 5).
+//! 2026-11-23-accounts-apart-from-profiles, Decision 5). No path inside
+//! OTTY's own folders is reached, whatever the globs say (issue 23 of
+//! spec 2026-11-25-agents-review).
 
 use std::path::{Path, PathBuf};
 
@@ -13,6 +15,7 @@ use crate::path_glob::{glob_set, is_plain_absolute, pattern_set};
 use crate::permissions::declared::{
     JsonPointer, KeyRule, KeyringRule, LoginRule, PartPermissions, ProgramRule,
 };
+use crate::permissions::otty_folders::OttyFolders;
 use crate::permissions::starts::{StartRefusal, StartRule};
 
 /// What one part may do right now, with `~` and its variables replaced
@@ -23,6 +26,10 @@ use crate::permissions::starts::{StartRefusal, StartRule};
 /// A call of a provider part may also carry login folders
 /// ([`Self::in_login_folders`]): inside them the part reads what its
 /// [`LoginRule`]s declare, and nowhere else.
+///
+/// No path inside OTTY's own folders ([`Environment::otty_folders`]) is
+/// read, written, removed, listed or queried, whatever the globs say,
+/// also through a symlink; only the login folders of the call stay open.
 #[derive(Debug, Clone)]
 pub struct Permissions {
     read: GlobSet,
@@ -38,6 +45,8 @@ pub struct Permissions {
     keys: Vec<KeyMatcher>,
     http: Vec<String>,
     logins: Vec<LoginRule>,
+    otty_folders: OttyFolders,
+    login_folders: Vec<PathBuf>,
     folder_read: GlobSet,
     folder_write: GlobSet,
     folder_key_files: GlobSet,
@@ -94,6 +103,8 @@ impl Permissions {
             keys,
             http: declared.http().to_vec(),
             logins: declared.logins().to_vec(),
+            otty_folders: OttyFolders::new(env.otty_folders()),
+            login_folders: Vec::new(),
             folder_read: GlobSet::empty(),
             folder_write: GlobSet::empty(),
             folder_key_files: GlobSet::empty(),
@@ -105,25 +116,33 @@ impl Permissions {
     /// `folders`: inside each folder of an agent part its [`LoginRule`]s
     /// name, the part also reads their files and their key files, keys
     /// as handles, writes and deletes their `write` files, and a program
-    /// it starts may get the rule's `folder_env` set to that folder. OTTY's own login folder is read by
-    /// the rule that offers "Log in with". A folder of another agent part
-    /// or one that is not an absolute path with no `..` adds nothing.
+    /// it starts may get the rule's `folder_env` set to that folder. OTTY's
+    /// own login folder is read by the rule that offers "Log in with",
+    /// although it lies in OTTY's data folder. A folder of another agent
+    /// part or one that is not an absolute path with no `..` adds nothing.
     pub fn in_login_folders(&self, folders: &[LoginFolder]) -> Self {
         let mut read = Vec::new();
         let mut write = Vec::new();
         let mut key_files = Vec::new();
         let mut keys = self.keys.clone();
         let mut vars = Vec::new();
+        let mut login_folders = Vec::new();
         let usable = folders
             .iter()
             .filter(|folder| is_plain_absolute(folder.folder()));
         for folder in usable {
             let path = folder.folder();
-            let rules =
-                self.logins.iter().filter(|rule| match folder.agent() {
+            let rules: Vec<&LoginRule> = self
+                .logins
+                .iter()
+                .filter(|rule| match folder.agent() {
                     Some(agent) => rule.agent() == agent,
                     None => rule.offers_log_in(),
-                });
+                })
+                .collect();
+            if !rules.is_empty() {
+                login_folders.push(path.to_path_buf());
+            }
             for rule in rules {
                 read.extend(
                     rule.read().iter().filter_map(|glob| glob.resolve(path)),
@@ -151,6 +170,7 @@ impl Permissions {
 
         Self {
             keys,
+            login_folders,
             folder_read: pattern_set(&read),
             folder_write: pattern_set(&write),
             folder_key_files: pattern_set(&key_files),
@@ -165,6 +185,7 @@ impl Permissions {
         is_plain_absolute(path)
             && (self.read.is_match(path) || self.folder_read.is_match(path))
             && !self.is_key_file(path)
+            && !self.is_otty_own(path)
     }
 
     /// Whether the part may write or delete the file `path`. A key file is
@@ -173,17 +194,22 @@ impl Permissions {
         is_plain_absolute(path)
             && (self.write.is_match(path) || self.folder_write.is_match(path))
             && !self.is_key_file(path)
+            && !self.is_otty_own(path)
     }
 
     /// Whether the part may query the SQLite database `path`, read-only.
     pub fn may_query(&self, path: &Path) -> bool {
-        is_plain_absolute(path) && self.sqlite.is_match(path)
+        is_plain_absolute(path)
+            && self.sqlite.is_match(path)
+            && !self.is_otty_own(path)
     }
 
     /// Whether the part may read the key file `path` as JSON with its key
     /// fields replaced by handles.
     pub fn may_read_with_keys(&self, path: &Path) -> bool {
-        is_plain_absolute(path) && self.is_key_file(path)
+        is_plain_absolute(path)
+            && self.is_key_file(path)
+            && !self.is_otty_own(path)
     }
 
     /// The JSON fields that hold keys in the key file `file`; none for a
@@ -399,6 +425,7 @@ impl Permissions {
                         .keys
                         .iter()
                         .any(|key| key.has_json_field(file, pointer))
+                    && !self.is_otty_own(file)
             },
             KeyPlace::EnvVar(name) => {
                 self.key_vars.iter().any(|key_var| key_var == name)
@@ -427,6 +454,7 @@ impl Permissions {
                             pointer.as_deref(),
                         )
                     })
+                    && !self.is_otty_own(database)
             },
         }
     }
@@ -435,6 +463,12 @@ impl Permissions {
     /// a login folder of the call.
     fn is_key_file(&self, path: &Path) -> bool {
         self.key_files.is_match(path) || self.folder_key_files.is_match(path)
+    }
+
+    /// Whether `path` lies inside OTTY's own folders, as written or as it
+    /// really is, and outside the login folders of the call.
+    fn is_otty_own(&self, path: &Path) -> bool {
+        self.otty_folders.hold(path, &self.login_folders)
     }
 }
 
