@@ -1,0 +1,83 @@
+# Review of branch `agents` (2026-11-25)
+
+Status: open
+
+## What this is
+
+A review of branch `agents` against `main` (merge base `5c0d0dc`, HEAD
+`3187214e`, 208 commits, about 133k lines). The owner asked for it on
+2026-11-25 to fix the findings step by step. Eight read-only reviewers
+read the code; the coordinator checked the most serious findings by hand
+(marked "checked" in the issues).
+
+The review did not compare the code with the older specs: the code
+deliberately went its own way and the owner likes how it works now.
+Coverage was not part of it.
+
+Axes: security (for a local desktop app), architecture boundaries, code in
+the wrong place or crate, duplicated code and UI components, AGENTS.md
+rules.
+
+## How to work on an issue
+
+- Line numbers are at `3187214e`; the code may have moved. Find the place
+  again before changing it, and drop a finding that no longer holds.
+- Tests first (AGENTS.md), one issue per commit, the usual checks.
+- An issue with `Status: needs-triage` waits for an owner decision written
+  in its "Open question" section; `ready-for-agent` can start.
+- When a finding turns out wrong, say so under `## Comments` and skip it.
+
+## Order
+
+1. Security that breaks the plugin promises: 01–07, 23.
+2. Bugs users can hit: 11–13.
+3. The rest of security: 08–10.
+4. Architecture: 14–16, then 17–19.
+5. Duplication and rules: 20–22.
+
+## Issues
+
+| # | Issue | Axis | Status |
+|---|---|---|---|
+| 01 | [Commands from plugins are checked against the manifest](issues/01-plugin-commands-checked.md) | security | ready-for-agent |
+| 02 | [`key.has-prefix` can not spell out a key](issues/02-key-prefix-oracle.md) | security | ready-for-agent |
+| 03 | [SQLite key databases are key files](issues/03-sqlite-key-databases-are-key-files.md) | security | ready-for-agent |
+| 04 | [Updates compare permissions, not their words](issues/04-permission-diff-by-structure.md) | security | ready-for-agent |
+| 05 | [Commands are safe in every login shell](issues/05-shell-quoting.md) | security | ready-for-agent |
+| 06 | [Only https pages open](issues/06-only-https-pages-open.md) | security | ready-for-agent |
+| 07 | [Removing a plugin forgets its accounts and keys](issues/07-removed-plugin-forgets-keys.md) | security | ready-for-agent |
+| 08 | [Limits on what a plugin call may use](issues/08-plugin-call-limits.md) | security | ready-for-agent |
+| 09 | [Links and folders can not lead outside the permissions](issues/09-links-and-folders.md) | security | ready-for-agent |
+| 10 | [Permission words say what a permission really allows](issues/10-honest-permission-words.md) | security | needs-triage |
+| 11 | [Starting a session runs no plugin on the UI thread](issues/11-launch-off-ui-thread.md) | bug, arch | ready-for-agent |
+| 12 | [Stopped plugin work keeps the plugin list](issues/12-stopped-work-keeps-plugins.md) | bug | ready-for-agent |
+| 13 | [By project keeps folders with the same name apart](issues/13-by-project-same-folder-names.md) | bug | ready-for-agent |
+| 14 | [Core crates build without wasmtime and the installer](issues/14-core-crates-without-engine.md) | arch | ready-for-agent |
+| 15 | [Plugins core keeps snapshots, not live engine handles](issues/15-plugins-core-snapshots.md) | arch | ready-for-agent |
+| 16 | [One copy of the host operations for OTTY and the SDK test host](issues/16-shared-host-operations.md) | dup, arch | needs-triage |
+| 17 | [otty-agents without leftovers from before plugins](issues/17-otty-agents-cleanup.md) | arch, dup | ready-for-agent |
+| 18 | [Agents core grouped, one save path](issues/18-agents-core-structure.md) | arch, dup | ready-for-agent |
+| 19 | [Binary and io crates without copies of plugin data](issues/19-binary-and-io-copies.md) | arch, dup | ready-for-agent |
+| 20 | [Repeated UI blocks move to the kit](issues/20-ui-blocks-to-kit.md) | dup | ready-for-agent |
+| 21 | [View models: one rule, one place](issues/21-view-model-rules.md) | dup, rules | ready-for-agent |
+| 22 | [Small rule fixes](issues/22-small-rule-fixes.md) | rules | ready-for-agent |
+| 23 | [Installed plugin files are checked at every load](issues/23-installed-files-checked-at-load.md) | security | ready-for-agent |
+
+## What the review found sound
+
+- Paths: `..` refused, links leaving the globs refused on reads, `/./` and
+  `//` caught by the real-path check.
+- HTTP: https only, no redirects, user names in URLs refused, 8 MiB and
+  30 s per request.
+- SQLite: `ATTACH` denied, read-only statements only, no extensions, key
+  columns read as NULL.
+- Install: plain file names, one download checked and installed from the
+  same bytes, hash per tag, no downgrade on update, atomic
+  `plugins.json`, SVG icon check.
+- No agent- or provider-specific Rust in `otty-agents`; it reads no
+  environment and has no app dependencies.
+- New crates have READMEs; new dependencies carry a comment; no new
+  `allow(clippy::disallowed_*)`; kit components stay generic; 974 i18n
+  keys match in all 10 languages.
+
+## Comments
