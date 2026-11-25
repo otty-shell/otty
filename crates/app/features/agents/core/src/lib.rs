@@ -150,6 +150,7 @@ mod project_summary;
 mod reads;
 mod real_failures;
 mod reducer;
+mod refused_commands;
 mod rename_dialog;
 mod session_actions;
 mod session_sort;

@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use otty_plugin_host::PluginFailure;
 
 use crate::agent::AgentId;
+use crate::command_refused::CommandRefused;
 use crate::given_key::KeyRef;
 use crate::part_need::PartNeed;
 use crate::record_format::FormatChange;
@@ -65,6 +66,11 @@ pub enum SourceError {
         .0.kind().text()
     )]
     PluginFailed(Box<PluginFailure>),
+    /// A plugin part returned a command its manifest does not allow, such
+    /// as the login of Add account (issue 01 of spec
+    /// 2026-11-25-agents-review): nothing runs.
+    #[error("{0}")]
+    CommandRefused(CommandRefused),
 }
 
 impl From<Box<PluginFailure>> for SourceError {

@@ -7,7 +7,8 @@
 //! read, is put in as it came.
 
 use otty_agents::{
-    KeyRef, SourceError, SourceFailure, SourceId, Unavailable, Unexpected,
+    CommandRefused, KeyRef, SourceError, SourceFailure, SourceId, Unavailable,
+    Unexpected,
 };
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_host::PluginFailureKind;
@@ -47,7 +48,22 @@ pub(crate) fn source_error_text(error: &SourceError) -> String {
                 ("reason", plugin_failure_text(failure.kind())),
             ],
         ),
+        SourceError::CommandRefused(refused) => refused_text(refused),
     }
+}
+
+/// `refused` in the user's language: "Plugin <plugin> asked to run a
+/// command its manifest does not allow: <command>.", the whole command
+/// with every variable and every word quoted (issue 01 of spec
+/// 2026-11-25-agents-review).
+pub(crate) fn refused_text(refused: &CommandRefused) -> String {
+    i18n::filled(
+        Key::TplAgentsNeedCommandRefused,
+        &[
+            ("plugin", refused.part().name()),
+            ("command", &refused.command().to_string()),
+        ],
+    )
 }
 
 /// Why a plugin part gave no answer, such as "the plugin did not finish

@@ -5,6 +5,7 @@
 use std::fmt;
 
 use crate::permissions::declared::{KeyRule, LoginRule, PartPermissions};
+use crate::permissions::starts::start_line;
 
 /// One permission of a part. Its text is the plain English line; the UI
 /// may also build its own words from the values.
@@ -22,6 +23,15 @@ pub enum PermissionLine {
     RunsProgram(String),
     /// Starts a program in a hidden terminal, given as its command line.
     StartsHiddenTerminal(String),
+    /// Starts a command the part returns in a terminal tab the user sees.
+    StartsInTab {
+        /// The program.
+        program: String,
+        /// The argument patterns as written, where `*` is any one word.
+        args: Vec<String>,
+        /// The variables the command may set.
+        env: Vec<String>,
+    },
     /// Reads an entry of the system keyring, keys as handles.
     ReadsKeyring {
         /// The keyring service.
@@ -92,6 +102,17 @@ impl fmt::Display for PermissionLine {
             PermissionLine::StartsHiddenTerminal(command) => {
                 write!(formatter, "Runs `{command}` in a hidden terminal")
             },
+            PermissionLine::StartsInTab { program, args, env } => {
+                let command = start_line(program, args);
+                write!(formatter, "Starts in a tab: `{command}`")?;
+                if env.is_empty() {
+                    return Ok(());
+                }
+
+                let names: Vec<String> =
+                    env.iter().map(|name| format!("`{name}`")).collect();
+                write!(formatter, " with {} set", names.join(", "))
+            },
             PermissionLine::ReadsKeyring { service, user } => write!(
                 formatter,
                 "Reads the keyring entry `{service}` of `{user}` once you \
@@ -158,6 +179,13 @@ impl PartPermissions {
         }
         for rule in self.terminal() {
             lines.push(PermissionLine::StartsHiddenTerminal(rule.to_string()));
+        }
+        for rule in self.starts() {
+            lines.push(PermissionLine::StartsInTab {
+                program: rule.program().to_string(),
+                args: rule.args().to_vec(),
+                env: rule.env().to_vec(),
+            });
         }
         for rule in self.keyring() {
             lines.push(PermissionLine::ReadsKeyring {
@@ -291,6 +319,58 @@ mod tests {
                  gives it only as a handle)",
                 "Reads files in `sessions/**` in each Codex profile",
             ]
+        );
+    }
+
+    /// Issue 01 of spec 2026-11-25-agents-review: each `starts` rule shows
+    /// exactly what may run in a tab, a pattern `*` as any word, and every
+    /// variable the command may set. Nothing is hidden or softened.
+    #[test]
+    fn each_starts_rule_shows_exactly_what_may_run_in_a_tab() {
+        let rule = "\n[[agents.provider.starts]]\nprogram = \"sh\"\n\
+                    args = [\"-c\", \"*\"]\nenv = [\"LD_PRELOAD\", \"PATH\"]\n";
+        let text = format!("{}{rule}", crate::testing::CLAUDE_MANIFEST);
+        let manifest = Manifest::parse(&text).expect("valid");
+
+        let agent = texts(manifest.agents()[0].permission_lines());
+        let provider = texts(manifest.providers()[0].permission_lines());
+
+        assert_eq!(
+            agent,
+            [
+                "Starts in a tab: `claude`",
+                "Starts in a tab: `claude` with `CLAUDE_CONFIG_DIR` set",
+                "Starts in a tab: `claude --resume <any word>` with \
+                 `CLAUDE_CONFIG_DIR` set",
+            ]
+        );
+        assert_eq!(
+            provider,
+            [
+                "Starts in a tab: `claude auth login --claudeai` with \
+                 `CLAUDE_CONFIG_DIR` set",
+                "Starts in a tab: `sh -c <any word>` with `LD_PRELOAD`, \
+                 `PATH` set",
+            ]
+        );
+    }
+
+    /// Issue 01: the line keeps the values a view builds its own words
+    /// from: the program, the patterns as written and the variables.
+    #[test]
+    fn a_starts_line_keeps_its_program_patterns_and_variables() {
+        let manifest =
+            Manifest::parse(crate::testing::CLAUDE_MANIFEST).expect("valid");
+
+        let lines = manifest.agents()[0].permission_lines();
+
+        assert_eq!(
+            lines[2],
+            super::PermissionLine::StartsInTab {
+                program: String::from("claude"),
+                args: vec![String::from("--resume"), String::from("*")],
+                env: vec![String::from("CLAUDE_CONFIG_DIR")],
+            }
         );
     }
 

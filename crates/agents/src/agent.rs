@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use otty_plugin_host::PluginPart;
 
 use crate::command::AgentCommand;
+use crate::command_refused::CommandRefused;
 use crate::env::AgentEnv;
 use crate::profile::{Profile, ProfileStatus};
 use crate::session::{SessionId, SessionSource};
@@ -312,12 +313,14 @@ pub trait Agent: Send + Sync {
     }
 
     /// Program, arguments and variables that start a new session, or
-    /// continue `session` when it is given.
+    /// continue `session` when it is given. A command the agent's part
+    /// returned that its manifest does not allow is refused: nothing may
+    /// run it (issue 01 of spec 2026-11-25-agents-review).
     fn launch(
         &self,
         profile: &Profile,
         session: Option<&SessionId>,
-    ) -> AgentCommand;
+    ) -> Result<AgentCommand, CommandRefused>;
 
     /// Ways to list sessions, best first. Empty: not supported.
     fn session_sources(&self) -> Vec<Box<dyn SessionSource>>;

@@ -15,6 +15,7 @@ use crate::account::{Account, AccountKind, FoundIn};
 use crate::agent::{Agent, AgentEntry, AgentId, ConfigFolder};
 use crate::api_prices::ApiPrices;
 use crate::command::AgentCommand;
+use crate::command_refused::CommandRefused;
 use crate::dollars::Dollars;
 use crate::env::AgentEnv;
 use crate::fixtures::stand_in::{default_config_dir, profile_command};
@@ -56,7 +57,7 @@ mock! {
             &self,
             profile: &Profile,
             session: Option<&'a SessionId>,
-        ) -> AgentCommand;
+        ) -> Result<AgentCommand, CommandRefused>;
         fn session_sources(&self) -> Vec<Box<dyn SessionSource>>;
         fn session_source_ids(&self) -> &'static [SourceId];
         fn spend_counter(&self) -> Option<Box<dyn SpendCounter>>;
@@ -157,11 +158,15 @@ impl TemplateHome {
 
     /// The example plugin, loaded by an engine of its own for this home.
     pub(crate) fn plugin(&self) -> Arc<LoadedPlugin> {
-        let copy = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../plugins/host/tests/fixtures/example");
-        let manifest = std::fs::read_to_string(copy.join("otty-plugin.toml"))
-            .expect("the example's manifest");
-        let manifest = Manifest::parse(&manifest).expect("a valid manifest");
+        self.plugin_with_manifest(&example_manifest())
+    }
+
+    /// The example plugin with the manifest `text`, such as
+    /// [`example_manifest`] with a `starts` rule changed, loaded by an
+    /// engine of its own for this home.
+    pub(crate) fn plugin_with_manifest(&self, text: &str) -> Arc<LoadedPlugin> {
+        let copy = example_copy();
+        let manifest = Manifest::parse(text).expect("a valid manifest");
         let wasm = copy.join("example.wasm");
         let engine = PluginEngine::new(self.cache.path().to_path_buf())
             .expect("the engine");
@@ -170,6 +175,26 @@ impl TemplateHome {
         let plugin = engine.load(manifest, &wasm, &env).expect("the example");
         Arc::new(plugin)
     }
+}
+
+/// The built example test plugin of `otty-plugin-host`, as an installed
+/// plugin folder holds it.
+fn example_copy() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../plugins/host/tests/fixtures/example")
+}
+
+/// The manifest of the example test plugin.
+pub(crate) fn example_manifest() -> String {
+    std::fs::read_to_string(example_copy().join("otty-plugin.toml"))
+        .expect("the example's manifest")
+}
+
+/// `text` with the first `from` replaced by `to`; `from` must be there.
+pub(crate) fn edited(text: &str, from: &str, to: &str) -> String {
+    assert!(text.contains(from), "the text holds {from:?}");
+
+    text.replacen(from, to, 1)
 }
 
 /// A made-up agent, Coder: its config folder `~/.coder` moved by
@@ -224,12 +249,12 @@ impl Agent for Coder {
         &self,
         profile: &Profile,
         session: Option<&SessionId>,
-    ) -> AgentCommand {
+    ) -> Result<AgentCommand, CommandRefused> {
         let command = self.command(profile);
 
         match session {
-            Some(id) => command.with_arg("resume").with_arg(id.as_str()),
-            None => command,
+            Some(id) => Ok(command.with_arg("resume").with_arg(id.as_str())),
+            None => Ok(command),
         }
     }
 

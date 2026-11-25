@@ -16,6 +16,7 @@ rust-version = { workspace = true }
 # toast timer, `iced::time::every`; it adds no crate.
 [dependencies]
 iced = { workspace = true, features = ["svg", "tokio"] }
+otty-app-domain = { path = "../../domain", version = "0.1.0" }
 otty-app-i18n = { path = "../../i18n", version = "0.1.0" }
 otty-app-slots = { path = "../../slots", version = "0.1.0" }
 otty-app-theme = { path = "../../theme", version = "0.1.0" }

@@ -4311,6 +4311,7 @@ version = "0.1.0"
 dependencies = [
  "iced",
  "iced_test",
+ "otty-app-domain",
  "otty-app-i18n",
  "otty-app-slots",
  "otty-app-testing",

@@ -1510,8 +1510,14 @@ pub enum Key {
     TplAgentsNeedProgramNotFoundAtPlacesText,
     /// Added to the line of a missing program: what its install button runs; {agent} is the agent's name, {command} the command as typed.
     TplAgentsNeedInstallRuns,
-    /// Added to the line of a need whose program is started by a full path: what its button runs; {command} is the whole command as typed.
+    /// Added to the line of a need whose button runs a command: what it runs; {command} is the whole command, every variable and every word quoted.
     TplAgentsNeedRunsCommand,
+    /// Title of the need of a command a plugin part asked to run that its manifest does not allow.
+    AgentsNeedCommandRefusedTitle,
+    /// Line of the need of a refused command: {plugin} is the plugin's name, {command} the whole command, every variable and every word quoted.
+    TplAgentsNeedCommandRefused,
+    /// Notification of a refused command: {plugin} is the plugin's name. Pressing it opens the page of the need.
+    TplAgentsCommandRefusedNotice,
     /// The button of a missing program that runs its install in a terminal tab: {agent} is the agent's name, such as "OpenCode".
     TplAgentsInstallAgent,
     /// A line of the dialog of a key a plugin part asks for: what the key starts with, {prefix}.
@@ -1886,6 +1892,8 @@ pub enum Key {
     PluginsGroupDatabases,
     /// Group of permissions: environment variables the part reads.
     PluginsGroupVariables,
+    /// Group of permissions: commands the part may start in a terminal tab the user sees.
+    PluginsGroupStartsInTab,
     /// Group of permissions: programs the part runs.
     PluginsGroupPrograms,
     /// Group of permissions: programs the part runs in a hidden terminal.
@@ -1906,6 +1914,8 @@ pub enum Key {
     PluginsGroupDatabasesMeaning,
     /// Muted line under Variables: environment variables, read only.
     PluginsGroupVariablesMeaning,
+    /// Muted line under Starts in a tab: only these commands, in a tab the user sees.
+    PluginsGroupStartsInTabMeaning,
     /// Muted line under Programs: runs them and reads the output.
     PluginsGroupProgramsMeaning,
     /// Muted line under Hidden terminal: runs without a visible tab.
@@ -1918,6 +1928,10 @@ pub enum Key {
     PluginsGroupSitesMeaning,
     /// Muted words after a keyring entry.
     PluginsPlaceKeyringNote,
+    /// A pattern `*` in a command a part may start: any one word, as in `claude --resume <any word>`.
+    PluginsAnyWord,
+    /// Muted words after a command a part may start in a tab: the variables it may set, {variables}, such as "CLAUDE_CONFIG_DIR, LD_PRELOAD".
+    TplPluginsPlaceSetsVariables,
     /// Group of permissions: what a provider part reads in the profiles of
     /// an agent part of its plugin, "Logins in {agent} profiles".
     TplPluginsGroupProfileLogins,
@@ -2095,7 +2109,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 974] = [
+    pub(super) const ALL: [Self; 981] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2792,6 +2806,9 @@ impl Key {
         Self::TplAgentsNeedProgramNotFoundAtPlacesText,
         Self::TplAgentsNeedInstallRuns,
         Self::TplAgentsNeedRunsCommand,
+        Self::AgentsNeedCommandRefusedTitle,
+        Self::TplAgentsNeedCommandRefused,
+        Self::TplAgentsCommandRefusedNotice,
         Self::TplAgentsInstallAgent,
         Self::TplAgentsKeyStartsWith,
         Self::AgentsSevenDays,
@@ -2972,6 +2989,7 @@ impl Key {
         Self::PluginsGroupChangesFiles,
         Self::PluginsGroupDatabases,
         Self::PluginsGroupVariables,
+        Self::PluginsGroupStartsInTab,
         Self::PluginsGroupPrograms,
         Self::PluginsGroupHiddenTerminal,
         Self::PluginsGroupKeyring,
@@ -2982,12 +3000,15 @@ impl Key {
         Self::PluginsGroupChangesFilesMeaning,
         Self::PluginsGroupDatabasesMeaning,
         Self::PluginsGroupVariablesMeaning,
+        Self::PluginsGroupStartsInTabMeaning,
         Self::PluginsGroupProgramsMeaning,
         Self::PluginsGroupHiddenTerminalMeaning,
         Self::PluginsGroupKeyringMeaning,
         Self::PluginsGroupLoginsMeaning,
         Self::PluginsGroupSitesMeaning,
         Self::PluginsPlaceKeyringNote,
+        Self::PluginsAnyWord,
+        Self::TplPluginsPlaceSetsVariables,
         Self::TplPluginsGroupProfileLogins,
         Self::PluginsGroupProfileLoginsMeaning,
         Self::PluginsPlaceGivenAsHandles,

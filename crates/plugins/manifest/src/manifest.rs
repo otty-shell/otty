@@ -13,7 +13,7 @@ pub use crate::manifest::error::ManifestError;
 use crate::manifest::raw::{RawAgent, RawManifest, RawPlugin, RawProvider};
 use crate::part::{PartKind, PartRef, is_valid_id};
 use crate::permissions::{
-    LoginRule, PartPermissions, PermissionLine, check_host,
+    LoginRule, PartPermissions, PermissionLine, check_host, start_rules,
 };
 use crate::version::PluginVersion;
 
@@ -301,20 +301,9 @@ impl AgentPart {
         check_part_id(&part)?;
         check_name(&raw.name, &part)?;
         let icon = checked_icon(raw.icon.as_deref(), &part)?;
-        let program_places = raw
-            .program_places
-            .iter()
-            .map(|place| {
-                ProgramPlace::parse(place, &raw.permissions.env).map_err(
-                    |problem| ManifestError::BadPart {
-                        part: part.clone(),
-                        reason: format!(
-                            "has the program place `{place}`, which {problem}"
-                        ),
-                    },
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let program_places =
+            program_places(&raw.program_places, &raw.permissions.env, &part)?;
+        let starts = start_rules(&raw.starts, raw.program.as_deref(), &part)?;
         let install = raw
             .install
             .as_ref()
@@ -336,7 +325,8 @@ impl AgentPart {
             program_places,
             tested_version: raw.tested_version.clone(),
             install,
-            permissions: PartPermissions::of_agent(&raw.permissions, &part)?,
+            permissions: PartPermissions::of_agent(&raw.permissions, &part)?
+                .with_starts(starts),
         })
     }
 }
@@ -352,6 +342,8 @@ pub struct ProviderPart {
     usage_page: Option<String>,
     plan_usage_page: Option<String>,
     priced_as: Option<String>,
+    program: Option<String>,
+    program_places: Vec<ProgramPlace>,
     permissions: PartPermissions,
 }
 
@@ -399,6 +391,19 @@ impl ProviderPart {
     /// not the id, such as `gemini` for the id `google`.
     pub fn priced_as(&self) -> Option<&str> {
         self.priced_as.as_deref()
+    }
+
+    /// The provider's own program, such as a login program of a plugin
+    /// with no agent part; the `starts` rules that name no program start
+    /// it.
+    pub fn program(&self) -> Option<&str> {
+        self.program.as_deref()
+    }
+
+    /// The places the installer of the provider's program puts it, which
+    /// OTTY checks when the login shell does not find it by its name.
+    pub fn program_places(&self) -> &[ProgramPlace] {
+        &self.program_places
     }
 
     /// What this part may do.
@@ -464,6 +469,10 @@ impl ProviderPart {
                 reason: "has an empty `priced_as`".to_string(),
             });
         }
+        let program_places =
+            program_places(&raw.program_places, &raw.permissions.env, &part)?;
+        let starts = start_rules(&raw.starts, raw.program.as_deref(), &part)?;
+
         Ok(Self {
             id: raw.id.clone(),
             name: raw.name.clone(),
@@ -473,14 +482,39 @@ impl ProviderPart {
             usage_page: raw.usage_page.clone(),
             plan_usage_page: raw.plan_usage_page.clone(),
             priced_as: raw.priced_as.clone(),
+            program: raw.program.clone(),
+            program_places,
             permissions: PartPermissions::of_provider(
                 &raw.permissions,
                 &raw.logins,
                 agents,
                 &part,
-            )?,
+            )?
+            .with_starts(starts),
         })
     }
+}
+
+/// The program places `places` of `part`, checked against the variables
+/// `listed_vars` the part lists in `env`.
+fn program_places(
+    places: &[String],
+    listed_vars: &[String],
+    part: &PartRef,
+) -> Result<Vec<ProgramPlace>, ManifestError> {
+    places
+        .iter()
+        .map(|place| {
+            ProgramPlace::parse(place, listed_vars).map_err(|problem| {
+                ManifestError::BadPart {
+                    part: part.clone(),
+                    reason: format!(
+                        "has the program place `{place}`, which {problem}"
+                    ),
+                }
+            })
+        })
+        .collect()
 }
 
 fn check_part_id(part: &PartRef) -> Result<(), ManifestError> {
@@ -534,7 +568,8 @@ mod tests {
     use crate::agent_program::ProgramPlace;
     use crate::path_glob::{FolderGlob, GlobProblem};
     use crate::testing::{
-        OPENAI_MANIFEST, OPENCODE_MANIFEST, edited, with_codex_logins,
+        CLAUDE_MANIFEST, GCLOUD_MANIFEST, OPENAI_MANIFEST, OPENCODE_MANIFEST,
+        edited, with_codex_logins,
     };
 
     fn refusal(text: &str) -> ManifestError {
@@ -1250,6 +1285,176 @@ sqlite = ["~/.codex/state.db"]"#,
             "[agents.agent.install]\npgae = \"https://example.com/docs\"",
         ));
         assert!(matches!(misspelt, ManifestError::Shape(_)), "{misspelt:?}");
+    }
+
+    /// The program, the argument patterns and the variables of each
+    /// `starts` rule of `part`.
+    fn starts_of(
+        manifest: &Manifest,
+        part: &PartRef,
+    ) -> Vec<(String, Vec<String>, Vec<String>)> {
+        manifest
+            .permissions_of(part)
+            .expect("a listed part")
+            .starts()
+            .iter()
+            .map(|rule| {
+                (
+                    rule.program().to_string(),
+                    rule.args().to_vec(),
+                    rule.env().to_vec(),
+                )
+            })
+            .collect()
+    }
+
+    fn words(texts: &[&str]) -> Vec<String> {
+        texts.iter().map(|text| text.to_string()).collect()
+    }
+
+    /// Issue 01 of spec 2026-11-25-agents-review: a `starts` rule names
+    /// the program of a command a part may return, its own or the part's
+    /// `program` when it names none, the argument patterns and the
+    /// variables the command may set.
+    #[test]
+    fn starts_rules_name_the_program_the_arguments_and_the_variables() {
+        let manifest = Manifest::parse(CLAUDE_MANIFEST).expect("valid");
+
+        let agent = starts_of(&manifest, &PartRef::agent("claude-code"));
+        let provider = starts_of(&manifest, &PartRef::provider("anthropic"));
+
+        assert_eq!(
+            agent,
+            [
+                (String::from("claude"), words(&[]), words(&[])),
+                (
+                    String::from("claude"),
+                    words(&[]),
+                    words(&["CLAUDE_CONFIG_DIR"])
+                ),
+                (
+                    String::from("claude"),
+                    words(&["--resume", "*"]),
+                    words(&["CLAUDE_CONFIG_DIR"])
+                ),
+            ]
+        );
+        assert_eq!(
+            provider,
+            [(
+                String::from("claude"),
+                words(&["auth", "login", "--claudeai"]),
+                words(&["CLAUDE_CONFIG_DIR"])
+            )]
+        );
+    }
+
+    /// Issue 01: OTTY enforces only what the manifest says, so any program
+    /// and any variable may be declared, `sh -c` and `LD_PRELOAD` too.
+    #[test]
+    fn any_program_and_any_variable_may_be_declared() {
+        let rule = "\n[[agents.provider.starts]]\nprogram = \"sh\"\n\
+                    args = [\"-c\", \"*\"]\nenv = [\"LD_PRELOAD\"]\n";
+        let text = format!("{CLAUDE_MANIFEST}{rule}");
+
+        let manifest = Manifest::parse(&text).expect("valid");
+
+        let provider = starts_of(&manifest, &PartRef::provider("anthropic"));
+        assert_eq!(
+            provider[1],
+            (
+                String::from("sh"),
+                words(&["-c", "*"]),
+                words(&["LD_PRELOAD"])
+            )
+        );
+    }
+
+    /// Issue 01: a plugin may have only provider parts, and a provider
+    /// part may name its own program and the places its installer puts
+    /// it, as an agent part does.
+    #[test]
+    fn a_provider_only_plugin_may_name_its_own_program() {
+        let manifest = Manifest::parse(GCLOUD_MANIFEST).expect("valid");
+
+        let part = &manifest.providers()[0];
+        let places: Vec<&str> = part
+            .program_places()
+            .iter()
+            .map(ProgramPlace::as_str)
+            .collect();
+
+        assert_eq!(manifest.parts(), [PartRef::provider("vertex")]);
+        assert_eq!(part.program(), Some("gcloud"));
+        assert_eq!(places, ["~/google-cloud-sdk/bin/gcloud"]);
+        assert_eq!(
+            starts_of(&manifest, &PartRef::provider("vertex")),
+            [(
+                String::from("gcloud"),
+                words(&["auth", "login"]),
+                words(&[])
+            )]
+        );
+        assert_eq!(
+            Manifest::parse(OPENAI_MANIFEST).expect("valid").providers()[0]
+                .program(),
+            None
+        );
+    }
+
+    /// Issue 01: a rule that names no program starts the part's own, so a
+    /// part with no program needs one in each rule.
+    #[test]
+    fn a_rule_with_no_program_in_a_part_with_no_program_is_refused() {
+        let error =
+            refusal(&edited(GCLOUD_MANIFEST, "program = \"gcloud\"\n", ""));
+
+        assert!(
+            matches!(&error, ManifestError::BadPart { part, reason }
+                if *part == PartRef::provider("vertex")
+                    && reason.contains("no program")),
+            "{error:?}"
+        );
+    }
+
+    /// Issue 01: a rule's variables are variable names, and its argument
+    /// patterns are valid patterns.
+    #[test]
+    fn a_rule_with_a_bad_variable_or_argument_is_refused() {
+        let resume = "args = [\"--resume\", \"*\"]";
+        let bad_variable = refusal(&edited(
+            CLAUDE_MANIFEST,
+            "args = [\"--resume\", \"*\"]\nenv = [\"CLAUDE_CONFIG_DIR\"]",
+            "args = [\"--resume\", \"*\"]\nenv = [\"CLAUDE-CONFIG\"]",
+        ));
+        let bad_argument = refusal(&edited(
+            CLAUDE_MANIFEST,
+            resume,
+            "args = [\"--resume\", \"[\"]",
+        ));
+        let misspelt = refusal(&edited(
+            CLAUDE_MANIFEST,
+            resume,
+            "arsg = [\"--resume\", \"*\"]",
+        ));
+
+        for error in [bad_variable, bad_argument] {
+            assert!(
+                matches!(&error, ManifestError::BadPart { part, .. }
+                    if *part == PartRef::agent("claude-code")),
+                "{error:?}"
+            );
+        }
+        assert!(matches!(misspelt, ManifestError::Shape(_)), "{misspelt:?}");
+    }
+
+    /// Issue 01: Agents mode is unreleased, so a part with no `starts`
+    /// is read, and simply may start nothing.
+    #[test]
+    fn a_part_with_no_starts_rule_starts_nothing() {
+        let manifest = Manifest::parse(OPENAI_MANIFEST).expect("valid");
+
+        assert!(starts_of(&manifest, &PartRef::agent("codex")).is_empty());
     }
 
     #[test]

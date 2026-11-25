@@ -11,14 +11,16 @@
 //! mode.
 
 use otty_agents::{
-    AgentCommand, OwnLogin, ProviderEntry, ProviderId, Registry,
+    AgentCommand, CommandRefused, OwnLogin, ProviderEntry, ProviderId,
+    Registry, SourceError,
 };
 use otty_app_domain::plugins::PluginsPlace;
 use otty_app_i18n::{self as i18n, Key};
 
 use super::event::AgentsOutcome;
-use super::failure_text::source_error_text;
+use super::failure_text::{refused_text, source_error_text};
 use super::profile_actions::{save, unread_file};
+use super::refused_commands::notice;
 use super::state::AgentsState;
 use super::types::PreparedOwnLogin;
 
@@ -36,6 +38,9 @@ pub enum AddAccountIntent {
     /// Manage plugins… of a dialog with no provider part on: open Plugins
     /// mode.
     PluginsOpened,
+    /// Copy report of a login command the part's manifest does not allow:
+    /// put the report of the refusal on the clipboard.
+    ReportCopied,
 }
 
 /// The open Add account dialog.
@@ -45,6 +50,7 @@ pub(crate) struct AddAccountDialog {
     is_list_open: bool,
     ready: Option<ReadyLogin>,
     error: Option<String>,
+    refused: Option<CommandRefused>,
     is_starting: bool,
 }
 
@@ -85,6 +91,12 @@ impl AddAccountDialog {
         self.error.as_deref()
     }
 
+    /// The login command the picked part gave that its manifest does not
+    /// allow, whose report Copy report gives.
+    pub(crate) fn refused(&self) -> Option<&CommandRefused> {
+        self.refused.as_ref()
+    }
+
     /// A dialog with `entry` picked, if any, asked nothing yet.
     fn new(entry: Option<&ProviderEntry>) -> Self {
         Self {
@@ -92,6 +104,7 @@ impl AddAccountDialog {
             is_list_open: false,
             ready: None,
             error: None,
+            refused: None,
             is_starting: false,
         }
     }
@@ -172,11 +185,20 @@ pub(crate) fn reduce(
             let _ = state.take_add_account();
             vec![AgentsOutcome::OpenPlugins(PluginsPlace::List)]
         },
+        AddAccountIntent::ReportCopied => state
+            .add_account()
+            .and_then(AddAccountDialog::refused)
+            .map(|refused| AgentsOutcome::CopyText(refused.report()))
+            .into_iter()
+            .collect(),
     }
 }
 
 /// Take the login command the part gave for a new own login: it is kept
 /// while that part is still picked, and its failure shows in the dialog.
+/// A command the part's manifest does not allow is not kept: the dialog
+/// says which plugin asked for what, with Copy report, and a notification
+/// tells the user (issue 01 of spec 2026-11-25-agents-review).
 pub(crate) fn prepared(
     state: &mut AgentsState,
     answer: PreparedOwnLogin,
@@ -199,10 +221,21 @@ pub(crate) fn prepared(
                 command,
             });
             dialog.error = None;
+            dialog.refused = None;
+            Vec::new()
         },
-        Err(error) => dialog.error = Some(source_error_text(&error)),
+        Err(SourceError::CommandRefused(refused)) => {
+            let told = AgentsOutcome::Failed(notice(&refused));
+
+            dialog.error = Some(refused_text(&refused));
+            dialog.refused = Some(refused);
+            vec![told]
+        },
+        Err(error) => {
+            dialog.error = Some(source_error_text(&error));
+            Vec::new()
+        },
     }
-    Vec::new()
 }
 
 /// Once the folder of the own login is made: close the dialog, save the

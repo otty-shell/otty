@@ -8,7 +8,7 @@
 //! issue 20). It never sees a key and never the profiles of another
 //! plugin.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -36,11 +36,12 @@ use crate::given_key::{GivenSecret, KeySecret};
 use crate::limits::{Billing, ExtraUsage, Limits, UsageWindows};
 use crate::money_estimate::MoneyByKind;
 use crate::own_login::OwnLogin;
-use crate::part_need::{PartNeed, started_command};
+use crate::part_need::{PartNeed, checked_command};
 use crate::plugin_bill::BillDays;
 use crate::plugin_sources::read_error;
 use crate::plugin_values::{credits_of, limits_of};
 use crate::profile::Profile;
+use crate::profile_list::is_program_file;
 use crate::provider::{LogInWith, ProviderEntry, ProviderId};
 use crate::source_id::SourceId;
 use crate::walk::Answer;
@@ -104,6 +105,7 @@ pub struct PluginProvider {
     health: PartHealth,
     login_agents: Vec<AgentId>,
     calls: Box<dyn ProviderPartCalls>,
+    program: Option<OwnProgram>,
 }
 
 impl PluginProvider {
@@ -163,10 +165,54 @@ impl PluginProvider {
             .iter()
             .map(|rule| AgentId::new(rule.agent()))
             .collect();
+        let program = manifest_part.program().map(|name| OwnProgram {
+            part: Arc::clone(&part),
+            name: name.to_string(),
+            places: manifest_part
+                .program_places()
+                .iter()
+                .filter_map(|place| place.path_on(part.plugin().env()))
+                .collect(),
+        });
 
         let health = part.health().clone();
         let calls = Box::new(PartCalls { part });
-        Some(Self::of_calls(entry, health, calls).with_logins_of(login_agents))
+        let provider =
+            Self::of_calls(entry, health, calls).with_logins_of(login_agents);
+        Some(Self {
+            program,
+            ..provider
+        })
+    }
+
+    /// Finds the part's own program, as an agent's is found (issue 01 of
+    /// spec 2026-11-25-agents-review): by its name, when
+    /// `is_found_by_name` says the login shell finds it, else at the
+    /// first of the places its manifest names that holds a program. The
+    /// plugin starts it from there from now on. False when the part has
+    /// no program of its own or it is nowhere.
+    pub fn find_program(
+        &self,
+        is_found_by_name: impl Fn(&str) -> bool,
+    ) -> bool {
+        let Some(own) = &self.program else {
+            return false;
+        };
+        let plugin = own.part.plugin();
+        if is_found_by_name(&own.name) {
+            plugin.set_program_path(&own.name, None);
+            return true;
+        }
+
+        let place = own
+            .places
+            .iter()
+            .find(|place| is_program_file(place))
+            .cloned();
+        let is_found = place.is_some();
+
+        plugin.set_program_path(&own.name, place);
+        is_found
     }
 
     /// The same provider with the SVG `icon` from the plugin's package.
@@ -330,6 +376,7 @@ impl PluginProvider {
             health,
             login_agents: Vec::new(),
             calls,
+            program: None,
         }
     }
 
@@ -380,6 +427,15 @@ impl PluginProvider {
         Self::of_calls(entry, PartHealth::default(), Box::new(calls))
             .with_logins_of(agents)
     }
+}
+
+/// The own program of a provider part, such as the login program of a
+/// plugin with no agent part, and the places on this computer its
+/// installer puts it.
+struct OwnProgram {
+    part: Arc<CalledPart>,
+    name: String,
+    places: Vec<PathBuf>,
 }
 
 /// The real calls of a provider part.
@@ -459,11 +515,13 @@ impl ProviderPartCalls for PartCalls {
         let command = self
             .part
             .read(READ_LOG_IN, |batch| batch.provider()?.log_in(&folder))?;
+        let Some(command) = command else {
+            return Ok(None);
+        };
 
-        Ok(
-            command
-                .map(|command| started_command(self.part.plugin(), &command)),
-        )
+        checked_command(&self.part, &command)
+            .map(Some)
+            .map_err(SourceError::CommandRefused)
     }
 }
 
@@ -636,11 +694,15 @@ fn amount_of(money: &Money) -> Option<Amount> {
 mod tests {
     use std::path::{Path, PathBuf};
 
+    use otty_plugin_host::StartRefusal;
+
     use super::*;
     use crate::given_key::GivenSecret;
     use crate::limits::Credits;
     use crate::price_table::{ModelPrice, PriceTable};
-    use crate::testing::{NOW, at};
+    #[cfg(unix)]
+    use crate::testing::write_program;
+    use crate::testing::{NOW, TemplateHome, at, edited, example_manifest};
 
     /// The made-up agent part `coder` of the plugin `plugin`.
     fn coder_of(plugin: &str) -> Box<dyn Agent> {
@@ -1280,5 +1342,101 @@ mod tests {
         let bill = provider.read_bill(&organization(), &[], at(NOW));
 
         assert_eq!(bill, Err(SourceError::NotAvailable(Unavailable::NoBill)));
+    }
+
+    /// Issue 01 of spec 2026-11-25-agents-review: the login Add account →
+    /// "Log in with" runs is the part's answer, checked against the
+    /// `starts` rules of the provider part, which name its program.
+    #[test]
+    fn the_login_the_manifest_allows_starts_in_the_own_folder() {
+        let home = TemplateHome::new();
+        let provider = PluginProvider::new(home.plugin(), "example-cloud")
+            .expect("the provider part");
+        let folder = home.home().join("own");
+
+        let command = provider.log_in(&folder);
+
+        assert_eq!(
+            command,
+            Ok(Some(
+                AgentCommand::new("example-agent")
+                    .with_arg("login")
+                    .with_env(
+                        "EXAMPLE_AGENT_HOME",
+                        folder.display().to_string()
+                    )
+            ))
+        );
+    }
+
+    /// Issue 01: a login the provider part's rules do not declare runs
+    /// nothing: it is refused, with what did not match.
+    #[test]
+    fn a_login_the_manifest_does_not_allow_is_refused() {
+        let home = TemplateHome::new();
+        let manifest = edited(
+            &example_manifest(),
+            "program = \"example-agent\"\nargs = [\"login\"]",
+            "program = \"example-other\"\nargs = [\"login\"]",
+        );
+        let provider = PluginProvider::new(
+            home.plugin_with_manifest(&manifest),
+            "example-cloud",
+        )
+        .expect("the provider part");
+
+        let command = provider.log_in(&home.home().join("own"));
+
+        let Err(SourceError::CommandRefused(refused)) = command else {
+            panic!("a refused command, not {command:?}");
+        };
+        assert_eq!(
+            refused.reason(),
+            &StartRefusal::Program(String::from("example-agent"))
+        );
+        assert_eq!(refused.part().part(), "example-cloud");
+        assert_eq!(refused.command().args(), ["login"]);
+    }
+
+    /// Issue 01: a provider part's own program is found as an agent's is:
+    /// by its name through the login shell, else at a place its manifest
+    /// names, and then started by that full path.
+    #[cfg(unix)]
+    #[test]
+    fn a_provider_program_at_its_place_is_started_by_its_full_path() {
+        let home = TemplateHome::new();
+        let manifest = edited(
+            &example_manifest(),
+            "usage_page = \"https://example.com/usage\"",
+            "usage_page = \"https://example.com/usage\"\n\
+             program = \"example-cloud\"\n\
+             program_places = [\"~/.example/bin/example-cloud\"]",
+        );
+        let plugin = home.plugin_with_manifest(&manifest);
+        let provider =
+            PluginProvider::new(Arc::clone(&plugin), "example-cloud")
+                .expect("the provider part");
+        let place = home.home().join(".example/bin/example-cloud");
+        write_program(&place);
+
+        let at_place = provider.find_program(|_| false);
+        let by_path = plugin.program_to_start("example-cloud");
+        let by_name = provider.find_program(|name| name == "example-cloud");
+        let named = plugin.program_to_start("example-cloud");
+
+        assert!(at_place);
+        assert_eq!(by_path, place.display().to_string());
+        assert!(by_name);
+        assert_eq!(named, "example-cloud");
+    }
+
+    /// A provider part with no program of its own has nothing to find.
+    #[test]
+    fn a_provider_part_with_no_program_finds_nothing() {
+        let home = TemplateHome::new();
+        let provider = PluginProvider::new(home.plugin(), "example-cloud")
+            .expect("the provider part");
+
+        assert!(!provider.find_program(|_| true));
     }
 }

@@ -12,6 +12,7 @@ use crate::manifest::raw::{
 use crate::manifest::{AgentPart, ManifestError};
 use crate::part::PartRef;
 use crate::path_glob::{FolderGlob, PathGlob, is_variable_name};
+use crate::permissions::starts::StartRule;
 
 /// What one part of a plugin declares it may do (spec
 /// 2026-11-19-agent-plugins, "Permissions"). Only the part itself gets
@@ -28,6 +29,7 @@ pub struct PartPermissions {
     keys: Vec<KeyRule>,
     http: Vec<String>,
     logins: Vec<LoginRule>,
+    starts: Vec<StartRule>,
 }
 
 impl PartPermissions {
@@ -83,6 +85,20 @@ impl PartPermissions {
         &self.logins
     }
 
+    /// The commands the part may return for OTTY to start in a terminal
+    /// tab the user sees, such as a new session or a login (issue 01 of
+    /// spec 2026-11-25-agents-review). Any other command it returns runs
+    /// nothing.
+    pub fn starts(&self) -> &[StartRule] {
+        &self.starts
+    }
+
+    /// The same permissions with the `starts` rules `starts`.
+    pub(crate) fn with_starts(mut self, starts: Vec<StartRule>) -> Self {
+        self.starts = starts;
+        self
+    }
+
     /// The checked permissions of the agent part `part`.
     pub(crate) fn of_agent(
         raw: &RawAgentPermissions,
@@ -110,6 +126,7 @@ impl PartPermissions {
             keys,
             http: Vec::new(),
             logins: Vec::new(),
+            starts: Vec::new(),
         })
     }
 

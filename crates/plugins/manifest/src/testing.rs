@@ -75,6 +75,68 @@ column = "value"
 fields = ["/key", "/access", "/refresh"]
 "#;
 
+/// The manifest of a plugin like the official Anthropic one, with the
+/// `starts` rules of issue 01 of spec 2026-11-25-agents-review: the agent
+/// part starts `claude`, in a non-default profile with
+/// `CLAUDE_CONFIG_DIR`, and `claude --resume <session>`; the provider part
+/// starts the login of Claude Code, a program of its own rule.
+pub(crate) const CLAUDE_MANIFEST: &str = r#"
+[plugin]
+id = "anthropic"
+name = "Anthropic"
+version = "0.1.0"
+wasm = "anthropic.wasm"
+
+[[agents.agent]]
+id = "claude-code"
+name = "Claude Code"
+icon = "claude.svg"
+program = "claude"
+
+[[agents.agent.starts]]
+args = []
+
+[[agents.agent.starts]]
+args = []
+env = ["CLAUDE_CONFIG_DIR"]
+
+[[agents.agent.starts]]
+args = ["--resume", "*"]
+env = ["CLAUDE_CONFIG_DIR"]
+
+[[agents.provider]]
+id = "anthropic"
+name = "Anthropic"
+icon = "anthropic.svg"
+hosts = ["anthropic.com"]
+
+[[agents.provider.starts]]
+program = "claude"
+args = ["auth", "login", "--claudeai"]
+env = ["CLAUDE_CONFIG_DIR"]
+"#;
+
+/// The manifest of a plugin with one provider part and no agent part,
+/// whose login is a program of its own, `gcloud auth login`.
+pub(crate) const GCLOUD_MANIFEST: &str = r#"
+[plugin]
+id = "vertex"
+name = "Vertex"
+version = "0.1.0"
+wasm = "vertex.wasm"
+
+[[agents.provider]]
+id = "vertex"
+name = "Vertex AI"
+icon = "vertex.svg"
+hosts = ["googleapis.com"]
+program = "gcloud"
+program_places = ["~/google-cloud-sdk/bin/gcloud"]
+
+[[agents.provider.starts]]
+args = ["auth", "login"]
+"#;
+
 /// A `logins` entry of the provider part of [`OPENAI_MANIFEST`]: inside
 /// each Codex profile folder it reads `sessions/**`, and the keys of
 /// `auth.json` as handles, and points `codex` at the folder with

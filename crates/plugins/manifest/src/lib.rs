@@ -10,7 +10,8 @@
 //! where "Needs a newer OTTY" comes from.
 //! [`Permissions`] are the permissions of one part made concrete for an
 //! [`Environment`]: they answer whether that part may read a path, run a
-//! program, call a host or open a key place. A provider part's
+//! program, call a host or open a key place, and whether a command a part
+//! returned is one of its [`StartRule`]s. A provider part's
 //! [`LoginRule`]s add what it reads inside the [`LoginFolder`]s OTTY gives
 //! it for one call.
 
@@ -36,6 +37,6 @@ pub use crate::path_glob::{FolderGlob, GlobProblem, PathGlob};
 pub use crate::permissions::{
     JsonPointer, KeyColumn, KeyPlace, KeyRule, KeyringRule, LoginFolder,
     LoginKeys, LoginRule, PartPermissions, PermissionLine, Permissions,
-    ProgramRule,
+    ProgramRule, StartRefusal, StartRule,
 };
 pub use crate::version::PluginVersion;

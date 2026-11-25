@@ -53,7 +53,7 @@ use crate::http::{Request, Response};
 use crate::log::Level;
 use crate::programs::Output;
 use crate::sqlite::{Param, Value};
-use crate::{HostError, JsonWithKeys, Key, KeyPlace};
+use crate::{Command, HostError, JsonWithKeys, Key, KeyPlace};
 
 /// The working folder of hidden terminals in the home folder, as OTTY
 /// starts them: `agent-probe` in OTTY's cache folder.
@@ -373,6 +373,38 @@ impl TestHost {
         self.as_part(&PartRef::provider(id), &folders, run)
     }
 
+    /// Whether OTTY starts `command`, returned by the agent part `id` from
+    /// `launch` or in a need, in a terminal tab: one of the part's
+    /// `starts` rules declares it (issue 01 of spec
+    /// 2026-11-25-agents-review). The error says, in plain words, what
+    /// did not match.
+    ///
+    /// # Panics
+    ///
+    /// When the manifest lists no agent part `id`.
+    pub fn check_agent_start(
+        &self,
+        id: &str,
+        command: &Command,
+    ) -> Result<(), String> {
+        self.check_start(&PartRef::agent(id), command)
+    }
+
+    /// Whether OTTY starts `command`, returned by the provider part `id`
+    /// from `log_in` or in a need, in a terminal tab, as
+    /// [`TestHost::check_agent_start`] tells it for an agent part.
+    ///
+    /// # Panics
+    ///
+    /// When the manifest lists no provider part `id`.
+    pub fn check_provider_start(
+        &self,
+        id: &str,
+        command: &Command,
+    ) -> Result<(), String> {
+        self.check_start(&PartRef::provider(id), command)
+    }
+
     /// The files of `places` the agent part `id` may read, each as OTTY
     /// asks the part to read it: with its size, its change time and the
     /// kind of its place, in the order of their paths and each once. A
@@ -400,6 +432,26 @@ impl TestHost {
         items.sort_by(|one, other| one.file.path.cmp(&other.file.path));
         items.dedup_by(|one, other| one.file.path == other.file.path);
         items
+    }
+
+    fn check_start(
+        &self,
+        part: &PartRef,
+        command: &Command,
+    ) -> Result<(), String> {
+        let state = self.state.borrow();
+        let declared = state
+            .manifest
+            .permissions_of(part)
+            .unwrap_or_else(|| panic!("otty-plugin.toml lists no {part}"));
+        let permissions = Permissions::new(declared, &state.environment());
+
+        let vars: Vec<&str> =
+            command.env.iter().map(|(name, _)| name.as_str()).collect();
+
+        permissions
+            .may_start(&command.program, &command.args, &vars)
+            .map_err(|refusal| refusal.to_string())
     }
 
     fn as_part<R>(
@@ -912,6 +964,44 @@ mod tests {
 
     fn text(path: &Path) -> String {
         path.display().to_string()
+    }
+
+    fn command(program: &str, args: &[&str], env: &[(&str, &str)]) -> Command {
+        Command {
+            program: program.to_string(),
+            args: args.iter().map(|arg| arg.to_string()).collect(),
+            env: env
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.to_string()))
+                .collect(),
+        }
+    }
+
+    /// Issue 01 of spec 2026-11-25-agents-review: a plugin's tests check
+    /// each command its parts return against the `starts` rules of the
+    /// part, as OTTY checks it before it starts anything.
+    #[test]
+    fn a_command_of_a_part_is_checked_against_its_starts_rules() {
+        let plugin = MadeUpPlugin::new();
+        let host = TestHost::new(plugin.folder());
+        let resume =
+            command("made-up", &["--resume", "s1"], &[("MADE_UP_HOME", "/w")]);
+        let preload = command(
+            "made-up",
+            &["--resume", "s1"],
+            &[("LD_PRELOAD", "/tmp/x.so")],
+        );
+        let login = command("made-up", &["login"], &[("MADE_UP_HOME", "/w")]);
+
+        assert_eq!(host.check_agent_start(AGENT, &resume), Ok(()));
+        assert_eq!(
+            host.check_agent_start(AGENT, &preload),
+            Err(String::from(
+                "the manifest does not let this command set `LD_PRELOAD`"
+            ))
+        );
+        assert_eq!(host.check_provider_start(PROVIDER, &login), Ok(()));
+        assert!(host.check_provider_start(PROVIDER, &resume).is_err());
     }
 
     #[test]

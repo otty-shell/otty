@@ -10,6 +10,9 @@ pub(super) fn reduce(
 ) -> Vec<NotificationsOutcome> {
     match intent {
         NotificationsIntent::Push(text) => state.push(text, ctx.now),
+        NotificationsIntent::PushWithPlace { text, place } => {
+            state.push_with_place(text, place, ctx.now);
+        },
         NotificationsIntent::PushDone(text) => state.push_done(text, ctx.now),
         NotificationsIntent::DismissToast(id) => state.dismiss_toast(id),
         NotificationsIntent::Tick => state.expire_toasts(ctx.now),
@@ -25,14 +28,36 @@ pub(super) fn reduce(
         },
         NotificationsIntent::Clear => state.clear(),
         NotificationsIntent::Remove(id) => state.remove(id),
+        NotificationsIntent::Open(id) => return open(state, id),
     }
 
     Vec::new()
 }
 
+/// Open the place of the notification `id`: its toast goes and the open
+/// list closes, as leaving it does. A notification with no place does
+/// nothing.
+fn open(state: &mut NotificationsState, id: u64) -> Vec<NotificationsOutcome> {
+    let Some(place) = state.place_of(id) else {
+        return Vec::new();
+    };
+
+    state.dismiss_toast(id);
+    let mut outcomes = Vec::new();
+    if state.close_list() {
+        outcomes.push(NotificationsOutcome::ListClosed);
+    }
+
+    outcomes.push(NotificationsOutcome::OpenPlace(place));
+    outcomes
+}
+
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
     use std::time::{Duration, Instant};
+
+    use otty_app_domain::place::AppPlace;
 
     use super::*;
 
@@ -185,6 +210,98 @@ mod tests {
         assert!(outcomes.is_empty());
         assert_eq!(listed, vec!["busy"]);
         assert!(state.is_list_open());
+    }
+
+    /// The page of the default Codex profile in Agents mode.
+    fn codex_profile() -> AppPlace {
+        AppPlace::AgentsProfile {
+            agent: String::from("codex"),
+            folder: PathBuf::from("/home/user/.codex"),
+        }
+    }
+
+    /// Push a notification that leads to [`codex_profile`] and return its
+    /// id.
+    fn push_with_place(state: &mut NotificationsState, now: Instant) -> u64 {
+        let _ = reduce(
+            state,
+            NotificationsIntent::PushWithPlace {
+                text: String::from("Plugin OpenAI asked to run a command"),
+                place: codex_profile(),
+            },
+            at(now),
+        );
+
+        state
+            .items()
+            .map(|item| item.id())
+            .next()
+            .expect("a notification")
+    }
+
+    /// Issue 01 of spec 2026-11-25-agents-review: a press on a toast that
+    /// names a place reports the place, so the binary opens it, and the
+    /// toast goes; the notification stays in the list.
+    #[test]
+    fn a_press_on_a_toast_with_a_place_reports_the_place() {
+        let mut state = NotificationsState::default();
+        let now = Instant::now();
+        let id = push_with_place(&mut state, now);
+
+        let outcomes =
+            reduce(&mut state, NotificationsIntent::Open(id), at(now));
+
+        assert_eq!(
+            outcomes,
+            vec![NotificationsOutcome::OpenPlace(codex_profile())]
+        );
+        assert!(toasts(&state).is_empty());
+        assert_eq!(state.items().count(), 1);
+    }
+
+    /// Issue 01: a press on a row of the open list with a place closes the
+    /// list, as leaving it does, and reports the place.
+    #[test]
+    fn a_press_on_a_row_with_a_place_closes_the_list_and_reports_the_place() {
+        let mut state = NotificationsState::default();
+        let now = Instant::now();
+        let id = push_with_place(&mut state, now);
+        let _ = reduce(&mut state, NotificationsIntent::OpenList, at(now));
+
+        let outcomes =
+            reduce(&mut state, NotificationsIntent::Open(id), at(now));
+
+        assert_eq!(
+            outcomes,
+            vec![
+                NotificationsOutcome::ListClosed,
+                NotificationsOutcome::OpenPlace(codex_profile()),
+            ]
+        );
+        assert!(!state.is_list_open());
+    }
+
+    /// Issue 01: a notification with no place behaves as before: a press
+    /// on it does nothing, and its toast stays.
+    #[test]
+    fn a_press_on_a_notification_without_a_place_does_nothing() {
+        let mut state = NotificationsState::default();
+        let now = Instant::now();
+        let _ = reduce(
+            &mut state,
+            NotificationsIntent::Push(String::from("disk full")),
+            at(now),
+        );
+        let id = state.items().map(|item| item.id()).next();
+
+        let outcomes = reduce(
+            &mut state,
+            NotificationsIntent::Open(id.expect("a notification")),
+            at(now),
+        );
+
+        assert!(outcomes.is_empty());
+        assert_eq!(toasts(&state), vec!["disk full"]);
     }
 
     #[test]

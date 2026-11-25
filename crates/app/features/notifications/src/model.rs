@@ -20,6 +20,7 @@ impl ToastStackViewModel {
             .map(|toast| ToastStackItemViewModel {
                 id: toast.id(),
                 is_done: toast.kind() == NotificationKind::Done,
+                opens: toast.place().is_some(),
                 text: toast_text(toast.text()),
             })
             .collect();
@@ -29,11 +30,13 @@ impl ToastStackViewModel {
 }
 
 /// One toast: the id its cross sends, whether it tells a finished action
-/// rather than an error, and its text, cut when long.
+/// rather than an error, whether a press opens the place it names, and
+/// its text, cut when long.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ToastStackItemViewModel {
     pub(super) id: u64,
     pub(super) is_done: bool,
+    pub(super) opens: bool,
     pub(super) text: String,
 }
 
@@ -56,6 +59,7 @@ impl<'a> NotificationListViewModel<'a> {
             .map(|item| NotificationListRowViewModel {
                 id: item.id(),
                 is_done: item.kind() == NotificationKind::Done,
+                opens: item.place().is_some(),
                 text: item.text(),
                 age: i18n::time_ago(
                     opened_at.saturating_duration_since(item.at()),
@@ -71,12 +75,14 @@ impl<'a> NotificationListViewModel<'a> {
 }
 
 /// One row of the list: the id its cross removes, whether it tells a
-/// finished action rather than an error, the whole text and how long ago
-/// it came, counted to the moment the list opened.
+/// finished action rather than an error, whether a press opens the place
+/// it names, the whole text and how long ago it came, counted to the
+/// moment the list opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NotificationListRowViewModel<'a> {
     pub(super) id: u64,
     pub(super) is_done: bool,
+    pub(super) opens: bool,
     pub(super) text: &'a str,
     pub(super) age: String,
 }
@@ -120,11 +126,13 @@ mod tests {
                 ToastStackItemViewModel {
                     id: ids[0],
                     is_done: false,
+                    opens: false,
                     text: String::from("busy"),
                 },
                 ToastStackItemViewModel {
                     id: ids[1],
                     is_done: false,
+                    opens: false,
                     text: String::from("disk full"),
                 },
             ]
@@ -144,6 +152,30 @@ mod tests {
 
         assert!(toasts.toasts[0].is_done);
         assert!(list.rows[0].is_done);
+    }
+
+    /// Issue 01 of spec 2026-11-25-agents-review: the toast and the row of
+    /// a notification that names a place can be pressed to open it.
+    #[test]
+    fn a_notification_with_a_place_opens_from_its_toast_and_row() {
+        let mut state = NotificationsState::default();
+        let place = otty_app_domain::place::AppPlace::AgentsAccount {
+            plugin: String::from("openai"),
+            account: String::from("chatgpt:made-up"),
+        };
+        state.push_with_place(String::from("refused"), place, Instant::now());
+        state.push(String::from("disk full"), Instant::now());
+        let toasts = ToastStackViewModel::from_state(&state);
+        let _ = state.open_list(Instant::now());
+
+        let list = NotificationListViewModel::from_state(&state)
+            .expect("the list is open");
+
+        let opens: Vec<bool> =
+            toasts.toasts.iter().map(|toast| toast.opens).collect();
+        let rows: Vec<bool> = list.rows.iter().map(|row| row.opens).collect();
+        assert_eq!(opens, [false, true]);
+        assert_eq!(rows, [false, true]);
     }
 
     #[test]
@@ -198,12 +230,14 @@ mod tests {
                 NotificationListRowViewModel {
                     id: ids[0],
                     is_done: false,
+                    opens: false,
                     text: "busy",
                     age: i18n::t(Key::JustNow).to_owned(),
                 },
                 NotificationListRowViewModel {
                     id: ids[1],
                     is_done: false,
+                    opens: false,
                     text: "disk full",
                     age: i18n::with_count(Key::TplMinutesAgo, 3),
                 },

@@ -282,13 +282,17 @@ mod tests {
         assert_eq!(dialog.groups, granted_groups(&granted, plugin.manifest()));
         assert_eq!(
             dialog.groups[0].label,
+            i18n::t(Key::PluginsGroupStartsInTab)
+        );
+        assert_eq!(
+            dialog.groups[1].label,
             i18n::filled(
                 Key::TplPluginsGroupProfileLogins,
                 &[("agent", "Example Agent")]
             )
         );
-        assert_eq!(dialog.groups[1].label, i18n::t(Key::PluginsGroupSites));
-        assert_eq!(dialog.groups.len(), 2);
+        assert_eq!(dialog.groups[2].label, i18n::t(Key::PluginsGroupSites));
+        assert_eq!(dialog.groups.len(), 3);
     }
 
     /// A part the plugin no longer has opens no dialog.
@@ -350,7 +354,11 @@ mod tests {
             grouped(part_places(&manifest, &provider()))
         );
         assert_eq!(
-            dialog.parts[1].groups[1].label,
+            dialog.parts[1].groups[0].label,
+            i18n::t(Key::PluginsGroupStartsInTab)
+        );
+        assert_eq!(
+            dialog.parts[1].groups[2].label,
             i18n::t(Key::PluginsGroupSites)
         );
     }
@@ -380,18 +388,18 @@ mod tests {
         let part = &dialog.parts[0];
         assert_eq!(part.name, "Example Cloud");
         assert_eq!(part.mark, None);
-        assert_eq!(part.groups[1].label, i18n::t(Key::PluginsGroupSites));
+        assert_eq!(part.groups[2].label, i18n::t(Key::PluginsGroupSites));
         assert_eq!(
-            part.groups[1].places,
+            part.groups[2].places,
             [
                 site("v2.example.com", Some(PlaceMark::New)),
                 site("api.example.com", Some(PlaceMark::NoLonger)),
             ]
         );
         assert!(
-            part.groups[0]
-                .places
+            part.groups[..2]
                 .iter()
+                .flat_map(|group| &group.places)
                 .all(|place| place.mark.is_none())
         );
     }
@@ -422,7 +430,7 @@ mod tests {
             Some("Reads the limits of Example Cloud accounts.")
         );
         assert_eq!(
-            dialog.parts[0].groups[1].places,
+            dialog.parts[0].groups[2].places,
             [site("api.example.com", None)]
         );
     }

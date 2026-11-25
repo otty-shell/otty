@@ -197,7 +197,7 @@ fn place_line<'a>(
         Some(PlaceMark::NoLonger) => palette.text_muted(),
         None => palette.text_body(),
     };
-    let muted = |words: &'static str| {
+    let muted = |words: String| {
         text(words)
             .size(TEXT_SIZE)
             .font(fonts::UI)

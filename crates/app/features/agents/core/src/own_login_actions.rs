@@ -10,12 +10,13 @@
 //! took its own login folders with it, so their entries leave too (issue
 //! 13).
 
-use otty_agents::{Account, OwnLogin};
+use otty_agents::{Account, OwnLogin, SourceError};
 
 use super::add_account_dialog::log_in_label;
 use super::event::AgentsOutcome;
 use super::failure_text::source_error_text;
 use super::profile_actions::{save, unread_file};
+use super::refused_commands::{notice, refused_on_account};
 use super::state::AgentsState;
 use super::types::PreparedOwnLogin;
 
@@ -60,17 +61,36 @@ pub(crate) fn log_in_again(
 
 /// Run the login command the part gave in a watched terminal tab, titled
 /// as Add account's choice, such as "Log in with Codex", or tell why the
-/// part gave none.
+/// part gave none. A command the part's manifest does not allow runs
+/// nothing: the page of the account shows the need, and a notification
+/// that opens it tells the user (issue 01 of spec
+/// 2026-11-25-agents-review).
 pub(crate) fn log_in_again_prepared(
-    state: &AgentsState,
+    state: &mut AgentsState,
     answer: PreparedOwnLogin,
 ) -> Vec<AgentsOutcome> {
     match answer.command {
-        Ok(command) => vec![AgentsOutcome::OpenFixTab {
-            title: log_in_label(state.registry(), &answer.login),
-            folder: state.env().home().to_path_buf(),
-            command,
-        }],
+        Ok(command) => {
+            started_by(state, &answer.login);
+            vec![AgentsOutcome::OpenFixTab {
+                title: log_in_label(state.registry(), &answer.login),
+                folder: state.env().home().to_path_buf(),
+                command,
+            }]
+        },
+        Err(SourceError::CommandRefused(refused)) => {
+            let account =
+                state.profiles().all_accounts().into_iter().find(|account| {
+                    own_logins_of(state, account).contains(&answer.login)
+                });
+
+            match account {
+                Some(account) => {
+                    vec![refused_on_account(state, &account, refused)]
+                },
+                None => vec![AgentsOutcome::Failed(notice(&refused))],
+            }
+        },
         Err(error) => vec![AgentsOutcome::Failed(source_error_text(&error))],
     }
 }
@@ -130,6 +150,14 @@ pub(crate) fn confirm_removal(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     outcomes
         .extend(logins.into_iter().map(AgentsOutcome::RemoveOwnLoginFolder));
     outcomes
+}
+
+/// The login of the part that made `login` starts: the commands of that
+/// part refused before go.
+fn started_by(state: &mut AgentsState, login: &OwnLogin) {
+    state
+        .refused_mut()
+        .started(login.plugin(), login.provider().as_str());
 }
 
 #[cfg(test)]
@@ -233,6 +261,69 @@ mod tests {
         assert_eq!(
             outcomes,
             [AgentsOutcome::Failed(source_error_text(&error))]
+        );
+    }
+
+    /// `codex login` in the own folder with `LD_PRELOAD` set, which the
+    /// manifest of the OpenAI plugin does not allow.
+    fn refused_login() -> otty_agents::CommandRefused {
+        otty_agents::CommandRefused::new(
+            otty_plugin_host::PluginPart::new(
+                "openai", "OpenAI", "0.1.0", "", "openai",
+            ),
+            own_codex_login().with_env("LD_PRELOAD", "/tmp/x.so"),
+            otty_plugin_host::StartRefusal::Variable(String::from(
+                "LD_PRELOAD",
+            )),
+        )
+    }
+
+    /// The titles of the needs of the accounts.
+    fn account_need_titles(state: &crate::state::AgentsState) -> Vec<String> {
+        crate::model::account_needs(state)
+            .into_iter()
+            .map(|need| format!("{}: {}", need.place, need.title))
+            .collect()
+    }
+
+    /// Issue 01 of spec 2026-11-25-agents-review: a login command the
+    /// part's manifest does not allow opens no tab. The account's page
+    /// shows the need, and a notification that opens that page tells the
+    /// user; the next login of the part that starts clears the need.
+    #[test]
+    fn a_refused_login_runs_nothing_and_shows_the_need_on_the_account() {
+        let mut state = with_own_login(vec![chatgpt_own_login()]);
+        let error = SourceError::CommandRefused(refused_login());
+
+        let refused = reduce(&mut state, prepared(Err(error)));
+        let titles = account_need_titles(&state);
+        let started = reduce(&mut state, prepared(Ok(own_codex_login())));
+
+        let account = chatgpt_own_login();
+        assert_eq!(
+            refused,
+            [AgentsOutcome::FailedWithPlace {
+                text: i18n::filled(
+                    Key::TplAgentsCommandRefusedNotice,
+                    &[("plugin", "OpenAI")]
+                ),
+                place: otty_app_domain::place::AppPlace::AgentsAccount {
+                    plugin: account.plugin().to_string(),
+                    account: account.key().id().to_string(),
+                },
+            }]
+        );
+        let title =
+            i18n::after_comma(i18n::t(Key::AgentsNeedCommandRefusedTitle));
+        assert!(
+            titles.iter().any(|shown| shown.ends_with(&title)),
+            "{titles:?}"
+        );
+        assert!(matches!(started[..], [AgentsOutcome::OpenFixTab { .. }]));
+        assert!(
+            !account_need_titles(&state)
+                .iter()
+                .any(|shown| shown.ends_with(&title))
         );
     }
 

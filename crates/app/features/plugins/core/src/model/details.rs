@@ -486,10 +486,11 @@ mod tests {
             page.parts[1].description.as_deref(),
             Some("Reads the limits of Example Cloud accounts.")
         );
-        // Two folders, a variable and two login files; a login file and
+        // Two folders, a variable, three commands it starts in a tab and
+        // two login files; the login it starts in a tab, a login file and
         // the sessions in the example agent's profiles, and a site.
-        assert_eq!(page.parts[0].places, 5);
-        assert_eq!(page.parts[1].places, 3);
+        assert_eq!(page.parts[0].places, 8);
+        assert_eq!(page.parts[1].places, 4);
     }
 
     /// Issue 36: a part whose manifest says nothing of what it does shows

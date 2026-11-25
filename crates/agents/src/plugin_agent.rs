@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use otty_plugin_host::agents::agent::{
-    ProfilePlace, ProfileStatus as PartStatus,
+    Command as PartCommand, ProfilePlace, ProfileStatus as PartStatus,
 };
 use otty_plugin_host::{
     AgentPart, CalledPart, LoadedPlugin, PartHealth, PartRef, ProgramInstall,
@@ -19,8 +19,9 @@ use otty_plugin_host::{
 
 use crate::agent::{Agent, AgentEntry, AgentId, AgentInstall, ConfigFolder};
 use crate::command::AgentCommand;
+use crate::command_refused::CommandRefused;
 use crate::env::AgentEnv;
-use crate::part_need::{PartNeed, started_command};
+use crate::part_need::{PartNeed, checked_command};
 use crate::plugin_sources::PluginSessions;
 use crate::plugin_spend::PluginSpend;
 use crate::plugin_values::part_profile;
@@ -183,11 +184,15 @@ impl Agent for PluginAgent {
             .flatten()
     }
 
+    /// The part's command, checked against its `starts` rules. A read
+    /// that fails falls back to the agent's own program with no argument
+    /// and no variable, checked the same way: OTTY starts only what the
+    /// manifest declares.
     fn launch(
         &self,
         profile: &Profile,
         session: Option<&SessionId>,
-    ) -> AgentCommand {
+    ) -> Result<AgentCommand, CommandRefused> {
         let asked = part_profile(profile);
         let session = session.map(SessionId::as_str);
 
@@ -195,10 +200,12 @@ impl Agent for PluginAgent {
             .part
             .read("launch", |batch| batch.agent()?.launch(&asked, session));
 
-        match command {
-            Ok(command) => started_command(self.part.plugin(), &command),
-            Err(_) => AgentCommand::new(self.program_to_start()),
-        }
+        let command = command.unwrap_or_else(|_| PartCommand {
+            program: self.entry.program().to_string(),
+            args: Vec::new(),
+            env: Vec::new(),
+        });
+        checked_command(&self.part, &command)
     }
 
     /// Calls of every part of the plugin that start the program now start
@@ -274,13 +281,18 @@ fn agent_install(install: &ProgramInstall) -> AgentInstall {
 
 #[cfg(test)]
 mod tests {
+    use otty_plugin_host::StartRefusal;
+
     use super::*;
     use crate::part_need::PartNeedAction;
     use crate::profile_list::{profile_status, profiles};
     use crate::saved_profiles::SavedProfiles;
-    use crate::testing::{NOW, TemplateHome, answer_line, meta_line};
     #[cfg(unix)]
-    use crate::testing::{write_file, write_program};
+    use crate::testing::write_program;
+    use crate::testing::{
+        NOW, TemplateHome, answer_line, edited, example_manifest, meta_line,
+        write_file,
+    };
 
     const AGENT: &str = "example-agent";
 
@@ -414,7 +426,7 @@ mod tests {
         let full_path = place.display().to_string();
 
         let status = profile_status(&agent, &home.profile(), |_| false);
-        let launch = agent.launch(&home.profile(), None);
+        let launch = agent.launch(&home.profile(), None).expect("allowed");
         let need = agent.detect(&work);
 
         assert!(matches!(status, ProfileStatus::Connected));
@@ -445,7 +457,8 @@ mod tests {
         });
 
         assert!(matches!(status, ProfileStatus::Connected));
-        assert_eq!(agent.launch(&home.profile(), None).program(), AGENT);
+        let launch = agent.launch(&home.profile(), None).expect("allowed");
+        assert_eq!(launch.program(), AGENT);
         assert_eq!(agent.program_to_start(), AGENT);
     }
 
@@ -472,7 +485,9 @@ mod tests {
             home.home().join(".example-agent-work"),
         );
 
-        let command = agent.launch(&work, Some(&SessionId::new("w1")));
+        let command = agent
+            .launch(&work, Some(&SessionId::new("w1")))
+            .expect("allowed");
 
         assert_eq!(command.program(), "example-agent");
         assert_eq!(command.args(), ["--resume", "w1"]);
@@ -482,6 +497,125 @@ mod tests {
                 "EXAMPLE_AGENT_HOME".to_string(),
                 work.config_dir().display().to_string()
             )]
+        );
+    }
+
+    /// Issue 01 of spec 2026-11-25-agents-review: a launch command the
+    /// part's manifest does not declare runs nothing. It is refused with
+    /// the part, the command as the part gave it and what did not match;
+    /// a command its rules declare still starts.
+    #[test]
+    fn a_launch_its_manifest_does_not_allow_is_refused() {
+        let home = TemplateHome::new();
+        let manifest = edited(
+            &example_manifest(),
+            "args = [\"--resume\", \"*\"]",
+            "args = [\"--continue\", \"*\"]",
+        );
+        let agent =
+            PluginAgent::new(home.plugin_with_manifest(&manifest), AGENT)
+                .expect("the agent part");
+
+        let new = agent.launch(&home.profile(), None);
+        let resume = agent.launch(&home.profile(), Some(&SessionId::new("w1")));
+
+        assert_eq!(new, Ok(AgentCommand::new(AGENT)));
+        let refused = resume.expect_err("a refused command");
+        assert_eq!(refused.part().plugin(), "example");
+        assert_eq!(refused.part().part(), AGENT);
+        assert_eq!(
+            refused.command(),
+            &AgentCommand::new(AGENT).with_arg("--resume").with_arg("w1")
+        );
+        assert_eq!(
+            refused.reason(),
+            &StartRefusal::Arguments(String::from(AGENT))
+        );
+    }
+
+    /// `agent` with its part paused: three reads in a row failed, so its
+    /// next `launch` call fails too.
+    fn paused(agent: PluginAgent) -> PluginAgent {
+        for _ in 0..otty_plugin_host::PAUSE_AFTER {
+            let _ = agent.part.read("made-up failure", |_| {
+                Err::<(), _>(otty_plugin_host::CallError::UnknownPart(
+                    PartRef::agent("gone"),
+                ))
+            });
+        }
+        assert!(agent.health().is_paused());
+
+        agent
+    }
+
+    /// Issue 01: when the part's `launch` call fails, OTTY falls back to
+    /// the agent's own program with nothing more, and starts even that
+    /// only when a `starts` rule declares it.
+    #[test]
+    fn the_fallback_of_a_failed_launch_starts_only_when_declared() {
+        let home = TemplateHome::new();
+        let without_bare = edited(
+            &example_manifest(),
+            "args = []\nenv = [\"EXAMPLE_AGENT_HOME\"]",
+            "args = [\"--new\"]\nenv = [\"EXAMPLE_AGENT_HOME\"]",
+        );
+        let declared = paused(
+            PluginAgent::new(home.plugin(), AGENT).expect("the agent part"),
+        );
+        let undeclared = paused(
+            PluginAgent::new(home.plugin_with_manifest(&without_bare), AGENT)
+                .expect("the agent part"),
+        );
+
+        let started = declared.launch(&home.profile(), None);
+        let refused = undeclared.launch(&home.profile(), None);
+
+        assert_eq!(started, Ok(AgentCommand::new(AGENT)));
+        let refused = refused.expect_err("a refused command");
+        assert_eq!(refused.command(), &AgentCommand::new(AGENT));
+        assert_eq!(
+            refused.reason(),
+            &StartRefusal::Arguments(String::from(AGENT))
+        );
+    }
+
+    /// Issue 01: the command of a need is checked as it comes: a login the
+    /// rules do not declare becomes a refused command on the profile's
+    /// page, with the part's title, and nothing to run.
+    #[test]
+    fn a_login_need_its_manifest_does_not_allow_is_refused() {
+        let home = TemplateHome::new();
+        let manifest = edited(
+            &example_manifest(),
+            "args = [\"login\"]\nenv = [\"EXAMPLE_AGENT_HOME\"]",
+            "args = [\"login\"]",
+        );
+        let agent =
+            PluginAgent::new(home.plugin_with_manifest(&manifest), AGENT)
+                .expect("the agent part");
+        let logged_out = home.home().join(".example-agent-work");
+        write_file(&logged_out.join("state.json"), "{}");
+        let work = Profile::added(AgentId::new(AGENT), "Work", logged_out);
+
+        let status = agent.detect(&work);
+
+        let ProfileStatus::NotLoggedIn(Some(need)) = status else {
+            panic!("a login need, not {status:?}");
+        };
+        let PartNeedAction::Refused(refused) = need.action() else {
+            panic!("a refused command, not {:?}", need.action());
+        };
+        assert_eq!(need.profile(), Some(work.config_dir()));
+        assert_eq!(
+            refused.reason(),
+            &StartRefusal::Variable(String::from("EXAMPLE_AGENT_HOME"))
+        );
+        assert_eq!(
+            refused.command(),
+            &AgentCommand::new(AGENT).with_arg("login").with_env(
+                "EXAMPLE_AGENT_HOME",
+                work.config_dir().display().to_string()
+            )
         );
     }
 

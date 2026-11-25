@@ -5,6 +5,7 @@ use otty_agents::{
     SavedProfiles, SessionId,
 };
 use otty_app_domain::mode::Mode;
+use otty_app_domain::place::AppPlace;
 use otty_app_domain::plugins::{PluginNotes, PluginsPlace};
 use otty_ui_kit::components::tag_search::TagSearchAction;
 
@@ -147,6 +148,10 @@ pub enum AgentsIntent {
     /// An account of the left panel or of the All accounts table was
     /// pressed: show its page.
     SelectAccount(Account),
+    /// A notification with a place was pressed: show the page of that
+    /// profile or account, while it is listed (issue 01 of spec
+    /// 2026-11-25-agents-review).
+    OpenPlace(AppPlace),
     /// Log in of a profile was pressed, in its menu or in its need: the
     /// agent logs in in a terminal tab.
     LogIn(Profile),
@@ -489,6 +494,16 @@ pub enum AgentsOutcome {
     FocusNewSessionFolder,
     /// Tell the user about an error; the text is ready to show.
     Failed(String),
+    /// Tell the user about an error whose need shows at `place`, such as
+    /// a command a plugin part asked to run that its manifest does not
+    /// allow: a press on the notification opens that page (issue 01 of
+    /// spec 2026-11-25-agents-review).
+    FailedWithPlace {
+        /// The text, ready to show.
+        text: String,
+        /// The page of the profile or the account that shows the need.
+        place: AppPlace,
+    },
     /// Move the keyboard focus to the search field of the projects, whose
     /// id is [`PROJECT_SEARCH`](crate::PROJECT_SEARCH).
     FocusProjectSearch,

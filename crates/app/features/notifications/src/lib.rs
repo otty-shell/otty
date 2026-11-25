@@ -4,8 +4,13 @@
 //!
 //! Other features report an error through their own outcome, and the binary
 //! turns it into [`NotificationsIntent::Push`]; a finished action, such as
-//! "Plugin OpenCode reloaded", into [`NotificationsIntent::PushDone`]. The
-//! feature does no I/O: the
+//! "Plugin OpenCode reloaded", into [`NotificationsIntent::PushDone`]. An
+//! error whose cause shows somewhere, such as a refused command of a
+//! plugin on a profile's page, comes as
+//! [`NotificationsIntent::PushWithPlace`] with a plain
+//! [`AppPlace`](otty_app_domain::place::AppPlace): a press on its toast or
+//! its row reports [`NotificationsOutcome::OpenPlace`], and the binary opens
+//! it. The feature does no I/O: the
 //! binary reads the clock into [`NotificationsCtx`]. The toast timer runs
 //! from the feature's own [`Component::subscription`] while a toast shows.
 //!

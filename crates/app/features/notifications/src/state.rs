@@ -1,6 +1,8 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+use otty_app_domain::place::AppPlace;
+
 /// Most notifications the list keeps; a new one drops the oldest.
 const LIST_LIMIT: usize = 100;
 /// How long a toast shows before it goes away on its own.
@@ -24,6 +26,7 @@ pub(super) struct Notification {
     id: u64,
     kind: NotificationKind,
     text: String,
+    place: Option<AppPlace>,
     at: Instant,
     is_toast: bool,
 }
@@ -42,6 +45,11 @@ impl Notification {
     /// Return the text, in the language the user had when it came.
     pub(super) fn text(&self) -> &str {
         &self.text
+    }
+
+    /// Return the place a press on it opens, if it names one.
+    pub(super) fn place(&self) -> Option<&AppPlace> {
+        self.place.as_ref()
     }
 
     /// Return when it came.
@@ -93,21 +101,46 @@ impl NotificationsState {
         self.list_opened_at.is_some()
     }
 
+    /// Return the place the notification `id` opens, if it names one.
+    pub(super) fn place_of(&self, id: u64) -> Option<AppPlace> {
+        self.items
+            .iter()
+            .find(|item| item.id == id)
+            .and_then(|item| item.place.clone())
+    }
+
     /// Add an error that came at `now`; the list keeps the last 100.
     /// It shows as a toast on top of the others and counts as unseen; with
     /// more than three, the oldest toast goes away. While the list is open
     /// the user already looks at it: no toast, nothing unseen.
     pub(super) fn push(&mut self, text: String, now: Instant) {
-        self.add(NotificationKind::Error, text, now);
+        self.add(NotificationKind::Error, text, None, now);
+    }
+
+    /// Add an error that came at `now`, as [`NotificationsState::push`]
+    /// does, whose toast and row open `place` when pressed.
+    pub(super) fn push_with_place(
+        &mut self,
+        text: String,
+        place: AppPlace,
+        now: Instant,
+    ) {
+        self.add(NotificationKind::Error, text, Some(place), now);
     }
 
     /// Add the news of a finished action that came at `now`, as
     /// [`NotificationsState::push`] adds an error.
     pub(super) fn push_done(&mut self, text: String, now: Instant) {
-        self.add(NotificationKind::Done, text, now);
+        self.add(NotificationKind::Done, text, None, now);
     }
 
-    fn add(&mut self, kind: NotificationKind, text: String, now: Instant) {
+    fn add(
+        &mut self,
+        kind: NotificationKind,
+        text: String,
+        place: Option<AppPlace>,
+        now: Instant,
+    ) {
         let id = self.next_id;
         self.next_id += 1;
         let is_toast = !self.is_list_open();
@@ -116,6 +149,7 @@ impl NotificationsState {
             id,
             kind,
             text,
+            place,
             at: now,
             is_toast,
         });

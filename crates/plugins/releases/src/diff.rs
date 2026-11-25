@@ -174,8 +174,9 @@ mod tests {
     fn only_removed_permissions_ask_for_nothing() {
         let old = Manifest::parse(&template_manifest("0.1.0")).expect("valid");
         let new = Manifest::parse(&template_manifest("0.2.0").replace(
-            "env = [\"EXAMPLE_AGENT_HOME\"]",
-            "env = [\"EXAMPLE_AGENT_HOME\"]\nwrite = []",
+            "read = [\"~/.example-agent*/**\", \"{EXAMPLE_AGENT_HOME}/**\"]",
+            "read = [\"~/.example-agent*/**\", \"{EXAMPLE_AGENT_HOME}/**\"]\n\
+             write = []",
         ))
         .expect("valid");
         let mut granted = template_parts(&old);

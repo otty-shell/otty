@@ -259,6 +259,9 @@ impl Delivery for AgentsIntent {
             AgentsOutcome::Failed(text) => {
                 deliver(app, NotificationsIntent::Push(text))
             },
+            AgentsOutcome::FailedWithPlace { text, place } => {
+                deliver(app, NotificationsIntent::PushWithPlace { text, place })
+            },
             AgentsOutcome::FocusProjectSearch => {
                 operation::focus(otty_app_agents::PROJECT_SEARCH)
             },

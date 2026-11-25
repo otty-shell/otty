@@ -4,13 +4,14 @@
 //! menu (Show statistics opens the statistics dialog), New session, and the
 //! folder opened in a terminal tab (spec Decisions 3, 6 and 14).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use otty_agents::{AgentCommand, AgentSession, Profile, ProjectSession};
 use otty_ui_kit::components::tag_search::TagSearchAction;
 
 use super::event::{AgentsOutcome, SessionAction};
 use super::menus::AgentsMenu;
+use super::refused_commands::refused_on_profile;
 use super::sessions_table::SessionKey;
 use super::state::AgentsState;
 use super::stats_dialog;
@@ -69,7 +70,7 @@ pub(super) fn open(
 /// Continue the selected session of the project on screen in a terminal
 /// tab: Enter does it. Nothing happens outside Agents mode, or while the
 /// selected session is not shown in the table.
-pub(super) fn continue_selected(state: &AgentsState) -> Vec<AgentsOutcome> {
+pub(super) fn continue_selected(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     if !state.is_active() {
         return Vec::new();
     }
@@ -79,11 +80,11 @@ pub(super) fn continue_selected(state: &AgentsState) -> Vec<AgentsOutcome> {
 
     let shown = state.shown_sessions();
     let entry = shown.iter().find(|session| key.is_of(session.entry()));
-    let Some(entry) = entry.map(|session| session.entry()) else {
+    let Some(entry) = entry.map(|session| session.entry().clone()) else {
         return Vec::new();
     };
 
-    continue_in_tab(state, entry)
+    continue_in_tab(state, &entry)
 }
 
 /// Select the session at `index` of the shown table and open its menu at
@@ -114,23 +115,19 @@ pub(super) fn act(
     };
     let _ = state.close_menu();
 
-    let Some(entry) = project_session(state, &key) else {
+    let Some(entry) = project_session(state, &key).cloned() else {
         return Vec::new();
     };
 
     match action {
-        SessionAction::Continue => continue_in_tab(state, entry),
-        SessionAction::ContinueInSplit => continue_in_split(state, entry),
-        SessionAction::CopyResumeCommand => resume_command(state, entry)
-            .map(AgentsOutcome::CopyCommand)
-            .into_iter()
-            .collect(),
+        SessionAction::Continue => continue_in_tab(state, &entry),
+        SessionAction::ContinueInSplit => continue_in_split(state, &entry),
+        SessionAction::CopyResumeCommand => copy_resume_command(state, &entry),
         SessionAction::CopySessionId => {
             let id = entry.session().id().as_str().to_string();
             vec![AgentsOutcome::CopyText(id)]
         },
         SessionAction::ShowStatistics => {
-            let entry = entry.clone();
             stats_dialog::show_session(state, &entry)
         },
     }
@@ -150,14 +147,16 @@ pub(super) fn open_project_folder(state: &AgentsState) -> Vec<AgentsOutcome> {
 /// profile that can start one, else open the list of the profiles at the
 /// pointer.
 pub(super) fn new_session(state: &mut AgentsState) -> Vec<AgentsOutcome> {
-    let Some(folder) = state.openable_selected_folder() else {
+    let Some(folder) = state.openable_selected_folder().map(Path::to_path_buf)
+    else {
         return Vec::new();
     };
 
-    let profiles = state.profiles().startable();
+    let profiles: Vec<Profile> =
+        state.profiles().startable().into_iter().cloned().collect();
     match profiles.as_slice() {
         [] => Vec::new(),
-        [profile] => open_tab(state, profile, None, folder),
+        [profile] => open_tab(state, profile, None, &folder),
         _ => {
             state.open_menu(AgentsMenu::NewSession);
             vec![AgentsOutcome::MenuOpened]
@@ -180,28 +179,32 @@ pub(super) fn open_new_session_menu(
 
 /// Start a new session of `profile` in the selected project.
 pub(super) fn new_session_with(
-    state: &AgentsState,
+    state: &mut AgentsState,
     profile: &Profile,
 ) -> Vec<AgentsOutcome> {
-    let Some(folder) = state.openable_selected_folder() else {
+    let Some(folder) = state.openable_selected_folder().map(Path::to_path_buf)
+    else {
         return Vec::new();
     };
 
-    open_tab(state, profile, None, folder)
+    open_tab(state, profile, None, &folder)
 }
 
 /// The terminal tab that starts `session` of `profile`, or a new session
 /// when there is none, in `folder`. It is named after the session, or the
-/// profile for a new one. A profile that can not start gives no tab. The
-/// New session dialog starts its tab here too.
+/// profile for a new one. A profile that can not start gives no tab, and
+/// a command its part's manifest does not allow gives none either: the
+/// profile's page shows the need, and a notification tells it. The New
+/// session dialog starts its tab here too.
 pub(crate) fn open_tab(
-    state: &AgentsState,
+    state: &mut AgentsState,
     profile: &Profile,
     session: Option<&AgentSession>,
     folder: &Path,
 ) -> Vec<AgentsOutcome> {
-    let Some(command) = launch_command(state, profile, session) else {
-        return Vec::new();
+    let command = match launch_command(state, profile, session) {
+        Ok(command) => command,
+        Err(outcomes) => return outcomes,
     };
 
     let title = match session {
@@ -239,21 +242,21 @@ fn project_session<'a>(
 /// Continue the session of `entry` in a terminal tab in the selected
 /// project, while it can be continued.
 fn continue_in_tab(
-    state: &AgentsState,
+    state: &mut AgentsState,
     entry: &ProjectSession,
 ) -> Vec<AgentsOutcome> {
     let Some(folder) = continue_folder(state, entry) else {
         return Vec::new();
     };
 
-    open_tab(state, entry.profile(), Some(entry.session()), folder)
+    open_tab(state, entry.profile(), Some(entry.session()), &folder)
 }
 
 /// Continue the session of `entry` in a new pane next to the focused pane
 /// of the terminal tab in front; in a new tab when Terminal mode has no
 /// such pane.
 fn continue_in_split(
-    state: &AgentsState,
+    state: &mut AgentsState,
     entry: &ProjectSession,
 ) -> Vec<AgentsOutcome> {
     if !state.has_local_pane() {
@@ -263,60 +266,78 @@ fn continue_in_split(
         return Vec::new();
     };
 
-    let command = launch_command(state, entry.profile(), Some(entry.session()));
-    command
-        .map(|command| AgentsOutcome::OpenSplit {
-            folder: folder.to_path_buf(),
-            command,
-        })
-        .into_iter()
-        .collect()
+    match launch_command(state, entry.profile(), Some(entry.session())) {
+        Ok(command) => vec![AgentsOutcome::OpenSplit { folder, command }],
+        Err(outcomes) => outcomes,
+    }
 }
 
-/// The command that continues the session of `entry`, as its tab would
-/// run it, even while its program is not found or its folder is gone: the
-/// user may copy it to run elsewhere. `None` for an agent OTTY does not
-/// know.
-fn resume_command(
-    state: &AgentsState,
+/// Copy the command that continues the session of `entry`, as its tab
+/// would run it, even while its program is not found or its folder is
+/// gone: the user may run it elsewhere. Nothing for an agent OTTY does
+/// not know. A command its part's manifest does not allow is not copied:
+/// it is refused as Continue refuses it.
+fn copy_resume_command(
+    state: &mut AgentsState,
     entry: &ProjectSession,
-) -> Option<AgentCommand> {
-    let agent = state.agent(entry.profile().agent())?;
+) -> Vec<AgentsOutcome> {
+    let Some(agent) = state.agent(entry.profile().agent()) else {
+        return Vec::new();
+    };
 
-    Some(agent.launch(entry.profile(), Some(entry.session().id())))
+    let launched = agent.launch(entry.profile(), Some(entry.session().id()));
+
+    match launched {
+        Ok(command) => vec![AgentsOutcome::CopyCommand(command)],
+        Err(refused) => {
+            vec![refused_on_profile(state, entry.profile(), refused)]
+        },
+    }
 }
 
 /// The folder the session of `entry` continues in, the selected
 /// project's, while [`AgentsState::can_continue`] lets it.
-fn continue_folder<'a>(
-    state: &'a AgentsState,
+fn continue_folder(
+    state: &AgentsState,
     entry: &ProjectSession,
-) -> Option<&'a Path> {
+) -> Option<PathBuf> {
     if !state.can_continue(entry) {
         return None;
     }
 
-    state.openable_selected_folder()
+    state.openable_selected_folder().map(Path::to_path_buf)
 }
 
 /// The command that continues `session` of `profile`, or starts a new
-/// session when there is none. `None` when the profile can not start or
-/// its agent is not known.
+/// session when there is none; a command that starts clears the refused
+/// commands of its part. Else the outcomes to report in its place: none
+/// when the profile can not start or its agent is not known, the
+/// notification of a command its part's manifest does not allow, whose
+/// need the profile's page shows.
 fn launch_command(
-    state: &AgentsState,
+    state: &mut AgentsState,
     profile: &Profile,
     session: Option<&AgentSession>,
-) -> Option<AgentCommand> {
+) -> Result<AgentCommand, Vec<AgentsOutcome>> {
     if !state.profiles().can_start(profile) {
-        return None;
+        return Err(Vec::new());
     }
     let Some(agent) = state.agent(profile.agent()) else {
         let agent = profile.agent().as_str();
         log::debug!("no agent {agent} to start");
-        return None;
+        return Err(Vec::new());
     };
 
-    Some(agent.launch(profile, session.map(AgentSession::id)))
+    let launched = agent.launch(profile, session.map(AgentSession::id));
+    let part = agent.entry().part().clone();
+
+    match launched {
+        Ok(command) => {
+            state.refused_mut().started(part.plugin(), part.part());
+            Ok(command)
+        },
+        Err(refused) => Err(vec![refused_on_profile(state, profile, refused)]),
+    }
 }
 
 #[cfg(test)]
@@ -795,5 +816,134 @@ mod tests {
         read(&mut state, &stranger, vec![session("s1", "/work/otty", 1)]);
 
         assert!(continue_session(&mut state, "/work/otty", "s1").is_empty());
+    }
+
+    /// Agents mode whose Claude Code part asks to continue a session with
+    /// arguments its manifest does not allow
+    /// ([`claude_code_stand_in_refusing_resume`]), with the session c1 of
+    /// Claude Code in `/work/otty` selected.
+    ///
+    /// [`claude_code_stand_in_refusing_resume`]:
+    ///     otty_agents::fixtures::claude_code_stand_in_refusing_resume
+    fn with_refused_resume() -> AgentsState {
+        let agents: crate::types::AgentList = std::sync::Arc::from(vec![
+            otty_agents::fixtures::claude_code_stand_in_refusing_resume(),
+            otty_agents::fixtures::codex_stand_in(),
+        ]);
+        let mut state = AgentsState::new(
+            agents,
+            crate::testing::registry(),
+            crate::testing::env(),
+        );
+        let _ = reduce(&mut state, AgentsIntent::Enter);
+        let _ = reduce(
+            &mut state,
+            crate::testing::profiles_loaded(&[
+                (claude(), connected()),
+                (codex(), connected()),
+            ]),
+        );
+        read(
+            &mut state,
+            &claude(),
+            vec![session("c1", "/work/otty", 100)],
+        );
+        select_project(&mut state, "/work/otty");
+
+        state
+    }
+
+    /// The notification of a command of the Anthropic plugin that was
+    /// refused, which opens the page of the default Claude Code profile.
+    fn refused_on_claude() -> AgentsOutcome {
+        AgentsOutcome::FailedWithPlace {
+            text: otty_app_i18n::filled(
+                otty_app_i18n::Key::TplAgentsCommandRefusedNotice,
+                &[("plugin", "Anthropic")],
+            ),
+            place: otty_app_domain::place::AppPlace::AgentsProfile {
+                agent: String::from("claude-code"),
+                folder: PathBuf::from("/home/user/.claude"),
+            },
+        }
+    }
+
+    /// The titles of the needs of the profiles.
+    fn need_titles(state: &AgentsState) -> Vec<String> {
+        crate::model::profile_needs(state)
+            .into_iter()
+            .map(|need| format!("{}: {}", need.place, need.title))
+            .collect()
+    }
+
+    /// Issue 01 of spec 2026-11-25-agents-review: Continue of a session
+    /// whose part asks for a command its manifest does not allow opens no
+    /// tab: the profile's page shows the need, and a notification that
+    /// opens that page tells the user.
+    #[test]
+    fn a_refused_continue_runs_nothing_and_shows_the_need_on_the_profile() {
+        let mut state = with_refused_resume();
+
+        let outcomes = continue_session(&mut state, "/work/otty", "c1");
+
+        let title = otty_app_i18n::after_comma(otty_app_i18n::t(
+            otty_app_i18n::Key::AgentsNeedCommandRefusedTitle,
+        ));
+        assert_eq!(outcomes, vec![refused_on_claude()]);
+        assert_eq!(need_titles(&state), [format!("Claude Code: {title}")]);
+    }
+
+    /// Issue 01: Copy resume command copies nothing the manifest does not
+    /// allow; it is refused as Continue is.
+    #[test]
+    fn a_refused_resume_command_is_not_copied() {
+        let mut state = with_refused_resume();
+
+        let outcomes =
+            act_on_row(&mut state, 0, SessionAction::CopyResumeCommand);
+
+        assert_eq!(outcomes, vec![refused_on_claude()]);
+        assert_eq!(need_titles(&state).len(), 1);
+    }
+
+    /// Issue 01: the need stays until the next command of that part
+    /// starts: a new session of the same profile, which the manifest
+    /// allows, opens its tab and the need goes.
+    #[test]
+    fn the_next_allowed_command_of_the_part_clears_the_need() {
+        let mut state = with_refused_resume();
+        let _ = continue_session(&mut state, "/work/otty", "c1");
+
+        let started =
+            reduce(&mut state, AgentsIntent::NewSessionWith(claude()));
+
+        assert_eq!(
+            started,
+            vec![open_tab(
+                "Claude Code",
+                "/work/otty",
+                AgentCommand::new("claude")
+            )]
+        );
+        assert!(need_titles(&state).is_empty());
+    }
+
+    /// Issue 01: a plugin reload or update gives new readers; the need of
+    /// the old part goes with them.
+    #[test]
+    fn a_plugin_reload_clears_the_need() {
+        let mut state = with_refused_resume();
+        let _ = continue_session(&mut state, "/work/otty", "c1");
+
+        let _ = reduce(
+            &mut state,
+            AgentsIntent::ReadersChanged(crate::types::AgentReaders {
+                agents: crate::testing::agents(),
+                registry: crate::testing::registry(),
+                env: crate::testing::env(),
+            }),
+        );
+
+        assert!(need_titles(&state).is_empty());
     }
 }

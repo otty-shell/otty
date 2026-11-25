@@ -1,6 +1,9 @@
 use std::time::Instant;
 
 use iced::Task;
+use otty_app_agents::AgentsIntent;
+use otty_app_domain::mode::Mode;
+use otty_app_modes::ModesIntent;
 use otty_app_notifications::{
     Notifications, NotificationsCtx, NotificationsIntent, NotificationsOutcome,
 };
@@ -34,13 +37,25 @@ impl Delivery for NotificationsIntent {
             NotificationsOutcome::ListClosed => {
                 deliver(app, TerminalIntent::FocusActive)
             },
+            // A press on a notification with a place shows it, wherever
+            // the user was. Every place is a page of Agents mode for now:
+            // the profile or the account whose page shows the need.
+            NotificationsOutcome::OpenPlace(place) => {
+                let shown = deliver(app, ModesIntent::Select(Mode::Agents));
+                let opened = deliver(app, AgentsIntent::OpenPlace(place));
+
+                Task::batch([shown, opened])
+            },
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use iced_test::simulator;
+    use otty_app_domain::place::AppPlace;
 
     use super::*;
     use crate::dispatch;
@@ -61,6 +76,49 @@ mod tests {
 
         let mut ui = simulator(view(&app));
         assert!(ui.find("disk full").is_ok());
+        assert_eq!(app.notifications.unseen_count(), 1);
+    }
+
+    /// Issue 01 of spec 2026-11-25-agents-review: a press on the row of a
+    /// notification that names a profile closes the list and shows Agents
+    /// mode, wherever the user was; the feature opens the profile there.
+    #[test]
+    fn a_press_on_a_notification_with_a_place_shows_agents_mode() {
+        let mut app = app();
+        let _ = deliver(
+            &mut app,
+            NotificationsIntent::PushWithPlace {
+                text: String::from("Plugin OpenAI asked to run a command"),
+                place: AppPlace::AgentsProfile {
+                    agent: String::from("codex"),
+                    folder: PathBuf::from("/home/user/.codex"),
+                },
+            },
+        );
+        let _ = deliver(&mut app, NotificationsIntent::OpenList);
+        let before = app.modes.active();
+
+        // The first notification of a run has the id 0.
+        let _ = deliver(&mut app, NotificationsIntent::Open(0));
+
+        assert_ne!(before, Mode::Agents);
+        assert_eq!(app.modes.active(), Mode::Agents);
+        assert!(!app.notifications.is_list_open());
+    }
+
+    /// Issue 01: a press on a notification with no place changes nothing.
+    #[test]
+    fn a_press_on_a_notification_without_a_place_stays() {
+        let mut app = app();
+        let _ = deliver(
+            &mut app,
+            NotificationsIntent::Push(String::from("disk full")),
+        );
+        let before = app.modes.active();
+
+        let _ = deliver(&mut app, NotificationsIntent::Open(0));
+
+        assert_eq!(app.modes.active(), before);
         assert_eq!(app.notifications.unseen_count(), 1);
     }
 

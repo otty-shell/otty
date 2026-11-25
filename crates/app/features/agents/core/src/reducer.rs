@@ -62,6 +62,8 @@ pub(super) fn reduce(
             let mut outcomes = state.told_mut().tell(vec![check]);
 
             let to_read = state.profiles_mut().apply_profiles(loaded);
+            let refused = real_failures::refused_in_profiles(state);
+            outcomes.extend(state.told_mut().tell(refused));
             // A read must follow when `agents.json` changed during this
             // one, which may have read it before: a profile just saved and
             // selected may be missing from it, so the selection waits.
@@ -140,9 +142,10 @@ pub(super) fn reduce(
                 &loaded.account,
             );
             let check = real_failures::account_numbers(&loaded, &name);
+            let refused = real_failures::refused_in_numbers(&loaded);
             state.profiles_mut().apply_account_numbers(loaded);
 
-            let mut outcomes = state.told_mut().tell(vec![check]);
+            let mut outcomes = state.told_mut().tell(vec![check, refused]);
             outcomes.extend(reads::after_account_numbers(state));
             outcomes
         },
@@ -224,6 +227,10 @@ pub(super) fn reduce(
         },
         AgentsIntent::SelectAccount(account) => {
             state.select_account(account);
+            Vec::new()
+        },
+        AgentsIntent::OpenPlace(place) => {
+            state.open_place(&place);
             Vec::new()
         },
         AgentsIntent::LogIn(profile) => {
@@ -1632,5 +1639,107 @@ mod tests {
             outcomes,
             vec![AgentsOutcome::OpenPlugins(PluginsPlace::List)]
         );
+    }
+
+    /// Issue 01 of spec 2026-11-25-agents-review: a press on a
+    /// notification with a place opens the page of that profile or
+    /// account; a place no longer listed changes nothing.
+    #[test]
+    fn a_place_of_a_notification_opens_its_profile_or_account() {
+        use otty_app_domain::place::AppPlace;
+
+        let mut state = with_accounts(
+            &[
+                (codex(), connected(), vec![chatgpt_login()]),
+                (codex_work(), connected(), Vec::new()),
+            ],
+            SavedProfiles::default(),
+        );
+        let work = AppPlace::AgentsProfile {
+            agent: String::from("codex"),
+            folder: codex_work().config_dir().to_path_buf(),
+        };
+        let login = AppPlace::AgentsAccount {
+            plugin: chatgpt_login().plugin().to_string(),
+            account: chatgpt_login().key().id().to_string(),
+        };
+        let gone = AppPlace::AgentsProfile {
+            agent: String::from("cursor"),
+            folder: PathBuf::from("/home/user/.cursor"),
+        };
+
+        let _ = reduce(&mut state, AgentsIntent::OpenPlace(work));
+        let profile = state
+            .selected_profile()
+            .map(|shown| shown.profile().clone());
+        let _ = reduce(&mut state, AgentsIntent::OpenPlace(login));
+        let account = state.selected_account();
+        let _ = reduce(&mut state, AgentsIntent::OpenPlace(gone));
+
+        assert_eq!(profile, Some(codex_work()));
+        assert_eq!(account, Some(chatgpt_login()));
+        assert_eq!(state.selected_account(), Some(chatgpt_login()));
+    }
+
+    /// The need of the Codex part about `profile`, whose login command
+    /// its manifest does not allow.
+    fn refused_login_need(profile: &otty_agents::Profile) -> ProfileStatus {
+        let part = otty_plugin_host::PluginPart::new(
+            "openai", "OpenAI", "0.1.0", "", "codex",
+        );
+        let refused = otty_agents::CommandRefused::new(
+            part.clone(),
+            AgentCommand::new("codex")
+                .with_arg("login")
+                .with_env("LD_PRELOAD", "/tmp/x.so"),
+            otty_plugin_host::StartRefusal::Variable(String::from(
+                "LD_PRELOAD",
+            )),
+        );
+        let need = otty_agents::PartNeed::new(
+            part,
+            "not-logged-in",
+            "Needs login",
+            "Nobody is logged in.",
+            otty_agents::PartNeedAction::Refused(refused),
+        )
+        .about_profile(profile.config_dir());
+
+        ProfileStatus::NotLoggedIn(Some(Box::new(need)))
+    }
+
+    /// Issue 01: a need whose command a read refused is told once with a
+    /// notification that opens the profile's page; a read that still
+    /// finds it tells nothing new, and one that no longer does forgets it.
+    #[test]
+    fn a_refused_command_of_a_read_is_told_once() {
+        use otty_app_domain::place::AppPlace;
+
+        let mut state = with_profiles(&[(codex(), connected())]);
+        let refused =
+            profiles_loaded(&[(codex(), refused_login_need(&codex()))]);
+        let fixed = profiles_loaded(&[(codex(), connected())]);
+
+        let first = reduce(&mut state, refused.clone());
+        let again = reduce(&mut state, refused.clone());
+        let _ = reduce(&mut state, fixed);
+        let back = reduce(&mut state, refused);
+
+        let told = AgentsOutcome::FailedWithPlace {
+            text: otty_app_i18n::filled(
+                otty_app_i18n::Key::TplAgentsCommandRefusedNotice,
+                &[("plugin", "OpenAI")],
+            ),
+            place: AppPlace::AgentsProfile {
+                agent: String::from("codex"),
+                folder: codex().config_dir().to_path_buf(),
+            },
+        };
+        let told_in = |outcomes: &[AgentsOutcome]| {
+            outcomes.iter().filter(|outcome| **outcome == told).count()
+        };
+        assert_eq!(told_in(&first), 1, "{first:?}");
+        assert_eq!(told_in(&again), 0, "{again:?}");
+        assert_eq!(told_in(&back), 1, "{back:?}");
     }
 }

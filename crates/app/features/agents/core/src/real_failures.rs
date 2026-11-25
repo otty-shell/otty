@@ -9,16 +9,26 @@
 //! broken or not what OTTY expects. Not logged in, not available and a
 //! plan without numbers are expected and never told.
 //!
+//! A need of a plugin part whose command its manifest does not allow is
+//! told the same way, with the page that shows it, which a press on the
+//! notification opens (issue 01 of spec 2026-11-25-agents-review).
+//!
 //! Each answer of a read is checked: a problem that is there and was not
 //! told yet is told, as [`AgentsOutcome::Failed`]; a problem that is gone is
 //! forgotten, so it is told again when it comes back. A failed save of
 //! `agents.json` is not here: it answers the user's own press every time.
 
-use otty_agents::{AccountKey, Profile, SourceError, SourceFailure, SourceId};
+use otty_agents::{
+    AccountKey, CommandRefused, PartNeed, PartNeedAction, Profile,
+    ProfileStatus, SourceError, SourceFailure, SourceId,
+};
+use otty_app_domain::place::AppPlace;
 use otty_app_i18n::{self as i18n, Key};
 
 use super::event::AgentsOutcome;
 use super::failure_text::failure_reasons;
+use super::refused_commands::{notice, profile_place};
+use super::state::AgentsState;
 use super::types::{
     LoadedAccountNumbers, LoadedPrices, LoadedSessions, SessionsRead,
 };
@@ -40,8 +50,14 @@ impl ToldProblems {
             let was_told = self.told.contains(&problem);
             match text {
                 Some(text) if !was_told => {
+                    let told = match problem.place() {
+                        Some(place) => {
+                            AgentsOutcome::FailedWithPlace { text, place }
+                        },
+                        None => AgentsOutcome::Failed(text),
+                    };
                     self.told.push(problem);
-                    outcomes.push(AgentsOutcome::Failed(text));
+                    outcomes.push(told);
                 },
                 Some(_) => {},
                 None => self.told.retain(|told| *told != problem),
@@ -74,6 +90,32 @@ enum Problem {
     /// The LiteLLM price table or its kept copy is broken or not what OTTY
     /// expects.
     PricesUnreadable,
+    /// A need of the profile's agent part runs a command its manifest
+    /// does not allow (issue 01 of spec 2026-11-25-agents-review).
+    RefusedOnProfile(Profile),
+    /// A need the provider part gave when it found the account runs a
+    /// command its manifest does not allow.
+    RefusedOnAccount(AccountKey),
+    /// A need of the latest read of the account's numbers runs a command
+    /// its provider part's manifest does not allow.
+    RefusedInNumbers(AccountKey),
+}
+
+impl Problem {
+    /// The page that shows the need of the problem, which its
+    /// notification opens; `None` for a problem that shows nowhere else.
+    fn place(&self) -> Option<AppPlace> {
+        match self {
+            Problem::RefusedOnProfile(profile) => Some(profile_place(profile)),
+            Problem::RefusedOnAccount(key) | Problem::RefusedInNumbers(key) => {
+                Some(AppPlace::AgentsAccount {
+                    plugin: key.plugin().to_string(),
+                    account: key.id().to_string(),
+                })
+            },
+            _ => None,
+        }
+    }
 }
 
 /// The check of a read of the profiles that could not read `agents.json`
@@ -169,6 +211,58 @@ pub(crate) fn prices(loaded: &LoadedPrices) -> Check {
     Check {
         problem: Problem::PricesUnreadable,
         text,
+    }
+}
+
+/// The checks of a read of the profiles and the accounts found in them: a
+/// need of a profile's agent part, or one a provider part gave for an
+/// account it found, whose command its manifest does not allow (issue 01
+/// of spec 2026-11-25-agents-review). Each is told once, with the page
+/// that shows it.
+pub(crate) fn refused_in_profiles(state: &AgentsState) -> Vec<Check> {
+    let profiles = state.profiles().shown().iter().map(|shown| {
+        let need = match shown.status() {
+            ProfileStatus::NotLoggedIn(Some(need)) => Some(need.as_ref()),
+            _ => None,
+        };
+
+        Check {
+            problem: Problem::RefusedOnProfile(shown.profile().clone()),
+            text: need.and_then(refused_of).map(notice),
+        }
+    });
+    let accounts = state.profiles().all_accounts().into_iter().map(|account| {
+        let refused = account.needs().iter().find_map(refused_of).map(notice);
+
+        Check {
+            problem: Problem::RefusedOnAccount(account.key().clone()),
+            text: refused,
+        }
+    });
+
+    profiles.chain(accounts).collect()
+}
+
+/// The check of a read of the numbers of an account: a need of the read
+/// whose command the provider part's manifest does not allow.
+pub(crate) fn refused_in_numbers(loaded: &LoadedAccountNumbers) -> Check {
+    let need = match &loaded.numbers {
+        Err(SourceError::NeedsUser(need)) => Some(need.as_ref()),
+        _ => None,
+    };
+
+    Check {
+        problem: Problem::RefusedInNumbers(loaded.account.key().clone()),
+        text: need.and_then(refused_of).map(notice),
+    }
+}
+
+/// The command `need` asked to run that its part's manifest does not
+/// allow, if it did.
+fn refused_of(need: &PartNeed) -> Option<&CommandRefused> {
+    match need.action() {
+        PartNeedAction::Refused(refused) => Some(refused),
+        _ => None,
     }
 }
 

@@ -9,7 +9,9 @@ deadline, with only the permissions of the part being called; the manifest
 and the permissions themselves come from `otty-plugin-manifest`. It starts
 no program itself: the app gives it the way to start programs and hidden
 terminals, and the host checks each one and stops it when the call that
-started it ends.
+started it ends. A command a part returns for a terminal tab the user
+sees is checked against that part's `starts` rules, and starts from
+where OTTY found its program.
 
 It is a separate crate so that running untrusted code stays in one place
 that knows no agent and no provider. It must not depend on `iced`, on any

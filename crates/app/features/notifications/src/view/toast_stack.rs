@@ -48,7 +48,7 @@ pub(crate) fn view(
         } else {
             (NoticeTone::Error, icons::NOTICE_ERROR)
         };
-        let notice =
+        let mut notice =
             Notice::new(toast.text, svg::Handle::from_memory(icon), palette)
                 .tone(tone)
                 .floating()
@@ -56,6 +56,9 @@ pub(crate) fn view(
                     NotificationsIntent::DismissToast(toast.id),
                     i18n::t(Key::NotificationDismiss),
                 );
+        if toast.opens {
+            notice = notice.on_press(NotificationsIntent::Open(toast.id));
+        }
         // A press on a toast must not reach the panes under it.
         toasts = toasts.push(opaque(notice));
     }
@@ -93,6 +96,7 @@ mod tests {
                 .map(|(id, text)| ToastStackItemViewModel {
                     id: *id,
                     is_done: false,
+                    opens: false,
                     text: String::from(*text),
                 })
                 .collect(),
@@ -103,9 +107,16 @@ mod tests {
         toasts: &[(u64, &str)],
         steps: impl FnOnce(&mut Simulator<'_, NotificationsIntent>),
     ) -> Vec<NotificationsIntent> {
+        drive_stack(stack(toasts), steps)
+    }
+
+    fn drive_stack(
+        vm: ToastStackViewModel,
+        steps: impl FnOnce(&mut Simulator<'_, NotificationsIntent>),
+    ) -> Vec<NotificationsIntent> {
         let themes = ThemeManager::new();
         let element = view(ToastStackProps {
-            vm: stack(toasts),
+            vm,
             theme: ThemeProps::new(themes.current()),
         })
         .expect("the toasts should show");
@@ -165,5 +176,20 @@ mod tests {
         });
 
         assert!(intents.is_empty());
+    }
+
+    /// Issue 01 of spec 2026-11-25-agents-review: a press on a toast that
+    /// leads to a place asks to open it; its cross still only hides it.
+    #[test]
+    fn a_press_on_a_toast_with_a_place_asks_to_open_it() {
+        let mut vm = stack(&[(4, "Plugin OpenAI asked to run a command")]);
+        vm.toasts[0].opens = true;
+
+        let intents = drive_stack(vm, |ui| {
+            ui.click("Plugin OpenAI asked to run a command")
+                .expect("toast should show");
+        });
+
+        assert!(matches!(intents.as_slice(), [NotificationsIntent::Open(4)]));
     }
 }

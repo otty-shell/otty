@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use otty_plugin_manifest::{
-    Environment, Manifest, PartPermissions, PartRef, Permissions,
+    Environment, Manifest, PartPermissions, PartRef, Permissions, StartRefusal,
 };
 use wasmtime::Engine;
 use wasmtime::component::InstancePre;
@@ -107,7 +107,7 @@ impl LoadedPlugin {
         &self.pacing
     }
 
-    /// The programs of the plugin's agent parts that start by a full path.
+    /// The programs of the plugin's parts that start by a full path.
     pub(crate) fn program_paths(&self) -> &Arc<ProgramPaths> {
         &self.program_paths
     }
@@ -117,6 +117,30 @@ impl LoadedPlugin {
     /// name.
     pub fn program_to_start(&self, program: &str) -> String {
         self.program_paths.to_start(program)
+    }
+
+    /// How OTTY starts the command `program` with `args` and the
+    /// variables named `vars` that the part `part` returned, such as a
+    /// new session or a login (issue 01 of spec 2026-11-25-agents-review):
+    /// the program to start, by its name or the full path it was found
+    /// at, when one of the part's `starts` rules declares the command.
+    /// The part may name the program by either. The refusal says what
+    /// did not match; a part the manifest does not list starts nothing.
+    pub fn check_start(
+        &self,
+        part: &PartRef,
+        program: &str,
+        args: &[String],
+        vars: &[&str],
+    ) -> Result<String, StartRefusal> {
+        let name = self.program_paths.name_of(program);
+        let Some(permissions) = self.permissions.get(part) else {
+            return Err(StartRefusal::Program(name));
+        };
+
+        permissions.may_start(&name, args, vars)?;
+
+        Ok(self.program_paths.to_start(&name))
     }
 
     pub(crate) fn new(
@@ -158,10 +182,10 @@ impl LoadedPlugin {
         })
     }
 
-    /// OTTY found the program `program` of an agent part of this plugin
-    /// at `path`, one of the part's program places, since the user's
-    /// login shell does not find it by its name (issue 32); `None`: the
-    /// shell finds it, or it is nowhere. From now on the plugin's calls
+    /// OTTY found the program `program` of an agent or provider part of
+    /// this plugin at `path`, one of the part's program places, since the
+    /// user's login shell does not find it by its name (issue 32); `None`:
+    /// the shell finds it, or it is nowhere. From now on the plugin's calls
     /// start it by that path, whether they ask by its name or by the path,
     /// with the permissions of its name.
     pub fn set_program_path(&self, program: &str, path: Option<PathBuf>) {
@@ -243,7 +267,7 @@ impl LoadedPlugin {
 
 #[cfg(test)]
 mod tests {
-    use otty_plugin_manifest::PartRef;
+    use otty_plugin_manifest::{PartRef, StartRefusal};
 
     use super::*;
     use crate::engine::PluginEngine;
@@ -312,6 +336,48 @@ mod tests {
         assert_eq!(key.fingerprint().len(), 64);
         assert_eq!(format!("{key:?}"), "KeyText(hidden)");
         assert!(matches!(for_provider, Err(HostError::NotAllowed(_))));
+    }
+
+    fn words(texts: &[&str]) -> Vec<String> {
+        texts.iter().map(|text| text.to_string()).collect()
+    }
+
+    /// Issue 01 of spec 2026-11-25-agents-review: a command a part returns
+    /// is checked against the `starts` rules of that part, and starts by
+    /// the program's name, or by the full path OTTY found it at; the part
+    /// may ask for it by either.
+    #[test]
+    fn a_command_of_a_part_starts_only_as_its_starts_rules_declare() {
+        let cache = TempDir::new();
+        let engine =
+            PluginEngine::new(cache.path().to_path_buf()).expect("engine");
+        let plugin = load_example(&engine, &example_env());
+        let agent = PartRef::agent(AGENT);
+        let found = "/home/user/.example/bin/example-agent";
+
+        let resume = plugin.check_start(
+            &agent,
+            "example-agent",
+            &words(&["--resume", "w1"]),
+            &["EXAMPLE_AGENT_HOME"],
+        );
+        let login = plugin.check_start(
+            &PartRef::provider(PROVIDER),
+            "example-agent",
+            &words(&["login"]),
+            &["EXAMPLE_AGENT_HOME"],
+        );
+        let shell =
+            plugin.check_start(&agent, "sh", &words(&["-c", "true"]), &[]);
+        plugin.set_program_path("example-agent", Some(found.into()));
+        let by_name = plugin.check_start(&agent, "example-agent", &[], &[]);
+        let by_path = plugin.check_start(&agent, found, &[], &[]);
+
+        assert_eq!(resume, Ok(String::from("example-agent")));
+        assert_eq!(login, Ok(String::from("example-agent")));
+        assert_eq!(shell, Err(StartRefusal::Program(String::from("sh"))));
+        assert_eq!(by_name, Ok(String::from(found)));
+        assert_eq!(by_path, Ok(String::from(found)));
     }
 
     /// Issue 20: a plugin that exports the language receiver is told the

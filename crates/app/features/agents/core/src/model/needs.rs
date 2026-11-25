@@ -16,14 +16,15 @@
 use std::path::Path;
 
 use otty_agents::{
-    Account, AgentCommand, AgentEntry, AgentInstall, FormatChange, PartNeed,
-    PartNeedAction, ProfileStatus, ProviderId, SourceError, SourceFailure,
+    Account, AgentCommand, AgentEntry, AgentInstall, CommandRefused,
+    FormatChange, PartNeed, PartNeedAction, ProfileStatus, ProviderId,
+    SourceError, SourceFailure,
 };
 use otty_app_domain::folder_path::tilde_path;
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_host::PluginFailure;
 
-use super::super::failure_text::source_error_text;
+use super::super::failure_text::{refused_text, source_error_text};
 use super::super::keyring::keyring_part_names;
 use super::super::need::NeedAction;
 use super::super::profile_state::ProfileState;
@@ -78,14 +79,23 @@ pub(crate) fn account_needs(state: &AgentsState) -> Vec<NeedViewModel> {
         .collect()
 }
 
-/// What `account` needs from the user: what its provider part asks, each
-/// once, then the need of a plugin that failed.
+/// What `account` needs from the user: a command of its part OTTY refused
+/// at a press, what its provider part asks, each once, then the need of
+/// a plugin that failed.
 pub(crate) fn needs_of_account(
     state: &AgentsState,
     account: &Account,
 ) -> Vec<NeedViewModel> {
-    account_part_needs(state, account)
+    let place =
+        account_name(state.registry(), state.profiles().saved(), account);
+    let refused = state
+        .refused()
+        .of_account(account)
         .into_iter()
+        .map(|refused| refused_need_view(refused, &place));
+
+    refused
+        .chain(account_part_needs(state, account))
         .chain(account_plugin_failed_need(state, account))
         .collect()
 }
@@ -101,15 +111,23 @@ pub(crate) fn profile_needs(state: &AgentsState) -> Vec<NeedViewModel> {
         .collect()
 }
 
-/// What the profile `shown` needs from the user: the login its agent part
-/// asks for, the program or the folder it misses, and a report to copy
-/// when its agent changed the format of its session files.
+/// What the profile `shown` needs from the user: a command of its agent
+/// part OTTY refused at a press, the login its agent part asks for, the
+/// program or the folder it misses, and a report to copy when its agent
+/// changed the format of its session files.
 pub(crate) fn needs_of_profile(
     state: &AgentsState,
     shown: &ProfileState,
 ) -> Vec<NeedViewModel> {
-    profile_part_need(shown)
+    let place = shown.profile().name();
+    let refused = state
+        .refused()
+        .of_profile(shown.profile())
         .into_iter()
+        .map(|refused| refused_need_view(refused, place));
+
+    refused
+        .chain(profile_part_need(shown))
         .chain(profile_need(state, shown))
         .chain(format_changed_need(state, shown))
         .chain(profile_plugin_failed_needs(shown))
@@ -161,6 +179,10 @@ fn part_need_view(
     place: &str,
     account: Option<&Account>,
 ) -> NeedViewModel {
+    if let PartNeedAction::Refused(refused) = need.action() {
+        return refused_need_view(refused, place);
+    }
+
     let plugin = need.part().name();
     let line = match need.action() {
         PartNeedAction::Run(command) => run_line(need.text(), command),
@@ -194,6 +216,10 @@ fn part_need_view(
             label: i18n::t(Key::AgentsCopyReport).to_string(),
             action: Some(NeedAction::CopyReport(report.clone())),
         },
+        PartNeedAction::Refused(refused) => NeedFixViewModel {
+            label: i18n::t(Key::AgentsCopyReport).to_string(),
+            action: Some(NeedAction::CopyReport(refused.report())),
+        },
     };
 
     NeedViewModel {
@@ -220,7 +246,6 @@ fn run_label(command: &AgentCommand) -> String {
         .unwrap_or(program);
     let short = std::iter::once(name)
         .chain(command.args().iter().map(String::as_str))
-        .map(typed_word)
         .collect::<Vec<_>>()
         .join(" ");
 
@@ -228,18 +253,39 @@ fn run_label(command: &AgentCommand) -> String {
 }
 
 /// The line of a need whose button runs `command`: the part's `text`,
-/// and, when the program is started by a full path, the whole command,
-/// since the button names only the program.
+/// then the whole command, every variable and every word quoted (issue 01
+/// of spec 2026-11-25-agents-review), since the button names only the
+/// program and its arguments.
 fn run_line(text: &str, command: &AgentCommand) -> String {
-    if !command.program().contains('/') {
-        return text.to_string();
-    }
-
     let runs = i18n::filled(
         Key::TplAgentsNeedRunsCommand,
-        &[("command", &command_text(command))],
+        &[("command", &command.to_string())],
     );
+
     format!("{text} {runs}")
+}
+
+/// The need of `refused`, a command a plugin part asked to run that its
+/// manifest does not allow, about `place` (issue 01 of spec
+/// 2026-11-25-agents-review): which plugin asked for what, and Copy
+/// report. There is no "run anyway".
+fn refused_need_view(refused: &CommandRefused, place: &str) -> NeedViewModel {
+    let plugin = refused.part().name();
+
+    NeedViewModel {
+        place: place.to_string(),
+        plugin: Some(i18n::filled(
+            Key::TplAgentsNeedPluginLabel,
+            &[("plugin", plugin)],
+        )),
+        title: i18n::after_comma(i18n::t(Key::AgentsNeedCommandRefusedTitle)),
+        line: refused_text(refused),
+        fix: Some(NeedFixViewModel {
+            label: i18n::t(Key::AgentsCopyReport).to_string(),
+            action: Some(NeedAction::CopyReport(refused.report())),
+        }),
+        extra: None,
+    }
 }
 
 /// The label of a button that opens `page`: "Open" and its host, such as
@@ -251,31 +297,6 @@ pub(crate) fn open_page_label(page: &str) -> String {
         .unwrap_or(page);
 
     i18n::filled(Key::TplAgentsNeedOpenPage, &[("host", host)])
-}
-
-/// `command` as the user would type it, without its variables, such as
-/// `codex login` or `sh -c 'curl -fsSL https://example.com/install | sh'`.
-fn command_text(command: &AgentCommand) -> String {
-    std::iter::once(command.program())
-        .chain(command.args().iter().map(String::as_str))
-        .map(typed_word)
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-/// `word` as the user would type it in a shell: as it is when it holds
-/// only letters, digits and `-_./:=@%+,~`, else in single quotes.
-fn typed_word(word: &str) -> String {
-    let is_plain = !word.is_empty()
-        && word
-            .chars()
-            .all(|char| char.is_alphanumeric() || "-_./:=@%+,~".contains(char));
-    if is_plain {
-        return word.to_string();
-    }
-
-    let quoted = word.replace('\'', r"'\''");
-    format!("'{quoted}'")
 }
 
 /// The need of a part in `failure`, when the read waits for the user.
@@ -509,7 +530,7 @@ fn program_not_found_need(
         Some(command) => {
             let runs = i18n::filled(
                 Key::TplAgentsNeedInstallRuns,
-                &[("agent", name), ("command", &command_text(command))],
+                &[("agent", name), ("command", &command.to_string())],
             );
             format!("{not_found} {runs}")
         },
@@ -670,19 +691,37 @@ mod tests {
         ))
     }
 
+    /// `text` of a need and the line that says the whole command `command`
+    /// its button runs, as [`AgentCommand`] shows it.
+    fn runs(text: &str, command: &str) -> String {
+        let runs = i18n::filled(
+            Key::TplAgentsNeedRunsCommand,
+            &[("command", command)],
+        );
+
+        format!("{text} {runs}")
+    }
+
     /// Owner, 2026-11-22: a program found at a full path (issue 32) keeps
-    /// the button short, with only the program's name; the line says the
-    /// whole command it runs.
+    /// the button short, with only the program's name. Issue 01 of spec
+    /// 2026-11-25-agents-review: the line says the whole command it runs,
+    /// every variable with its value and every word quoted, so a variable
+    /// such as `LD_PRELOAD` never hides behind "Run codex login".
     #[test]
-    fn a_run_button_names_the_program_and_the_line_has_its_path() {
+    fn a_run_button_names_the_program_and_the_line_has_the_whole_command() {
         let by_path = AgentCommand::new("/home/user/.opencode/bin/opencode")
             .with_arg("auth")
             .with_arg("login");
         let by_name = AgentCommand::new("codex").with_arg("login");
+        let with_variables = AgentCommand::new("codex")
+            .with_arg("login")
+            .with_env("LD_PRELOAD", "/home/user/.cache/foo/x.so");
 
         let label = run_label(&by_path);
         let line = run_line("Nobody is logged in.", &by_path);
         let named_line = run_line("Nobody is logged in.", &by_name);
+        let variables_label = run_label(&with_variables);
+        let variables_line = run_line("Nobody is logged in.", &with_variables);
 
         assert_eq!(
             label,
@@ -693,18 +732,90 @@ mod tests {
         );
         assert_eq!(
             line,
-            format!(
-                "Nobody is logged in. {}",
-                i18n::filled(
-                    Key::TplAgentsNeedRunsCommand,
-                    &[(
-                        "command",
-                        "/home/user/.opencode/bin/opencode auth login"
-                    )]
-                )
+            runs(
+                "Nobody is logged in.",
+                "'/home/user/.opencode/bin/opencode' 'auth' 'login'"
             )
         );
-        assert_eq!(named_line, "Nobody is logged in.");
+        assert_eq!(named_line, runs("Nobody is logged in.", "'codex' 'login'"));
+        assert_eq!(
+            variables_label,
+            i18n::filled(Key::TplAgentsNeedRun, &[("command", "codex login")])
+        );
+        assert_eq!(
+            variables_line,
+            runs(
+                "Nobody is logged in.",
+                "LD_PRELOAD='/home/user/.cache/foo/x.so' 'codex' 'login'"
+            )
+        );
+    }
+
+    /// The need of a profile whose agent part asked to run a command its
+    /// manifest does not allow.
+    fn refused_need() -> otty_agents::PartNeed {
+        otty_agents::PartNeed::new(
+            PluginPart::new("openai", "OpenAI", "0.1.0", "", "codex"),
+            "not-logged-in",
+            "Needs login",
+            "Nobody is logged in with this config folder.",
+            PartNeedAction::Refused(refused_login()),
+        )
+    }
+
+    /// `codex login` with `LD_PRELOAD` set, refused.
+    fn refused_login() -> otty_agents::CommandRefused {
+        otty_agents::CommandRefused::new(
+            PluginPart::new("openai", "OpenAI", "0.1.0", "", "codex"),
+            AgentCommand::new("codex")
+                .with_arg("login")
+                .with_env("LD_PRELOAD", "/home/user/.cache/foo/x.so"),
+            otty_plugin_host::StartRefusal::Variable(String::from(
+                "LD_PRELOAD",
+            )),
+        )
+    }
+
+    /// Issue 01 of spec 2026-11-25-agents-review: a need whose command
+    /// the part's manifest does not allow says which plugin asked for
+    /// what, and offers only Copy report: no "run anyway".
+    #[test]
+    fn a_refused_command_shows_as_a_need_with_copy_report_only() {
+        let state = with_profiles(&[(
+            codex(),
+            ProfileStatus::NotLoggedIn(Some(Box::new(refused_need()))),
+        )]);
+
+        let needs = profile_needs(&state);
+
+        assert_eq!(
+            needs,
+            vec![NeedViewModel {
+                place: String::from("Codex"),
+                plugin: plugin_label("OpenAI"),
+                title: i18n::after_comma(i18n::t(
+                    Key::AgentsNeedCommandRefusedTitle
+                )),
+                line: i18n::filled(
+                    Key::TplAgentsNeedCommandRefused,
+                    &[
+                        ("plugin", "OpenAI"),
+                        (
+                            "command",
+                            "LD_PRELOAD='/home/user/.cache/foo/x.so' \
+                             'codex' 'login'"
+                        ),
+                    ]
+                ),
+                fix: Some(NeedFixViewModel {
+                    label: i18n::t(Key::AgentsCopyReport).to_string(),
+                    action: Some(NeedAction::CopyReport(
+                        refused_login().report()
+                    )),
+                }),
+                extra: None,
+            }]
+        );
     }
 
     /// Spec Decision 6: the needs of the accounts and of the profiles are
@@ -757,8 +868,9 @@ mod tests {
                     place: String::from("Codex"),
                     plugin: plugin_label("OpenAI"),
                     title: String::from("needs login"),
-                    line: String::from(
-                        "Nobody is logged in with this config folder."
+                    line: runs(
+                        "Nobody is logged in with this config folder.",
+                        "'codex' 'login'"
                     ),
                     fix: Some(NeedFixViewModel {
                         label: i18n::filled(
@@ -842,7 +954,7 @@ mod tests {
                 ("agent", "Codex"),
                 (
                     "command",
-                    "sh -c 'curl -fsSL https://example.com/install | sh'",
+                    "'sh' '-c' 'curl -fsSL https://example.com/install | sh'",
                 ),
             ],
         );
@@ -941,7 +1053,7 @@ mod tests {
                 place: String::from("OpenAI (you@example.com)"),
                 plugin: plugin_label("Openai"),
                 title: String::from("the login expired"),
-                line: String::from("Open Codex: it renews the login."),
+                line: runs("Open Codex: it renews the login.", "'codex'"),
                 fix: Some(NeedFixViewModel {
                     label: i18n::filled(
                         Key::TplAgentsNeedRun,

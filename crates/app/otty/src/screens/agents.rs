@@ -142,7 +142,7 @@ mod tests {
         let mut ui = simulator(view(&app));
 
         ui.find("Codex").expect("the profile should show");
-        ui.find(crate::testing::agents::NOT_LOGGED_IN_TEXT)
+        ui.find(crate::testing::agents::not_logged_in_line().as_str())
             .expect("the dashboard of the profile should show");
         assert!(ui.find(i18n::t(Key::AgentsStartTitle)).is_err());
         ui.click("otty").expect("the project should show");
@@ -280,7 +280,7 @@ mod tests {
 
         [
             i18n::t(Key::AgentsNeedsFromYou).to_string(),
-            crate::testing::agents::NOT_LOGGED_IN_TEXT.to_string(),
+            crate::testing::agents::not_logged_in_line(),
             i18n::filled(Key::TplAgentsNeedRun, &[("command", "codex login")]),
             i18n::t(Key::AgentsProfileInfo).to_string(),
         ]

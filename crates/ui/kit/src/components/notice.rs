@@ -1,8 +1,8 @@
 //! `Notice`: an error, or the result of a finished action, with a dismiss
 //! button, inline or floating over content.
 
-use iced::widget::{button, container, row, svg, text};
-use iced::{Alignment, Border, Color, Element, Length, Padding, Shadow};
+use iced::widget::{button, container, mouse_area, row, svg, text};
+use iced::{Alignment, Border, Color, Element, Length, Padding, Shadow, mouse};
 
 use super::glyph;
 use super::icon_hover::IconHover;
@@ -82,6 +82,7 @@ pub struct Notice<Message> {
     tone: NoticeTone,
     is_floating: bool,
     on_dismiss: Option<(Message, String)>,
+    on_press: Option<Message>,
 }
 
 impl<Message> Notice<Message> {
@@ -99,6 +100,7 @@ impl<Message> Notice<Message> {
             tone: NoticeTone::Error,
             is_floating: false,
             on_dismiss: None,
+            on_press: None,
         }
     }
 
@@ -125,6 +127,15 @@ impl<Message> Notice<Message> {
         label: impl Into<String>,
     ) -> Self {
         self.on_dismiss = Some((message, label.into()));
+        self
+    }
+
+    /// Makes a press on the notice send `message`, such as opening the
+    /// place it tells about; the pointer turns into a hand over it. Its
+    /// dismiss cross still sends only its own message. Without it, a press
+    /// on the notice sends nothing.
+    pub fn on_press(mut self, message: Message) -> Self {
+        self.on_press = Some(message);
         self
     }
 }
@@ -156,11 +167,18 @@ impl<'a, Message: Clone + 'a> From<Notice<Message>> for Element<'a, Message> {
                 content.push(dismiss_button(message, label, tone, &palette));
         }
 
-        container(content)
+        let notice = container(content)
             .width(Length::Fill)
             .padding(PADDING)
-            .style(move |_| notice_style(&palette, tone, is_floating))
-            .into()
+            .style(move |_| notice_style(&palette, tone, is_floating));
+
+        match value.on_press {
+            Some(message) => mouse_area(notice)
+                .on_press(message)
+                .interaction(mouse::Interaction::Pointer)
+                .into(),
+            None => notice.into(),
+        }
     }
 }
 
@@ -335,6 +353,34 @@ mod tests {
     #[derive(Debug, Clone, PartialEq, Eq)]
     enum Message {
         Dismiss,
+        Open,
+    }
+
+    fn pressable_view(text: &str) -> Element<'_, Message> {
+        let palette = UiPalette::otty_dark();
+
+        container(
+            Notice::new(text, glyph::plus(), &palette)
+                .on_press(Message::Open)
+                .on_dismiss(Message::Dismiss, "Dismiss"),
+        )
+        .width(WIDTH)
+        .into()
+    }
+
+    /// A notice that leads somewhere sends its message on a press of its
+    /// text; its cross still only dismisses it.
+    #[test]
+    fn given_pressable_notice_when_pressed_then_its_message_is_sent() {
+        let mut ui = simulator(pressable_view("Plugin asked to run a command"));
+
+        ui.click("Plugin asked to run a command")
+            .expect("text should be visible");
+        ui.point_at(Point::new(WIDTH - 12.0 - 8.0, 9.0 + 8.0));
+        let _ = ui.simulate(iced_test::simulator::click());
+
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert_eq!(messages, vec![Message::Open, Message::Dismiss]);
     }
 
     fn notice_view(text: &str) -> Element<'_, Message> {

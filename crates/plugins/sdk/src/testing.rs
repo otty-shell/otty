@@ -68,6 +68,11 @@ service = "made-up"
 user = "home"
 fields = ["/key"]
 
+[[agents.agent.starts]]
+program = "made-up"
+args = ["--resume", "*"]
+env = ["MADE_UP_HOME"]
+
 [[agents.provider]]
 id = "made-up-cloud"
 name = "Made-up cloud"
@@ -80,6 +85,11 @@ http = ["api.example.com"]
 [[agents.provider.permissions.run]]
 program = "made-up"
 args = ["--usage"]
+
+[[agents.provider.starts]]
+program = "made-up"
+args = ["login"]
+env = ["MADE_UP_HOME"]
 
 [[agents.provider.logins]]
 agent = "made-up-agent"

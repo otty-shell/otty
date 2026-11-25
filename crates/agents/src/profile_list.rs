@@ -118,6 +118,27 @@ pub fn profile_status(
     agent.detect(profile)
 }
 
+/// Whether `path` is a file its owner, group or anyone may run.
+pub(crate) fn is_program_file(path: &Path) -> bool {
+    let Ok(metadata) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
 /// Whether the program of `agent` can be started: the login shell finds
 /// it by its name (`is_found_by_name`), else it is at one of the agent's
 /// program places, the first that holds a program. The agent is told where
@@ -141,27 +162,6 @@ fn find_program(
 
     agent.start_program_from(place);
     is_found
-}
-
-/// Whether `path` is a file its owner, group or anyone may run.
-fn is_program_file(path: &Path) -> bool {
-    let Ok(metadata) = std::fs::metadata(path) else {
-        return false;
-    };
-    if !metadata.is_file() {
-        return false;
-    }
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-
-        metadata.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        true
-    }
 }
 
 /// The default profile of `agent` with the user's `changes`, if any.
@@ -235,7 +235,7 @@ mod tests {
             [Profile::default_for(coder_id(), "Coder", coder_dir)]
         );
         assert_eq!(
-            test_agents()[0].launch(&list[0], None),
+            test_agents()[0].launch(&list[0], None).expect("allowed"),
             AgentCommand::new("coder")
         );
     }
@@ -260,7 +260,7 @@ mod tests {
             [Profile::default_for(coder_id(), "Coder", coder_home)]
         );
         assert_eq!(
-            test_agents()[0].launch(&list[0], None),
+            test_agents()[0].launch(&list[0], None).expect("allowed"),
             AgentCommand::new("coder")
         );
     }
@@ -306,7 +306,7 @@ mod tests {
                 .with_agent_default_dir(&temp.path().join(".coder"));
         assert_eq!(list, [expected]);
         assert_eq!(
-            test_agents()[0].launch(&list[0], None),
+            test_agents()[0].launch(&list[0], None).expect("allowed"),
             AgentCommand::new("coder")
                 .with_env("CODER_HOME", moved_dir.to_string_lossy())
         );
@@ -382,7 +382,9 @@ mod tests {
 
         let commands: Vec<_> = list
             .iter()
-            .map(|profile| test_agents()[0].launch(profile, None))
+            .map(|profile| {
+                test_agents()[0].launch(profile, None).expect("allowed")
+            })
             .collect();
         assert_eq!(
             commands,
@@ -450,7 +452,7 @@ mod tests {
             [Profile::default_for(coder_id(), "Coder", coder_dir), added]
         );
         assert_eq!(
-            test_agents()[0].launch(&list[1], None),
+            test_agents()[0].launch(&list[1], None).expect("allowed"),
             AgentCommand::new("coder")
                 .with_env("CODER_HOME", work.to_string_lossy())
         );

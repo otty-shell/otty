@@ -110,7 +110,9 @@ pub fn load_sessions(
 /// parts of `providers` find in them (spec
 /// 2026-11-23-accounts-apart-from-profiles, Decision 5), the profiles the
 /// user hid, which are not checked and whose files are not read, and the
-/// user's time zone, which the dashboard writes its times in.
+/// user's time zone, which the dashboard writes its times in. The own
+/// program of each provider part is found as the agents' programs are,
+/// so its login starts from where it is.
 fn read_profiles(
     agents: &[Box<dyn Agent>],
     providers: &[PluginProvider],
@@ -149,6 +151,9 @@ fn read_profiles(
         .iter()
         .map(|loaded| loaded.profile.clone())
         .collect();
+    for provider in providers {
+        let _ = provider.find_program(|program| lookup.is_found(program));
+    }
     let accounts = otty_agents::find_accounts(
         agents,
         providers,

@@ -1,8 +1,8 @@
 //! `NotificationList`: the popup list of past notifications.
 
 use iced::widget::text::Wrapping;
-use iced::widget::{column, container, row, scrollable, svg, text};
-use iced::{Alignment, Border, Element, Length, Padding};
+use iced::widget::{column, container, mouse_area, row, scrollable, svg, text};
+use iced::{Alignment, Border, Element, Length, Padding, mouse};
 
 use super::icon_button::{IconButton, IconButtonSize};
 use super::icon_hover::IconHover;
@@ -36,6 +36,7 @@ struct Row<Message> {
     text: String,
     age: String,
     on_remove: Message,
+    on_press: Option<Message>,
 }
 
 /// The Clear all button: its icon, its tooltip and its message, if any.
@@ -51,7 +52,8 @@ struct Clear<Message> {
 /// row shows the error icon in `status-error`; a row of a finished action
 /// ([`NotificationList::success_row`]) shows the check in `status-ok`. The
 /// caller adds the rows newest first. A row lights up while the pointer is
-/// over it, but a press on it sends nothing; only its cross does. Many rows
+/// over it, but a press on it sends nothing, only its cross does, unless
+/// [`NotificationList::on_press_last`] gave it a message. Many rows
 /// scroll; no rows show the empty text.
 ///
 /// Components never bundle icons, so the caller passes the error icon, the
@@ -179,6 +181,7 @@ impl<Message> NotificationList<Message> {
             text: text.into(),
             age: age.into(),
             on_remove,
+            on_press: None,
         });
         self
     }
@@ -197,7 +200,18 @@ impl<Message> NotificationList<Message> {
             text: text.into(),
             age: age.into(),
             on_remove,
+            on_press: None,
         });
+        self
+    }
+
+    /// Makes a press on the row added last send `message`, such as
+    /// opening the place it tells about; the pointer turns into a hand
+    /// over it. Its cross still sends only its own message.
+    pub fn on_press_last(mut self, message: Message) -> Self {
+        if let Some(row) = self.rows.last_mut() {
+            row.on_press = Some(message);
+        }
         self
     }
 }
@@ -378,8 +392,15 @@ fn row_view<'a, Message: Clone + 'a>(
             row_style(palette, false),
             row_style(palette, true),
         ));
+    let watched = pointer.watch(lit_row);
 
-    pointer.watch(lit_row)
+    match notification.on_press {
+        Some(message) => mouse_area(watched)
+            .on_press(message)
+            .interaction(mouse::Interaction::Pointer)
+            .into(),
+        None => watched,
+    }
 }
 
 /// Style of a row: the `surface-hover` of menu items while the pointer is
@@ -411,6 +432,7 @@ mod tests {
     enum Message {
         Clear,
         Remove(u64),
+        Open(u64),
     }
 
     /// A list whose rows send `Remove` with their id from their cross.
@@ -525,6 +547,33 @@ mod tests {
 
         let messages: Vec<Message> = ui.into_messages().collect();
         assert_eq!(messages, vec![Message::Remove(3)]);
+    }
+
+    /// A row that leads somewhere sends its message on a press of its
+    /// text; its cross still only removes it, and a row without one sends
+    /// nothing.
+    #[test]
+    fn given_pressable_row_when_pressed_then_its_message_is_sent() {
+        let palette = UiPalette::otty_dark();
+        let list =
+            NotificationList::new("Notifications", glyph::plus(), &palette)
+                .remove_label("Remove")
+                .row(
+                    "Plugin asked to run a command",
+                    "just now",
+                    Message::Remove(4),
+                )
+                .on_press_last(Message::Open(4))
+                .row("disk full", "1 h ago", Message::Remove(2));
+        let mut ui = simulator(list);
+
+        ui.click("Plugin asked to run a command")
+            .expect("row should show");
+        ui.click("disk full").expect("row should show");
+        press_cross(&mut ui, "Plugin asked to run a command", "just now");
+
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert_eq!(messages, vec![Message::Open(4), Message::Remove(4)]);
     }
 
     #[test]

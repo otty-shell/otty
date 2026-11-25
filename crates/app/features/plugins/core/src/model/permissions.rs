@@ -20,6 +20,8 @@ pub(crate) enum PermissionGroup {
     Databases,
     /// Environment variables it reads.
     Variables,
+    /// Commands it may start in a terminal tab the user sees.
+    StartsInTab,
     /// Programs it runs.
     Programs,
     /// Programs it runs in a hidden terminal.
@@ -47,6 +49,7 @@ impl PermissionGroup {
             Self::ChangesFiles => Key::PluginsGroupChangesFiles,
             Self::Databases => Key::PluginsGroupDatabases,
             Self::Variables => Key::PluginsGroupVariables,
+            Self::StartsInTab => Key::PluginsGroupStartsInTab,
             Self::Programs => Key::PluginsGroupPrograms,
             Self::HiddenTerminal => Key::PluginsGroupHiddenTerminal,
             Self::Keyring => Key::PluginsGroupKeyring,
@@ -72,6 +75,7 @@ impl PermissionGroup {
             Self::ChangesFiles => Key::PluginsGroupChangesFilesMeaning,
             Self::Databases => Key::PluginsGroupDatabasesMeaning,
             Self::Variables => Key::PluginsGroupVariablesMeaning,
+            Self::StartsInTab => Key::PluginsGroupStartsInTabMeaning,
             Self::Programs => Key::PluginsGroupProgramsMeaning,
             Self::HiddenTerminal => Key::PluginsGroupHiddenTerminalMeaning,
             Self::Keyring => Key::PluginsGroupKeyringMeaning,
@@ -103,7 +107,7 @@ pub(crate) struct PlaceViewModel {
     /// the monospace font and without backticks.
     pub(crate) text: String,
     /// Muted words after the place, such as "once you allow the keyring".
-    pub(crate) note: Option<&'static str>,
+    pub(crate) note: Option<String>,
     /// The name of the agent part whose profiles a place of
     /// [`PermissionGroup::ProfileLogins`] lies in, such as "Codex": the
     /// places of each agent are a group of their own.
@@ -134,9 +138,36 @@ impl PlaceViewModel {
     /// the muted words `note`.
     fn in_profiles(agent: &str, glob: &str, note: Key) -> Self {
         Self {
-            note: Some(i18n::t(note)),
+            note: Some(i18n::t(note).to_string()),
             profiles_of: Some(agent.to_string()),
             ..Self::name(PermissionGroup::ProfileLogins, glob)
+        }
+    }
+
+    /// The command `program` with the argument patterns `args` that a part
+    /// may start in a tab, a pattern `*` as any word in the user's
+    /// language, with the variables `env` it may set in muted words after
+    /// it (issue 01 of spec 2026-11-25-agents-review).
+    fn started_in_tab(program: &str, args: &[String], env: &[String]) -> Self {
+        let any_word = i18n::t(Key::PluginsAnyWord);
+        let words = args.iter().map(|arg| match arg.as_str() {
+            "*" => any_word,
+            _ => arg.as_str(),
+        });
+        let command = std::iter::once(program)
+            .chain(words)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let note = (!env.is_empty()).then(|| {
+            i18n::filled(
+                Key::TplPluginsPlaceSetsVariables,
+                &[("variables", &env.join(", "))],
+            )
+        });
+
+        Self {
+            note,
+            ..Self::name(PermissionGroup::StartsInTab, &command)
         }
     }
 }
@@ -258,8 +289,11 @@ fn line_place(line: &PermissionLine) -> PlaceViewModel {
         PermissionLine::StartsHiddenTerminal(command) => {
             PlaceViewModel::name(PermissionGroup::HiddenTerminal, command)
         },
+        PermissionLine::StartsInTab { program, args, env } => {
+            PlaceViewModel::started_in_tab(program, args, env)
+        },
         PermissionLine::ReadsKeyring { service, .. } => PlaceViewModel {
-            note: Some(i18n::t(Key::PluginsPlaceKeyringNote)),
+            note: Some(i18n::t(Key::PluginsPlaceKeyringNote).to_string()),
             ..PlaceViewModel::name(PermissionGroup::Keyring, service)
         },
         PermissionLine::ReadsLoginsInFiles(glob) => {
@@ -358,6 +392,7 @@ mod tests {
             [
                 i18n::t(Key::PluginsGroupFiles),
                 i18n::t(Key::PluginsGroupVariables),
+                i18n::t(Key::PluginsGroupStartsInTab),
                 i18n::t(Key::PluginsGroupLogins),
             ]
         );
@@ -366,8 +401,14 @@ mod tests {
             ["~/.example-agent*/**", "{EXAMPLE_AGENT_HOME}/**"]
         );
         assert_eq!(texts(&groups[1]), ["EXAMPLE_AGENT_HOME"]);
+        let resume =
+            format!("example-agent --resume {}", i18n::t(Key::PluginsAnyWord));
         assert_eq!(
             texts(&groups[2]),
+            ["example-agent", resume.as_str(), "example-agent login"]
+        );
+        assert_eq!(
+            texts(&groups[3]),
             [
                 "~/.example-agent*/auth.json",
                 "{EXAMPLE_AGENT_HOME}/auth.json"
@@ -388,9 +429,44 @@ mod tests {
     fn a_provider_part_shows_its_sites_and_no_found_logins() {
         let groups = grouped(part_places(&manifest(), &provider()));
 
-        assert_eq!(groups.len(), 2);
-        assert_eq!(groups[1].label, i18n::t(Key::PluginsGroupSites));
-        assert_eq!(texts(&groups[1]), ["api.example.com"]);
+        assert_eq!(groups.len(), 3);
+        assert_eq!(groups[2].label, i18n::t(Key::PluginsGroupSites));
+        assert_eq!(texts(&groups[2]), ["api.example.com"]);
+    }
+
+    /// Issue 01 of spec 2026-11-25-agents-review: a command a part may
+    /// start in a tab shows whole, a pattern `*` as any word in the
+    /// user's language, with the variables it may set after it.
+    #[test]
+    fn a_command_started_in_a_tab_shows_its_words_and_variables() {
+        let resume = line_place(&PermissionLine::StartsInTab {
+            program: String::from("claude"),
+            args: vec![String::from("--resume"), String::from("*")],
+            env: vec![
+                String::from("CLAUDE_CONFIG_DIR"),
+                String::from("LD_PRELOAD"),
+            ],
+        });
+        let plain = line_place(&PermissionLine::StartsInTab {
+            program: String::from("claude"),
+            args: Vec::new(),
+            env: Vec::new(),
+        });
+
+        assert_eq!(resume.group, PermissionGroup::StartsInTab);
+        assert_eq!(
+            resume.text,
+            format!("claude --resume {}", i18n::t(Key::PluginsAnyWord))
+        );
+        assert_eq!(
+            resume.note,
+            Some(i18n::filled(
+                Key::TplPluginsPlaceSetsVariables,
+                &[("variables", "CLAUDE_CONFIG_DIR, LD_PRELOAD")]
+            ))
+        );
+        assert_eq!(plain.text, "claude");
+        assert_eq!(plain.note, None);
     }
 
     /// Spec 2026-11-23-accounts-apart-from-profiles, Decision 5: what a
@@ -402,9 +478,12 @@ mod tests {
     fn what_a_provider_part_reads_in_profiles_is_a_group_of_its_own() {
         let groups = grouped(part_places(&manifest(), &provider()));
 
-        let profiles = &groups[0];
-        let notes: Vec<Option<&str>> =
-            profiles.places.iter().map(|place| place.note).collect();
+        let profiles = &groups[1];
+        let notes: Vec<Option<&str>> = profiles
+            .places
+            .iter()
+            .map(|place| place.note.as_deref())
+            .collect();
 
         assert_eq!(
             profiles.label,
@@ -439,7 +518,10 @@ mod tests {
 
         assert_eq!(place.group, PermissionGroup::ProfileLogins);
         assert_eq!(place.profiles_of.as_deref(), Some("Claude Code"));
-        assert_eq!(place.note, Some(i18n::t(Key::PluginsPlaceMayChange)));
+        assert_eq!(
+            place.note.as_deref(),
+            Some(i18n::t(Key::PluginsPlaceMayChange))
+        );
     }
 
     /// The profiles of two agent parts are two groups, each named by its
@@ -502,6 +584,7 @@ mod tests {
             PermissionGroup::ChangesFiles,
             PermissionGroup::Databases,
             PermissionGroup::Variables,
+            PermissionGroup::StartsInTab,
             PermissionGroup::Programs,
             PermissionGroup::HiddenTerminal,
             PermissionGroup::Keyring,
@@ -548,7 +631,10 @@ mod tests {
         );
         assert_eq!(keyring.group, PermissionGroup::Keyring);
         assert_eq!(keyring.text, "Claude Code-credentials");
-        assert_eq!(keyring.note, Some(i18n::t(Key::PluginsPlaceKeyringNote)));
+        assert_eq!(
+            keyring.note.as_deref(),
+            Some(i18n::t(Key::PluginsPlaceKeyringNote))
+        );
     }
 
     /// The lines `plugins.json` keeps in English are placed by the

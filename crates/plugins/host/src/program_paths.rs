@@ -1,4 +1,5 @@
-//! Where OTTY found the programs of a plugin's agent parts (issue 32): a
+//! Where OTTY found the programs of a plugin's agent and provider parts
+//! (issue 32, and issue 01 of spec 2026-11-25-agents-review): a
 //! program the user's login shell does not find by its name, but that is
 //! at one of the program places its part's manifest names, is started by
 //! that full path. The plugin asks for it by its name, or by that path in

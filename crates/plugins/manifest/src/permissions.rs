@@ -1,9 +1,10 @@
 //! The permissions of each part of a plugin: what the manifest declares,
-//! the checks the host operations make on every call, and the plain words
-//! the install dialog shows.
+//! the checks the host operations make on every call, the commands a part
+//! may start in a tab, and the plain words the install dialog shows.
 
 mod check;
 mod declared;
+mod starts;
 mod words;
 
 pub use crate::permissions::check::{
@@ -14,4 +15,6 @@ pub use crate::permissions::declared::{
     JsonPointer, KeyRule, KeyringRule, LoginKeys, LoginRule, PartPermissions,
     ProgramRule,
 };
+pub(crate) use crate::permissions::starts::start_rules;
+pub use crate::permissions::starts::{StartRefusal, StartRule};
 pub use crate::permissions::words::PermissionLine;

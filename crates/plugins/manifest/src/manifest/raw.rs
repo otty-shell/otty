@@ -54,6 +54,20 @@ pub(crate) struct RawAgent {
     pub(crate) install: Option<RawInstall>,
     #[serde(default)]
     pub(crate) permissions: RawAgentPermissions,
+    #[serde(default)]
+    pub(crate) starts: Vec<RawStart>,
+}
+
+/// One `[[agents.agent.starts]]` or `[[agents.provider.starts]]`: a
+/// command the part may return for OTTY to start in a terminal tab.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawStart {
+    pub(crate) program: Option<String>,
+    #[serde(default)]
+    pub(crate) args: Vec<String>,
+    #[serde(default)]
+    pub(crate) env: Vec<String>,
 }
 
 /// `[agents.agent.install]`.
@@ -134,10 +148,15 @@ pub(crate) struct RawProvider {
     pub(crate) usage_page: Option<String>,
     pub(crate) plan_usage_page: Option<String>,
     pub(crate) priced_as: Option<String>,
+    pub(crate) program: Option<String>,
+    #[serde(default)]
+    pub(crate) program_places: Vec<String>,
     #[serde(default)]
     pub(crate) permissions: RawProviderPermissions,
     #[serde(default)]
     pub(crate) logins: Vec<RawLogins>,
+    #[serde(default)]
+    pub(crate) starts: Vec<RawStart>,
 }
 
 /// `[agents.provider.permissions]`. Files, variables, programs and hidden

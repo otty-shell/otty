@@ -53,6 +53,9 @@ pub(crate) fn view<'a>(
         } else {
             list.row(row.text, row.age, remove)
         };
+        if row.opens {
+            list = list.on_press_last(NotificationsIntent::Open(row.id));
+        }
     }
     let list: Element<'a, NotificationsIntent> = list.into();
 
@@ -99,6 +102,7 @@ mod tests {
                 .map(|(id, text, age)| NotificationListRowViewModel {
                     id: *id,
                     is_done: false,
+                    opens: false,
                     text,
                     age: String::from(*age),
                 })
@@ -233,6 +237,33 @@ mod tests {
         });
 
         assert!(intents.is_empty());
+    }
+
+    /// Issue 01 of spec 2026-11-25-agents-review: a press on a row that
+    /// leads to a place asks to open it; its cross still only removes it.
+    #[test]
+    fn a_press_on_a_row_with_a_place_asks_to_open_it() {
+        let mut vm = list(&[
+            (5, "Plugin OpenAI asked to run a command", "just now"),
+            (2, "disk full", "just now"),
+        ]);
+        vm.rows[0].opens = true;
+
+        let intents = drive(vm, |ui| {
+            ui.click("Plugin OpenAI asked to run a command")
+                .expect("row should show");
+            let cross = notification_row_cross(
+                ui,
+                "Plugin OpenAI asked to run a command",
+                "just now",
+            );
+            click_at(ui, cross);
+        });
+
+        assert!(matches!(
+            intents.as_slice(),
+            [NotificationsIntent::Open(5), NotificationsIntent::Remove(5)]
+        ));
     }
 
     /// A press of any button away from the list sends nothing of the

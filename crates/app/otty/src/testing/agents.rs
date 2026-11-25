@@ -84,9 +84,19 @@ pub(crate) fn not_logged_in() -> ProfileStatus {
     )))
 }
 
-/// The line of the need of [`not_logged_in`].
-pub(crate) const NOT_LOGGED_IN_TEXT: &str =
-    "Nobody is logged in with this config folder.";
+/// The text the Codex part gives in the need of [`not_logged_in`].
+const NOT_LOGGED_IN_TEXT: &str = "Nobody is logged in with this config folder.";
+
+/// The line of the need of [`not_logged_in`]: the part's text and the
+/// whole command its button runs.
+pub(crate) fn not_logged_in_line() -> String {
+    let runs = otty_app_i18n::filled(
+        otty_app_i18n::Key::TplAgentsNeedRunsCommand,
+        &[("command", "'codex' 'login'")],
+    );
+
+    format!("{NOT_LOGGED_IN_TEXT} {runs}")
+}
 
 /// Show Agents mode in `app` and tell it that [`codex_profile`] was read,
 /// not logged in: a session can start with it.
