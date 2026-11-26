@@ -33,6 +33,8 @@ pub(crate) enum PermissionGroup {
     /// Files a provider part reads inside the profile folders of one agent
     /// part of its plugin, the logins as handles.
     ProfileLogins,
+    /// Prefixes it compares its keys with, such as `sk-ant-admin`.
+    KeyChecks,
     /// Sites it sends requests to.
     Sites,
     /// A line `plugins.json` keeps that the manifest no longer has, as it
@@ -60,6 +62,7 @@ impl PermissionGroup {
                     &[("agent", agent)],
                 );
             },
+            Self::KeyChecks => Key::PluginsGroupKeyChecks,
             Self::Sites => Key::PluginsGroupSites,
             Self::Other => Key::PluginsGroupOther,
         };
@@ -81,6 +84,7 @@ impl PermissionGroup {
             Self::Keyring => Key::PluginsGroupKeyringMeaning,
             Self::Logins => Key::PluginsGroupLoginsMeaning,
             Self::ProfileLogins => Key::PluginsGroupProfileLoginsMeaning,
+            Self::KeyChecks => Key::PluginsGroupKeyChecksMeaning,
             Self::Sites => Key::PluginsGroupSitesMeaning,
             Self::Other => return None,
         };
@@ -318,6 +322,9 @@ fn line_place(line: &PermissionLine) -> PlaceViewModel {
         PermissionLine::WritesInProfiles { agent, glob } => {
             PlaceViewModel::in_profiles(agent, glob, Key::PluginsPlaceMayChange)
         },
+        PermissionLine::ChecksKeyPrefix(prefix) => {
+            PlaceViewModel::name(PermissionGroup::KeyChecks, prefix)
+        },
         PermissionLine::SendsRequests(host) => {
             PlaceViewModel::name(PermissionGroup::Sites, host)
         },
@@ -429,9 +436,31 @@ mod tests {
     fn a_provider_part_shows_its_sites_and_no_found_logins() {
         let groups = grouped(part_places(&manifest(), &provider()));
 
-        assert_eq!(groups.len(), 3);
-        assert_eq!(groups[2].label, i18n::t(Key::PluginsGroupSites));
-        assert_eq!(texts(&groups[2]), ["api.example.com"]);
+        assert_eq!(groups.len(), 4);
+        assert_eq!(groups[3].label, i18n::t(Key::PluginsGroupSites));
+        assert_eq!(texts(&groups[3]), ["api.example.com"]);
+    }
+
+    /// Issue 02 of spec 2026-11-25-agents-review: the prefixes a part
+    /// compares its keys with show in a group of their own, Key checks,
+    /// which says the part learns only whether a key starts with one.
+    #[test]
+    fn the_key_prefixes_of_a_part_show_in_key_checks() {
+        let groups = grouped(part_places(&manifest(), &provider()));
+
+        let checks = &groups[2];
+        assert_eq!(checks.label, i18n::t(Key::PluginsGroupKeyChecks));
+        assert_eq!(
+            checks.meaning.as_deref(),
+            Some(i18n::t(Key::PluginsGroupKeyChecksMeaning))
+        );
+        assert_eq!(texts(checks), ["ex-admin-"]);
+        assert_eq!(
+            line_place(&PermissionLine::ChecksKeyPrefix(String::from(
+                "sk-ant-admin"
+            ))),
+            PlaceViewModel::name(PermissionGroup::KeyChecks, "sk-ant-admin")
+        );
     }
 
     /// Issue 01 of spec 2026-11-25-agents-review: a command a part may
@@ -590,6 +619,7 @@ mod tests {
             PermissionGroup::Keyring,
             PermissionGroup::Logins,
             PermissionGroup::ProfileLogins,
+            PermissionGroup::KeyChecks,
             PermissionGroup::Sites,
         ];
 

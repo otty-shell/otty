@@ -130,6 +130,7 @@ usage_page = "https://example.com/usage"
 
 [agents.provider.permissions]
 http = ["api.example.com"]
+key_prefixes = ["ex-admin-"]    # the only texts `has_prefix` compares its keys with
 
 [[agents.provider.logins]]      # the profiles of an agent part of this plugin whose logins it reads
 agent = "example-agent"
@@ -166,6 +167,7 @@ OTTY calls that part: above, the provider part may not read `~/.example-agent` b
 | `[[agents.agent.permissions.keyring]]`  | agent  | Reading the keyring entry `service` / `user` once the user allows the keyring; `fields` are its key fields. |
 | `[[agents.agent.permissions.keys]]`     | agent  | Where keys are: JSON `fields` of `files`, a `column` of a `table` in `sqlite` databases (with `fields` for a JSON column), or `env` variables. |
 | `[[agents.provider.permissions.keys]]`  | provider | JSON `fields` of `files` outside every profile folder, such as `~/.claude.json` next to `~/.claude`. Only files. |
+| `key_prefixes`                   | both   | Comparing its keys with exactly these texts with `has_prefix`, such as `sk-ant-admin`. One list for every key the part gets. |
 | `http`                           | provider | HTTPS requests to exactly these hosts.                                |
 | `[[agents.provider.logins]]`     | provider | What it reads, writes and deletes inside the folders of the profiles of one agent part of the same plugin ([below](#logins-of-a-provider-part)). |
 
@@ -523,7 +525,9 @@ permissions of the called part; a refused call returns `HostError::NotAllowed`.
 | `clock::now_ms`, `clock::local_offset_minutes`, `log::info` and the other levels | The time; how far the user's clock is from UTC at a time; a line in the plugin's log. | none |
 
 A `Key` has `fingerprint()`, `has_prefix(text)`, `jwt_claims()` and `is_given_in_otty()` (whether
-the user gave it in OTTY, [above](#a-refused-key)); the plugin never reads the key.
+the user gave it in OTTY, [above](#a-refused-key)); the plugin never reads the key. `has_prefix`
+answers only for a `text` the part lists in `key_prefixes`; any other text is `NotAllowed`, so a
+plugin can not spell a key out by guessing it.
 
 <Aside type="caution" title="Do not use HashMap or HashSet">
 `std::collections::HashMap` and `HashSet` take a random seed, which makes the `.wasm` import

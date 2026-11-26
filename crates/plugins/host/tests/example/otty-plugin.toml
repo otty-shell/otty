@@ -73,6 +73,9 @@ usage_page = "https://example.com/usage"
 # priced_as = "example_cloud"
 
 [agents.provider.permissions]
+# The prefixes the part compares its keys with, without reading them: an
+# admin key starts with `ex-admin-`. OTTY refuses any other prefix.
+key_prefixes = ["ex-admin-"]
 http = ["api.example.com"]
 
 # The login Add account → "Log in with Example Agent" runs in a tab:

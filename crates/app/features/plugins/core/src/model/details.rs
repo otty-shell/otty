@@ -488,9 +488,10 @@ mod tests {
         );
         // Two folders, a variable, three commands it starts in a tab and
         // two login files; the login it starts in a tab, a login file and
-        // the sessions in the example agent's profiles, and a site.
+        // the sessions in the example agent's profiles, a key prefix and a
+        // site.
         assert_eq!(page.parts[0].places, 8);
-        assert_eq!(page.parts[1].places, 4);
+        assert_eq!(page.parts[1].places, 5);
     }
 
     /// Issue 36: a part whose manifest says nothing of what it does shows

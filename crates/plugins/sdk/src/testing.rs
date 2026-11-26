@@ -6,9 +6,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The manifest of the made-up plugin: an agent part that reads, writes,
 /// queries and keeps keys under `~/.made-up/` (and reads under the folder
-/// `MADE_UP_HOME` names) and runs, talks to and
-/// starts in a hidden terminal the program `made-up`, and a provider part
-/// that calls `api.example.com`, runs `made-up --usage`, and reads
+/// `MADE_UP_HOME` names), compares keys with `eyJ` and `ex-made-up`, and
+/// runs, talks to and starts in a hidden terminal the program `made-up`,
+/// and a provider part that calls `api.example.com`, compares keys with
+/// `sk-` and `made-up-given`, runs `made-up --usage`, and reads
 /// `auth.json` and the sessions in the profile folders of the agent part
 /// a call gives it.
 pub(crate) const MANIFEST: &str = r#"
@@ -28,6 +29,7 @@ read = ["~/.made-up/**", "{MADE_UP_HOME}/**"]
 write = ["~/.made-up/probe/*.jsonl"]
 sqlite = ["~/.made-up/*.db"]
 env = ["MADE_UP_HOME", "MADE_UP_KEY"]
+key_prefixes = ["eyJ", "ex-made-up"]
 
 [[agents.agent.permissions.run]]
 program = "made-up"
@@ -81,6 +83,7 @@ hosts = ["example.com"]
 
 [agents.provider.permissions]
 http = ["api.example.com"]
+key_prefixes = ["sk-", "made-up-given"]
 
 [[agents.provider.permissions.run]]
 program = "made-up"

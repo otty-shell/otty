@@ -1457,6 +1457,68 @@ sqlite = ["~/.codex/state.db"]"#,
         assert!(starts_of(&manifest, &PartRef::agent("codex")).is_empty());
     }
 
+    /// [`OPENAI_MANIFEST`] whose agent part compares keys with
+    /// `agent_prefixes` and whose provider part with `provider_prefixes`,
+    /// each written as the inside of a TOML list.
+    fn with_key_prefixes(
+        agent_prefixes: &str,
+        provider_prefixes: &str,
+    ) -> String {
+        let agent = edited(
+            OPENAI_MANIFEST,
+            "env = [\"CODEX_HOME\"]",
+            &format!(
+                "env = [\"CODEX_HOME\"]\nkey_prefixes = [{agent_prefixes}]"
+            ),
+        );
+
+        edited(
+            &agent,
+            r#"http = ["chatgpt.com", "api.openai.com"]"#,
+            &format!(
+                "http = [\"chatgpt.com\", \"api.openai.com\"]\n\
+                 key_prefixes = [{provider_prefixes}]"
+            ),
+        )
+    }
+
+    /// Issue 02 of spec 2026-11-25-agents-review: an agent part and a
+    /// provider part may each list the prefixes they compare their keys
+    /// with; a part that lists none compares with none.
+    #[test]
+    fn a_part_may_declare_the_key_prefixes_it_checks() {
+        let text =
+            with_key_prefixes(r#""sk-proj-""#, r#""sk-admin-", "sk-svcacct-""#);
+
+        let manifest = Manifest::parse(&text).expect("valid");
+        let plain = Manifest::parse(OPENAI_MANIFEST).expect("valid");
+
+        assert_eq!(
+            manifest.agents()[0].permissions().key_prefixes(),
+            ["sk-proj-"]
+        );
+        assert_eq!(
+            manifest.providers()[0].permissions().key_prefixes(),
+            ["sk-admin-", "sk-svcacct-"]
+        );
+        assert!(plain.agents()[0].permissions().key_prefixes().is_empty());
+        assert!(plain.providers()[0].permissions().key_prefixes().is_empty());
+    }
+
+    /// Issue 02: an empty or blank prefix would compare a key with
+    /// nothing, so it is refused.
+    #[test]
+    fn an_empty_key_prefix_is_refused() {
+        let agent = refusal(&with_key_prefixes(r#""""#, r#""sk-admin-""#));
+        let provider = refusal(&with_key_prefixes(r#""sk-proj-""#, r#""  ""#));
+
+        assert!(matches!(agent, ManifestError::BadPart { .. }), "{agent:?}");
+        assert!(
+            matches!(provider, ManifestError::BadPart { .. }),
+            "{provider:?}"
+        );
+    }
+
     #[test]
     fn a_key_place_must_name_its_fields() {
         let error = refusal(&edited(

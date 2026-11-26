@@ -27,6 +27,7 @@ pub struct PartPermissions {
     terminal: Vec<ProgramRule>,
     keyring: Vec<KeyringRule>,
     keys: Vec<KeyRule>,
+    key_prefixes: Vec<String>,
     http: Vec<String>,
     logins: Vec<LoginRule>,
     starts: Vec<StartRule>,
@@ -72,6 +73,15 @@ impl PartPermissions {
     /// Where the part's keys are: readable only as key handles.
     pub fn keys(&self) -> &[KeyRule] {
         &self.keys
+    }
+
+    /// The texts the part may compare its keys with, such as
+    /// `sk-ant-admin`: one list for every key it gets, from files, the
+    /// keyring, variables or the user (issue 02 of spec
+    /// 2026-11-25-agents-review). `key.has-prefix` refuses any other text,
+    /// so a plugin can not spell a key out by guessing it.
+    pub fn key_prefixes(&self) -> &[String] {
+        &self.key_prefixes
     }
 
     /// The hosts the part sends HTTPS requests to.
@@ -124,6 +134,7 @@ impl PartPermissions {
             terminal: program_rules(&raw.terminal, part)?,
             keyring: keyring_rules(&raw.keyring, part)?,
             keys,
+            key_prefixes: key_prefixes(&raw.key_prefixes, part)?,
             http: Vec::new(),
             logins: Vec::new(),
             starts: Vec::new(),
@@ -174,6 +185,7 @@ impl PartPermissions {
             run: program_rules(&raw.run, part)?,
             terminal: program_rules(&raw.terminal, part)?,
             keys,
+            key_prefixes: key_prefixes(&raw.key_prefixes, part)?,
             http: raw.http.clone(),
             logins,
             ..Self::default()
@@ -644,6 +656,22 @@ fn keyring_rules(
             })
         })
         .collect()
+}
+
+/// The prefixes `texts` a part compares its keys with; an empty or blank
+/// one is refused, as it would compare a key with nothing.
+fn key_prefixes(
+    texts: &[String],
+    part: &PartRef,
+) -> Result<Vec<String>, ManifestError> {
+    if texts.iter().any(|text| text.trim().is_empty()) {
+        return Err(ManifestError::BadPart {
+            part: part.clone(),
+            reason: "lists an empty key prefix".to_string(),
+        });
+    }
+
+    Ok(texts.to_vec())
 }
 
 fn json_pointers(

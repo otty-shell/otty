@@ -272,4 +272,31 @@ mod tests {
         assert_eq!(*part, PartRef::provider("example-cloud"));
         assert!(diff.asks_for_more());
     }
+
+    /// Issue 02 of spec 2026-11-25-agents-review: a new prefix a part
+    /// compares keys with is a new permission, so the update waits for the
+    /// user's OK.
+    #[test]
+    fn a_new_key_prefix_asks_for_more() {
+        let old = Manifest::parse(&template_manifest("0.1.0")).expect("valid");
+        let new = Manifest::parse(&template_manifest("0.2.0").replace(
+            r#"key_prefixes = ["ex-admin-"]"#,
+            r#"key_prefixes = ["ex-admin-", "ex-owner-"]"#,
+        ))
+        .expect("valid");
+
+        let diff = PermissionDiff::between(&template_parts(&old), &new);
+
+        assert_eq!(
+            diff.parts(),
+            [PartChange::Changed {
+                part: PartRef::provider("example-cloud"),
+                added: vec![
+                    "Checks whether a key starts with `ex-owner-`".to_string()
+                ],
+                removed: Vec::new(),
+            }]
+        );
+        assert!(diff.asks_for_more());
+    }
 }

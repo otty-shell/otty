@@ -16,6 +16,10 @@ use crate::operations::v0_1::otty::host::keys::{
 };
 use crate::operations::v0_1::otty::host::types::HostError;
 
+/// The refusal of `has-prefix` for a text the part does not declare. It
+/// does not repeat the text: the plugin knows what it asked.
+const UNDECLARED_PREFIX: &str = "the prefix is not declared in the manifest";
+
 /// A handle to the key at `place`, which the called part must declare.
 /// The key is read once to tell that it is there, then dropped.
 pub(crate) fn open(
@@ -39,12 +43,20 @@ pub(crate) fn fingerprint(
     Ok(key_of(state, key)?.fingerprint())
 }
 
-/// Whether the key of `key` starts with `text`.
+/// Whether the key of `key` starts with `text`, which must be one of the
+/// `key_prefixes` the called part declares (issue 02 of spec
+/// 2026-11-25-agents-review). Any other text is refused before the key is
+/// read, so a guess learns nothing of the key, not even whether it is
+/// there.
 pub(crate) fn has_prefix(
     state: &mut CallState,
     key: &Resource<KeyHandle>,
     text: &str,
 ) -> Result<bool, HostError> {
+    if !state.permissions().may_check_key_prefix(text) {
+        return Err(HostError::NotAllowed(UNDECLARED_PREFIX.to_string()));
+    }
+
     Ok(key_of(state, key)?.has_prefix(text))
 }
 
@@ -426,6 +438,125 @@ mod tests {
         assert!(is_jwt.expect("a prefix"));
         assert!(!other_prefix.expect("a prefix"));
         assert_eq!(plain_claims.expect("no claims"), None);
+    }
+
+    /// The answers of `has_prefix` for the key at `/work/key`, [`KEY`],
+    /// to each text of `texts`, as the test agent.
+    fn prefix_answers(
+        home: &Home,
+        texts: &[&str],
+    ) -> Vec<Result<bool, HostError>> {
+        let cache = TempDir::new();
+        let engine =
+            engine_with(&cache, MockHttpsSend::new(), MockKeyringRead::new());
+        let plugin = load_keys_plugin(&engine, &home.env());
+
+        in_call(&plugin, &PartRef::agent("test-agent"), |state| {
+            let key =
+                open(state, home.json_field("/work/key")).expect("a handle");
+
+            texts
+                .iter()
+                .map(|text| has_prefix(state, &key, text))
+                .collect()
+        })
+    }
+
+    /// Whether `answer` is the refusal of a prefix the part does not
+    /// declare.
+    fn is_undeclared(answer: &Result<bool, HostError>) -> bool {
+        matches!(
+            answer,
+            Err(HostError::NotAllowed(text))
+                if text == "the prefix is not declared in the manifest"
+        )
+    }
+
+    /// Issue 02 of spec 2026-11-25-agents-review: a prefix the part lists
+    /// in `key_prefixes` answers whether the key starts with it.
+    #[test]
+    fn a_declared_prefix_answers() {
+        let home = Home::new();
+
+        let answers = prefix_answers(&home, &["ex-made-", "sk-"]);
+
+        assert!(matches!(answers[..], [Ok(true), Ok(false)]), "{answers:?}");
+    }
+
+    /// Issue 02: any other text is refused with a host error, not `false`,
+    /// also for a key that is not at its place now.
+    #[test]
+    fn an_undeclared_prefix_is_an_error() {
+        let home = Home::new();
+        let cache = TempDir::new();
+        let engine =
+            engine_with(&cache, MockHttpsSend::new(), MockKeyringRead::new());
+        let plugin = load_keys_plugin(&engine, &home.env());
+
+        let (found, missing) =
+            in_call(&plugin, &PartRef::agent("test-agent"), |state| {
+                let found = open(state, home.json_field("/work/key"))
+                    .expect("a handle");
+                let missing = state
+                    .table()
+                    .push(KeyHandle::new(home.json_field("/no/key")))
+                    .expect("a handle");
+
+                (
+                    has_prefix(state, &found, "ex-made-up"),
+                    has_prefix(state, &missing, "ex-"),
+                )
+            });
+
+        assert!(is_undeclared(&found), "{found:?}");
+        assert!(is_undeclared(&missing), "{missing:?}");
+    }
+
+    /// Issue 02: a part with no `key_prefixes` compares its keys with no
+    /// prefix at all.
+    #[test]
+    fn a_part_with_no_prefixes_gets_an_error() {
+        let home = Home::new();
+        let cache = TempDir::new();
+        let engine =
+            engine_with(&cache, MockHttpsSend::new(), MockKeyringRead::new());
+        let plugin = load_keys_plugin(&engine, &home.env());
+        let given_key = KeyText::new(KEY).expect("a filled key");
+
+        let answer =
+            in_call(&plugin, &PartRef::provider("test-cloud"), |state| {
+                let given = state
+                    .table()
+                    .push(KeyHandle::of(KeySource::Given(given_key)))
+                    .expect("a handle");
+
+                has_prefix(state, &given, "ex-made-")
+            });
+
+        assert!(is_undeclared(&answer), "{answer:?}");
+    }
+
+    /// Issue 02: a plugin that guesses the key character by character,
+    /// right or wrong, gets the same error each time, so it learns nothing
+    /// of the key beyond its declared prefixes.
+    #[test]
+    fn guessing_a_key_character_by_character_gets_only_errors() {
+        let home = Home::new();
+        let declared = ["eyJ", "sk-", "ex-made-"];
+        let right: Vec<&str> = (1..=KEY.len())
+            .map(|length| &KEY[..length])
+            .filter(|guess| !declared.contains(guess))
+            .collect();
+        let wrong: Vec<String> = ('a'..='z')
+            .map(|letter| format!("ex-made-{letter}"))
+            .collect();
+        let mut guesses = right;
+        guesses.extend(wrong.iter().map(String::as_str));
+
+        let answers = prefix_answers(&home, &guesses);
+
+        assert_eq!(answers.len(), guesses.len());
+        assert!(answers.iter().all(is_undeclared), "{answers:?}");
     }
 
     /// Issue 26: a handle tells whether the user gave its key in OTTY,

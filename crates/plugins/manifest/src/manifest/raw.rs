@@ -79,7 +79,8 @@ pub(crate) struct RawInstall {
     pub(crate) page: Option<String>,
 }
 
-/// `[agents.agent.permissions]`.
+/// `[agents.agent.permissions]`. `key_prefixes` are the texts the part
+/// may compare its keys with (`key.has-prefix`), one list for all its keys.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RawAgentPermissions {
@@ -99,6 +100,8 @@ pub(crate) struct RawAgentPermissions {
     pub(crate) keyring: Vec<RawKeyring>,
     #[serde(default)]
     pub(crate) keys: Vec<RawKeyPlace>,
+    #[serde(default)]
+    pub(crate) key_prefixes: Vec<String>,
 }
 
 /// One `[[agents.agent.permissions.run]]` or
@@ -163,6 +166,8 @@ pub(crate) struct RawProvider {
 /// terminals serve the ways of reading that ask the agent itself (issue
 /// 29); `keys` are JSON fields of files outside every profile folder, such
 /// as `~/.claude.json`. Databases and the keyring are the agent parts'.
+/// `key_prefixes` are the texts the part may compare its keys with, as an
+/// agent part's.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RawProviderPermissions {
@@ -180,6 +185,8 @@ pub(crate) struct RawProviderPermissions {
     pub(crate) terminal: Vec<RawProgram>,
     #[serde(default)]
     pub(crate) keys: Vec<RawKeyPlace>,
+    #[serde(default)]
+    pub(crate) key_prefixes: Vec<String>,
 }
 
 /// One `[[agents.provider.logins]]`: the profiles of an agent part of the

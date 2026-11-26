@@ -2,9 +2,10 @@
 
 Reads and checks the manifest of an OTTY plugin, `otty-plugin.toml`, and
 the permissions each part of a plugin declares, and answers whether a part
-may read a path, run a program, call a host or open a key place, and
-whether a command a part returned, such as a new session or a login, is
-one its `starts` rules let OTTY start in a terminal tab. No path inside
+may read a path, run a program, call a host, open a key place or compare
+a key with a prefix, and whether a command a part returned, such as a new
+session or a login, is one its `starts` rules let OTTY start in a
+terminal tab. No path inside
 OTTY's own config, data and cache folders is ever allowed, whatever the
 globs say, also through a symlink. A part is
 an extension point of a domain, written under the domain's key, such as

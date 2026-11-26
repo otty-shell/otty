@@ -198,6 +198,7 @@ button. The install and update dialogs show the same groups under **Can access**
 | **Keyring**         | Entries of the system keyring, given as handles | Entries it reads once you allow the keyring.              |
 | **Logins**          | Where your logins are kept, given as handles | A file such as `~/.codex*/auth.json` or `~/.claude.json`, a database, or a variable such as `OPENAI_API_KEY`. |
 | **Logins in *Agent* profiles** | Only inside the folder of each profile OTTY gives it | A provider part's own, one group per agent of its plugin, such as "Logins in Codex profiles": paths inside each profile folder of that agent and of the part's own logins, the login files marked "given as handles", the files it reads "read only", and the files it may delete "may write and delete". |
+| **Key checks**      | Only whether a key starts with this, never the key | Prefixes such as `sk-ant-admin`, which tell an admin key from another. |
 | **Sites**           | Sends requests only to these               | Sites such as `chatgpt.com`.                                   |
 
 OTTY gives every login and key to a plugin only as a **handle**: it stands in for the key or login

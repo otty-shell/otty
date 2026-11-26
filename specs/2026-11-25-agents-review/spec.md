@@ -40,7 +40,7 @@ rules.
 | # | Issue | Axis | Status |
 |---|---|---|---|
 | 01 | [Commands from plugins are checked against the manifest](issues/01-plugin-commands-checked.md) | security | done |
-| 02 | [`key.has-prefix` can not spell out a key](issues/02-key-prefix-oracle.md) | security | ready-for-agent |
+| 02 | [`key.has-prefix` can not spell out a key](issues/02-key-prefix-oracle.md) | security | done |
 | 03 | [SQLite key databases are key files](issues/03-sqlite-key-databases-are-key-files.md) | security | ready-for-agent |
 | 04 | [Updates compare permissions, not their words](issues/04-permission-diff-by-structure.md) | security | ready-for-agent |
 | 05 | [Commands are safe in every login shell](issues/05-shell-quoting.md) | security | ready-for-agent |

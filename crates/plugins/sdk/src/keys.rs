@@ -50,7 +50,9 @@ impl Key {
         }
     }
 
-    /// Whether the key starts with `text`, such as `sk-ant-admin`.
+    /// Whether the key starts with `text`, such as `sk-ant-admin`. The
+    /// part must list `text` in `key_prefixes` of its permissions; any
+    /// other text is [`HostError::NotAllowed`].
     pub fn has_prefix(&self, text: &str) -> Result<bool, HostError> {
         #[cfg(target_arch = "wasm32")]
         {

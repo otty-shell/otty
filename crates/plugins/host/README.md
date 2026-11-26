@@ -29,7 +29,8 @@ report. So Plugins mode lists the parts of any domain without
 knowing one.
 
 Plugins never see a key: the host gives them key handles and fills a key
-into a request itself. The network and the system keyring sit behind
+into a request itself. A handle compares its key only with a prefix the
+part declares, so a plugin can not spell a key out by guessing. The network and the system keyring sit behind
 traits, so the tests use mocks and never reach them.
 
 A plugin may also export the language receiver, which belongs to no

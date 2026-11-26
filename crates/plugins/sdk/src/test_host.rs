@@ -22,7 +22,8 @@
 //! column is refused. Keyring entries are made up
 //! with [`TestHost::with_keyring_entry`] and read only after
 //! [`TestHost::with_keyring_allowed`], as OTTY reads them only after the
-//! user's Allow.
+//! user's Allow. `Key::has_prefix` answers only for a prefix the part
+//! lists in `key_prefixes`, as in OTTY.
 //!
 //! What it does not do as OTTY does: it runs no program and no terminal:
 //! a declared program answers with the output, lines or screens the test
@@ -316,6 +317,7 @@ impl TestHost {
     /// use otty_plugin_sdk::test_host::TestHost;
     /// use otty_plugin_sdk::{HostError, KeyPlace};
     ///
+    /// // The provider part `example` lists `key_prefixes = ["sk-"]`.
     /// let host = TestHost::new(env!("CARGO_MANIFEST_DIR"));
     /// let key = host.key_at(&KeyPlace::EnvVar("NO_SUCH_KEY".into()));
     ///
@@ -695,8 +697,19 @@ pub(crate) fn key_fingerprint(id: usize) -> Result<String, HostError> {
     with_host(|state, _| Ok(keys::fingerprint(&state.key_text(id)?)))
 }
 
+/// Whether the key `id` starts with `text`, which the part must list in
+/// `key_prefixes`, as OTTY answers: any other text is refused before the
+/// key is read.
 pub(crate) fn key_has_prefix(id: usize, text: &str) -> Result<bool, HostError> {
-    with_host(|state, _| Ok(state.key_text(id)?.starts_with(text)))
+    with_host(|state, permissions| {
+        if !permissions.may_check_key_prefix(text) {
+            return Err(HostError::NotAllowed(
+                "the prefix is not declared in the manifest".to_string(),
+            ));
+        }
+
+        Ok(state.key_text(id)?.starts_with(text))
+    })
 }
 
 pub(crate) fn key_is_given_in_otty(id: usize) -> Result<bool, HostError> {
@@ -1394,7 +1407,7 @@ mod tests {
 
             (
                 key.fingerprint(),
-                key.has_prefix(""),
+                key.has_prefix("ex-made-up"),
                 keys::open(&blank).map(|_| ()),
             )
         });
@@ -1424,6 +1437,72 @@ mod tests {
 
         assert!(matches!(missing, Err(HostError::NotFound(_))));
         assert_eq!(back, Ok(true));
+    }
+
+    /// Issue 02 of spec 2026-11-25-agents-review: as in OTTY, a key is
+    /// compared only with a prefix its part lists in `key_prefixes`; any
+    /// other text, a guess of the key character by character among them,
+    /// is the same error, and so is any text of a part with no list.
+    #[test]
+    fn a_key_is_compared_only_with_a_declared_prefix() {
+        let plugin = MadeUpPlugin::new();
+        let host = TestHost::new(plugin.folder())
+            .with_var("MADE_UP_KEY", "ex-made-up-key");
+        let undeclared = || {
+            HostError::NotAllowed(
+                "the prefix is not declared in the manifest".to_string(),
+            )
+        };
+        let key = "ex-made-up-key";
+        let guesses: Vec<&str> = (1..=key.len())
+            .map(|length| &key[..length])
+            .filter(|guess| *guess != "ex-made-up")
+            .chain(["sk-", "eyJx", ""])
+            .collect();
+
+        let (declared, other, guessed) = host.as_agent(AGENT, || {
+            let key = keys::open(&KeyPlace::EnvVar("MADE_UP_KEY".to_string()))
+                .expect("a handle");
+            let guessed: Vec<Result<bool, HostError>> =
+                guesses.iter().map(|guess| key.has_prefix(guess)).collect();
+
+            (key.has_prefix("ex-made-up"), key.has_prefix("eyJ"), guessed)
+        });
+        let given = host.given_key("ex-made-up-key");
+        let as_provider =
+            host.as_provider(PROVIDER, || given.has_prefix("ex-made-up"));
+        let missing = host.key_at(&KeyPlace::EnvVar("NO_SUCH_KEY".to_string()));
+        let missing_answer = host.as_agent(AGENT, || missing.has_prefix("ex-"));
+
+        assert_eq!(declared, Ok(true));
+        assert_eq!(other, Ok(false));
+        assert!(
+            guessed.iter().all(|answer| *answer == Err(undeclared())),
+            "{guessed:?}"
+        );
+        assert_eq!(as_provider, Err(undeclared()));
+        assert_eq!(missing_answer, Err(undeclared()));
+    }
+
+    /// Issue 02: an agent part with no `key_prefixes` compares with none.
+    #[test]
+    fn a_part_with_no_key_prefixes_compares_with_none() {
+        let plugin = MadeUpPlugin::new();
+        std::fs::write(
+            plugin.folder().join("otty-plugin.toml"),
+            crate::testing::MANIFEST
+                .replace("key_prefixes = [\"eyJ\", \"ex-made-up\"]\n", ""),
+        )
+        .expect("the manifest");
+        let host = TestHost::new(plugin.folder());
+        let key = host.key("ex-made-up-key");
+
+        let answer = host.as_agent(AGENT, || key.has_prefix("ex-made-up"));
+
+        assert!(
+            matches!(answer, Err(HostError::NotAllowed(_))),
+            "{answer:?}"
+        );
     }
 
     #[test]

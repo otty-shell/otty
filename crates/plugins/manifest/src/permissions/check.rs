@@ -43,6 +43,7 @@ pub struct Permissions {
     starts: Vec<StartMatcher>,
     keyring: Vec<KeyringRule>,
     keys: Vec<KeyMatcher>,
+    key_prefixes: Vec<String>,
     http: Vec<String>,
     logins: Vec<LoginRule>,
     otty_folders: OttyFolders,
@@ -101,6 +102,7 @@ impl Permissions {
             starts: declared.starts().iter().map(StartMatcher::new).collect(),
             keyring: declared.keyring().to_vec(),
             keys,
+            key_prefixes: declared.key_prefixes().to_vec(),
             http: declared.http().to_vec(),
             logins: declared.logins().to_vec(),
             otty_folders: OttyFolders::new(env.otty_folders()),
@@ -257,6 +259,14 @@ impl Permissions {
                 _ => None,
             })
             .collect()
+    }
+
+    /// Whether the part may compare a key with `text`: exactly one of the
+    /// `key_prefixes` it declares. Any other text, also a shorter or longer
+    /// one, is refused, so a plugin can not spell a key out character by
+    /// character (issue 02 of spec 2026-11-25-agents-review).
+    pub fn may_check_key_prefix(&self, text: &str) -> bool {
+        self.key_prefixes.iter().any(|prefix| prefix == text)
     }
 
     /// Whether the part may read the variable `name` as text. A variable
@@ -1264,5 +1274,43 @@ mod tests {
             column: "value".to_string(),
             pointer: None,
         }));
+    }
+
+    /// Issue 02 of spec 2026-11-25-agents-review: a part compares a key
+    /// only with a prefix it declares, exactly as written, so a plugin can
+    /// not spell a key out by guessing it character by character. A part
+    /// with no `key_prefixes` compares with none.
+    #[test]
+    fn a_key_is_compared_only_with_a_declared_prefix() {
+        let text = edited(
+            OPENAI_MANIFEST,
+            r#"http = ["chatgpt.com", "api.openai.com"]"#,
+            "http = [\"chatgpt.com\"]\nkey_prefixes = [\"sk-admin-\"]",
+        );
+        let provider = permissions_of(&text, &PartRef::provider("openai"));
+        let agent = permissions_of(&text, &PartRef::agent("codex"));
+
+        assert!(provider.may_check_key_prefix("sk-admin-"));
+        for guess in ["", "s", "sk-", "sk-admin", "sk-admin-x", "SK-ADMIN-"] {
+            assert!(!provider.may_check_key_prefix(guess), "{guess:?}");
+        }
+        assert!(!agent.may_check_key_prefix("sk-admin-"));
+    }
+
+    /// Issue 02: a call with login folders keeps the prefixes of its part.
+    #[test]
+    fn a_call_with_login_folders_keeps_the_declared_prefixes() {
+        let text = edited(
+            &with_codex_logins(),
+            r#"http = ["chatgpt.com", "api.openai.com"]"#,
+            "http = [\"chatgpt.com\"]\nkey_prefixes = [\"sk-admin-\"]",
+        );
+        let permissions = permissions_of(&text, &PartRef::provider("openai"));
+
+        let in_folders = permissions
+            .in_login_folders(&[LoginFolder::new("codex", "/data/work")]);
+
+        assert!(in_folders.may_check_key_prefix("sk-admin-"));
+        assert!(!in_folders.may_check_key_prefix("sk-"));
     }
 }

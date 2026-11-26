@@ -92,7 +92,9 @@ interface keys {
   resource key {
     /// SHA-256 of the key, lowercase hex.
     fingerprint: func() -> result<string, host-error>;
-    /// Whether the key starts with `text`, such as `sk-ant-admin`.
+    /// Whether the key starts with `text`, such as `sk-ant-admin`. The
+    /// called part must list `text` in its `key_prefixes`; any other text
+    /// is `not-allowed`, so a plugin can not spell a key out by guessing.
     has-prefix: func(text: string) -> result<bool, host-error>;
     /// The claims (the decoded middle part) of a JWT as JSON; none when
     /// the key is not a JWT. Never the signature or the token.

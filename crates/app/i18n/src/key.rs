@@ -1905,6 +1905,8 @@ pub enum Key {
     PluginsGroupKeyring,
     /// Group of permissions: files, databases and variables with logins or keys.
     PluginsGroupLogins,
+    /// Group of permissions: prefixes the part compares its keys with.
+    PluginsGroupKeyChecks,
     /// Group of permissions: sites the part sends requests to.
     PluginsGroupSites,
     /// Group of permissions OTTY can not sort, as written in plugins.json.
@@ -1927,6 +1929,9 @@ pub enum Key {
     PluginsGroupKeyringMeaning,
     /// Muted line under Logins: where logins are kept, given as handles.
     PluginsGroupLoginsMeaning,
+    /// Muted line under Key checks: it learns only whether a key starts
+    /// with one of these, never the key.
+    PluginsGroupKeyChecksMeaning,
     /// Muted line under Sites: sends requests only to these.
     PluginsGroupSitesMeaning,
     /// Muted words after a keyring entry.
@@ -2112,7 +2117,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 982] = [
+    pub(super) const ALL: [Self; 984] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2998,6 +3003,7 @@ impl Key {
         Self::PluginsGroupHiddenTerminal,
         Self::PluginsGroupKeyring,
         Self::PluginsGroupLogins,
+        Self::PluginsGroupKeyChecks,
         Self::PluginsGroupSites,
         Self::PluginsGroupOther,
         Self::PluginsGroupFilesMeaning,
@@ -3009,6 +3015,7 @@ impl Key {
         Self::PluginsGroupHiddenTerminalMeaning,
         Self::PluginsGroupKeyringMeaning,
         Self::PluginsGroupLoginsMeaning,
+        Self::PluginsGroupKeyChecksMeaning,
         Self::PluginsGroupSitesMeaning,
         Self::PluginsPlaceKeyringNote,
         Self::PluginsAnyWord,

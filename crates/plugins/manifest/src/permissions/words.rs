@@ -53,6 +53,9 @@ pub enum PermissionLine {
     },
     /// Reads a key in an environment variable, as a handle.
     ReadsKeyInVariable(String),
+    /// Compares its keys with a prefix, such as `sk-ant-admin`, learning
+    /// only whether a key starts with it.
+    ChecksKeyPrefix(String),
     /// Sends HTTPS requests to a host.
     SendsRequests(String),
     /// Reads files matching a glob inside each profile folder of an agent
@@ -136,6 +139,9 @@ impl fmt::Display for PermissionLine {
                 "Reads your key in the variable `{name}` (OTTY gives it only \
                  as a handle)"
             ),
+            PermissionLine::ChecksKeyPrefix(prefix) => {
+                write!(formatter, "Checks whether a key starts with `{prefix}`")
+            },
             PermissionLine::SendsRequests(host) => {
                 write!(formatter, "Sends requests to `{host}`")
             },
@@ -195,6 +201,9 @@ impl PartPermissions {
         }
         for rule in self.keys() {
             lines.extend(key_lines(rule));
+        }
+        for prefix in self.key_prefixes() {
+            lines.push(PermissionLine::ChecksKeyPrefix(prefix.clone()));
         }
         for host in self.http() {
             lines.push(PermissionLine::SendsRequests(host.clone()));
@@ -392,6 +401,35 @@ mod tests {
             Some(
                 "Writes and deletes files in `probe/*.jsonl` in each Codex profile"
             )
+        );
+    }
+
+    /// Issue 02 of spec 2026-11-25-agents-review: each prefix a part
+    /// compares its keys with is a line of its own, after its key places,
+    /// so the install and update dialogs show it.
+    #[test]
+    fn each_declared_key_prefix_is_a_line() {
+        let text = crate::testing::edited(
+            OPENAI_MANIFEST,
+            r#"http = ["chatgpt.com", "api.openai.com"]"#,
+            "http = [\"chatgpt.com\"]\n\
+             key_prefixes = [\"sk-admin-\", \"sk-svcacct-\"]",
+        );
+        let manifest = Manifest::parse(&text).expect("valid");
+
+        let lines = manifest.providers()[0].permission_lines();
+
+        assert_eq!(
+            lines[0],
+            super::PermissionLine::ChecksKeyPrefix(String::from("sk-admin-"))
+        );
+        assert_eq!(
+            texts(lines),
+            [
+                "Checks whether a key starts with `sk-admin-`",
+                "Checks whether a key starts with `sk-svcacct-`",
+                "Sends requests to `chatgpt.com`",
+            ]
         );
     }
 }

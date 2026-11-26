@@ -39,7 +39,8 @@ read = ["~/.test-agent/**"]
 "#;
 
 /// The manifest of a test plugin whose agent part declares keys in every
-/// kind of place, and two provider parts, each with its own host. The
+/// kind of place and the prefixes it compares them with, and two provider
+/// parts, each with its own host and no prefix. The
 /// example test plugin's `.wasm` loads with it: it exports both contracts
 /// and the language receiver.
 pub(crate) const KEYS_PLUGIN_MANIFEST: &str = r#"
@@ -57,6 +58,7 @@ icon = "test.svg"
 [agents.agent.permissions]
 read = ["~/.test-agent/**"]
 sqlite = ["~/.test-agent/*.db"]
+key_prefixes = ["eyJ", "sk-", "ex-made-"]
 
 [[agents.agent.permissions.keys]]
 files = ["~/.test-agent/auth.json"]
