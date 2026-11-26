@@ -180,7 +180,7 @@ fn page(
             let reference = part.part();
             let is_paused = is_paused(state, id, &reference);
             let name = plugin.part_name(&reference);
-            let places = granted_groups(part.granted(), manifest)
+            let places = granted_groups(part.granted())
                 .iter()
                 .map(|group| group.places.len())
                 .sum();
@@ -486,12 +486,13 @@ mod tests {
             page.parts[1].description.as_deref(),
             Some("Reads the limits of Example Cloud accounts.")
         );
-        // Two folders, a variable, three commands it starts in a tab and
-        // two login files; the login it starts in a tab, a login file and
-        // the sessions in the example agent's profiles, a key prefix and a
-        // site.
-        assert_eq!(page.parts[0].places, 8);
-        assert_eq!(page.parts[1].places, 5);
+        // Two folders, a variable, three commands it starts in a tab, its
+        // install, the place of its program and two login files; the
+        // login it starts in a tab, a login file, the sessions and the
+        // folder variable in the example agent's profiles, a key prefix, a
+        // site and the host whose accounts it reads.
+        assert_eq!(page.parts[0].places, 10);
+        assert_eq!(page.parts[1].places, 7);
     }
 
     /// Issue 36: a part whose manifest says nothing of what it does shows

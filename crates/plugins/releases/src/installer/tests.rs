@@ -1,7 +1,8 @@
+use std::collections::BTreeSet;
 use std::time::{Duration, SystemTime};
 
 use otty_plugin_host::PluginEngine;
-use otty_plugin_manifest::{PartRef, PluginVersion};
+use otty_plugin_manifest::{PartRef, PermissionLine, PluginVersion};
 
 use super::*;
 use crate::compiler::MockPluginCompiler;
@@ -115,7 +116,9 @@ fn a_release_installs_into_its_version_folder_and_plugins_json() {
             .part(&provider())
             .expect("provider")
             .granted()
-            .contains(&"Sends requests to `api.example.com`".to_string())
+            .contains(&PermissionLine::SendsRequests(
+                "api.example.com".to_string()
+            ))
     );
     let files = installer.folder_of(plugin);
     assert_eq!(files, folder.path().join("data/plugins/example/0.1.0"));
@@ -477,6 +480,47 @@ fn an_update_with_no_new_permission_installs_on_its_own() {
     assert_eq!(hashes.keys().collect::<Vec<_>>(), ["v0.1.0", "v0.2.0"]);
 }
 
+/// Issue 04 of spec 2026-11-25-agents-review: an update that only removes
+/// permissions installs on its own, and the grant and the hashes recorded
+/// with it are the new version's, so the next load reads what was granted.
+#[test]
+fn an_update_that_only_narrows_installs_on_its_own_with_the_narrower_grant() {
+    let folder = TempDir::new();
+    let github = FakeGithub::new();
+    github.publish(REPO, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
+    let mut installer = test_installer(folder.path(), &github);
+    install_from(&mut installer, REPO);
+    github.publish(
+        REPO,
+        vec![
+            FakeRelease::example("v0.1.0", "0.1.0"),
+            FakeRelease::example("v0.2.0", "0.2.0").with_manifest_edit(
+                "key_prefixes = [\"ex-admin-\"]",
+                "key_prefixes = []",
+            ),
+        ],
+    );
+
+    let report = installer.check_update("example");
+
+    assert!(matches!(
+        report.outcome(),
+        Ok(UpdateOutcome::Updated { .. })
+    ));
+    let plugin = installer.plugin("example").expect("installed");
+    let granted = plugin.part(&provider()).expect("part").granted();
+    assert!(
+        !granted.contains(&PermissionLine::ChecksKeyPrefix(
+            "ex-admin-".to_string()
+        ))
+    );
+    assert!(granted.contains(&PermissionLine::SendsRequests(
+        "api.example.com".to_string()
+    )));
+    assert!(plugin.hashes().contains_key("v0.2.0"));
+    assert_eq!(plugin.tag(), "v0.2.0");
+}
+
 #[test]
 fn an_update_with_new_permissions_waits_and_the_old_version_keeps_running() {
     let folder = TempDir::new();
@@ -504,8 +548,10 @@ fn an_update_with_new_permissions_waits_and_the_old_version_keeps_running() {
         pending.diff().parts(),
         [PartChange::Changed {
             part: provider(),
-            added: vec!["Sends requests to `billing.example.com`".to_string()],
-            removed: Vec::new(),
+            added: BTreeSet::from([PermissionLine::SendsRequests(
+                "billing.example.com".to_string()
+            )]),
+            removed: BTreeSet::new(),
         }]
     );
     assert_eq!(version_of(&installer, "example"), "0.1.0");
@@ -521,7 +567,9 @@ fn an_update_with_new_permissions_waits_and_the_old_version_keeps_running() {
             .part(&provider())
             .expect("part")
             .granted()
-            .contains(&"Sends requests to `billing.example.com`".to_string())
+            .contains(&PermissionLine::SendsRequests(
+                "billing.example.com".to_string()
+            ))
     );
 }
 

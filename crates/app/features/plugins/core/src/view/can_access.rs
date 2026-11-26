@@ -168,14 +168,12 @@ fn group_row<'a>(
     ]
     .spacing(MEANING_GAP)
     .width(LABEL_WIDTH);
-    if let Some(meaning) = group.meaning {
-        label = label.push(
-            text(meaning)
-                .size(typography::CAPTION.size())
-                .font(fonts::UI)
-                .color(palette.text_muted()),
-        );
-    }
+    label = label.push(
+        text(group.meaning)
+            .size(typography::CAPTION.size())
+            .font(fonts::UI)
+            .color(palette.text_muted()),
+    );
 
     let mut places = Column::new().spacing(PLACE_GAP).width(Length::Fill);
     for place in group.places {
@@ -273,7 +271,7 @@ mod tests {
     fn sites() -> PermissionGroupViewModel {
         PermissionGroupViewModel {
             label: i18n::t(Key::PluginsGroupSites).to_string(),
-            meaning: Some(String::from("Sends requests only to these")),
+            meaning: String::from("Sends requests only to these"),
             places: vec![PlaceViewModel {
                 group: PermissionGroup::Sites,
                 ..place("api.example.com", None)
@@ -341,7 +339,7 @@ mod tests {
         let palette = UiPalette::otty_dark();
         let groups = vec![PermissionGroupViewModel {
             label: i18n::t(Key::PluginsGroupFiles).to_string(),
-            meaning: None,
+            meaning: i18n::t(Key::PluginsGroupFilesMeaning).to_string(),
             places: vec![
                 place("~/.x/**", None),
                 place("~/.y/**", Some(PlaceMark::New)),

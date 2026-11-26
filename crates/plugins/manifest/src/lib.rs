@@ -3,8 +3,10 @@
 //! "Permissions").
 //!
 //! A [`Manifest`] names the plugin and its parts, [`AgentPart`] and
-//! [`ProviderPart`], each with its own [`PartPermissions`], which list
-//! themselves in plain words as [`PermissionLine`]s. It names no
+//! [`ProviderPart`], each with its own [`PartPermissions`]. Each part
+//! lists what it may do as [`PermissionLine`]s, the data the install and
+//! update dialogs build their words from and an update is compared by.
+//! It names no
 //! [`Contract`]: the SDK a plugin is built with decides the version of
 //! each, and `otty-plugin-host` reads them from the `.wasm`, which is
 //! where "Needs a newer OTTY" comes from.

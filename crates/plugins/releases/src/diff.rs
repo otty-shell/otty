@@ -1,8 +1,14 @@
 //! The permissions a new version asks for compared with the ones the user
 //! granted, part by part (spec 2026-11-19-agent-plugins, "Permissions":
-//! "When it is shown").
+//! "When it is shown"). Both are sets of permission lines, so the
+//! comparison is two set differences (issue 04 of spec
+//! 2026-11-25-agents-review): a line that is new or changed in any value
+//! is new, a line the new version lacks is no longer asked for. OTTY does
+//! not reason about which of two masks is wider.
 
-use otty_plugin_manifest::{Manifest, PartKind, PartRef, PermissionLine};
+use std::collections::BTreeSet;
+
+use otty_plugin_manifest::{Manifest, PartRef, PermissionLine};
 
 use crate::plugins_file::InstalledPart;
 
@@ -45,17 +51,10 @@ impl PermissionDiff {
                 continue;
             };
 
-            let added: Vec<String> = lines
-                .iter()
-                .filter(|line| !old.granted().contains(line))
-                .cloned()
-                .collect();
-            let removed: Vec<String> = old
-                .granted()
-                .iter()
-                .filter(|line| !lines.contains(line))
-                .cloned()
-                .collect();
+            let added: BTreeSet<PermissionLine> =
+                lines.difference(old.granted()).cloned().collect();
+            let removed: BTreeSet<PermissionLine> =
+                old.granted().difference(&lines).cloned().collect();
             if !added.is_empty() || !removed.is_empty() {
                 parts.push(PartChange::Changed {
                     part,
@@ -84,8 +83,8 @@ pub enum PartChange {
     New {
         /// The part.
         part: PartRef,
-        /// Its permissions, in plain words.
-        lines: Vec<String>,
+        /// Its permissions.
+        lines: BTreeSet<PermissionLine>,
     },
     /// A part the new version no longer has.
     Removed {
@@ -96,43 +95,71 @@ pub enum PartChange {
     Changed {
         /// The part.
         part: PartRef,
-        /// The permissions it asks for now ("new").
-        added: Vec<String>,
+        /// The permissions it asks for now ("new"): new ones and changed
+        /// ones.
+        added: BTreeSet<PermissionLine>,
         /// The permissions it no longer asks for ("no longer").
-        removed: Vec<String>,
+        removed: BTreeSet<PermissionLine>,
     },
 }
 
-/// The permissions of the part `part` of `manifest` in plain words, as the
-/// user grants them.
+/// The permissions of the part `part` of `manifest`, as the user grants
+/// them.
 pub(crate) fn granted_lines(
     manifest: &Manifest,
     part: &PartRef,
-) -> Vec<String> {
-    let as_text = |lines: Vec<PermissionLine>| -> Vec<String> {
-        lines.iter().map(ToString::to_string).collect()
-    };
-
-    match part.kind() {
-        PartKind::Agent => manifest
-            .agents()
-            .iter()
-            .find(|agent| agent.id() == part.id())
-            .map(|agent| as_text(agent.permission_lines()))
-            .unwrap_or_default(),
-        PartKind::Provider => manifest
-            .providers()
-            .iter()
-            .find(|provider| provider.id() == part.id())
-            .map(|provider| as_text(provider.permission_lines()))
-            .unwrap_or_default(),
-    }
+) -> BTreeSet<PermissionLine> {
+    manifest.permission_lines(part).into_iter().collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testing::{template_manifest, template_parts};
+
+    /// The diff from the installed template 0.1.0 to 0.2.0 with every
+    /// `from` replaced by `to`.
+    fn update_with(from: &str, to: &str) -> PermissionDiff {
+        let old = Manifest::parse(&template_manifest("0.1.0")).expect("valid");
+        let text = template_manifest("0.2.0");
+        assert!(text.contains(from), "the template holds {from:?}");
+        let new = Manifest::parse(&text.replace(from, to)).expect("valid");
+
+        PermissionDiff::between(&template_parts(&old), &new)
+    }
+
+    fn lines<const N: usize>(
+        lines: [PermissionLine; N],
+    ) -> BTreeSet<PermissionLine> {
+        BTreeSet::from(lines)
+    }
+
+    fn fields(texts: &[&str]) -> BTreeSet<String> {
+        texts.iter().map(|text| text.to_string()).collect()
+    }
+
+    /// The change of the part `part` in `diff`.
+    fn change_of<'a>(
+        diff: &'a PermissionDiff,
+        part: &PartRef,
+    ) -> &'a PartChange {
+        diff.parts()
+            .iter()
+            .find(|change| match change {
+                PartChange::New { part: changed, .. }
+                | PartChange::Removed { part: changed }
+                | PartChange::Changed { part: changed, .. } => changed == part,
+            })
+            .expect("a change of the part")
+    }
+
+    fn agent() -> PartRef {
+        PartRef::agent("example-agent")
+    }
+
+    fn provider() -> PartRef {
+        PartRef::provider("example-cloud")
+    }
 
     #[test]
     fn the_same_permissions_make_no_diff() {
@@ -146,72 +173,302 @@ mod tests {
         assert!(!diff.asks_for_more());
     }
 
+    /// Issue 04 of spec 2026-11-25-agents-review: a new site is new.
     #[test]
-    fn added_and_removed_permissions_are_listed() {
-        let old = Manifest::parse(&template_manifest("0.1.0")).expect("valid");
-        let new = Manifest::parse(&template_manifest("0.2.0").replace(
+    fn a_new_site_asks_for_more() {
+        let diff = update_with(
             r#"http = ["api.example.com"]"#,
-            r#"http = ["v2.example.com"]"#,
-        ))
-        .expect("valid");
-
-        let diff = PermissionDiff::between(&template_parts(&old), &new);
+            r#"http = ["api.example.com", "billing.example.com"]"#,
+        );
 
         assert_eq!(
             diff.parts(),
             [PartChange::Changed {
-                part: PartRef::provider("example-cloud"),
-                added: vec!["Sends requests to `v2.example.com`".to_string()],
-                removed: vec![
-                    "Sends requests to `api.example.com`".to_string()
-                ],
+                part: provider(),
+                added: lines([PermissionLine::SendsRequests(
+                    "billing.example.com".to_string()
+                )]),
+                removed: BTreeSet::new(),
             }]
         );
         assert!(diff.asks_for_more());
     }
 
     #[test]
-    fn only_removed_permissions_ask_for_nothing() {
-        let old = Manifest::parse(&template_manifest("0.1.0")).expect("valid");
-        let new = Manifest::parse(&template_manifest("0.2.0").replace(
-            "read = [\"~/.example-agent*/**\", \"{EXAMPLE_AGENT_HOME}/**\"]",
-            "read = [\"~/.example-agent*/**\", \"{EXAMPLE_AGENT_HOME}/**\"]\n\
-             write = []",
-        ))
-        .expect("valid");
-        let mut granted = template_parts(&old);
-        granted[0]
-            .granted
-            .push("Reads files in `~/.old/**`".to_string());
-
-        let diff = PermissionDiff::between(&granted, &new);
+    fn added_and_removed_permissions_are_listed() {
+        let diff = update_with(
+            r#"http = ["api.example.com"]"#,
+            r#"http = ["v2.example.com"]"#,
+        );
 
         assert_eq!(
             diff.parts(),
             [PartChange::Changed {
-                part: PartRef::agent("example-agent"),
-                added: Vec::new(),
-                removed: vec!["Reads files in `~/.old/**`".to_string()],
+                part: provider(),
+                added: lines([PermissionLine::SendsRequests(
+                    "v2.example.com".to_string()
+                )]),
+                removed: lines([PermissionLine::SendsRequests(
+                    "api.example.com".to_string()
+                )]),
             }]
         );
-        assert!(!diff.asks_for_more());
+        assert!(diff.asks_for_more());
     }
 
-    /// Spec 2026-11-23-accounts-apart-from-profiles, Decision 5: a
-    /// provider part gets no key found for its hosts, so a new host asks
-    /// for nothing more.
+    /// Issue 04: a changed mask is new, even a narrower one; OTTY does not
+    /// reason about which mask is wider.
     #[test]
-    fn a_new_host_of_a_provider_asks_for_nothing_more() {
+    fn a_changed_mask_counts_as_new() {
+        let diff = update_with(
+            r#"read = ["~/.example-agent*/**""#,
+            r#"read = ["~/.example-agent/**""#,
+        );
+
+        assert_eq!(
+            diff.parts(),
+            [PartChange::Changed {
+                part: agent(),
+                added: lines([PermissionLine::ReadsFiles(
+                    "~/.example-agent/**".to_string()
+                )]),
+                removed: lines([PermissionLine::ReadsFiles(
+                    "~/.example-agent*/**".to_string()
+                )]),
+            }]
+        );
+        assert!(diff.asks_for_more());
+    }
+
+    /// Issue 04: an update that only removes permissions asks for nothing;
+    /// what it removes is marked no longer.
+    #[test]
+    fn only_narrowing_asks_for_nothing() {
         let old = Manifest::parse(&template_manifest("0.1.0")).expect("valid");
-        let new = Manifest::parse(&template_manifest("0.2.0").replace(
-            r#"hosts = ["example.com"]"#,
-            r#"hosts = ["example.com", "example.org"]"#,
-        ))
+        let new = Manifest::parse(
+            &template_manifest("0.2.0")
+                .replace(
+                    r#"read = ["~/.example-agent*/**", "{EXAMPLE_AGENT_HOME}/**"]"#,
+                    r#"read = ["~/.example-agent*/**"]"#,
+                )
+                .replace(r#"key_prefixes = ["ex-admin-"]"#, "key_prefixes = []"),
+        )
         .expect("valid");
 
         let diff = PermissionDiff::between(&template_parts(&old), &new);
 
+        assert_eq!(
+            diff.parts(),
+            [
+                PartChange::Changed {
+                    part: agent(),
+                    added: BTreeSet::new(),
+                    removed: lines([PermissionLine::ReadsFiles(
+                        "{EXAMPLE_AGENT_HOME}/**".to_string()
+                    )]),
+                },
+                PartChange::Changed {
+                    part: provider(),
+                    added: BTreeSet::new(),
+                    removed: lines([PermissionLine::ChecksKeyPrefix(
+                        "ex-admin-".to_string()
+                    )]),
+                },
+            ]
+        );
         assert!(!diff.asks_for_more());
+    }
+
+    /// Issue 04, the first scenario: the fields of a key file decide which
+    /// fields come back as text, so new fields are new, also of the key
+    /// files in profiles.
+    #[test]
+    fn changed_key_fields_ask_for_more() {
+        let diff = update_with(
+            r#"fields = ["/api_key"]"#,
+            r#"fields = ["/tokens/id_token"]"#,
+        );
+
+        let PartChange::Changed { added, removed, .. } =
+            change_of(&diff, &agent())
+        else {
+            panic!("a changed agent part: {diff:?}");
+        };
+        assert!(added.contains(&PermissionLine::ReadsLoginsInFiles {
+            glob: "~/.example-agent*/auth.json".to_string(),
+            fields: fields(&["/tokens/id_token"]),
+        }));
+        assert!(removed.contains(&PermissionLine::ReadsLoginsInFiles {
+            glob: "~/.example-agent*/auth.json".to_string(),
+            fields: fields(&["/api_key"]),
+        }));
+        let PartChange::Changed { added, .. } = change_of(&diff, &provider())
+        else {
+            panic!("a changed provider part: {diff:?}");
+        };
+        assert!(added.contains(&PermissionLine::ReadsLoginsInProfiles {
+            agent: "example-agent".to_string(),
+            agent_name: "Example Agent".to_string(),
+            glob: "auth.json".to_string(),
+            fields: fields(&["/tokens/id_token"]),
+        }));
+        assert!(diff.asks_for_more());
+    }
+
+    /// Issue 04: the variable OTTY sets to a profile folder for the
+    /// programs of a part is new when it changes.
+    #[test]
+    fn a_changed_profile_folder_variable_asks_for_more() {
+        let diff = update_with(
+            r#"folder_env = "EXAMPLE_AGENT_HOME""#,
+            r#"folder_env = "LD_PRELOAD""#,
+        );
+
+        let PartChange::Changed { added, .. } = change_of(&diff, &provider())
+        else {
+            panic!("a changed provider part: {diff:?}");
+        };
+        assert_eq!(
+            *added,
+            lines([PermissionLine::SetsProfileFolder {
+                agent: "example-agent".to_string(),
+                agent_name: "Example Agent".to_string(),
+                variable: "LD_PRELOAD".to_string(),
+            }])
+        );
+        assert!(diff.asks_for_more());
+    }
+
+    /// Issue 04: a program place decides which file runs under the
+    /// program's name, so a new place is new.
+    #[test]
+    fn a_program_place_in_another_folder_asks_for_more() {
+        let diff = update_with(
+            r#"program_places = ["~/.example/bin/example-agent"]"#,
+            r#"program_places = ["~/.example-agent/example-agent"]"#,
+        );
+
+        assert_eq!(
+            diff.parts(),
+            [PartChange::Changed {
+                part: agent(),
+                added: lines([PermissionLine::RunsProgramFrom {
+                    program: Some("example-agent".to_string()),
+                    place: "~/.example-agent/example-agent".to_string(),
+                }]),
+                removed: lines([PermissionLine::RunsProgramFrom {
+                    program: Some("example-agent".to_string()),
+                    place: "~/.example/bin/example-agent".to_string(),
+                }]),
+            }]
+        );
+        assert!(diff.asks_for_more());
+    }
+
+    /// Issue 04: the install command is what runs on Install, so a new
+    /// address in it is new.
+    #[test]
+    fn a_changed_install_command_asks_for_more() {
+        let diff = update_with(
+            "https://example.com/install.sh",
+            "https://example.net/install.sh",
+        );
+
+        let PartChange::Changed { added, .. } = change_of(&diff, &agent())
+        else {
+            panic!("a changed agent part: {diff:?}");
+        };
+        assert_eq!(
+            *added,
+            lines([PermissionLine::InstallRuns(vec![
+                "sh".to_string(),
+                "-c".to_string(),
+                "curl -fsSL https://example.net/install.sh | sh".to_string(),
+            ])])
+        );
+        assert!(diff.asks_for_more());
+    }
+
+    /// Issue 04: the hosts of a provider part decide which accounts it
+    /// reads, so a new host is new.
+    #[test]
+    fn a_new_host_of_a_provider_asks_for_more() {
+        let diff = update_with(
+            r#"hosts = ["example.com"]"#,
+            r#"hosts = ["example.com", "example.org"]"#,
+        );
+
+        assert_eq!(
+            diff.parts(),
+            [PartChange::Changed {
+                part: provider(),
+                added: lines([PermissionLine::ServesHost(
+                    "example.org".to_string()
+                )]),
+                removed: BTreeSet::new(),
+            }]
+        );
+        assert!(diff.asks_for_more());
+    }
+
+    /// Issue 04: the order the manifest lists its permissions in changes
+    /// nothing.
+    #[test]
+    fn the_order_of_the_manifest_makes_no_diff() {
+        let diff = update_with(
+            r#"read = ["~/.example-agent*/**", "{EXAMPLE_AGENT_HOME}/**"]"#,
+            r#"read = ["{EXAMPLE_AGENT_HOME}/**", "~/.example-agent*/**"]"#,
+        );
+
+        assert_eq!(diff, PermissionDiff::default());
+    }
+
+    /// Issue 04: `plugins.json` keeps the grant as data, not as words, so
+    /// a grant written before the words change compares equal to the
+    /// same manifest after.
+    #[test]
+    fn a_grant_kept_as_data_compares_whatever_the_words() {
+        let manifest = Manifest::parse(
+            r#"
+[plugin]
+id = "words"
+name = "Words"
+version = "0.2.0"
+wasm = "words.wasm"
+
+[[agents.agent]]
+id = "coder"
+name = "Coder"
+icon = "coder.svg"
+
+[agents.agent.permissions]
+read = ["~/.coder/**"]
+
+[[agents.agent.permissions.keys]]
+files = ["~/.coder/auth.json"]
+fields = ["/token"]
+"#,
+        )
+        .expect("valid");
+        let granted: Vec<InstalledPart> = serde_json::from_str(
+            r#"[{
+                "kind": "agents.agent",
+                "id": "coder",
+                "on": true,
+                "granted": [
+                    {"reads_files": "~/.coder/**"},
+                    {"reads_logins_in_files": {
+                        "glob": "~/.coder/auth.json",
+                        "fields": ["/token"]
+                    }}
+                ]
+            }]"#,
+        )
+        .expect("a grant");
+
+        let diff = PermissionDiff::between(&granted, &manifest);
+
+        assert_eq!(diff, PermissionDiff::default());
     }
 
     #[test]
@@ -234,17 +491,12 @@ mod tests {
         let [PartChange::New { part, lines }] = grown.parts() else {
             panic!("one new part: {grown:?}");
         };
-        assert_eq!(*part, PartRef::provider("example-cloud"));
-        assert!(
-            lines.contains(&"Sends requests to `api.example.com`".to_string())
-        );
+        assert_eq!(*part, provider());
+        assert!(lines.contains(&PermissionLine::SendsRequests(
+            "api.example.com".to_string()
+        )));
         assert!(grown.asks_for_more());
-        assert_eq!(
-            shrunk.parts(),
-            [PartChange::Removed {
-                part: PartRef::provider("example-cloud"),
-            }]
-        );
+        assert_eq!(shrunk.parts(), [PartChange::Removed { part: provider() }]);
         assert!(!shrunk.asks_for_more());
     }
 
@@ -269,7 +521,7 @@ mod tests {
         let [PartChange::New { part, .. }] = diff.parts() else {
             panic!("one new part: {diff:?}");
         };
-        assert_eq!(*part, PartRef::provider("example-cloud"));
+        assert_eq!(*part, provider());
         assert!(diff.asks_for_more());
     }
 
@@ -278,23 +530,19 @@ mod tests {
     /// user's OK.
     #[test]
     fn a_new_key_prefix_asks_for_more() {
-        let old = Manifest::parse(&template_manifest("0.1.0")).expect("valid");
-        let new = Manifest::parse(&template_manifest("0.2.0").replace(
+        let diff = update_with(
             r#"key_prefixes = ["ex-admin-"]"#,
             r#"key_prefixes = ["ex-admin-", "ex-owner-"]"#,
-        ))
-        .expect("valid");
-
-        let diff = PermissionDiff::between(&template_parts(&old), &new);
+        );
 
         assert_eq!(
             diff.parts(),
             [PartChange::Changed {
-                part: PartRef::provider("example-cloud"),
-                added: vec![
-                    "Checks whether a key starts with `ex-owner-`".to_string()
-                ],
-                removed: Vec::new(),
+                part: provider(),
+                added: lines([PermissionLine::ChecksKeyPrefix(
+                    "ex-owner-".to_string()
+                )]),
+                removed: BTreeSet::new(),
             }]
         );
         assert!(diff.asks_for_more());

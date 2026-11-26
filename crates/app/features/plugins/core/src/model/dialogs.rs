@@ -10,8 +10,8 @@ use otty_plugin_manifest::{Manifest, PartRef};
 use otty_plugin_releases::{InstallPlan, PartChange, PendingUpdate, Trust};
 
 use super::permissions::{
-    PermissionGroupViewModel, PlaceMark, granted_groups, granted_place,
-    grouped, part_places,
+    PermissionGroupViewModel, PlaceMark, granted_groups, grouped, line_place,
+    part_places,
 };
 use super::progress::{ProgressViewModel, dialog_progress};
 use crate::state::PluginsState;
@@ -91,7 +91,7 @@ pub(crate) fn can_access_dialog(
 
     Some(CanAccessDialogViewModel {
         title: i18n::filled(Key::TplPluginsCanAccessTitle, &[("part", &name)]),
-        groups: granted_groups(installed.granted(), plugin.manifest()),
+        groups: granted_groups(installed.granted()),
     })
 }
 
@@ -173,8 +173,7 @@ pub(crate) fn update_dialog(
 
 /// What changed in one part. A new part shows all its permissions; a
 /// changed part shows all the permissions of the new version, the new ones
-/// marked new, then the ones it no longer asks for, placed by the installed
-/// manifest.
+/// marked new, then the ones it no longer asks for.
 fn part_change(
     change: &PartChange,
     new: &Manifest,
@@ -202,23 +201,23 @@ fn part_change(
             added,
             removed,
         } => {
-            let added: Vec<_> = added
+            let mut places: Vec<_> = new
+                .permission_lines(part)
                 .iter()
-                .map(|line| granted_place(line, Some(new)))
-                .collect();
-            let mut places: Vec<_> = part_places(new, part)
-                .into_iter()
-                .map(|place| {
-                    if added.contains(&place) {
+                .map(|line| {
+                    let place = line_place(line);
+                    if added.contains(line) {
                         place.marked(PlaceMark::New)
                     } else {
                         place
                     }
                 })
                 .collect();
-            places.extend(removed.iter().map(|line| {
-                granted_place(line, old).marked(PlaceMark::NoLonger)
-            }));
+            places.extend(
+                removed
+                    .iter()
+                    .map(|line| line_place(line).marked(PlaceMark::NoLonger)),
+            );
 
             PartPermissionsViewModel {
                 name: part_name(Some(new), part),
@@ -256,6 +255,15 @@ mod tests {
         }
     }
 
+    /// The host `host` whose accounts a provider part reads, among its
+    /// sites.
+    fn served(host: &str, mark: Option<PlaceMark>) -> PlaceViewModel {
+        PlaceViewModel {
+            note: Some(i18n::t(Key::PluginsPlaceServesAccounts).to_string()),
+            ..site(host, mark)
+        }
+    }
+
     /// Issue 36: the Can access dialog of a part is titled with its name
     /// and shows the permissions the user granted to it, in their groups;
     /// the title names the part, so nothing else does.
@@ -267,7 +275,7 @@ mod tests {
             .part(&provider())
             .expect("the provider part")
             .granted()
-            .to_vec();
+            .clone();
 
         let dialog =
             can_access_dialog(&plugin, &provider()).expect("the dialog");
@@ -279,7 +287,7 @@ mod tests {
                 &[("part", "Example Cloud")]
             )
         );
-        assert_eq!(dialog.groups, granted_groups(&granted, plugin.manifest()));
+        assert_eq!(dialog.groups, granted_groups(&granted));
         assert_eq!(
             dialog.groups[0].label,
             i18n::t(Key::PluginsGroupStartsInTab)
@@ -394,6 +402,7 @@ mod tests {
             part.groups[3].places,
             [
                 site("v2.example.com", Some(PlaceMark::New)),
+                served("example.com", None),
                 site("api.example.com", Some(PlaceMark::NoLonger)),
             ]
         );
@@ -432,7 +441,7 @@ mod tests {
         );
         assert_eq!(
             dialog.parts[0].groups[3].places,
-            [site("api.example.com", None)]
+            [site("api.example.com", None), served("example.com", None)]
         );
     }
 }

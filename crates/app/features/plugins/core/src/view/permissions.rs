@@ -158,7 +158,7 @@ mod tests {
             is_removed: false,
             groups: vec![PermissionGroupViewModel {
                 label: String::from("Sites"),
-                meaning: Some(String::from("Sends requests only to these")),
+                meaning: String::from("Sends requests only to these"),
                 places: vec![PlaceViewModel {
                     group: PermissionGroup::Sites,
                     text: String::from("api.example.com"),

@@ -113,17 +113,3 @@ pub(crate) fn start_rules(
         .map(|rule| StartRule::of_raw(rule, part_program, part))
         .collect()
 }
-
-/// The command line of `program` with the argument patterns `args`, a
-/// pattern `*` as `<any word>`, such as `claude --resume <any word>`.
-pub(crate) fn start_line(program: &str, args: &[String]) -> String {
-    let words = args.iter().map(|arg| match arg.as_str() {
-        "*" => "<any word>",
-        _ => arg.as_str(),
-    });
-
-    std::iter::once(program)
-        .chain(words)
-        .collect::<Vec<_>>()
-        .join(" ")
-}

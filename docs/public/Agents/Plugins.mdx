@@ -193,13 +193,13 @@ button. The install and update dialogs show the same groups under **Can access**
 | **Changes files**   | May write and delete                       | Files it writes and deletes outside any profile folder.        |
 | **Databases**       | SQLite, read only                          | SQLite databases it reads, such as `~/.local/share/opencode/opencode.db`. |
 | **Variables**       | Environment variables, read only           | Environment variables it reads, such as `CODEX_HOME`.          |
-| **Programs**        | Runs them and reads the output             | Programs it runs, such as `codex -s read-only -a never app-server`. |
+| **Programs**        | Runs them and reads the output             | Programs it runs, such as `codex -s read-only -a never app-server`, and the files OTTY runs under the name of its program, such as `~/.local/bin/claude` "runs as claude". |
 | **Hidden terminal** | Runs without a visible tab and reads the output | Programs it runs in a terminal you do not see, such as `opencode stats`. |
 | **Keyring**         | Entries of the system keyring, given as handles | Entries it reads once you allow the keyring.              |
 | **Logins**          | Where your logins are kept, given as handles | A file such as `~/.codex*/auth.json` or `~/.claude.json`, a database, or a variable such as `OPENAI_API_KEY`. |
-| **Logins in *Agent* profiles** | Only inside the folder of each profile OTTY gives it | A provider part's own, one group per agent of its plugin, such as "Logins in Codex profiles": paths inside each profile folder of that agent and of the part's own logins, the login files marked "given as handles", the files it reads "read only", and the files it may delete "may write and delete". |
+| **Logins in *Agent* profiles** | Only inside the folder of each profile OTTY gives it | A provider part's own, one group per agent of its plugin, such as "Logins in Codex profiles": paths inside each profile folder of that agent and of the part's own logins, the login files marked "given as handles", the files it reads "read only", the files it may delete "may write and delete", and the variable OTTY sets to the profile folder for the programs it starts. |
 | **Key checks**      | Only whether a key starts with this, never the key | Prefixes such as `sk-ant-admin`, which tell an admin key from another. |
-| **Sites**           | Sends requests only to these               | Sites such as `chatgpt.com`.                                   |
+| **Sites**           | Sends requests only to these               | Sites such as `chatgpt.com`, and the sites whose accounts a provider part reads, marked "reads your accounts of this site". |
 
 OTTY gives every login and key to a plugin only as a **handle**: it stands in for the key or login
 token, the plugin can put it into a request but never reads the key itself. See
@@ -282,7 +282,7 @@ the window, kept in the list under the bell:
 | The new release                          | What happens                                                                         |
 | ---------------------------------------- | ------------------------------------------------------------------------------------ |
 | Asks for nothing new                     | Installs on its own. A notification says "Plugin OpenAI updated to 0.5.0".           |
-| Asks for new permissions or has a new part | Waits. The plugin is signed **update** on the left, its page says "0.5.0 asks for new permissions" with **Review**, and Agents mode shows **Plugin update needs your OK**, whose **Review** opens the dialog in Plugins mode. The dialog shows what each changed part can access, marks a new permission **new** and one the new version drops **no longer**. The installed version keeps running until you press **Update**, which says "Plugin OpenAI updated to 0.5.0". |
+| Asks for new permissions or has a new part | Waits. The plugin is signed **update** on the left, its page says "0.5.0 asks for new permissions" with **Review**, and Agents mode shows **Plugin update needs your OK**, whose **Review** opens the dialog in Plugins mode. The dialog shows what each changed part can access, marks a new permission **new** and one the new version drops **no longer**. A permission that changes in any way, such as a narrower folder or other key fields, counts as new. A release that only drops permissions installs on its own. The installed version keeps running until you press **Update**, which says "Plugin OpenAI updated to 0.5.0". |
 | Needs a newer OTTY                       | Skipped. Its page says "0.6.0 needs a newer OTTY"; the installed version keeps running. |
 | Changed its files after you installed it | Refused: "The release v1.2.0 of OpenCode changed after it was installed. OTTY keeps the installed copy." |
 | There is nothing newer                   | After **Check for updates**, a notification says "Plugin OpenAI is up to date". The daily check says nothing. |

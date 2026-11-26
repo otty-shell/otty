@@ -1,6 +1,6 @@
 # 04 Updates compare permissions, not their words
 
-Status: ready-for-agent
+Status: done
 Severity: high (checked by the coordinator)
 
 ## Problem

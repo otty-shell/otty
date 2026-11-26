@@ -13,7 +13,8 @@ pub use crate::manifest::error::ManifestError;
 use crate::manifest::raw::{RawAgent, RawManifest, RawPlugin, RawProvider};
 use crate::part::{PartKind, PartRef, is_valid_id};
 use crate::permissions::{
-    LoginRule, PartPermissions, PermissionLine, check_host, start_rules,
+    LoginRule, PartPermissions, PermissionLine, check_host, program_lines,
+    start_rules,
 };
 use crate::version::PluginVersion;
 
@@ -68,6 +69,25 @@ impl Manifest {
         }
     }
 
+    /// The permission lines of the part `part`, in the order of the
+    /// manifest; none when the manifest does not list it.
+    pub fn permission_lines(&self, part: &PartRef) -> Vec<PermissionLine> {
+        match part.kind() {
+            PartKind::Agent => self
+                .agents
+                .iter()
+                .find(|agent| agent.id() == part.id())
+                .map(AgentPart::permission_lines)
+                .unwrap_or_default(),
+            PartKind::Provider => self
+                .providers
+                .iter()
+                .find(|provider| provider.id() == part.id())
+                .map(ProviderPart::permission_lines)
+                .unwrap_or_default(),
+        }
+    }
+
     /// The manifest in `text`, checked as a whole.
     ///
     /// ```
@@ -100,6 +120,11 @@ impl Manifest {
             ManifestError::Shape(error.message().to_string())
         })?;
 
+        Self::of_raw(&raw)
+    }
+
+    /// The manifest `raw` as `toml` read it, checked as a whole.
+    pub(crate) fn of_raw(raw: &RawManifest) -> Result<Self, ManifestError> {
         let plugin = PluginInfo::of_raw(&raw.plugin)?;
         let agents = raw
             .agents
@@ -290,10 +315,18 @@ impl AgentPart {
         &self.permissions
     }
 
-    /// The part's permissions in plain words, as the install dialog shows
-    /// them.
+    /// Everything the part may do as lines, in the order of the manifest:
+    /// its permissions, then the places of its program and the command
+    /// of its install.
     pub fn permission_lines(&self) -> Vec<PermissionLine> {
-        self.permissions.lines()
+        let mut lines = self.permissions.lines();
+        lines.extend(program_lines(
+            self.program(),
+            &self.program_places,
+            self.install(),
+        ));
+
+        lines
     }
 
     fn of_raw(raw: &RawAgent) -> Result<Self, ManifestError> {
@@ -425,11 +458,17 @@ impl ProviderPart {
         self.logins().iter().find(|rule| rule.offers_log_in())
     }
 
-    /// The part's permissions in plain words, as the install dialog shows
-    /// them. A provider part gets no key another part found: it reads the
-    /// logins of its accounts itself, as its `logins` declare.
+    /// Everything the part may do as lines, in the order of the manifest:
+    /// its permissions, then its hosts and the places of its program. A
+    /// provider part gets no key another part found: it reads the logins
+    /// of its accounts itself, as its `logins` declare.
     pub fn permission_lines(&self) -> Vec<PermissionLine> {
-        self.permissions.lines()
+        let mut lines = self.permissions.lines();
+        let hosts = self.hosts.iter().cloned();
+        lines.extend(hosts.map(PermissionLine::ServesHost));
+        lines.extend(program_lines(self.program(), &self.program_places, None));
+
+        lines
     }
 
     fn of_raw(
@@ -837,18 +876,21 @@ sqlite = ["~/.codex/state.db"]"#,
         let refused = refusal(&with_keys);
 
         let provider = manifest.providers()[0].permissions();
-        let lines: Vec<String> =
-            provider.lines().iter().map(ToString::to_string).collect();
+        let codex = |arg: &str| (String::from("codex"), vec![arg.to_string()]);
+        let (program, args) = codex("app-server");
+        let runs = PermissionLine::RunsProgram { program, args };
+        let (program, args) = codex("--usage");
+        let drives = PermissionLine::StartsHiddenTerminal { program, args };
         assert_eq!(
-            lines,
+            provider.lines(),
             [
-                "Reads files in `~/.codex*/sessions/**`",
-                "Writes and deletes files in `~/.codex*/probe/*.jsonl`",
-                "Reads the environment variable `CODEX_HOME`",
-                "Runs `codex app-server`",
-                "Runs `codex --usage` in a hidden terminal",
-                "Sends requests to `chatgpt.com`",
-                "Sends requests to `api.openai.com`",
+                PermissionLine::ReadsFiles("~/.codex*/sessions/**".into()),
+                PermissionLine::WritesFiles("~/.codex*/probe/*.jsonl".into()),
+                PermissionLine::ReadsVariable("CODEX_HOME".into()),
+                runs,
+                drives,
+                PermissionLine::SendsRequests("chatgpt.com".into()),
+                PermissionLine::SendsRequests("api.openai.com".into()),
             ]
         );
         assert!(
@@ -881,14 +923,12 @@ sqlite = ["~/.codex/state.db"]"#,
         .expect("valid");
         let refused = refusal(&key_file("env = [\"OPENAI_API_KEY\"]"));
 
-        let lines: Vec<String> = manifest.providers()[0]
-            .permissions()
-            .lines()
-            .iter()
-            .map(ToString::to_string)
-            .collect();
+        let lines = manifest.providers()[0].permissions().lines();
         assert!(
-            lines.iter().any(|line| line.contains("~/.codex.json")),
+            lines.contains(&PermissionLine::ReadsLoginsInFiles {
+                glob: String::from("~/.codex.json"),
+                fields: BTreeSet::from([String::from("/key")]),
+            }),
             "{lines:?}"
         );
         assert!(

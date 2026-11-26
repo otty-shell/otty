@@ -3,10 +3,14 @@
 //! group of what it reaches, such as Files or Sites, and each group says
 //! in one line what it means. The Can access dialog of a part and the
 //! install and update dialogs show the same groups, one row per group in
-//! a fixed order, a group with nothing left out.
+//! a fixed order, a group with nothing left out. The words are built here
+//! from the permission lines, in the user's language; `plugins.json`
+//! keeps the lines only (issue 04 of spec 2026-11-25-agents-review).
+
+use std::collections::BTreeSet;
 
 use otty_app_i18n::{self as i18n, Key};
-use otty_plugin_manifest::{Manifest, PartKind, PartRef, PermissionLine};
+use otty_plugin_manifest::{Manifest, PartRef, PermissionLine};
 
 /// What a permission reaches. A part shows one row per group, in this
 /// order.
@@ -20,9 +24,11 @@ pub(crate) enum PermissionGroup {
     Databases,
     /// Environment variables it reads.
     Variables,
-    /// Commands it may start in a terminal tab the user sees.
+    /// Commands it may start in a terminal tab the user sees, and the
+    /// command that installs an agent's program.
     StartsInTab,
-    /// Programs it runs.
+    /// Programs it runs, and the files OTTY runs under the name of its
+    /// program.
     Programs,
     /// Programs it runs in a hidden terminal.
     HiddenTerminal,
@@ -31,15 +37,14 @@ pub(crate) enum PermissionGroup {
     /// Files, databases and variables it reads logins or keys from.
     Logins,
     /// Files a provider part reads inside the profile folders of one agent
-    /// part of its plugin, the logins as handles.
+    /// part of its plugin, the logins as handles, and the variable OTTY
+    /// sets to the folder.
     ProfileLogins,
     /// Prefixes it compares its keys with, such as `sk-ant-admin`.
     KeyChecks,
-    /// Sites it sends requests to.
+    /// Sites it sends requests to, and the sites whose accounts a
+    /// provider part reads.
     Sites,
-    /// A line `plugins.json` keeps that the manifest no longer has, as it
-    /// was kept.
-    Other,
 }
 
 impl PermissionGroup {
@@ -64,15 +69,13 @@ impl PermissionGroup {
             },
             Self::KeyChecks => Key::PluginsGroupKeyChecks,
             Self::Sites => Key::PluginsGroupSites,
-            Self::Other => Key::PluginsGroupOther,
         };
 
         i18n::t(key).to_string()
     }
 
-    /// One muted line on what the group means, such as "Read only". A
-    /// line OTTY can not sort has none.
-    pub(crate) fn meaning(self) -> Option<String> {
+    /// One muted line on what the group means, such as "Read only".
+    pub(crate) fn meaning(self) -> String {
         let key = match self {
             Self::Files => Key::PluginsGroupFilesMeaning,
             Self::ChangesFiles => Key::PluginsGroupChangesFilesMeaning,
@@ -86,10 +89,9 @@ impl PermissionGroup {
             Self::ProfileLogins => Key::PluginsGroupProfileLoginsMeaning,
             Self::KeyChecks => Key::PluginsGroupKeyChecksMeaning,
             Self::Sites => Key::PluginsGroupSitesMeaning,
-            Self::Other => return None,
         };
 
-        Some(i18n::t(key).to_string())
+        i18n::t(key).to_string()
     }
 }
 
@@ -138,6 +140,14 @@ impl PlaceViewModel {
         }
     }
 
+    /// `text` in `group`, with the muted words `note` after it.
+    fn noted(group: PermissionGroup, text: &str, note: String) -> Self {
+        Self {
+            note: Some(note),
+            ..Self::name(group, text)
+        }
+    }
+
     /// `glob` inside each profile folder of the agent part `agent`, with
     /// the muted words `note`.
     fn in_profiles(agent: &str, glob: &str, note: Key) -> Self {
@@ -152,7 +162,11 @@ impl PlaceViewModel {
     /// may start in a tab, a pattern `*` as any word in the user's
     /// language, with the variables `env` it may set in muted words after
     /// it (issue 01 of spec 2026-11-25-agents-review).
-    fn started_in_tab(program: &str, args: &[String], env: &[String]) -> Self {
+    fn started_in_tab(
+        program: &str,
+        args: &[String],
+        env: &BTreeSet<String>,
+    ) -> Self {
         let any_word = i18n::t(Key::PluginsAnyWord);
         let words = args.iter().map(|arg| match arg.as_str() {
             "*" => any_word,
@@ -163,9 +177,10 @@ impl PlaceViewModel {
             .collect::<Vec<_>>()
             .join(" ");
         let note = (!env.is_empty()).then(|| {
+            let variables: Vec<&str> = env.iter().map(String::as_str).collect();
             i18n::filled(
                 Key::TplPluginsPlaceSetsVariables,
-                &[("variables", &env.join(", "))],
+                &[("variables", &variables.join(", "))],
             )
         });
 
@@ -183,7 +198,7 @@ pub(crate) struct PermissionGroupViewModel {
     /// "Files", "Sites", "Logins in Codex profiles"…
     pub(crate) label: String,
     /// The muted line under the label, such as "Read only".
-    pub(crate) meaning: Option<String>,
+    pub(crate) meaning: String,
     /// Its places, in the order of the manifest.
     pub(crate) places: Vec<PlaceViewModel>,
 }
@@ -231,49 +246,23 @@ pub(crate) fn part_places(
     manifest: &Manifest,
     part: &PartRef,
 ) -> Vec<PlaceViewModel> {
-    kept_lines(manifest, part)
-        .into_iter()
-        .map(|(_, place)| place)
+    manifest
+        .permission_lines(part)
+        .iter()
+        .map(line_place)
         .collect()
 }
 
 /// The permissions `granted` to a part, as `plugins.json` keeps them, in
-/// their groups, placed by `manifest`.
+/// their groups.
 pub(crate) fn granted_groups(
-    granted: &[String],
-    manifest: Option<&Manifest>,
+    granted: &BTreeSet<PermissionLine>,
 ) -> Vec<PermissionGroupViewModel> {
-    let places = granted
-        .iter()
-        .map(|line| granted_place(line, manifest))
-        .collect();
-
-    grouped(places)
+    grouped(granted.iter().map(line_place).collect())
 }
 
-/// The permission `line` the user granted, as `plugins.json` keeps it in
-/// English, as a place: the same line of `manifest` when it has it, else
-/// in [`PermissionGroup::Other`] as it was kept, without backticks.
-pub(crate) fn granted_place(
-    line: &str,
-    manifest: Option<&Manifest>,
-) -> PlaceViewModel {
-    let known = manifest.and_then(|manifest| {
-        manifest.parts().iter().find_map(|part| {
-            kept_lines(manifest, part)
-                .into_iter()
-                .find(|(english, _)| english == line)
-                .map(|(_, place)| place)
-        })
-    });
-
-    known.unwrap_or_else(|| {
-        PlaceViewModel::name(PermissionGroup::Other, &line.replace('`', ""))
-    })
-}
-
-/// `line` as a place in its group.
-fn line_place(line: &PermissionLine) -> PlaceViewModel {
+/// `line` as a place in its group, in the user's language.
+pub(crate) fn line_place(line: &PermissionLine) -> PlaceViewModel {
     match line {
         PermissionLine::ReadsFiles(glob) => {
             PlaceViewModel::name(PermissionGroup::Files, glob)
@@ -287,11 +276,13 @@ fn line_place(line: &PermissionLine) -> PlaceViewModel {
         PermissionLine::ReadsVariable(name) => {
             PlaceViewModel::name(PermissionGroup::Variables, name)
         },
-        PermissionLine::RunsProgram(command) => {
-            PlaceViewModel::name(PermissionGroup::Programs, command)
+        PermissionLine::RunsProgram { program, args } => {
+            let command = command_line(program, args);
+            PlaceViewModel::name(PermissionGroup::Programs, &command)
         },
-        PermissionLine::StartsHiddenTerminal(command) => {
-            PlaceViewModel::name(PermissionGroup::HiddenTerminal, command)
+        PermissionLine::StartsHiddenTerminal { program, args } => {
+            let command = command_line(program, args);
+            PlaceViewModel::name(PermissionGroup::HiddenTerminal, &command)
         },
         PermissionLine::StartsInTab { program, args, env } => {
             PlaceViewModel::started_in_tab(program, args, env)
@@ -300,7 +291,7 @@ fn line_place(line: &PermissionLine) -> PlaceViewModel {
             note: Some(i18n::t(Key::PluginsPlaceKeyringNote).to_string()),
             ..PlaceViewModel::name(PermissionGroup::Keyring, service)
         },
-        PermissionLine::ReadsLoginsInFiles(glob) => {
+        PermissionLine::ReadsLoginsInFiles { glob, .. } => {
             PlaceViewModel::name(PermissionGroup::Logins, glob)
         },
         PermissionLine::ReadsLoginsInDatabase { databases, .. } => {
@@ -309,26 +300,74 @@ fn line_place(line: &PermissionLine) -> PlaceViewModel {
         PermissionLine::ReadsKeyInVariable(name) => {
             PlaceViewModel::name(PermissionGroup::Logins, name)
         },
-        PermissionLine::ReadsLoginsInProfiles { agent, glob } => {
-            PlaceViewModel::in_profiles(
-                agent,
-                glob,
-                Key::PluginsPlaceGivenAsHandles,
-            )
-        },
-        PermissionLine::ReadsInProfiles { agent, glob } => {
-            PlaceViewModel::in_profiles(agent, glob, Key::PluginsPlaceReadOnly)
-        },
-        PermissionLine::WritesInProfiles { agent, glob } => {
-            PlaceViewModel::in_profiles(agent, glob, Key::PluginsPlaceMayChange)
-        },
+        PermissionLine::ReadsLoginsInProfiles {
+            agent_name, glob, ..
+        } => PlaceViewModel::in_profiles(
+            agent_name,
+            glob,
+            Key::PluginsPlaceGivenAsHandles,
+        ),
+        PermissionLine::ReadsInProfiles {
+            agent_name, glob, ..
+        } => PlaceViewModel::in_profiles(
+            agent_name,
+            glob,
+            Key::PluginsPlaceReadOnly,
+        ),
+        PermissionLine::WritesInProfiles {
+            agent_name, glob, ..
+        } => PlaceViewModel::in_profiles(
+            agent_name,
+            glob,
+            Key::PluginsPlaceMayChange,
+        ),
+        PermissionLine::SetsProfileFolder {
+            agent_name,
+            variable,
+            ..
+        } => PlaceViewModel::in_profiles(
+            agent_name,
+            variable,
+            Key::PluginsPlaceSetsProfileFolder,
+        ),
         PermissionLine::ChecksKeyPrefix(prefix) => {
             PlaceViewModel::name(PermissionGroup::KeyChecks, prefix)
         },
         PermissionLine::SendsRequests(host) => {
             PlaceViewModel::name(PermissionGroup::Sites, host)
         },
+        PermissionLine::ServesHost(host) => PlaceViewModel::noted(
+            PermissionGroup::Sites,
+            host,
+            i18n::t(Key::PluginsPlaceServesAccounts).to_string(),
+        ),
+        PermissionLine::RunsProgramFrom { program, place } => {
+            let note = program.as_deref().map(|program| {
+                i18n::filled(
+                    Key::TplPluginsPlaceRunsAs,
+                    &[("program", program)],
+                )
+            });
+            PlaceViewModel {
+                note,
+                ..PlaceViewModel::name(PermissionGroup::Programs, place)
+            }
+        },
+        PermissionLine::InstallRuns(command) => PlaceViewModel::noted(
+            PermissionGroup::StartsInTab,
+            &command.join(" "),
+            i18n::t(Key::PluginsPlaceOnInstall).to_string(),
+        ),
     }
+}
+
+/// The command line of `program` with the argument patterns `args`, such
+/// as `codex --version`.
+fn command_line(program: &str, args: &[String]) -> String {
+    std::iter::once(program)
+        .chain(args.iter().map(String::as_str))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Whether `one` and `other` show in one group: the same group, and for
@@ -337,38 +376,10 @@ fn is_same_group(one: &PlaceViewModel, other: &PlaceViewModel) -> bool {
     one.group == other.group && one.profiles_of == other.profiles_of
 }
 
-/// Each permission of `part` of `manifest` as `plugins.json` keeps it, in
-/// English, with its place.
-fn kept_lines(
-    manifest: &Manifest,
-    part: &PartRef,
-) -> Vec<(String, PlaceViewModel)> {
-    let as_kept =
-        |lines: Vec<PermissionLine>| -> Vec<(String, PlaceViewModel)> {
-            lines
-                .iter()
-                .map(|line| (line.to_string(), line_place(line)))
-                .collect()
-        };
-
-    match part.kind() {
-        PartKind::Agent => manifest
-            .agents()
-            .iter()
-            .find(|agent| agent.id() == part.id())
-            .map(|agent| as_kept(agent.permission_lines()))
-            .unwrap_or_default(),
-        PartKind::Provider => manifest
-            .providers()
-            .iter()
-            .find(|provider| provider.id() == part.id())
-            .map(|provider| as_kept(provider.permission_lines()))
-            .unwrap_or_default(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use otty_plugin_releases::fixtures::example_manifest;
 
     use super::*;
@@ -400,6 +411,7 @@ mod tests {
                 i18n::t(Key::PluginsGroupFiles),
                 i18n::t(Key::PluginsGroupVariables),
                 i18n::t(Key::PluginsGroupStartsInTab),
+                i18n::t(Key::PluginsGroupPrograms),
                 i18n::t(Key::PluginsGroupLogins),
             ]
         );
@@ -412,10 +424,16 @@ mod tests {
             format!("example-agent --resume {}", i18n::t(Key::PluginsAnyWord));
         assert_eq!(
             texts(&groups[2]),
-            ["example-agent", resume.as_str(), "example-agent login"]
+            [
+                "example-agent",
+                resume.as_str(),
+                "example-agent login",
+                "sh -c curl -fsSL https://example.com/install.sh | sh",
+            ]
         );
+        assert_eq!(texts(&groups[3]), ["~/.example/bin/example-agent"]);
         assert_eq!(
-            texts(&groups[3]),
+            texts(&groups[4]),
             [
                 "~/.example-agent*/auth.json",
                 "{EXAMPLE_AGENT_HOME}/auth.json"
@@ -431,14 +449,58 @@ mod tests {
 
     /// Issue 35, 36: a provider part sends requests to its sites. Spec
     /// 2026-11-23-accounts-apart-from-profiles, Decision 5: it gets no
-    /// key another part found, so no group of found logins shows.
+    /// key another part found, so no group of found logins shows. Issue
+    /// 04 of spec 2026-11-25-agents-review: the hosts whose accounts it
+    /// reads show among the sites, noted so.
     #[test]
     fn a_provider_part_shows_its_sites_and_no_found_logins() {
         let groups = grouped(part_places(&manifest(), &provider()));
 
         assert_eq!(groups.len(), 4);
         assert_eq!(groups[3].label, i18n::t(Key::PluginsGroupSites));
-        assert_eq!(texts(&groups[3]), ["api.example.com"]);
+        assert_eq!(texts(&groups[3]), ["api.example.com", "example.com"]);
+        assert_eq!(groups[3].places[0].note, None);
+        assert_eq!(
+            groups[3].places[1].note.as_deref(),
+            Some(i18n::t(Key::PluginsPlaceServesAccounts))
+        );
+    }
+
+    /// Issue 04: a program place shows the file OTTY runs under the
+    /// program's name, the install command what runs on Install.
+    #[test]
+    fn program_places_and_the_install_show_what_runs() {
+        let place = line_place(&PermissionLine::RunsProgramFrom {
+            program: Some(String::from("claude")),
+            place: String::from("~/.local/bin/claude"),
+        });
+        let nameless = line_place(&PermissionLine::RunsProgramFrom {
+            program: None,
+            place: String::from("~/.local/bin/claude"),
+        });
+        let install = line_place(&PermissionLine::InstallRuns(vec![
+            String::from("npm"),
+            String::from("install"),
+            String::from("-g"),
+            String::from("@openai/codex"),
+        ]));
+
+        assert_eq!(place.group, PermissionGroup::Programs);
+        assert_eq!(place.text, "~/.local/bin/claude");
+        assert_eq!(
+            place.note,
+            Some(i18n::filled(
+                Key::TplPluginsPlaceRunsAs,
+                &[("program", "claude")]
+            ))
+        );
+        assert_eq!(nameless.note, None);
+        assert_eq!(install.group, PermissionGroup::StartsInTab);
+        assert_eq!(install.text, "npm install -g @openai/codex");
+        assert_eq!(
+            install.note.as_deref(),
+            Some(i18n::t(Key::PluginsPlaceOnInstall))
+        );
     }
 
     /// Issue 02 of spec 2026-11-25-agents-review: the prefixes a part
@@ -450,10 +512,7 @@ mod tests {
 
         let checks = &groups[2];
         assert_eq!(checks.label, i18n::t(Key::PluginsGroupKeyChecks));
-        assert_eq!(
-            checks.meaning.as_deref(),
-            Some(i18n::t(Key::PluginsGroupKeyChecksMeaning))
-        );
+        assert_eq!(checks.meaning, i18n::t(Key::PluginsGroupKeyChecksMeaning));
         assert_eq!(texts(checks), ["ex-admin-"]);
         assert_eq!(
             line_place(&PermissionLine::ChecksKeyPrefix(String::from(
@@ -471,15 +530,15 @@ mod tests {
         let resume = line_place(&PermissionLine::StartsInTab {
             program: String::from("claude"),
             args: vec![String::from("--resume"), String::from("*")],
-            env: vec![
-                String::from("CLAUDE_CONFIG_DIR"),
+            env: BTreeSet::from([
                 String::from("LD_PRELOAD"),
-            ],
+                String::from("CLAUDE_CONFIG_DIR"),
+            ]),
         });
         let plain = line_place(&PermissionLine::StartsInTab {
             program: String::from("claude"),
             args: Vec::new(),
-            env: Vec::new(),
+            env: BTreeSet::new(),
         });
 
         assert_eq!(resume.group, PermissionGroup::StartsInTab);
@@ -502,7 +561,8 @@ mod tests {
     /// provider part reads in the profiles of an agent part of its plugin
     /// is a group of its own, "Logins in Example Agent profiles": the
     /// login files given as handles and the other files read only, each
-    /// inside the folder of a profile.
+    /// inside the folder of a profile, and the variable OTTY sets to the
+    /// folder (issue 04 of spec 2026-11-25-agents-review).
     #[test]
     fn what_a_provider_part_reads_in_profiles_is_a_group_of_its_own() {
         let groups = grouped(part_places(&manifest(), &provider()));
@@ -522,15 +582,19 @@ mod tests {
             )
         );
         assert_eq!(
-            profiles.meaning.as_deref(),
-            Some(i18n::t(Key::PluginsGroupProfileLoginsMeaning))
+            profiles.meaning,
+            i18n::t(Key::PluginsGroupProfileLoginsMeaning)
         );
-        assert_eq!(texts(profiles), ["auth.json", "sessions/*.jsonl"]);
+        assert_eq!(
+            texts(profiles),
+            ["auth.json", "sessions/*.jsonl", "EXAMPLE_AGENT_HOME"]
+        );
         assert_eq!(
             notes,
             [
                 Some(i18n::t(Key::PluginsPlaceGivenAsHandles)),
                 Some(i18n::t(Key::PluginsPlaceReadOnly)),
+                Some(i18n::t(Key::PluginsPlaceSetsProfileFolder)),
             ]
         );
     }
@@ -541,7 +605,8 @@ mod tests {
     #[test]
     fn what_a_part_writes_in_profiles_shows_in_their_group() {
         let place = line_place(&PermissionLine::WritesInProfiles {
-            agent: "Claude Code".to_string(),
+            agent: "claude-code".to_string(),
+            agent_name: "Claude Code".to_string(),
             glob: "projects/*.jsonl".to_string(),
         });
 
@@ -559,8 +624,10 @@ mod tests {
     fn the_profiles_of_each_agent_are_a_group_of_their_own() {
         let in_profiles = |agent: &str, glob: &str| {
             line_place(&PermissionLine::ReadsLoginsInProfiles {
-                agent: agent.to_string(),
+                agent: agent.to_lowercase(),
+                agent_name: agent.to_string(),
                 glob: glob.to_string(),
+                fields: BTreeSet::from([String::from("/key")]),
             })
         };
 
@@ -585,29 +652,20 @@ mod tests {
     }
 
     /// Issue 36: under each label one muted line says what the group
-    /// means. A line kept in `plugins.json` that OTTY can not sort has
-    /// none.
+    /// means.
     #[test]
     fn each_group_says_what_it_means() {
         let groups = grouped(vec![
             PlaceViewModel::name(PermissionGroup::Files, "~/.x/**"),
             PlaceViewModel::name(PermissionGroup::Sites, "x.com"),
-            PlaceViewModel::name(PermissionGroup::Other, "Runs old"),
         ]);
 
-        assert_eq!(
-            groups[0].meaning.as_deref(),
-            Some(i18n::t(Key::PluginsGroupFilesMeaning))
-        );
-        assert_eq!(
-            groups[1].meaning.as_deref(),
-            Some(i18n::t(Key::PluginsGroupSitesMeaning))
-        );
-        assert_eq!(groups[2].meaning, None);
+        assert_eq!(groups[0].meaning, i18n::t(Key::PluginsGroupFilesMeaning));
+        assert_eq!(groups[1].meaning, i18n::t(Key::PluginsGroupSitesMeaning));
     }
 
     #[test]
-    fn every_group_but_other_has_its_meaning() {
+    fn every_group_has_its_meaning() {
         let all = [
             PermissionGroup::Files,
             PermissionGroup::ChangesFiles,
@@ -623,11 +681,10 @@ mod tests {
             PermissionGroup::Sites,
         ];
 
-        let meanings: Vec<Option<String>> =
+        let meanings: Vec<String> =
             all.iter().map(|group| group.meaning()).collect();
 
-        assert!(meanings.iter().all(Option::is_some));
-        assert_eq!(PermissionGroup::Other.meaning(), None);
+        assert!(meanings.iter().all(|meaning| !meaning.is_empty()));
     }
 
     /// Owner, 2026-11-22: a login in a database shows only the database,
@@ -639,6 +696,7 @@ mod tests {
             databases: String::from("~/.local/share/opencode/opencode.db"),
             table: String::from("credential"),
             column: String::from("value"),
+            fields: BTreeSet::from([String::from("/key")]),
         });
         let variable = line_place(&PermissionLine::ReadsKeyInVariable(
             String::from("OPENAI_API_KEY"),
@@ -646,6 +704,7 @@ mod tests {
         let keyring = line_place(&PermissionLine::ReadsKeyring {
             service: String::from("Claude Code-credentials"),
             user: String::from("me"),
+            fields: BTreeSet::new(),
         });
 
         assert_eq!(
@@ -667,33 +726,23 @@ mod tests {
         );
     }
 
-    /// The lines `plugins.json` keeps in English are placed by the
-    /// manifest; one it no longer has is kept in Other, without
-    /// backticks.
+    /// Issue 04 of spec 2026-11-25-agents-review: the lines
+    /// `plugins.json` keeps are data, placed by themselves in the user's
+    /// language, also a line the manifest no longer has.
     #[test]
-    fn a_granted_line_is_placed_by_the_manifest() {
-        let manifest = manifest();
+    fn granted_lines_are_placed_by_their_data_alone() {
+        let granted = BTreeSet::from([
+            PermissionLine::SendsRequests(String::from("api.example.com")),
+            PermissionLine::ReadsFiles(String::from("~/.old/**")),
+        ]);
 
-        let known = granted_place(
-            "Sends requests to `api.example.com`",
-            Some(&manifest),
-        );
-        let unknown =
-            granted_place("Reads files in `~/.old/**`", Some(&manifest));
-        let unread = granted_place("Runs `old`", None);
+        let groups = granted_groups(&granted);
 
-        assert_eq!(
-            known,
-            PlaceViewModel::name(PermissionGroup::Sites, "api.example.com")
-        );
-        assert_eq!(
-            unknown,
-            PlaceViewModel::name(
-                PermissionGroup::Other,
-                "Reads files in ~/.old/**"
-            )
-        );
-        assert_eq!(unread.group, PermissionGroup::Other);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].label, i18n::t(Key::PluginsGroupFiles));
+        assert_eq!(texts(&groups[0]), ["~/.old/**"]);
+        assert_eq!(groups[1].label, i18n::t(Key::PluginsGroupSites));
+        assert_eq!(texts(&groups[1]), ["api.example.com"]);
     }
 
     /// A place a part reaches twice, such as a database with two login

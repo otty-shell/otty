@@ -1909,8 +1909,6 @@ pub enum Key {
     PluginsGroupKeyChecks,
     /// Group of permissions: sites the part sends requests to.
     PluginsGroupSites,
-    /// Group of permissions OTTY can not sort, as written in plugins.json.
-    PluginsGroupOther,
     /// Muted line under Files: read only.
     PluginsGroupFilesMeaning,
     /// Muted line under Changes files: may write and delete.
@@ -1953,6 +1951,18 @@ pub enum Key {
     /// Muted words after a file a provider part writes and deletes in
     /// profiles: may write and delete.
     PluginsPlaceMayChange,
+    /// Muted words after the command that installs an agent's program: it
+    /// runs when the user chooses Install.
+    PluginsPlaceOnInstall,
+    /// Muted words after a place of a part's program: OTTY runs that file
+    /// under the program's name, {program}, such as `claude`.
+    TplPluginsPlaceRunsAs,
+    /// Muted words after a host of a provider part: the part reads the
+    /// user's accounts of that site.
+    PluginsPlaceServesAccounts,
+    /// Muted words after a variable in the profiles of an agent: OTTY sets
+    /// it to the profile folder for the programs the part starts.
+    PluginsPlaceSetsProfileFolder,
     /// Mark of a permission an update asks for.
     PluginsMarkNew,
     /// Mark of a permission an update no longer asks for.
@@ -2117,7 +2127,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 984] = [
+    pub(super) const ALL: [Self; 987] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -3005,7 +3015,6 @@ impl Key {
         Self::PluginsGroupLogins,
         Self::PluginsGroupKeyChecks,
         Self::PluginsGroupSites,
-        Self::PluginsGroupOther,
         Self::PluginsGroupFilesMeaning,
         Self::PluginsGroupChangesFilesMeaning,
         Self::PluginsGroupDatabasesMeaning,
@@ -3025,6 +3034,10 @@ impl Key {
         Self::PluginsPlaceGivenAsHandles,
         Self::PluginsPlaceReadOnly,
         Self::PluginsPlaceMayChange,
+        Self::PluginsPlaceOnInstall,
+        Self::TplPluginsPlaceRunsAs,
+        Self::PluginsPlaceServesAccounts,
+        Self::PluginsPlaceSetsProfileFolder,
         Self::PluginsMarkNew,
         Self::PluginsMarkNoLonger,
         Self::PluginsInstall,

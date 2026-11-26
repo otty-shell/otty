@@ -50,7 +50,7 @@ Judge the security issues below by that.
 | 01 | [Commands from plugins are checked against the manifest](issues/01-plugin-commands-checked.md) | security | done |
 | 02 | [`key.has-prefix` can not spell out a key](issues/02-key-prefix-oracle.md) | security | done |
 | 03 | [SQLite key databases are key files](issues/03-sqlite-key-databases-are-key-files.md) | security | wontfix |
-| 04 | [Updates compare permissions, not their words](issues/04-permission-diff-by-structure.md) | security | ready-for-agent |
+| 04 | [Updates compare permissions, not their words](issues/04-permission-diff-by-structure.md) | security | done |
 | 05 | [Commands are safe in every login shell](issues/05-shell-quoting.md) | security | ready-for-agent |
 | 06 | [Only https pages open](issues/06-only-https-pages-open.md) | security | ready-for-agent |
 | 07 | [Removing a plugin forgets its accounts and keys](issues/07-removed-plugin-forgets-keys.md) | security | ready-for-agent |

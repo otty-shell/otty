@@ -1,16 +1,17 @@
 //! `plugins.json`: what is installed, from where, with which file hashes,
 //! the permissions the user granted to each part, and which parts are on
-//! (spec 2026-11-19-agent-plugins, "Install and update flow", step 6). It
-//! is
-//! always written whole through a temporary file, so a crash leaves the
-//! old file or the new one, never half of one.
+//! (spec 2026-11-19-agent-plugins, "Install and update flow", step 6). The
+//! granted permissions are permission lines as data, never words (issue
+//! 04 of spec 2026-11-25-agents-review). It is always written whole
+//! through a temporary file, so a crash leaves the old file or the new
+//! one, never half of one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use otty_plugin_manifest::{PartKind, PartRef, PluginVersion};
+use otty_plugin_manifest::{PartKind, PartRef, PermissionLine, PluginVersion};
 use serde::{Deserialize, Serialize};
 
 use crate::error::InstallError;
@@ -189,7 +190,7 @@ pub struct InstalledPart {
     pub(crate) on: bool,
     #[serde(default)]
     pub(crate) hosts: Vec<String>,
-    pub(crate) granted: Vec<String>,
+    pub(crate) granted: BTreeSet<PermissionLine>,
 }
 
 impl InstalledPart {
@@ -211,8 +212,8 @@ impl InstalledPart {
         &self.hosts
     }
 
-    /// The permissions the user granted, in plain words.
-    pub fn granted(&self) -> &[String] {
+    /// The permissions the user granted.
+    pub fn granted(&self) -> &BTreeSet<PermissionLine> {
         &self.granted
     }
 }
@@ -354,9 +355,9 @@ mod tests {
                     id: "example-cloud".to_string(),
                     on: true,
                     hosts: vec!["example.com".to_string()],
-                    granted: vec![
-                        "Sends requests to `api.example.com`".to_string(),
-                    ],
+                    granted: BTreeSet::from([PermissionLine::SendsRequests(
+                        "api.example.com".to_string(),
+                    )]),
                 }],
             }],
             last_update_check: Some(1_763_600_000),
@@ -376,6 +377,20 @@ mod tests {
             read.plugins[0].wasm_sha256(),
             Some("ab".repeat(32).as_str())
         );
+    }
+
+    /// Issue 04 of spec 2026-11-25-agents-review: the grant is kept as
+    /// data, with no words, so new words change nothing a user granted.
+    #[test]
+    fn the_grant_is_kept_as_data_with_no_words() {
+        let folder = TempDir::new();
+        let path = folder.path().join("plugins.json");
+
+        one_plugin().save(&path).expect("saved");
+        let text = fs::read_to_string(&path).expect("the file");
+
+        assert!(text.contains(r#""sends_requests": "api.example.com""#));
+        assert!(!text.contains("Sends requests"));
     }
 
     #[test]
