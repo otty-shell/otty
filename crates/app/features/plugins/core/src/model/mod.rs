@@ -2,6 +2,7 @@
 //! panel and the menu of a plugin in it, the page of the selected plugin
 //! in the main area, and the dialog open over the window.
 
+pub(crate) mod access;
 mod details;
 mod dialogs;
 pub(crate) mod permissions;

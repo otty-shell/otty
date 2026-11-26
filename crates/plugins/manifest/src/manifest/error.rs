@@ -80,6 +80,18 @@ pub enum ManifestError {
         /// The host as written.
         host: String,
     },
+    /// A host is an IP address or `localhost` (issue 10 of spec
+    /// 2026-11-25-agents-review).
+    #[error(
+        "`{host}` of the {part} is an IP address or this computer; a part \
+         sends requests only to sites by their name"
+    )]
+    AddressHost {
+        /// The part.
+        part: PartRef,
+        /// The host as written.
+        host: String,
+    },
     /// Another field of a part is refused.
     #[error("The {part} {reason}")]
     BadPart {

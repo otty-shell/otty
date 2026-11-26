@@ -2,6 +2,7 @@
 //! made concrete for this computer.
 
 use std::fmt;
+use std::net::Ipv6Addr;
 
 use globset::Glob;
 
@@ -707,11 +708,19 @@ fn check_variable(name: &str, part: &PartRef) -> Result<(), ManifestError> {
     })
 }
 
-/// Checks that `host` is a lowercase host name such as `api.openai.com`.
+/// Checks that `host` is a lowercase host name such as `api.openai.com`,
+/// not an IP address and not `localhost`.
 pub(crate) fn check_host(
     host: &str,
     part: &PartRef,
 ) -> Result<(), ManifestError> {
+    if is_address(host) {
+        return Err(ManifestError::AddressHost {
+            part: part.clone(),
+            host: host.to_string(),
+        });
+    }
+
     let label_ok = |label: &str| {
         !label.is_empty()
             && !label.starts_with('-')
@@ -731,6 +740,36 @@ pub(crate) fn check_host(
         part: part.clone(),
         host: host.to_string(),
     })
+}
+
+/// Whether `host` names no site: an IPv6 address, a host whose last label
+/// is a number, which a browser reads as an IPv4 address in any spelling
+/// (`127.0.0.1`, `127.1`, `2130706433`, `0x7f000001`), or `localhost`
+/// and the names under it, which always lead to this computer.
+fn is_address(host: &str) -> bool {
+    let last_label = host.rsplit('.').next().unwrap_or_default();
+    let is_number = |label: &str| {
+        let hex = label
+            .strip_prefix("0x")
+            .or_else(|| label.strip_prefix("0X"));
+        match hex {
+            Some(digits) => digits.bytes().all(|byte| byte.is_ascii_hexdigit()),
+            None => {
+                !label.is_empty()
+                    && label.bytes().all(|byte| byte.is_ascii_digit())
+            },
+        }
+    };
+
+    let in_brackets = host
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+        .unwrap_or(host);
+
+    in_brackets.parse::<Ipv6Addr>().is_ok()
+        || is_number(last_label)
+        || host == "localhost"
+        || host.ends_with(".localhost")
 }
 
 #[cfg(test)]
@@ -769,6 +808,39 @@ mod tests {
         for host in ["", "API.openai.com", "https://openai.com", "a..b", "-a.b"]
         {
             assert!(check_host(host, &part).is_err(), "{host}");
+        }
+    }
+
+    /// Issue 10 of spec 2026-11-25-agents-review: no plugin sends requests
+    /// to this computer or to an address with no name, so an IP address in
+    /// any spelling a browser reads as one, and `localhost`, are refused.
+    #[test]
+    fn ip_addresses_and_localhost_are_refused() {
+        let part = PartRef::provider("openai");
+        let refused = [
+            "127.0.0.1",
+            "10.0.0.8",
+            "127.1",
+            "2130706433",
+            "0x7f000001",
+            "0x7f.0.0.1",
+            "::1",
+            "[::1]",
+            "fe80::1",
+            "localhost",
+            "api.localhost",
+        ];
+
+        for host in refused {
+            let error = check_host(host, &part).expect_err(host);
+
+            assert!(
+                matches!(error, ManifestError::AddressHost { .. }),
+                "{host}: {error:?}"
+            );
+        }
+        for host in ["1password.com", "api.0x.org", "localhost.example.com"] {
+            assert!(check_host(host, &part).is_ok(), "{host}");
         }
     }
 }

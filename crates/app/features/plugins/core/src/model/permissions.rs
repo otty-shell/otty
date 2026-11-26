@@ -5,12 +5,14 @@
 //! install and update dialogs show the same groups, one row per group in
 //! a fixed order, a group with nothing left out. The words are built here
 //! from the permission lines, in the user's language; `plugins.json`
-//! keeps the lines only (issue 04 of spec 2026-11-25-agents-review).
+//! keeps the lines only (issue 04 of spec 2026-11-25-agents-review). A
+//! key place says which of its fields are handles, and warns when a `read`
+//! mask of the part also reads it whole (issue 10).
 
 use std::collections::BTreeSet;
 
 use otty_app_i18n::{self as i18n, Key};
-use otty_plugin_manifest::{Manifest, PartRef, PermissionLine};
+use otty_plugin_manifest::{Manifest, PartRef, PermissionLine, read_whole_by};
 
 /// What a permission reaches. A part shows one row per group, in this
 /// order.
@@ -114,6 +116,10 @@ pub(crate) struct PlaceViewModel {
     pub(crate) text: String,
     /// Muted words after the place, such as "once you allow the keyring".
     pub(crate) note: Option<String>,
+    /// Words in the warning colour under the place, such as that a key
+    /// file is also read whole (issue 10 of spec
+    /// 2026-11-25-agents-review).
+    pub(crate) warning: Option<String>,
     /// The name of the agent part whose profiles a place of
     /// [`PermissionGroup::ProfileLogins`] lies in, such as "Codex": the
     /// places of each agent are a group of their own.
@@ -135,6 +141,7 @@ impl PlaceViewModel {
             group,
             text: text.to_string(),
             note: None,
+            warning: None,
             profiles_of: None,
             mark: None,
         }
@@ -150,9 +157,9 @@ impl PlaceViewModel {
 
     /// `glob` inside each profile folder of the agent part `agent`, with
     /// the muted words `note`.
-    fn in_profiles(agent: &str, glob: &str, note: Key) -> Self {
+    fn in_profiles(agent: &str, glob: &str, note: String) -> Self {
         Self {
-            note: Some(i18n::t(note).to_string()),
+            note: Some(note),
             profiles_of: Some(agent.to_string()),
             ..Self::name(PermissionGroup::ProfileLogins, glob)
         }
@@ -246,11 +253,9 @@ pub(crate) fn part_places(
     manifest: &Manifest,
     part: &PartRef,
 ) -> Vec<PlaceViewModel> {
-    manifest
-        .permission_lines(part)
-        .iter()
-        .map(line_place)
-        .collect()
+    let lines = manifest.permission_lines(part);
+
+    lines.iter().map(|line| line_place(line, &lines)).collect()
 }
 
 /// The permissions `granted` to a part, as `plugins.json` keeps them, in
@@ -258,11 +263,40 @@ pub(crate) fn part_places(
 pub(crate) fn granted_groups(
     granted: &BTreeSet<PermissionLine>,
 ) -> Vec<PermissionGroupViewModel> {
-    grouped(granted.iter().map(line_place).collect())
+    grouped(
+        granted
+            .iter()
+            .map(|line| line_place(line, granted))
+            .collect(),
+    )
 }
 
-/// `line` as a place in its group, in the user's language.
-pub(crate) fn line_place(line: &PermissionLine) -> PlaceViewModel {
+/// `line` of a part with the lines `part_lines` as a place in its group,
+/// in the user's language; a key place warned when a `read` mask among
+/// `part_lines` also reads it whole (issue 10 of spec
+/// 2026-11-25-agents-review).
+pub(crate) fn line_place<'a>(
+    line: &PermissionLine,
+    part_lines: impl IntoIterator<Item = &'a PermissionLine>,
+) -> PlaceViewModel {
+    let masks = read_whole_by(line, part_lines);
+
+    let place = line_words(line);
+    if masks.is_empty() {
+        return place;
+    }
+
+    PlaceViewModel {
+        warning: Some(i18n::filled(
+            Key::TplPluginsPlaceReadWhole,
+            &[("masks", &listed(&masks))],
+        )),
+        ..place
+    }
+}
+
+/// `line` as a place in its group, in the user's language, on its own.
+fn line_words(line: &PermissionLine) -> PlaceViewModel {
     match line {
         PermissionLine::ReadsFiles(glob) => {
             PlaceViewModel::name(PermissionGroup::Files, glob)
@@ -287,39 +321,56 @@ pub(crate) fn line_place(line: &PermissionLine) -> PlaceViewModel {
         PermissionLine::StartsInTab { program, args, env } => {
             PlaceViewModel::started_in_tab(program, args, env)
         },
-        PermissionLine::ReadsKeyring { service, .. } => PlaceViewModel {
-            note: Some(i18n::t(Key::PluginsPlaceKeyringNote).to_string()),
-            ..PlaceViewModel::name(PermissionGroup::Keyring, service)
+        PermissionLine::ReadsKeyring {
+            service, fields, ..
+        } => PlaceViewModel::noted(
+            PermissionGroup::Keyring,
+            service,
+            keyring_note(fields),
+        ),
+        PermissionLine::ReadsLoginsInFiles { glob, fields } => {
+            PlaceViewModel::noted(
+                PermissionGroup::Logins,
+                glob,
+                key_fields_note(fields),
+            )
         },
-        PermissionLine::ReadsLoginsInFiles { glob, .. } => {
-            PlaceViewModel::name(PermissionGroup::Logins, glob)
-        },
-        PermissionLine::ReadsLoginsInDatabase { databases, .. } => {
-            PlaceViewModel::name(PermissionGroup::Logins, databases)
-        },
+        PermissionLine::ReadsLoginsInDatabase {
+            databases,
+            table,
+            column,
+            fields,
+        } => PlaceViewModel::noted(
+            PermissionGroup::Logins,
+            databases,
+            key_column_note(table, column, fields),
+        ),
         PermissionLine::ReadsKeyInVariable(name) => {
             PlaceViewModel::name(PermissionGroup::Logins, name)
         },
         PermissionLine::ReadsLoginsInProfiles {
-            agent_name, glob, ..
+            agent_name,
+            glob,
+            fields,
+            ..
         } => PlaceViewModel::in_profiles(
             agent_name,
             glob,
-            Key::PluginsPlaceGivenAsHandles,
+            key_fields_note(fields),
         ),
         PermissionLine::ReadsInProfiles {
             agent_name, glob, ..
         } => PlaceViewModel::in_profiles(
             agent_name,
             glob,
-            Key::PluginsPlaceReadOnly,
+            i18n::t(Key::PluginsPlaceReadOnly).to_string(),
         ),
         PermissionLine::WritesInProfiles {
             agent_name, glob, ..
         } => PlaceViewModel::in_profiles(
             agent_name,
             glob,
-            Key::PluginsPlaceMayChange,
+            i18n::t(Key::PluginsPlaceMayChange).to_string(),
         ),
         PermissionLine::SetsProfileFolder {
             agent_name,
@@ -328,7 +379,7 @@ pub(crate) fn line_place(line: &PermissionLine) -> PlaceViewModel {
         } => PlaceViewModel::in_profiles(
             agent_name,
             variable,
-            Key::PluginsPlaceSetsProfileFolder,
+            i18n::t(Key::PluginsPlaceSetsProfileFolder).to_string(),
         ),
         PermissionLine::ChecksKeyPrefix(prefix) => {
             PlaceViewModel::name(PermissionGroup::KeyChecks, prefix)
@@ -370,6 +421,61 @@ fn command_line(program: &str, args: &[String]) -> String {
         .join(" ")
 }
 
+/// What a key file gives the part: its key `fields` as handles, the rest
+/// as text (issue 10 of spec 2026-11-25-agents-review).
+fn key_fields_note(fields: &BTreeSet<String>) -> String {
+    i18n::filled(
+        Key::TplPluginsPlaceKeyFields,
+        &[("fields", &listed(fields))],
+    )
+}
+
+/// What a key database gives the part: the column `column` of the table
+/// `table` as a handle, or its JSON `fields` when there are some.
+fn key_column_note(
+    table: &str,
+    column: &str,
+    fields: &BTreeSet<String>,
+) -> String {
+    if fields.is_empty() {
+        return i18n::filled(
+            Key::TplPluginsPlaceKeyColumn,
+            &[("column", column), ("table", table)],
+        );
+    }
+
+    i18n::filled(
+        Key::TplPluginsPlaceKeyColumnFields,
+        &[
+            ("fields", &listed(fields)),
+            ("column", column),
+            ("table", table),
+        ],
+    )
+}
+
+/// When a keyring entry is read, and with key `fields` what of it is given
+/// as handles; with none the whole entry is the key.
+fn keyring_note(fields: &BTreeSet<String>) -> String {
+    if fields.is_empty() {
+        return i18n::t(Key::PluginsPlaceKeyringNote).to_string();
+    }
+
+    i18n::filled(
+        Key::TplPluginsPlaceKeyringFields,
+        &[("fields", &listed(fields))],
+    )
+}
+
+/// `texts` one after another, such as `/key, /access`.
+fn listed(texts: &BTreeSet<String>) -> String {
+    texts
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// Whether `one` and `other` show in one group: the same group, and for
 /// the places in profiles, the profiles of the same agent part.
 fn is_same_group(one: &PlaceViewModel, other: &PlaceViewModel) -> bool {
@@ -384,6 +490,11 @@ mod tests {
 
     use super::*;
     use crate::testing::{agent, provider};
+
+    /// `line` as a place on its own, with no other line of its part.
+    fn alone(line: &PermissionLine) -> PlaceViewModel {
+        line_place(line, [])
+    }
 
     fn manifest() -> Manifest {
         Manifest::parse(&example_manifest("0.1.0")).expect("valid")
@@ -470,15 +581,15 @@ mod tests {
     /// program's name, the install command what runs on Install.
     #[test]
     fn program_places_and_the_install_show_what_runs() {
-        let place = line_place(&PermissionLine::RunsProgramFrom {
+        let place = alone(&PermissionLine::RunsProgramFrom {
             program: Some(String::from("claude")),
             place: String::from("~/.local/bin/claude"),
         });
-        let nameless = line_place(&PermissionLine::RunsProgramFrom {
+        let nameless = alone(&PermissionLine::RunsProgramFrom {
             program: None,
             place: String::from("~/.local/bin/claude"),
         });
-        let install = line_place(&PermissionLine::InstallRuns(vec![
+        let install = alone(&PermissionLine::InstallRuns(vec![
             String::from("npm"),
             String::from("install"),
             String::from("-g"),
@@ -515,7 +626,7 @@ mod tests {
         assert_eq!(checks.meaning, i18n::t(Key::PluginsGroupKeyChecksMeaning));
         assert_eq!(texts(checks), ["ex-admin-"]);
         assert_eq!(
-            line_place(&PermissionLine::ChecksKeyPrefix(String::from(
+            alone(&PermissionLine::ChecksKeyPrefix(String::from(
                 "sk-ant-admin"
             ))),
             PlaceViewModel::name(PermissionGroup::KeyChecks, "sk-ant-admin")
@@ -527,7 +638,7 @@ mod tests {
     /// user's language, with the variables it may set after it.
     #[test]
     fn a_command_started_in_a_tab_shows_its_words_and_variables() {
-        let resume = line_place(&PermissionLine::StartsInTab {
+        let resume = alone(&PermissionLine::StartsInTab {
             program: String::from("claude"),
             args: vec![String::from("--resume"), String::from("*")],
             env: BTreeSet::from([
@@ -535,7 +646,7 @@ mod tests {
                 String::from("CLAUDE_CONFIG_DIR"),
             ]),
         });
-        let plain = line_place(&PermissionLine::StartsInTab {
+        let plain = alone(&PermissionLine::StartsInTab {
             program: String::from("claude"),
             args: Vec::new(),
             env: BTreeSet::new(),
@@ -573,6 +684,10 @@ mod tests {
             .iter()
             .map(|place| place.note.as_deref())
             .collect();
+        let handles = i18n::filled(
+            Key::TplPluginsPlaceKeyFields,
+            &[("fields", "/api_key")],
+        );
 
         assert_eq!(
             profiles.label,
@@ -592,7 +707,7 @@ mod tests {
         assert_eq!(
             notes,
             [
-                Some(i18n::t(Key::PluginsPlaceGivenAsHandles)),
+                Some(handles.as_str()),
                 Some(i18n::t(Key::PluginsPlaceReadOnly)),
                 Some(i18n::t(Key::PluginsPlaceSetsProfileFolder)),
             ]
@@ -604,7 +719,7 @@ mod tests {
     /// in the group of those profiles, noted so.
     #[test]
     fn what_a_part_writes_in_profiles_shows_in_their_group() {
-        let place = line_place(&PermissionLine::WritesInProfiles {
+        let place = alone(&PermissionLine::WritesInProfiles {
             agent: "claude-code".to_string(),
             agent_name: "Claude Code".to_string(),
             glob: "projects/*.jsonl".to_string(),
@@ -623,7 +738,7 @@ mod tests {
     #[test]
     fn the_profiles_of_each_agent_are_a_group_of_their_own() {
         let in_profiles = |agent: &str, glob: &str| {
-            line_place(&PermissionLine::ReadsLoginsInProfiles {
+            alone(&PermissionLine::ReadsLoginsInProfiles {
                 agent: agent.to_lowercase(),
                 agent_name: agent.to_string(),
                 glob: glob.to_string(),
@@ -687,33 +802,23 @@ mod tests {
         assert!(meanings.iter().all(|meaning| !meaning.is_empty()));
     }
 
-    /// Owner, 2026-11-22: a login in a database shows only the database,
-    /// a key in a variable only the variable; a keyring entry says when it
-    /// is read.
+    fn fields(texts: &[&str]) -> BTreeSet<String> {
+        texts.iter().map(|text| text.to_string()).collect()
+    }
+
+    /// Owner, 2026-11-22: a key in a variable shows only the variable; a
+    /// keyring entry says when it is read.
     #[test]
-    fn logins_show_only_where_they_are() {
-        let database = line_place(&PermissionLine::ReadsLoginsInDatabase {
-            databases: String::from("~/.local/share/opencode/opencode.db"),
-            table: String::from("credential"),
-            column: String::from("value"),
-            fields: BTreeSet::from([String::from("/key")]),
-        });
-        let variable = line_place(&PermissionLine::ReadsKeyInVariable(
+    fn logins_show_where_they_are() {
+        let variable = alone(&PermissionLine::ReadsKeyInVariable(
             String::from("OPENAI_API_KEY"),
         ));
-        let keyring = line_place(&PermissionLine::ReadsKeyring {
+        let keyring = alone(&PermissionLine::ReadsKeyring {
             service: String::from("Claude Code-credentials"),
             user: String::from("me"),
             fields: BTreeSet::new(),
         });
 
-        assert_eq!(
-            database,
-            PlaceViewModel::name(
-                PermissionGroup::Logins,
-                "~/.local/share/opencode/opencode.db"
-            )
-        );
         assert_eq!(
             variable,
             PlaceViewModel::name(PermissionGroup::Logins, "OPENAI_API_KEY")
@@ -724,6 +829,156 @@ mod tests {
             keyring.note.as_deref(),
             Some(i18n::t(Key::PluginsPlaceKeyringNote))
         );
+    }
+
+    /// Issue 10 of spec 2026-11-25-agents-review: a key file says which of
+    /// its fields are given as handles and that the rest is read as text,
+    /// also in profiles and in a keyring entry, so an update that changes
+    /// only the fields shows the change (issue 04).
+    #[test]
+    fn a_key_file_names_the_fields_given_as_handles() {
+        let file = |names: &[&str]| {
+            alone(&PermissionLine::ReadsLoginsInFiles {
+                glob: String::from("~/.codex*/auth.json"),
+                fields: fields(names),
+            })
+        };
+        let in_profiles = alone(&PermissionLine::ReadsLoginsInProfiles {
+            agent: String::from("codex"),
+            agent_name: String::from("Codex"),
+            glob: String::from("auth.json"),
+            fields: fields(&["/OPENAI_API_KEY"]),
+        });
+        let keyring = alone(&PermissionLine::ReadsKeyring {
+            service: String::from("opencode"),
+            user: String::from("me"),
+            fields: fields(&["/token"]),
+        });
+        let key_fields = |names: &str| {
+            Some(i18n::filled(
+                Key::TplPluginsPlaceKeyFields,
+                &[("fields", names)],
+            ))
+        };
+
+        let old = file(&["/OPENAI_API_KEY", "/tokens/access_token"]);
+        let new = file(&["/tokens/id_token"]);
+
+        assert_eq!(old.group, PermissionGroup::Logins);
+        assert_eq!(old.text, "~/.codex*/auth.json");
+        assert_eq!(
+            old.note,
+            key_fields("/OPENAI_API_KEY, /tokens/access_token")
+        );
+        assert_ne!(old, new);
+        assert_eq!(
+            grouped(vec![old.marked(PlaceMark::NoLonger), new])[0]
+                .places
+                .len(),
+            2
+        );
+        assert_eq!(in_profiles.note, key_fields("/OPENAI_API_KEY"));
+        assert_eq!(
+            keyring.note,
+            Some(i18n::filled(
+                Key::TplPluginsPlaceKeyringFields,
+                &[("fields", "/token")]
+            ))
+        );
+    }
+
+    /// Issue 10: a key database names its table and column, and the
+    /// fields of the column when it holds JSON (issue 04).
+    #[test]
+    fn a_key_database_names_its_table_column_and_fields() {
+        let database = |names: &[&str]| {
+            alone(&PermissionLine::ReadsLoginsInDatabase {
+                databases: String::from("~/.local/share/opencode/*.db"),
+                table: String::from("credential"),
+                column: String::from("value"),
+                fields: fields(names),
+            })
+        };
+
+        let column = database(&[]);
+        let with_fields = database(&["/access", "/key"]);
+
+        assert_eq!(column.group, PermissionGroup::Logins);
+        assert_eq!(column.text, "~/.local/share/opencode/*.db");
+        assert_eq!(
+            column.note,
+            Some(i18n::filled(
+                Key::TplPluginsPlaceKeyColumn,
+                &[("column", "value"), ("table", "credential")]
+            ))
+        );
+        assert_eq!(
+            with_fields.note,
+            Some(i18n::filled(
+                Key::TplPluginsPlaceKeyColumnFields,
+                &[
+                    ("fields", "/access, /key"),
+                    ("column", "value"),
+                    ("table", "credential"),
+                ]
+            ))
+        );
+        assert_eq!(column.warning, None);
+    }
+
+    /// Issue 10: a key place a `read` mask of the same part also covers
+    /// warns that the file is read whole, naming the masks, so the key is
+    /// open to the part; one no mask covers has no warning. OTTY asks
+    /// `read_whole_by` of the manifest crate with the part's lines.
+    #[test]
+    fn a_key_place_read_whole_warns_with_its_masks() {
+        let reads = |mask: &str| PermissionLine::ReadsFiles(mask.to_string());
+        let key_database = PermissionLine::ReadsLoginsInDatabase {
+            databases: String::from("~/.local/share/opencode/*.db"),
+            table: String::from("credential"),
+            column: String::from("value"),
+            fields: fields(&["/key"]),
+        };
+        let database = line_place(
+            &key_database,
+            &[
+                reads("~/.local/share/opencode/**"),
+                reads("{XDG_DATA_HOME}/opencode/**"),
+                reads("~/.local/share/opencode/storage/**"),
+                key_database.clone(),
+            ],
+        );
+        let in_profiles = |masks: &[&str]| {
+            let login = PermissionLine::ReadsLoginsInProfiles {
+                agent: String::from("codex"),
+                agent_name: String::from("Codex"),
+                glob: String::from("auth.json"),
+                fields: fields(&["/OPENAI_API_KEY"]),
+            };
+            let lines: Vec<PermissionLine> =
+                masks.iter().map(|mask| reads(mask)).collect();
+
+            line_place(&login, &lines)
+        };
+
+        assert_eq!(
+            database.warning,
+            Some(i18n::filled(
+                Key::TplPluginsPlaceReadWhole,
+                &[(
+                    "masks",
+                    "{XDG_DATA_HOME}/opencode/**, ~/.local/share/opencode/**"
+                )]
+            ))
+        );
+        assert_eq!(
+            in_profiles(&["~/.codex*/**"]).warning,
+            Some(i18n::filled(
+                Key::TplPluginsPlaceReadWhole,
+                &[("masks", "~/.codex*/**")]
+            ))
+        );
+        assert_eq!(in_profiles(&[]).warning, None);
     }
 
     /// Issue 04 of spec 2026-11-25-agents-review: the lines

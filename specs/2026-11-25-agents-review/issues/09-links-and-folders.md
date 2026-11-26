@@ -35,4 +35,13 @@ Severity: medium
    before deleting an own-login folder.
 Tests for each.
 
+## Level (ADR 0001)
+
+- Items 1–3 are holes for **Limited** parts too, so they are bugs. A part
+  needs no program to delete through a link in its write area, to read a
+  linked file through a key file, or to name `~/.ssh` as its default profile
+  folder and get the provider's `logins` globs there.
+- Item 4 is not a plugin hole. It protects the user's own Remove of an own
+  login from deleting a profile's folder.
+
 ## Comments

@@ -1915,17 +1915,22 @@ pub enum Key {
     PluginsGroupChangesFilesMeaning,
     /// Muted line under Databases: SQLite, read only.
     PluginsGroupDatabasesMeaning,
-    /// Muted line under Variables: environment variables, read only.
+    /// Muted line under Variables: reads them and may set them for the
+    /// programs it runs.
     PluginsGroupVariablesMeaning,
     /// Muted line under Starts in a tab: only these commands, in a tab the user sees.
     PluginsGroupStartsInTabMeaning,
-    /// Muted line under Programs: runs them and reads the output.
+    /// Muted line under Programs: runs them and talks to them, and a
+    /// program can do what the user can.
     PluginsGroupProgramsMeaning,
-    /// Muted line under Hidden terminal: runs without a visible tab.
+    /// Muted line under Hidden terminal: types into them and reads their
+    /// screen, and a program can do what the user can.
     PluginsGroupHiddenTerminalMeaning,
-    /// Muted line under Keyring: entries given as handles.
+    /// Muted line under Keyring: entries given as handles, which the part
+    /// may send to its sites.
     PluginsGroupKeyringMeaning,
-    /// Muted line under Logins: where logins are kept, given as handles.
+    /// Muted line under Logins: given as handles, which the part never
+    /// reads but may send to its sites.
     PluginsGroupLoginsMeaning,
     /// Muted line under Key checks: it learns only whether a key starts
     /// with one of these, never the key.
@@ -1944,8 +1949,6 @@ pub enum Key {
     /// Muted line under the logins in profiles: only inside the folder of
     /// each profile OTTY gives the part.
     PluginsGroupProfileLoginsMeaning,
-    /// Muted words after a login file in profiles: given as handles.
-    PluginsPlaceGivenAsHandles,
     /// Muted words after a file read in profiles: read only.
     PluginsPlaceReadOnly,
     /// Muted words after a file a provider part writes and deletes in
@@ -1963,6 +1966,32 @@ pub enum Key {
     /// Muted words after a variable in the profiles of an agent: OTTY sets
     /// it to the profile folder for the programs the part starts.
     PluginsPlaceSetsProfileFolder,
+    /// Muted words after a file of logins: the fields {fields} are given as
+    /// handles, the rest of the file as text.
+    TplPluginsPlaceKeyFields,
+    /// Muted words after a database of logins: the column {column} of the
+    /// table {table} is given as a handle.
+    TplPluginsPlaceKeyColumn,
+    /// Muted words after a database of logins: the fields {fields} of the
+    /// column {column} in the table {table} are given as handles, the rest
+    /// as text.
+    TplPluginsPlaceKeyColumnFields,
+    /// Muted words after a keyring entry with key fields: once the keyring
+    /// is allowed, {fields} are given as handles, the rest as text.
+    TplPluginsPlaceKeyringFields,
+    /// Warning after a key place that a `read` mask of the part also
+    /// covers, {masks}: the part reads the key as plain bytes.
+    TplPluginsPlaceReadWhole,
+    /// Tag of a Full access part on its card.
+    PluginsAccessFull,
+    /// Tag of a Limited part on its card.
+    PluginsAccessLimited,
+    /// Note at the top of the permissions of a Full access part: it runs
+    /// programs, so it can do what the user can.
+    PluginsAccessFullNote,
+    /// Note at the top of the permissions of a Limited part: only what is
+    /// listed.
+    PluginsAccessLimitedNote,
     /// Mark of a permission an update asks for.
     PluginsMarkNew,
     /// Mark of a permission an update no longer asks for.
@@ -2127,7 +2156,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 987] = [
+    pub(super) const ALL: [Self; 995] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -3031,13 +3060,21 @@ impl Key {
         Self::TplPluginsPlaceSetsVariables,
         Self::TplPluginsGroupProfileLogins,
         Self::PluginsGroupProfileLoginsMeaning,
-        Self::PluginsPlaceGivenAsHandles,
         Self::PluginsPlaceReadOnly,
         Self::PluginsPlaceMayChange,
         Self::PluginsPlaceOnInstall,
         Self::TplPluginsPlaceRunsAs,
         Self::PluginsPlaceServesAccounts,
         Self::PluginsPlaceSetsProfileFolder,
+        Self::TplPluginsPlaceKeyFields,
+        Self::TplPluginsPlaceKeyColumn,
+        Self::TplPluginsPlaceKeyColumnFields,
+        Self::TplPluginsPlaceKeyringFields,
+        Self::TplPluginsPlaceReadWhole,
+        Self::PluginsAccessFull,
+        Self::PluginsAccessLimited,
+        Self::PluginsAccessFullNote,
+        Self::PluginsAccessLimitedNote,
         Self::PluginsMarkNew,
         Self::PluginsMarkNoLonger,
         Self::PluginsInstall,

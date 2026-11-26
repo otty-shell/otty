@@ -96,7 +96,8 @@ pub enum PermissionLine {
         fields: BTreeSet<String>,
     },
     /// Reads logins in files matching a glob, the keys in `fields` as
-    /// handles.
+    /// handles and the rest of each file as text. A `read` mask does not
+    /// open such a file: OTTY refuses its plain bytes.
     ReadsLoginsInFiles {
         /// The files.
         glob: String,
@@ -148,7 +149,8 @@ pub enum PermissionLine {
         glob: String,
     },
     /// Reads logins in files matching a glob inside each profile folder of
-    /// an agent part of the plugin, the keys in `fields` as handles.
+    /// an agent part of the plugin, the keys in `fields` as handles and
+    /// the rest of each file as text.
     ReadsLoginsInProfiles {
         /// The id of the agent part, such as `codex`.
         agent: String,

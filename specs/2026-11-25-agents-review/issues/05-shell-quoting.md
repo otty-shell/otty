@@ -31,4 +31,15 @@ Severity: high (checked by the coordinator)
    (`otty-app-shell` or `otty-app-domain`), used by both places.
 4. Tests with a fish-style argument and a bad variable name.
 
+## Level (ADR 0001)
+
+Every part that reaches this code is Full access: arguments come from
+`starts` rules and launch commands, and env from a launch answer. So this is
+not new containment. It is still done, for two reasons:
+
+- the command that was checked against `starts` (issue 01) must be the
+  command that runs, otherwise the check means nothing;
+- fish users get arguments as written, and a bad variable name is a mistake
+  an honest plugin should hear about.
+
 ## Comments

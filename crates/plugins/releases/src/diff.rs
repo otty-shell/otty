@@ -114,6 +114,8 @@ pub(crate) fn granted_lines(
 
 #[cfg(test)]
 mod tests {
+    use otty_plugin_manifest::{AccessLevel, read_whole_by};
+
     use super::*;
     use crate::testing::{template_manifest, template_parts};
 
@@ -409,6 +411,151 @@ mod tests {
             }]
         );
         assert!(diff.asks_for_more());
+    }
+
+    /// A plugin with one agent part whose key database lies in
+    /// `~/.coder`, which reads the files `read`.
+    fn key_database_reading(read: &str) -> Manifest {
+        Manifest::parse(&format!(
+            r#"
+[plugin]
+id = "coder"
+name = "Coder"
+version = "0.1.0"
+wasm = "coder.wasm"
+
+[[agents.agent]]
+id = "coder"
+name = "Coder"
+icon = "coder.svg"
+
+[agents.agent.permissions]
+read = {read}
+sqlite = ["~/.coder/*.db"]
+
+[[agents.agent.permissions.keys]]
+sqlite = ["~/.coder/*.db"]
+table = "credential"
+column = "value"
+"#
+        ))
+        .expect("valid")
+    }
+
+    /// The key line of the part of [`key_database_reading`] in `manifest`
+    /// and the masks that read it whole.
+    fn key_line_masks(manifest: &Manifest) -> BTreeSet<String> {
+        let lines = manifest.permission_lines(&PartRef::agent("coder"));
+        let key = lines
+            .iter()
+            .find(|line| {
+                matches!(line, PermissionLine::ReadsLoginsInDatabase { .. })
+            })
+            .expect("a key line");
+
+        read_whole_by(key, &lines)
+    }
+
+    /// Issue 10 of spec 2026-11-25-agents-review: which `read` masks also
+    /// read a key database whole is not kept in the lines, so an update
+    /// that only drops such a mask asks for nothing and installs on its
+    /// own (issue 04), and the key line no longer shows the note.
+    #[test]
+    fn dropping_the_mask_over_a_key_database_asks_for_nothing() {
+        let old =
+            key_database_reading(r#"["~/.coder/**", "~/.coder/logs/**"]"#);
+        let new = key_database_reading(r#"["~/.coder/logs/**"]"#);
+
+        let diff = PermissionDiff::between(&template_parts(&old), &new);
+
+        assert_eq!(
+            diff.parts(),
+            [PartChange::Changed {
+                part: PartRef::agent("coder"),
+                added: BTreeSet::new(),
+                removed: lines([PermissionLine::ReadsFiles(
+                    "~/.coder/**".to_string()
+                )]),
+            }]
+        );
+        assert!(!diff.asks_for_more());
+        assert_eq!(key_line_masks(&old), fields(&["~/.coder/**"]));
+        assert_eq!(key_line_masks(&new), BTreeSet::new());
+    }
+
+    /// Issue 10: an update that adds a mask over the key database waits,
+    /// as its `read` line is new, and the key line then shows the note.
+    #[test]
+    fn adding_a_mask_over_a_key_database_asks_for_more() {
+        let old = key_database_reading(r#"["~/.coder/logs/**"]"#);
+        let new = key_database_reading(r#"["~/.coder/logs/**", "~/.coder/*"]"#);
+
+        let diff = PermissionDiff::between(&template_parts(&old), &new);
+
+        assert_eq!(
+            diff.parts(),
+            [PartChange::Changed {
+                part: PartRef::agent("coder"),
+                added: lines([PermissionLine::ReadsFiles(
+                    "~/.coder/*".to_string()
+                )]),
+                removed: BTreeSet::new(),
+            }]
+        );
+        assert!(diff.asks_for_more());
+        assert_eq!(key_line_masks(&new), fields(&["~/.coder/*"]));
+    }
+
+    /// Issue 10 of spec 2026-11-25-agents-review: an update that turns a
+    /// Limited part into Full access asks the user. Each rule that gives
+    /// Full access is a line of its own, which a Limited part has none
+    /// of, so it is always among the added lines.
+    #[test]
+    fn an_update_to_full_access_asks_for_more() {
+        let starts = "\n[[agents.provider.starts]]\n\
+                      program = \"example-agent\"\nargs = [\"login\"]\n\
+                      env = [\"EXAMPLE_AGENT_HOME\"]\n";
+        let limited = template_manifest("0.1.0").replace(starts, "\n");
+        let old = Manifest::parse(&limited).expect("valid");
+        let level = |manifest: &Manifest| {
+            AccessLevel::of_lines(&manifest.permission_lines(&provider()))
+        };
+        let full_rules = [
+            ("starts", starts.to_string()),
+            (
+                "run",
+                "\n[[agents.provider.permissions.run]]\n\
+                 program = \"example-agent\"\nargs = [\"usage\"]\n"
+                    .to_string(),
+            ),
+            (
+                "terminal",
+                "\n[[agents.provider.permissions.terminal]]\n\
+                 program = \"example-agent\"\nargs = [\"/usage\"]\n"
+                    .to_string(),
+            ),
+            ("write", "\nwrite = [\"~/.example-cloud/*\"]\n".to_string()),
+        ];
+        assert_eq!(level(&old), AccessLevel::Limited);
+
+        for (rule, text) in full_rules {
+            let new_text = limited.replace(
+                "http = [\"api.example.com\"]\n",
+                &format!("http = [\"api.example.com\"]\n{text}"),
+            );
+            let new = Manifest::parse(&new_text).expect(rule);
+
+            let diff = PermissionDiff::between(&template_parts(&old), &new);
+
+            assert_eq!(level(&new), AccessLevel::Full, "{rule}");
+            let PartChange::Changed { added, .. } =
+                change_of(&diff, &provider())
+            else {
+                panic!("{rule}: a changed provider part: {diff:?}");
+            };
+            assert_eq!(AccessLevel::of_lines(added), AccessLevel::Full);
+            assert!(diff.asks_for_more(), "{rule}");
+        }
     }
 
     /// Issue 04: the order the manifest lists its permissions in changes

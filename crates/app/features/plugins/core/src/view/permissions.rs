@@ -156,6 +156,7 @@ mod tests {
             )),
             mark: None,
             is_removed: false,
+            access: None,
             groups: vec![PermissionGroupViewModel {
                 label: String::from("Sites"),
                 meaning: String::from("Sends requests only to these"),
@@ -163,6 +164,7 @@ mod tests {
                     group: PermissionGroup::Sites,
                     text: String::from("api.example.com"),
                     note: None,
+                    warning: None,
                     profiles_of: None,
                     mark: None,
                 }],

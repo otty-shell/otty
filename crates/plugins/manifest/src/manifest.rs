@@ -1204,6 +1204,36 @@ sqlite = ["~/.codex/state.db"]"#,
         assert!(matches!(error, ManifestError::BadHost { .. }));
     }
 
+    /// Issue 10 of spec 2026-11-25-agents-review: an IP address or
+    /// `localhost` is refused in `hosts` and in `http` of every plugin.
+    #[test]
+    fn a_provider_with_an_address_for_a_host_is_refused() {
+        let in_hosts = refusal(&edited(
+            OPENAI_MANIFEST,
+            r#"hosts = ["openai.com", "chatgpt.com"]"#,
+            r#"hosts = ["openai.com", "127.0.0.1"]"#,
+        ));
+        let in_http = refusal(&edited(
+            OPENAI_MANIFEST,
+            r#"http = ["chatgpt.com", "api.openai.com"]"#,
+            r#"http = ["chatgpt.com", "localhost"]"#,
+        ));
+
+        assert_eq!(
+            in_hosts,
+            ManifestError::AddressHost {
+                part: PartRef::provider("openai"),
+                host: "127.0.0.1".to_string(),
+            }
+        );
+        assert_eq!(
+            in_http.to_string(),
+            "`localhost` of the provider part `openai` is an IP address or \
+             this computer; a part sends requests only to sites by their \
+             name"
+        );
+    }
+
     /// Issue 32: OpenCode's installer puts the program in a folder the
     /// login shell may not have on its `PATH`.
     fn with_places_and_install(install: &str) -> String {

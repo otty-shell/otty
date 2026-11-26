@@ -110,6 +110,10 @@ tested_version = "1.4.2"        # newest agent version this release was checked 
 command = ["sh", "-c", "curl -fsSL https://example.com/install.sh | sh"]  # runs in a tab the user sees
 page = "https://example.com/docs/install"
 
+[[agents.agent.starts]]         # a command the part may return, started in a tab the user sees
+args = ["--resume", "*"]        # `*` is any one word; no `program` starts the part's own
+env = ["EXAMPLE_AGENT_HOME"]    # the variables the command may set
+
 [agents.agent.permissions]
 read = ["~/.example-agent*/**", "{EXAMPLE_AGENT_HOME}/**"]
 env = ["EXAMPLE_AGENT_HOME"]
@@ -159,24 +163,93 @@ OTTY calls that part: above, the provider part may not read `~/.example-agent` b
 | Permission                       | Of     | Allows                                                                  |
 | -------------------------------- | ------ | ----------------------------------------------------------------------- |
 | `read`                           | both   | Listing and reading files that match the globs.                         |
-| `write`                          | both   | Deleting files that match the globs.                                    |
+| `write`                          | both   | Writing and deleting files that match the globs.                        |
 | `sqlite`                         | agent  | Read-only queries of the databases that match.                          |
-| `env`                            | both   | Reading these environment variables, and using them in globs as `{NAME}`. |
+| `env`                            | both   | Reading these environment variables, using them in globs as `{NAME}`, and setting them for the programs the part runs. |
 | `[[agents.<kind>.permissions.run]]`      | both   | Running `program` with arguments that match `args`, once or line by line. |
 | `[[agents.<kind>.permissions.terminal]]` | both   | Running `program` with `args` in a hidden terminal.                     |
 | `[[agents.agent.permissions.keyring]]`  | agent  | Reading the keyring entry `service` / `user` once the user allows the keyring; `fields` are its key fields. |
 | `[[agents.agent.permissions.keys]]`     | agent  | Where keys are: JSON `fields` of `files`, a `column` of a `table` in `sqlite` databases (with `fields` for a JSON column), or `env` variables. |
 | `[[agents.provider.permissions.keys]]`  | provider | JSON `fields` of `files` outside every profile folder, such as `~/.claude.json` next to `~/.claude`. Only files. |
-| `key_prefixes`                   | both   | Comparing its keys with exactly these texts with `has_prefix`, such as `sk-ant-admin`. One list for every key the part gets. |
-| `http`                           | provider | HTTPS requests to exactly these hosts.                                |
+| `key_prefixes`                   | both   | Comparing its keys with exactly these texts with `has_prefix`, such as `sk-ant-admin`. One list for every key the part gets ([below](#key-prefixes)). |
+| `http`                           | provider | HTTPS requests to exactly these hosts, each a name such as `api.example.com`. |
 | `[[agents.provider.logins]]`     | provider | What it reads, writes and deletes inside the folders of the profiles of one agent part of the same plugin ([below](#logins-of-a-provider-part)). |
+| `[[agents.<kind>.starts]]`       | both   | The commands the part may return for OTTY to start in a terminal tab the user sees ([below](#commands-started-in-a-tab)). |
 
 Paths start with `~` or with a listed variable (`{XDG_DATA_HOME}/...`) and may not contain `..`.
 The paths of `logins` are the exception: they are written from inside the folder, with no `~`,
-no leading `/`, no variable and no `..`. Ids use lowercase letters, digits and dashes. Each part needs an icon: an SVG of at most 16 KiB with no scripts, links
+no leading `/`, no variable and no `..`. Ids use lowercase letters, digits and dashes. The hosts of
+`hosts` and `http` are names in lowercase letters: an IP address, in any spelling a browser reads
+as one (`127.0.0.1`, `127.1`, `0x7f000001`, `::1`), `localhost` and the names under it are refused,
+as no plugin sends requests to this computer or to an address with no name. Each part needs an icon: an SVG of at most 16 KiB with no scripts, links
 or embedded images, drawn in one color with `currentColor`. Unknown fields are refused, so a
 misspelt permission is never dropped silently, and so is an `[api]` table: the contracts are not
 named in the manifest.
+
+The words the install, update and Can access dialogs show are OTTY's, built from these fields; a
+plugin writes no permission words. They say the most a part may do, not what it does.
+
+### Limited and Full access
+
+OTTY gives each part one of two levels from its manifest; you declare nothing for it, and the
+dialogs and the part's card show it:
+
+- **Full access** when the part has any `run` rule, any `terminal` rule, any `starts` rule, or a
+  `write` glob. A program can do anything the user can, so OTTY says so at the top of the part's
+  permissions: "Full access: this part runs programs on your computer, so it can do what you can.
+  Install it only if you trust its author." The `write` of `logins` stays inside the folders OTTY
+  gives the part, so it does not count.
+- **Limited** otherwise: the part reads what it lists, gets keys only as handles, and sends
+  requests only to its sites. OTTY says "Limited: only what is listed below".
+
+A part that only reads files and databases, and asks the provider's site for its numbers, stays
+Limited. An update that turns a part from Limited into Full access always has a new permission, so
+it waits for the user's OK, and the dialog marks the Full access note **new**.
+
+Within what it declares a part may do everything, by any way its permissions open, and the dialogs
+say that bound:
+
+| Permission | What the dialog says |
+| ---------- | -------------------- |
+| `terminal` | "Types into them and reads their screen: a program can do what you can". A part that types into a hidden `claude` can ask it to run any command. |
+| `run`      | "Runs them and talks to them: a program can do what you can". A part that talks to `codex app-server` can start a turn. |
+| `env`      | "Reads these variables and may set them for the programs it runs". |
+| `keys`, `logins.keys` | "Given as handles: the part never reads the keys, but may send them to the sites listed below". A handle goes into a header of a request to any host of `http`. |
+| a key file with `fields` | "reads this file: the fields … are given as handles, the rest as text". Declare every field that holds a token, or the rest comes back as text. |
+| a key database under `read` | "This file is also read whole (Files: *mask*), so the key is open to the part". |
+
+OTTY decides the last line by comparing the part's SQLite key databases, with their `-wal`, `-shm`
+and `-journal` files, and the login files of `logins.keys` (which may lie in a folder anywhere) with
+its `read` globs; when it can not tell for sure that a glob misses them, it shows the line. A
+declared key file is refused as plain bytes whatever `read` says, so it gets no such line. To keep
+"handles only" for a database, narrow `read` so that it misses the database, such as
+`~/.local/share/opencode/storage/**` in place of `~/.local/share/opencode/**`.
+
+### Commands started in a tab
+
+A part never starts a program the user sees by itself: it returns a `Command` (from `launch`, the
+`Run` action of a need, or `log_in`), and OTTY starts it in a terminal tab only when it matches one
+of the part's `[[agents.<kind>.starts]]` rules. Any other command runs nothing: OTTY logs it and
+says so where the user asked for it.
+
+| Field     | Says                                                                                      |
+| --------- | ----------------------------------------------------------------------------------------- |
+| `program` | The program, a name the login shell finds or a path. With no `program`, the part's own `program`. |
+| `args`    | One pattern per argument, in order: the text itself, or `*` for any one word, such as `["--resume", "*"]`. `[]` is the program with no arguments. |
+| `env`     | The variables the command may set, such as `CODEX_HOME` for a profile outside the default folder. The values are the part's. |
+
+Plugins mode lists each rule under **Starts in a tab**, a `*` as `<any word>`, with the
+variables after it. A `starts` rule makes the part Full access: a rule such as `sh` with `["-c",
+"*"]` runs any script.
+
+### Key prefixes
+
+`key_prefixes` lists the only texts the part may compare its keys with through `Key::has_prefix`,
+such as `sk-ant-admin`, which tells an admin key from another. One list holds for every key the
+part gets, from files, the keyring, variables or the user. `has_prefix` with any other text, also
+a shorter or a longer one, is `NotAllowed`, so a plugin can not spell a key out by guessing it
+letter by letter. Plugins mode shows each prefix under **Key checks**: "Only whether a key starts
+with this, never the key".
 
 ### Logins of a provider part
 

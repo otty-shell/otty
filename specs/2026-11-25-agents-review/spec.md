@@ -56,7 +56,7 @@ Judge the security issues below by that.
 | 07 | [Removing a plugin forgets its accounts and keys](issues/07-removed-plugin-forgets-keys.md) | security | ready-for-agent |
 | 08 | [Limits on what a plugin call may use](issues/08-plugin-call-limits.md) | security | ready-for-agent |
 | 09 | [Links and folders can not lead outside the permissions](issues/09-links-and-folders.md) | security | ready-for-agent |
-| 10 | [Full access is shown, permission words say what they allow](issues/10-honest-permission-words.md) | security | ready-for-agent |
+| 10 | [Full access is shown, permission words say what they allow](issues/10-honest-permission-words.md) | security | done |
 | 11 | [Starting a session runs no plugin on the UI thread](issues/11-launch-off-ui-thread.md) | bug, arch | ready-for-agent |
 | 12 | [Stopped plugin work keeps the plugin list](issues/12-stopped-work-keeps-plugins.md) | bug | ready-for-agent |
 | 13 | [By project keeps folders with the same name apart](issues/13-by-project-same-folder-names.md) | bug | ready-for-agent |

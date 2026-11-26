@@ -26,6 +26,7 @@ use otty_ui_kit::{fonts, size, spacing, typography};
 use super::can_access::kind_tag;
 use super::progress::progress;
 use crate::event::PluginsIntent;
+use crate::model::access::AccessViewModel;
 use crate::model::{
     MainViewModel, PartRowViewModel, PluginPageViewModel, SourceViewModel,
 };
@@ -329,7 +330,8 @@ fn parts<'a>(
 }
 
 /// One part of `page` as a kit card: a header with its name, the tag of
-/// its kind, its health badge, Try again while it is paused and its switch
+/// its kind, the tag of its level (Full access in the warning tone, with
+/// its note in the tooltip), its health badge, Try again while it is paused and its switch
 /// at the right end; its description with Can access (5) at the right
 /// end, or "Asks for no permissions"; its last failed call with Copy
 /// report. A part that is on of a broken plugin has the badge in the error
@@ -377,8 +379,11 @@ fn part_card<'a>(
                 .font(fonts::UI_SEMIBOLD)
                 .color(palette.text_strong()),
         )
-        .push(kind_tag(part.kind, palette))
-        .push(badge);
+        .push(kind_tag(part.kind, palette));
+    if let Some(access) = part.access {
+        header = header.push(access_tag(access, palette));
+    }
+    header = header.push(badge);
     if part.is_paused {
         header = header.push(
             Button::new(i18n::t(Key::PluginsTryAgain), palette)
@@ -408,6 +413,24 @@ fn part_card<'a>(
     }
 
     Card::new(card, palette)
+}
+
+/// The level of a part as a tag: Full access in the warning tone with its
+/// note in the tooltip, Limited plain (issue 10 of spec
+/// 2026-11-25-agents-review).
+fn access_tag<'a>(
+    access: AccessViewModel,
+    palette: &UiPalette,
+) -> Element<'a, PluginsIntent> {
+    if !access.is_full {
+        return tag(access.label, TAG_LINE, palette);
+    }
+
+    tooltip(
+        warn_tag(access.label, TAG_LINE, palette),
+        access.note,
+        palette,
+    )
 }
 
 /// The line under the header of a part card: its description, muted,
@@ -485,6 +508,12 @@ mod tests {
                 health: "Paused",
                 is_paused: true,
                 places: 5,
+                access: Some(AccessViewModel {
+                    label: "Full access",
+                    note: "Full access: this part runs programs",
+                    is_full: true,
+                    is_new: false,
+                }),
                 last_failure: None,
             }],
             waiting: None,
@@ -682,7 +711,8 @@ mod tests {
             .bounds();
         let access = ui.find(button.as_str()).expect("Can access").bounds();
 
-        assert!(name.x < kind.x && kind.x < health.x);
+        let level = ui.find("Full access").expect("the level").bounds();
+        assert!(name.x < kind.x && kind.x < level.x && level.x < health.x);
         assert!((name.center_y() - kind.center_y()).abs() < 2.0);
         assert!(description.y > name.y);
         assert!(description.x < access.x);

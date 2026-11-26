@@ -2,7 +2,8 @@
 //! plugin, with what it is (its name, version, authors and source), a tag
 //! of who reviewed it (issue 36), its parts as cards with a switch each,
 //! their kind, description, health, last failed call and how many places
-//! they can access (issues 35, 36), an update that waits and its actions,
+//! they can access (issues 35, 36) and their level (issue 10 of spec
+//! 2026-11-25-agents-review), an update that waits and its actions,
 //! why it is broken with Reload or Reinstall (issue 17 of spec
 //! 2026-11-23-accounts-apart-from-profiles);
 //! or a short line that says what to do when nothing is selected or
@@ -16,6 +17,7 @@ use otty_plugin_host::{LastFailure, PluginFailureKind};
 use otty_plugin_manifest::PartRef;
 use otty_plugin_releases::{Source, Trust};
 
+use super::access::{AccessViewModel, part_access};
 use super::broken_reason;
 use super::permissions::granted_groups;
 use super::progress::{ProgressViewModel, page_progress};
@@ -140,6 +142,10 @@ pub(crate) struct PartRowViewModel {
     /// How many places the user let it access: Can access (5) opens
     /// them; none, and it asks for no permissions.
     pub(crate) places: usize,
+    /// The level the granted permissions give it, a tag after its kind
+    /// (issue 10 of spec 2026-11-25-agents-review); none when it asks for
+    /// nothing.
+    pub(crate) access: Option<AccessViewModel>,
     /// The last call of the part that failed or that the host refused,
     /// for plugin authors (issue 19).
     pub(crate) last_failure: Option<LastFailureViewModel>,
@@ -191,6 +197,7 @@ fn page(
                 health: health_text(part.is_on(), is_paused, broken.is_some()),
                 is_paused,
                 places,
+                access: part_access(part.granted()),
                 name,
                 last_failure: last_failure(state, id, &reference)
                     .map(|last| last_failure_line(&last, now)),
@@ -493,6 +500,10 @@ mod tests {
         // site and the host whose accounts it reads.
         assert_eq!(page.parts[0].places, 10);
         assert_eq!(page.parts[1].places, 7);
+        assert_eq!(
+            page.parts[0].access.map(|access| access.label),
+            Some(i18n::t(Key::PluginsAccessFull))
+        );
     }
 
     /// Issue 36: a part whose manifest says nothing of what it does shows

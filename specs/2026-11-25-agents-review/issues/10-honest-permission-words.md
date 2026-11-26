@@ -1,6 +1,6 @@
 # 10 Full access is shown, permission words say what they allow
 
-Status: ready-for-agent
+Status: done
 Severity: medium
 
 ## Problem
@@ -89,3 +89,18 @@ declares nothing new).
 Owner, 2026-11-26: items 3 and 4 of the earlier version (tie keys to
 sites, give back only declared fields) are not done as rules; the words
 say what happens instead (ADR 0001).
+
+Coordinator, 2026-11-27: done.
+
+- The level is `AccessLevel::of_lines` in `otty-plugin-manifest`. A part
+  is Full access when it has a `run`, `terminal` or `starts` line, or a
+  `write` mask of its own; writes inside the profile and login folders
+  (`logins.write`) stay Limited.
+- Limited → Full access on update asks through the line diff: every rule
+  that gives Full access is a line of its own (test in `releases/diff.rs`).
+- The "also read whole" note is worked out when shown
+  (`read_whole_by(line, part_lines)`), not stored in the lines, so an
+  update that only narrows `read` still installs on its own.
+- A JSON key file declared in `keys` gets no such note: `may_read`
+  refuses its plain bytes whatever `read` says.
+- Semicolons in the words became colons (i18n rule of 2026-11-22).

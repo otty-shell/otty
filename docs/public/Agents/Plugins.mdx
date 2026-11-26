@@ -180,44 +180,67 @@ else of `~/.codex`, which the Codex part of the same plugin reads. A provider pa
 limits by asking the agent itself lists the program it needs, under its own name.
 
 **Can access (N)** on the card of a part opens the dialog "*Part* can access", such as "Anthropic
-can access": the line "Only this is open to the part, OTTY refuses everything else.", then the
-part's permissions grouped by
+can access": first the level of the part, **Full access** or **Limited** (see [What permissions
+protect, and what they do not](#what-permissions-protect-and-what-they-do-not)), then the line
+"Only this is open to the part, OTTY refuses everything else.", then the part's permissions
+grouped by
 what they reach, one row per group with a thin line between rows: the group and one muted line on
 what it means on the left, its places on the right, one per line. A group the part does not use is
 left out, and a part that asks for nothing says "Asks for no permissions" on its card, with no
-button. The install and update dialogs show the same groups under **Can access** of each part.
+button. The install and update dialogs show the same level and groups under **Can access** of each
+part. The words are OTTY's, built from the plugin's manifest; a plugin writes none of them. They say
+the most a part may do, not what it does.
 
 | Group               | Its line                                   | Its places                                                     |
 | ------------------- | ------------------------------------------ | -------------------------------------------------------------- |
 | **Files**           | Read only                                  | Files it reads, such as `~/.codex*/**`.                        |
 | **Changes files**   | May write and delete                       | Files it writes and deletes outside any profile folder.        |
 | **Databases**       | SQLite, read only                          | SQLite databases it reads, such as `~/.local/share/opencode/opencode.db`. |
-| **Variables**       | Environment variables, read only           | Environment variables it reads, such as `CODEX_HOME`.          |
-| **Programs**        | Runs them and reads the output             | Programs it runs, such as `codex -s read-only -a never app-server`, and the files OTTY runs under the name of its program, such as `~/.local/bin/claude` "runs as claude". |
-| **Hidden terminal** | Runs without a visible tab and reads the output | Programs it runs in a terminal you do not see, such as `opencode stats`. |
-| **Keyring**         | Entries of the system keyring, given as handles | Entries it reads once you allow the keyring.              |
-| **Logins**          | Where your logins are kept, given as handles | A file such as `~/.codex*/auth.json` or `~/.claude.json`, a database, or a variable such as `OPENAI_API_KEY`. |
-| **Logins in *Agent* profiles** | Only inside the folder of each profile OTTY gives it | A provider part's own, one group per agent of its plugin, such as "Logins in Codex profiles": paths inside each profile folder of that agent and of the part's own logins, the login files marked "given as handles", the files it reads "read only", the files it may delete "may write and delete", and the variable OTTY sets to the profile folder for the programs it starts. |
+| **Variables**       | Reads these variables and may set them for the programs it runs | Environment variables, such as `CODEX_HOME`.  |
+| **Starts in a tab** | Only these commands, in a terminal tab you see | Commands the part may start for you, such as a new session, `claude --resume <any word>` (a word the part fills in, such as the session) or a login, each with the variables it may set, such as "with CLAUDE_CONFIG_DIR set"; and the command that installs the agent's program, "runs when you choose Install". |
+| **Programs**        | Runs them and talks to them: a program can do what you can | Programs it runs, such as `codex -s read-only -a never app-server`, and the files OTTY runs under the name of its program, such as `~/.local/bin/claude` "runs as claude". |
+| **Hidden terminal** | Types into them and reads their screen: a program can do what you can | Programs it runs in a terminal you do not see, such as `opencode stats`. |
+| **Keyring**         | Entries of the system keyring, given as handles the part may send to the sites listed below | Entries it reads once you allow the keyring, and the fields of an entry given as handles, "the rest as text". |
+| **Logins**          | Given as handles: the part never reads the keys, but may send them to the sites listed below | A file such as `~/.codex*/auth.json`, marked "reads this file: the fields /OPENAI_API_KEY, /tokens/access_token are given as handles, the rest as text"; a database, marked with its table and column, such as "the fields /key, /access of the column value in the table credential are given as handles, the rest as text"; or a variable such as `OPENAI_API_KEY`. |
+| **Logins in *Agent* profiles** | Only inside the folder of each profile OTTY gives it | A provider part's own, one group per agent of its plugin, such as "Logins in Codex profiles": paths inside each profile folder of that agent and of the part's own logins, the login files marked with the fields given as handles, the files it reads "read only", the files it may delete "may write and delete", and the variable OTTY sets to the profile folder for the programs it starts. |
 | **Key checks**      | Only whether a key starts with this, never the key | Prefixes such as `sk-ant-admin`, which tell an admin key from another. |
 | **Sites**           | Sends requests only to these               | Sites such as `chatgpt.com`, and the sites whose accounts a provider part reads, marked "reads your accounts of this site". |
 
 OTTY gives every login and key to a plugin only as a **handle**: it stands in for the key or login
-token, the plugin can put it into a request but never reads the key itself. See
-[What OTTY reads and sends](../what-otty-reads-and-sends/).
+token, the plugin can put it into a request to any of its sites but never reads the key itself.
+Only the fields the manifest names are handles: the rest of a login file comes to the part as
+text. When a `read` mask of the same part also covers a key database, or the files SQLite keeps
+next to it (`-wal`, `-shm`, `-journal`), the part can read the key there as plain bytes, and its
+line under **Logins** says so in the warning color: "This file is also read whole (Files:
+`~/.local/share/opencode/**`), so the key is open to the part". When OTTY can not tell for sure that
+a mask misses it, it shows the line. See [What OTTY reads and sends](../what-otty-reads-and-sends/).
+
+A site is always a name, such as `api.openai.com`: OTTY refuses a plugin whose manifest lists an IP
+address or `localhost`.
 
 ### What permissions protect, and what they do not
 
 Permissions describe what a part touches, and OTTY refuses everything a part did not declare. How
-much that protects you depends on what the part may do:
+much that protects you depends on what the part may do. OTTY gives each part one of two levels
+from its manifest, and the plugin can not choose it:
 
 - **Limited.** The part only reads the files and databases it lists, gets keys as handles, and
-  sends requests only to its sites. It runs no program. Such a part can not read your keys and
-  reaches nothing else.
-- **Full access.** The part runs programs, drives a hidden terminal, starts commands in a tab, or
-  writes outside narrow places. A program can do anything you can, so a part like this can too: a
-  part that types into a hidden `claude` terminal can ask Claude Code to read any file. The dialogs
-  say "This plugin runs programs on your computer: it can do what you can". The official Anthropic
-  and OpenAI plugins are Full access, because that is how they read limits and start agents.
+  sends requests only to its sites. It runs no program. Such a part can not read your keys (but
+  for a key database it also reads whole, which its line says) and reaches nothing else. The
+  dialogs say "Limited: only what is listed below".
+- **Full access.** The part has a permission of **Programs**, **Hidden terminal** or **Starts in a
+  tab**, or of **Changes files** (it writes outside the profile folders OTTY gives it). A program
+  can do anything you can, so a part like this can too: a part that types into a hidden `claude`
+  terminal can ask Claude Code to read any file, and one that talks to `codex app-server` can ask
+  Codex to run a command. The dialogs say at the top of its permissions, as a warning: "Full
+  access: this part runs programs on your computer, so it can do what you can. Install it only if
+  you trust its author." The official Anthropic and OpenAI plugins are Full access, because that
+  is how they read limits and start agents.
+
+The card of each part on the plugin's page shows its level as a tag after its kind: **Full
+access** in the warning color, with the note when you point at it, or **Limited**. An update that
+turns a part from Limited into Full access always asks for a new permission, so it waits for your
+OK, and its dialog marks the Full access note **new**.
 
 So the main protection is where a plugin comes from, as with extensions of other editors: the
 official plugins come from [github.com/otty-shell](https://github.com/otty-shell); a plugin from

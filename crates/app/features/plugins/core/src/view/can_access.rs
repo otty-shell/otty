@@ -6,22 +6,26 @@
 //! "Can access" and its groups. Both show the groups alike: one row per
 //! group with a thin rule between rows, its label with one muted line of
 //! what it means in a column on the left, its places on the right one per
-//! line in the monospace font.
+//! line in the monospace font. The level of the part comes first, a
+//! warning for Full access (issue 10 of spec 2026-11-25-agents-review).
 
 use iced::widget::text::Wrapping;
-use iced::widget::{Column, Row, column, row, text};
+use iced::widget::{Column, Row, column, row, svg, text};
 use iced::{Alignment, Element, Length};
 use otty_app_i18n::{self as i18n, Key};
+use otty_app_theme::icons;
 use otty_ui_kit::components::button::{Button, ButtonKind};
 use otty_ui_kit::components::card::Card;
 use otty_ui_kit::components::dialog::Dialog;
 use otty_ui_kit::components::divider;
+use otty_ui_kit::components::notice::{Notice, NoticeTone};
 use otty_ui_kit::components::small_text::small_text;
 use otty_ui_kit::components::tag::tag;
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{fonts, size, spacing, typography};
 
 use crate::event::PluginsIntent;
+use crate::model::access::AccessViewModel;
 use crate::model::permissions::{
     PermissionGroupViewModel, PlaceMark, PlaceViewModel,
 };
@@ -43,17 +47,23 @@ const MEANING_GAP: f32 = 2.0;
 /// Height of the line the kind tag is centred in: the tag is 16 px high.
 const TAG_LINE: f32 = 20.0;
 
-/// The dialog "<Part> can access": the muted line that OTTY refuses
-/// everything else, a card of the groups alone, and Close.
+/// The dialog "<Part> can access": the level of the part, the muted line
+/// that OTTY refuses everything else, a card of the groups alone, and
+/// Close.
 pub(super) fn dialog<'a>(
     dialog: CanAccessDialogViewModel,
     palette: &UiPalette,
 ) -> Element<'a, PluginsIntent> {
-    let body = column![
-        small_text(i18n::t(Key::PluginsCanAccessNote), palette.text_muted()),
-        card(permission_groups(dialog.groups, palette), palette),
-    ]
-    .spacing(spacing::SPACE_4);
+    let mut body = Column::new().spacing(spacing::SPACE_4);
+    if let Some(access) = dialog.access {
+        body = body.push(access_note(access, palette));
+    }
+    let body = body
+        .push(small_text(
+            i18n::t(Key::PluginsCanAccessNote),
+            palette.text_muted(),
+        ))
+        .push(card(permission_groups(dialog.groups, palette), palette));
 
     let close = Button::new(i18n::t(Key::ButtonClose), palette)
         .kind(ButtonKind::Secondary)
@@ -70,7 +80,8 @@ pub(super) fn dialog<'a>(
 /// A part in the install or update dialog as a kit card: its name,
 /// the tag of its kind, its mark in the update dialog and its
 /// description; then, unless the new version no longer has it, a thin
-/// rule, "Can access" when the part asks for something, and its groups.
+/// rule, its level and "Can access" when the part asks for something, and
+/// its groups.
 pub(super) fn part_card<'a>(
     part: PartPermissionsViewModel,
     palette: &UiPalette,
@@ -95,6 +106,9 @@ pub(super) fn part_card<'a>(
     if !part.is_removed {
         let mut access =
             column![divider::horizontal(palette)].spacing(spacing::SPACE_3);
+        if let Some(level) = part.access {
+            access = access.push(access_note(level, palette));
+        }
         if !part.groups.is_empty() {
             access = access.push(
                 text(i18n::t(Key::PluginsCanAccess))
@@ -117,6 +131,40 @@ pub(super) fn kind_tag<'a>(
     palette: &UiPalette,
 ) -> Element<'a, PluginsIntent> {
     tag(kind.to_string(), TAG_LINE, palette)
+}
+
+/// The level of a part over its permissions: Full access as a warning,
+/// marked new when an update brings it; Limited as a muted line.
+fn access_note<'a>(
+    access: AccessViewModel,
+    palette: &UiPalette,
+) -> Element<'a, PluginsIntent> {
+    if !access.is_full {
+        return small_text(access.note, palette.text_muted()).into();
+    }
+
+    let notice = Notice::new(
+        access.note,
+        svg::Handle::from_memory(icons::NOTICE_WARN),
+        palette,
+    )
+    .tone(NoticeTone::Warn);
+    if !access.is_new {
+        return notice.into();
+    }
+
+    column![new_mark(palette), notice]
+        .spacing(spacing::SPACE_1)
+        .into()
+}
+
+/// "new", as an update marks what it asks for.
+fn new_mark<'a>(palette: &UiPalette) -> Element<'a, PluginsIntent> {
+    text(i18n::t(Key::PluginsMarkNew))
+        .size(typography::CAPTION.size())
+        .font(fonts::UI_SEMIBOLD)
+        .color(palette.status_warn())
+        .into()
 }
 
 /// `content` on the kit card, with no title.
@@ -185,7 +233,8 @@ fn group_row<'a>(
 
 /// One place: muted words before it, its name in the monospace font (or
 /// its words), muted words after it, and in the update dialog "new" or
-/// "no longer".
+/// "no longer"; under it a warning in the warning colour, such as that a
+/// key file is also read whole.
 fn place_line<'a>(
     place: PlaceViewModel,
     palette: &UiPalette,
@@ -217,12 +266,7 @@ fn place_line<'a>(
     }
     match place.mark {
         Some(PlaceMark::New) => {
-            line = line.push(
-                text(i18n::t(Key::PluginsMarkNew))
-                    .size(typography::CAPTION.size())
-                    .font(fonts::UI_SEMIBOLD)
-                    .color(palette.status_warn()),
-            );
+            line = line.push(new_mark(palette));
         },
         Some(PlaceMark::NoLonger) => {
             line = line.push(
@@ -235,7 +279,20 @@ fn place_line<'a>(
         _ => {},
     }
 
-    line.wrap().vertical_spacing(2.0).into()
+    let line = line.wrap().vertical_spacing(2.0);
+    let Some(warning) = place.warning else {
+        return line.into();
+    };
+
+    column![
+        line,
+        text(warning)
+            .size(TEXT_SIZE)
+            .font(fonts::UI)
+            .color(palette.status_warn()),
+    ]
+    .spacing(MEANING_GAP)
+    .into()
 }
 
 #[cfg(test)]
@@ -250,6 +307,7 @@ mod tests {
             group: PermissionGroup::Files,
             text: String::from(text),
             note: None,
+            warning: None,
             profiles_of: None,
             mark,
         }
@@ -264,6 +322,7 @@ mod tests {
             )),
             mark: None,
             is_removed: false,
+            access: None,
             groups,
         }
     }
@@ -288,6 +347,7 @@ mod tests {
         let palette = UiPalette::otty_dark();
         let vm = CanAccessDialogViewModel {
             title: String::from("Example Cloud can access"),
+            access: None,
             groups: vec![sites()],
         };
         let mut ui = simulator(dialog(vm, &palette));
@@ -396,5 +456,116 @@ mod tests {
 
         assert!(ui.find("no longer in the plugin").is_ok());
         assert!(ui.find(i18n::t(Key::PluginsNoPermissions)).is_err());
+    }
+
+    fn full(is_new: bool) -> AccessViewModel {
+        AccessViewModel {
+            label: "Full access",
+            note: "Full access: this part runs programs on your computer",
+            is_full: true,
+            is_new,
+        }
+    }
+
+    /// Issue 10 of spec 2026-11-25-agents-review: the level of a part is
+    /// the first thing of its permissions, before "Can access".
+    #[test]
+    fn the_card_of_a_part_says_its_level_first() {
+        let palette = UiPalette::otty_dark();
+        let shown = PartPermissionsViewModel {
+            access: Some(full(false)),
+            ..part(vec![sites()])
+        };
+        let mut ui = simulator(part_card(shown, &palette));
+
+        let note = ui
+            .find("Full access: this part runs programs on your computer")
+            .expect("the note")
+            .bounds();
+        let title = ui
+            .find(i18n::t(Key::PluginsCanAccess))
+            .expect("the title")
+            .bounds();
+
+        assert!(note.y < title.y);
+        assert!(ui.find(i18n::t(Key::PluginsMarkNew)).is_err());
+    }
+
+    /// Issue 10: an update that brings Full access marks its note new; a
+    /// Limited part says so in a muted line.
+    #[test]
+    fn full_access_an_update_brings_is_marked_new() {
+        let palette = UiPalette::otty_dark();
+        let brought = PartPermissionsViewModel {
+            access: Some(full(true)),
+            ..part(vec![sites()])
+        };
+        let limited = PartPermissionsViewModel {
+            access: Some(AccessViewModel {
+                label: "Limited",
+                note: "Limited: only what is listed below",
+                is_full: false,
+                is_new: false,
+            }),
+            ..part(vec![sites()])
+        };
+
+        let mut new_ui = simulator(part_card(brought, &palette));
+        let mut limited_ui = simulator(part_card(limited, &palette));
+
+        assert!(new_ui.find(i18n::t(Key::PluginsMarkNew)).is_ok());
+        assert!(
+            limited_ui
+                .find("Limited: only what is listed below")
+                .is_ok()
+        );
+    }
+
+    /// Issue 10: the Can access dialog says the level over the line that
+    /// everything else is refused.
+    #[test]
+    fn the_can_access_dialog_says_the_level_first() {
+        let palette = UiPalette::otty_dark();
+        let vm = CanAccessDialogViewModel {
+            title: String::from("Example Cloud can access"),
+            access: Some(full(false)),
+            groups: vec![sites()],
+        };
+        let mut ui = simulator(dialog(vm, &palette));
+
+        let note = ui
+            .find("Full access: this part runs programs on your computer")
+            .expect("the note")
+            .bounds();
+        let line = ui
+            .find(i18n::t(Key::PluginsCanAccessNote))
+            .expect("the line")
+            .bounds();
+
+        assert!(note.y < line.y);
+    }
+
+    /// Issue 10: a key place a `read` mask also covers shows its warning
+    /// under it.
+    #[test]
+    fn a_warning_shows_under_its_place() {
+        let palette = UiPalette::otty_dark();
+        let groups = vec![PermissionGroupViewModel {
+            label: i18n::t(Key::PluginsGroupLogins).to_string(),
+            meaning: i18n::t(Key::PluginsGroupLoginsMeaning).to_string(),
+            places: vec![PlaceViewModel {
+                warning: Some(String::from("This file is also read whole")),
+                ..place("~/.x/x.db", None)
+            }],
+        }];
+        let mut ui = simulator(part_card(part(groups), &palette));
+
+        let place = ui.find("~/.x/x.db").expect("the place").bounds();
+        let warning = ui
+            .find("This file is also read whole")
+            .expect("the warning")
+            .bounds();
+
+        assert!(warning.y > place.y);
     }
 }

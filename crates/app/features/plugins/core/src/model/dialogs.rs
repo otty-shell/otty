@@ -3,12 +3,14 @@
 //! the install dialog with each part, what it does and its permissions in
 //! their groups (issues 35, 36), the update dialog with what changed part
 //! by part, and the Can access dialog of one part of an installed plugin
-//! (issue 36).
+//! (issue 36). Each part shows its level, Full access or Limited, at the
+//! top of its permissions (issue 10 of spec 2026-11-25-agents-review).
 
 use otty_app_i18n::{self as i18n, Key};
-use otty_plugin_manifest::{Manifest, PartRef};
+use otty_plugin_manifest::{Manifest, PartRef, PermissionLine};
 use otty_plugin_releases::{InstallPlan, PartChange, PendingUpdate, Trust};
 
+use super::access::{AccessViewModel, changed_access, part_access};
 use super::permissions::{
     PermissionGroupViewModel, PlaceMark, granted_groups, grouped, line_place,
     part_places,
@@ -31,6 +33,9 @@ pub(crate) struct PartPermissionsViewModel {
     pub(crate) mark: Option<&'static str>,
     /// Whether the new version no longer has the part: no permissions show.
     pub(crate) is_removed: bool,
+    /// Its level, at the top of its permissions; none when it asks for
+    /// nothing or the new version no longer has it.
+    pub(crate) access: Option<AccessViewModel>,
     /// Its permissions grouped; in the update dialog the new ones marked
     /// new and the ones it no longer asks for after them.
     pub(crate) groups: Vec<PermissionGroupViewModel>,
@@ -76,6 +81,8 @@ pub(crate) struct UpdateDialogViewModel {
 pub(crate) struct CanAccessDialogViewModel {
     /// "Example Cloud can access".
     pub(crate) title: String,
+    /// The level the granted permissions give the part, over them.
+    pub(crate) access: Option<AccessViewModel>,
     /// The permissions the user granted to the part, in their groups.
     pub(crate) groups: Vec<PermissionGroupViewModel>,
 }
@@ -91,6 +98,7 @@ pub(crate) fn can_access_dialog(
 
     Some(CanAccessDialogViewModel {
         title: i18n::filled(Key::TplPluginsCanAccessTitle, &[("part", &name)]),
+        access: part_access(installed.granted()),
         groups: granted_groups(installed.granted()),
     })
 }
@@ -118,6 +126,7 @@ pub(crate) fn install_dialog(
             description: part_description(Some(manifest), part),
             mark: None,
             is_removed: false,
+            access: part_access(&manifest.permission_lines(part)),
             groups: grouped(part_places(manifest, part)),
         })
         .collect();
@@ -186,6 +195,7 @@ fn part_change(
             description: part_description(Some(new), part),
             mark: Some(i18n::t(Key::PluginsNewPart)),
             is_removed: false,
+            access: part_access(&new.permission_lines(part)),
             groups: grouped(part_places(new, part)),
         },
         PartChange::Removed { part } => PartPermissionsViewModel {
@@ -194,6 +204,7 @@ fn part_change(
             description: part_description(old, part),
             mark: Some(i18n::t(Key::PluginsPartRemoved)),
             is_removed: true,
+            access: None,
             groups: Vec::new(),
         },
         PartChange::Changed {
@@ -201,11 +212,18 @@ fn part_change(
             added,
             removed,
         } => {
-            let mut places: Vec<_> = new
-                .permission_lines(part)
+            let lines = new.permission_lines(part);
+            let granted: Vec<&PermissionLine> = lines
+                .iter()
+                .filter(|line| !added.contains(line))
+                .chain(removed)
+                .collect();
+            let access = changed_access(&lines, granted.iter().copied());
+
+            let mut places: Vec<_> = lines
                 .iter()
                 .map(|line| {
-                    let place = line_place(line);
+                    let place = line_place(line, &lines);
                     if added.contains(line) {
                         place.marked(PlaceMark::New)
                     } else {
@@ -213,11 +231,10 @@ fn part_change(
                     }
                 })
                 .collect();
-            places.extend(
-                removed
-                    .iter()
-                    .map(|line| line_place(line).marked(PlaceMark::NoLonger)),
-            );
+            places.extend(removed.iter().map(|line| {
+                line_place(line, granted.iter().copied())
+                    .marked(PlaceMark::NoLonger)
+            }));
 
             PartPermissionsViewModel {
                 name: part_name(Some(new), part),
@@ -225,6 +242,7 @@ fn part_change(
                 description: part_description(Some(new), part),
                 mark: None,
                 is_removed: false,
+                access,
                 groups: grouped(places),
             }
         },
@@ -250,6 +268,7 @@ mod tests {
             group: PermissionGroup::Sites,
             text: String::from(host),
             note: None,
+            warning: None,
             profiles_of: None,
             mark,
         }
@@ -442,6 +461,73 @@ mod tests {
         assert_eq!(
             dialog.parts[0].groups[3].places,
             [site("api.example.com", None), served("example.com", None)]
+        );
+    }
+
+    /// Issue 10 of spec 2026-11-25-agents-review: the install dialog says
+    /// the level of each part at the top of its permissions; both parts
+    /// of the template start commands in a tab, so both have Full access.
+    #[test]
+    fn the_install_dialog_says_the_level_of_each_part() {
+        let state = PluginsState::new(Vec::new());
+        let plan = install_plan(
+            &example_manifest("0.1.0"),
+            Source::Release {
+                url: String::from("https://github.com/someone/example"),
+            },
+        );
+
+        let dialog = install_dialog(&state, &plan);
+
+        let notes: Vec<Option<&str>> = dialog
+            .parts
+            .iter()
+            .map(|part| part.access.map(|access| access.note))
+            .collect();
+        let full = Some(i18n::t(Key::PluginsAccessFullNote));
+        assert_eq!(notes, [full, full]);
+    }
+
+    /// Issue 10: the Can access dialog says the level the granted
+    /// permissions give the part.
+    #[test]
+    fn the_can_access_dialog_says_the_level_of_the_part() {
+        let plugin = official_example();
+
+        let dialog =
+            can_access_dialog(&plugin, &provider()).expect("the dialog");
+
+        let access = dialog.access.expect("an access");
+        assert!(access.is_full);
+        assert!(!access.is_new);
+    }
+
+    /// Issue 10: an update that turns a Limited part into Full access
+    /// shows its Full access note marked new, with the new rule.
+    #[test]
+    fn an_update_to_full_access_marks_the_level_new() {
+        let starts = "\n[[agents.provider.starts]]\n\
+                      program = \"example-agent\"\nargs = [\"login\"]\n\
+                      env = [\"EXAMPLE_AGENT_HOME\"]\n";
+        let mut plugin = released_example();
+        let limited = example_manifest("0.1.0").replace(starts, "\n");
+        plugin.installed = otty_plugin_releases::fixtures::installed(
+            &limited,
+            plugin.installed.source().clone(),
+        );
+        let state = PluginsState::new(vec![plugin.clone()]);
+        let update =
+            pending_update(&plugin.installed, &example_manifest("0.2.0"));
+
+        let dialog = update_dialog(&state, &plugin, &update);
+
+        assert_eq!(dialog.parts.len(), 1);
+        let access = dialog.parts[0].access.expect("an access");
+        assert!(access.is_full);
+        assert!(access.is_new);
+        assert_eq!(
+            dialog.parts[0].groups[0].places[0].mark,
+            Some(PlaceMark::New)
         );
     }
 }
