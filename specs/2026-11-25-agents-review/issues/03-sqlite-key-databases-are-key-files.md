@@ -1,6 +1,6 @@
 # 03 SQLite key databases are key files
 
-Status: ready-for-agent
+Status: wontfix
 Severity: high
 
 ## Problem
@@ -20,3 +20,12 @@ key files: plain reads, line reads and listing contents refused; only
 `sqlite.query` reads them. Tests for the database and its `-wal` file.
 
 ## Comments
+
+Owner, 2026-11-26: closed. Only a part that also reads the folder of the
+database can use the hole, and the realistic attackers among plugins are
+Full access parts that can get the key through the program they drive
+anyway (ADR `docs/adr/0001-plugin-security-model.md`). Agents keep secrets
+in many formats (SQLite, LevelDB, plain files), and OTTY protects only
+what a manifest declares; a broad `read` permission means the part sees
+those files whole, which the dialog shows.
+

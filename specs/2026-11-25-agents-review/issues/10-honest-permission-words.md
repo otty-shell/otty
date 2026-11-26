@@ -1,36 +1,76 @@
-# 10 Permission words say what a permission really allows
+# 10 Full access is shown, permission words say what they allow
 
-Status: needs-triage
+Status: ready-for-agent
 Severity: medium
 
 ## Problem
+
+Some permissions give a part much more than their words say:
 
 1. `terminal` and `talk` give full control of an agent
    (`crates/plugins/host/src/call_terminals.rs`, `call_programs.rs`):
    `send_keys` takes any text (Claude Code runs `!cmd` as a shell command),
    `send_line` to `codex app-server` can start turns. That goes around the
    file and host permissions.
-2. The `env` permission also lets the plugin set the variable to any value
-   for programs and the login shell (`manifest/src/permissions/check.rs:244`),
-   while the dialog says "Reads the variable".
-3. Key handles are not tied to hosts (`host/src/operations/http.rs:38-44`):
-   any handle can go in a header to any host the part declares. A plugin
-   declaring its own host and `~/.claude/.credentials.json` sends the token
-   there, while the dialog says "OTTY gives it only as a handle".
+2. The `env` permission also lets the part set the variable to any value
+   for the programs it runs and the login shell
+   (`manifest/src/permissions/check.rs:244`), while the dialog says "Reads
+   the variable".
+3. Key handles are not tied to sites (`host/src/operations/http.rs:38-44`):
+   any handle can go in a header to any site the part declares, while the
+   dialog says "OTTY gives it only as a handle".
 4. Only the declared fields of a key file are hidden; the rest of the file
-   comes back as text (`operations/keys.rs:84-99`, `keyring.rs`). With
-   `fields = ["/x"]` the whole `auth.json`, refresh token included, is read
-   under the "only as a handle" wording.
+   comes back as text (`operations/keys.rs:84-99`, `keyring.rs`).
 5. `check_host` accepts IP literals and `localhost`
    (`manifest/src/permissions/declared.rs:666`).
+6. The public docs have no row for **Starts in a tab** (issue 01) in the
+   permission groups table of `docs/public/Agents/Plugins.mdx`, and
+   `Write a Plugin.mdx` does not describe `starts` and `key_prefixes`.
 
-## Open question
+## Decision (owner, 2026-11-26)
 
-For each: only change the words in the dialog, or narrow the permission?
-Suggested: (1) words now, later a list of allowed keys/methods in the
-manifest; (2) a separate "sets" list, refusing loader and shell
-variables; (3) each key rule lists the hosts it may go to, shown in the
-dialog; (4) give back only declared fields or say "reads the file";
-(5) refuse IP literals and localhost for release plugins.
+ADR `docs/adr/0001-plugin-security-model.md`: no new containment rules for
+these; OTTY shows honestly what a part can do instead. Each part is
+**Limited** or **Full access**, derived from its manifest (the author
+declares nothing new).
+
+## What to build
+
+1. **The level of a part** (`otty-plugin-manifest`, one function, tests):
+   Full access when the part has any `terminal` rule, any `run` rule, any
+   `starts` rule, or a `write` path outside the folders OTTY gives it
+   (profile and login folders of a call); Limited otherwise. Keep the rule
+   simple and in one place; the plugins core asks it, it does not decide.
+2. **The dialogs** (install, update, "*Part* can access", the part card in
+   Plugins mode): a Full access part shows a clear note at the top of its
+   permissions, in all 10 locales: "Full access: this part runs programs on
+   your computer, so it can do what you can. Install it only if you trust
+   its author." A Limited part shows "Limited: only what is listed below".
+   An update that turns a part from Limited into Full access asks the
+   user, like a new permission.
+3. **Honest words** for the permissions above (i18n, 10 locales):
+   - hidden terminal and programs the part talks to: "Types into it and
+     reads its screen; the program can do what you can" / "Talks to it;
+     the program can do what you can";
+   - `env`: "Reads these variables and may set them for the programs it
+     runs";
+   - a key: "Given as a handle: the part never reads it, but may send it
+     to the sites listed below";
+   - a key file with `fields`: "Reads this file; the fields listed are
+     given as handles, the rest as text".
+4. **Sites**: refuse IP literals and `localhost` in `hosts` at manifest
+   parse for every plugin (no plugin needs them; a test fixture that does
+   uses the test host).
+5. **Docs**: add the **Starts in a tab** and Full access/Limited notes to
+   `docs/public/Agents/Plugins.mdx` (the section "What permissions protect,
+   and what they do not" is already written), and describe `starts`,
+   `key_prefixes` and the two levels in `Write a Plugin.mdx`.
+6. Tests first: the level for each kind of permission; the note in the
+   dialog model; Limited → Full access on update asks; IP and localhost
+   hosts refused.
 
 ## Comments
+
+Owner, 2026-11-26: items 3 and 4 of the earlier version (tie keys to
+sites, give back only declared fields) are not done as rules; the words
+say what happens instead (ADR 0001).

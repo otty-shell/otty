@@ -18,6 +18,14 @@ Axes: security (for a local desktop app), architecture boundaries, code in
 the wrong place or crate, duplicated code and UI components, AGENTS.md
 rules.
 
+## Security model
+
+ADR `docs/adr/0001-plugin-security-model.md` (owner, 2026-11-26): the main
+protection is trust in the plugin's source; permissions describe and
+refuse the undeclared; OTTY shows each part as Limited or Full access and
+does not add containment rules for holes only a Full access part can use.
+Judge the security issues below by that.
+
 ## How to work on an issue
 
 - Line numbers are at `3187214e`; the code may have moved. Find the place
@@ -41,14 +49,14 @@ rules.
 |---|---|---|---|
 | 01 | [Commands from plugins are checked against the manifest](issues/01-plugin-commands-checked.md) | security | done |
 | 02 | [`key.has-prefix` can not spell out a key](issues/02-key-prefix-oracle.md) | security | done |
-| 03 | [SQLite key databases are key files](issues/03-sqlite-key-databases-are-key-files.md) | security | ready-for-agent |
+| 03 | [SQLite key databases are key files](issues/03-sqlite-key-databases-are-key-files.md) | security | wontfix |
 | 04 | [Updates compare permissions, not their words](issues/04-permission-diff-by-structure.md) | security | ready-for-agent |
 | 05 | [Commands are safe in every login shell](issues/05-shell-quoting.md) | security | ready-for-agent |
 | 06 | [Only https pages open](issues/06-only-https-pages-open.md) | security | ready-for-agent |
 | 07 | [Removing a plugin forgets its accounts and keys](issues/07-removed-plugin-forgets-keys.md) | security | ready-for-agent |
 | 08 | [Limits on what a plugin call may use](issues/08-plugin-call-limits.md) | security | ready-for-agent |
 | 09 | [Links and folders can not lead outside the permissions](issues/09-links-and-folders.md) | security | ready-for-agent |
-| 10 | [Permission words say what a permission really allows](issues/10-honest-permission-words.md) | security | needs-triage |
+| 10 | [Full access is shown, permission words say what they allow](issues/10-honest-permission-words.md) | security | ready-for-agent |
 | 11 | [Starting a session runs no plugin on the UI thread](issues/11-launch-off-ui-thread.md) | bug, arch | ready-for-agent |
 | 12 | [Stopped plugin work keeps the plugin list](issues/12-stopped-work-keeps-plugins.md) | bug | ready-for-agent |
 | 13 | [By project keeps folders with the same name apart](issues/13-by-project-same-folder-names.md) | bug | ready-for-agent |

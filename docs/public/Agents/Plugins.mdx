@@ -205,6 +205,26 @@ OTTY gives every login and key to a plugin only as a **handle**: it stands in fo
 token, the plugin can put it into a request but never reads the key itself. See
 [What OTTY reads and sends](../what-otty-reads-and-sends/).
 
+### What permissions protect, and what they do not
+
+Permissions describe what a part touches, and OTTY refuses everything a part did not declare. How
+much that protects you depends on what the part may do:
+
+- **Limited.** The part only reads the files and databases it lists, gets keys as handles, and
+  sends requests only to its sites. It runs no program. Such a part can not read your keys and
+  reaches nothing else.
+- **Full access.** The part runs programs, drives a hidden terminal, starts commands in a tab, or
+  writes outside narrow places. A program can do anything you can, so a part like this can too: a
+  part that types into a hidden `claude` terminal can ask Claude Code to read any file. The dialogs
+  say "This plugin runs programs on your computer: it can do what you can". The official Anthropic
+  and OpenAI plugins are Full access, because that is how they read limits and start agents.
+
+So the main protection is where a plugin comes from, as with extensions of other editors: the
+official plugins come from [github.com/otty-shell](https://github.com/otty-shell); a plugin from
+anywhere else is your choice. Install one only if you trust its author or have read what it does.
+OTTY then keeps that choice: it remembers the files of each plugin at install and refuses to load
+them if they change outside OTTY, and an update that asks for new permissions waits for your OK.
+
 You grant the whole list or nothing; then you can turn single parts off. **Can access** on the card
 of a part shows its permissions at any time.
 
