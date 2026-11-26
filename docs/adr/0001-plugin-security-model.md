@@ -39,7 +39,13 @@ strict per-domain rules that promise more than they give are misleading.
    says what a part touches, the install and update dialogs show it in
    plain words, and OTTY refuses anything not declared. That stops honest
    plugins from mistakes and makes any change visible; it does not make a
-   plugin with powerful permissions harmless.
+   plugin with powerful permissions harmless. Within what it declared a
+   part may do everything, by any of the ways its permissions open (a
+   database under a `read` mask may be read by query or as a whole file).
+   The permission words are OTTY's, built from the manifest, never the
+   plugin's: they state the upper bound of what a part may do, and they
+   must not promise less than that bound (for example "given as a handle"
+   for a key the part can also read as a file).
 3. **Two levels, decided by OTTY from the manifest, for every kind of
    plugin now and later:**
    - **Limited**: the part reads declared files and databases, gets keys

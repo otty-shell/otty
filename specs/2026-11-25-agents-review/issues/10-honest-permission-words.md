@@ -57,7 +57,21 @@ declares nothing new).
    - a key: "Given as a handle: the part never reads it, but may send it
      to the sites listed below";
    - a key file with `fields`: "Reads this file; the fields listed are
-     given as handles, the rest as text".
+     given as handles, the rest as text";
+   - a key place (a key file or a SQLite key database, with its `-wal`,
+     `-shm`, `-journal`) that a `read` mask of the same part also covers:
+     the key line gets the note "This file is also read whole (Files:
+     `<mask>`), so the key is open to the part". OTTY decides it by
+     comparing the part's key places with its `read` masks while it builds
+     the permission lines (`otty-plugin-manifest`); when the masks can not
+     be told apart for sure, the note is shown. Example: OpenCode's
+     `credential` table in `~/.local/share/opencode/*.db` under `read =
+     ["~/.local/share/opencode/**"]`. The plugin writes nothing new; an
+     author who wants "handles only" narrows `read`.
+
+   All these words are OTTY's, built from the manifest; a plugin never
+   writes permission words. They describe the upper bound of what a part
+   may do, not what it does.
 4. **Sites**: refuse IP literals and `localhost` in `hosts` at manifest
    parse for every plugin (no plugin needs them; a test fixture that does
    uses the test host).
@@ -67,7 +81,8 @@ declares nothing new).
    `key_prefixes` and the two levels in `Write a Plugin.mdx`.
 6. Tests first: the level for each kind of permission; the note in the
    dialog model; Limited → Full access on update asks; IP and localhost
-   hosts refused.
+   hosts refused; the "also read whole" note for a key file and a key
+   database under a `read` mask, and none when `read` does not cover them.
 
 ## Comments
 
