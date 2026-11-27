@@ -12,8 +12,8 @@ use super::types::{FolderAsker, LoadedFolder};
 use super::{
     add_account_dialog, found_report, key_dialog, keyring, login_tabs,
     menu_actions, need, new_session_dialog, own_login_actions, profile_actions,
-    profile_dialog, program_version, reads, real_failures, rename_dialog,
-    session_actions, stats_dialog,
+    profile_dialog, program_version, reads, real_failures, removed_plugin,
+    rename_dialog, session_actions, stats_dialog,
 };
 
 /// Reduce an Agents intent into state changes and the outcomes the binary
@@ -349,7 +349,7 @@ pub(super) fn reduce(
             own_login_actions::log_in_again_prepared(state, answer)
         },
         AgentsIntent::PluginRemoved(plugin) => {
-            own_login_actions::forget_plugin(state, &plugin)
+            removed_plugin::forget(state, &plugin)
         },
         AgentsIntent::ToggleAccountsSection => {
             state.toggle_accounts_section();

@@ -25,7 +25,11 @@ pub(crate) fn read(
         )));
     }
 
-    let Some(text) = state.outside().keyring_entry(service, user)? else {
+    let Some(text) =
+        state
+            .outside()
+            .keyring_entry(state.plugin(), service, user)?
+    else {
         return Ok(None);
     };
 
@@ -74,6 +78,8 @@ mod tests {
     };
 
     const KEY: &str = "ex-made-up-key";
+    /// The keyring allowed for the test plugin only.
+    const ALLOWED: &[&str] = &["test-plugin"];
     /// The fingerprint of [`KEY`].
     const FINGERPRINT: &str =
         "27c8d30ec451e808415d2307396308459e728ccef0adc5a41908fccae8a2e1ae";
@@ -101,15 +107,21 @@ mod tests {
     }
 
     /// What the test agent reads of the entry of `user`, with the keyring
-    /// allowed or not: the JSON and the fingerprints of its keys.
+    /// allowed for the plugins `keyring_plugins`: the JSON and the
+    /// fingerprints of its keys.
     fn read_entry(
         user: &str,
-        keyring_allowed: bool,
+        keyring_plugins: &[&str],
         env: &Environment,
     ) -> Result<Option<(String, Vec<String>)>, HostError> {
         let cache = TempDir::new();
         let engine = engine_with(&cache, MockHttpsSend::new(), keyring());
-        engine.set_keyring_allowed(keyring_allowed);
+        engine.set_keyring_plugins(
+            keyring_plugins
+                .iter()
+                .map(|plugin| plugin.to_string())
+                .collect(),
+        );
         let plugin = load_keys_plugin(&engine, env);
 
         in_call(&plugin, &PartRef::agent("test-agent"), |state| {
@@ -128,7 +140,8 @@ mod tests {
 
     #[test]
     fn an_entry_comes_with_handles_in_place_of_its_key_fields() {
-        let entry = read_entry("work", true, &test_env()).expect("the entry");
+        let entry =
+            read_entry("work", ALLOWED, &test_env()).expect("the entry");
 
         let (json, fingerprints) = entry.expect("an entry");
         assert_eq!(json, r#"{"key":{"$key":0},"name":"Work"}"#);
@@ -137,7 +150,8 @@ mod tests {
 
     #[test]
     fn an_entry_with_no_key_fields_is_a_key_as_a_whole() {
-        let entry = read_entry("plain", true, &test_env()).expect("the entry");
+        let entry =
+            read_entry("plain", ALLOWED, &test_env()).expect("the entry");
 
         let (json, fingerprints) = entry.expect("an entry");
         assert_eq!(json, r#"{"$key":0}"#);
@@ -146,14 +160,23 @@ mod tests {
 
     #[test]
     fn the_keyring_is_refused_before_the_users_allow() {
-        let entry = read_entry("work", false, &test_env());
+        let entry = read_entry("work", &[], &test_env());
+
+        assert!(matches!(entry, Err(HostError::NotAllowed(_))));
+    }
+
+    /// Issue 07 of spec 2026-11-25-agents-review: the allowance of another
+    /// plugin lets this one read nothing.
+    #[test]
+    fn the_keyring_is_refused_while_only_another_plugin_is_allowed() {
+        let entry = read_entry("work", &["other-plugin"], &test_env());
 
         assert!(matches!(entry, Err(HostError::NotAllowed(_))));
     }
 
     #[test]
     fn an_entry_the_part_does_not_declare_is_refused() {
-        let entry = read_entry("other", true, &test_env());
+        let entry = read_entry("other", ALLOWED, &test_env());
 
         assert!(matches!(entry, Err(HostError::NotAllowed(_))));
     }
@@ -162,7 +185,7 @@ mod tests {
     fn a_provider_part_reads_no_keyring_entry() {
         let cache = TempDir::new();
         let engine = engine_with(&cache, MockHttpsSend::new(), keyring());
-        engine.set_keyring_allowed(true);
+        engine.set_keyring_plugins(vec!["test-plugin".to_string()]);
         let plugin = load_keys_plugin(&engine, &test_env());
 
         let entry =

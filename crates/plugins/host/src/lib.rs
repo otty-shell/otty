@@ -37,8 +37,8 @@
 //! The host reads the key there for each use (its fingerprint, a prefix,
 //! the claims of a JWT, a request header) and drops it right after.
 //! `http.send` reaches only the hosts of the called part, and
-//! `keyring.read` only its entries once the user allowed the keyring
-//! ([`PluginEngine::set_keyring_allowed`]).
+//! `keyring.read` only its entries once the user allowed the keyring for
+//! its plugin ([`PluginEngine::set_keyring_plugins`]).
 //!
 //! The host starts no program itself: the app gives the engine a
 //! [`StartProgram`] and a [`StartTerminal`], and the host checks the

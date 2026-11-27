@@ -63,9 +63,11 @@ impl Delivery for PluginsIntent {
             PluginsOutcome::Remove(plugin) => {
                 plugins_io::remove(installer, plugin).map(AppEvent::Plugins)
             },
-            // The plugin's folder held its own logins: Agents mode forgets
-            // them in `agents.json` (issue 13 of spec
-            // 2026-11-23-accounts-apart-from-profiles).
+            // Agents mode forgets everything `agents.json` keeps for the
+            // plugin, its own logins, accounts, given keys and keyring
+            // allowance, and takes the keyring back from it (issue 13 of
+            // spec 2026-11-23-accounts-apart-from-profiles; issue 07 of
+            // spec 2026-11-25-agents-review).
             PluginsOutcome::Removed(plugin) => {
                 deliver(app, AgentsIntent::PluginRemoved(plugin))
             },

@@ -26,7 +26,7 @@ use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_host::PluginFailure;
 
 use super::super::failure_text::{refused_text, source_error_text};
-use super::super::keyring::keyring_part_names;
+use super::super::keyring::parts_to_allow;
 use super::super::need::NeedAction;
 use super::super::profile_state::ProfileState;
 use super::super::state::AgentsState;
@@ -450,11 +450,13 @@ fn plugin_failed_need(
 
 /// The need of the system keyring (spec 2026-11-19, Decision 8), while a
 /// plugin part that is on declares an entry of it, the user has not
-/// allowed the read and `agents.json` can keep the answer: Allow keyring.
+/// allowed its plugin to read it and `agents.json` can keep the answer:
+/// Allow keyring. It names the parts of the plugins not allowed yet
+/// (issue 07 of spec 2026-11-25-agents-review).
 fn keyring_need(state: &AgentsState) -> Option<NeedViewModel> {
     let saved = state.profiles().saved()?;
-    let parts = keyring_part_names(state.registry());
-    if parts.is_empty() || saved.is_keyring_allowed() {
+    let parts = parts_to_allow(state.registry(), saved);
+    if parts.is_empty() {
         return None;
     }
 

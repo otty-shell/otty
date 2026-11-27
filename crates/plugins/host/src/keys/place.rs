@@ -21,10 +21,12 @@ use crate::outside::Outside;
 /// as the projects of Claude Code's `.claude.json`.
 const MOST_KEY_FILE_BYTES: u64 = 4 * 1024 * 1024;
 
-/// The key at `place`, read now. Variables come from `env`, keyring
-/// entries from `outside` once the user allowed the keyring.
+/// The key at `place`, read now for a part of the plugin `plugin`.
+/// Variables come from `env`, keyring entries from `outside` once the user
+/// allowed that plugin to read the keyring.
 pub(crate) fn read_key(
     place: &KeyPlace,
+    plugin: &str,
     env: &Environment,
     outside: &Outside,
 ) -> Result<KeyText, HostError> {
@@ -36,7 +38,7 @@ pub(crate) fn read_key(
             text_at(&document, &field.pointer)
         },
         KeyPlace::EnvVar(name) => env.var(name).map(str::to_string),
-        KeyPlace::Keyring(entry) => keyring_text(entry, outside)?,
+        KeyPlace::Keyring(entry) => keyring_text(entry, plugin, outside)?,
         KeyPlace::SqliteField(field) => sqlite_text(field)?,
     };
 
@@ -132,12 +134,16 @@ fn text_at(document: &Value, pointer: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// The text of a keyring entry, or of one JSON field of it.
+/// The text of a keyring entry, or of one JSON field of it, for a part of
+/// the plugin `plugin`.
 fn keyring_text(
     entry: &KeyringEntry,
+    plugin: &str,
     outside: &Outside,
 ) -> Result<Option<String>, HostError> {
-    let Some(text) = outside.keyring_entry(&entry.service, &entry.user)? else {
+    let Some(text) =
+        outside.keyring_entry(plugin, &entry.service, &entry.user)?
+    else {
         return Ok(None);
     };
     let Some(pointer) = &entry.pointer else {
@@ -271,10 +277,18 @@ mod tests {
         std::fs::write(&auth, format!(r#"{{"work": {{"key": "{KEY}"}}}}"#))
             .expect("the file");
 
-        let key =
-            read_key(&json_field(&auth, "/work/key"), &env(), &no_keyring());
-        let missing =
-            read_key(&json_field(&auth, "/home/key"), &env(), &no_keyring());
+        let key = read_key(
+            &json_field(&auth, "/work/key"),
+            "example",
+            &env(),
+            &no_keyring(),
+        );
+        let missing = read_key(
+            &json_field(&auth, "/home/key"),
+            "example",
+            &env(),
+            &no_keyring(),
+        );
 
         assert_eq!(key.expect("the key").as_str(), KEY);
         assert!(matches!(missing, Err(HostError::NotFound(_))));
@@ -297,7 +311,12 @@ mod tests {
         std::fs::write(&huge, format!(r#"{{"projects": "{projects}"}}"#))
             .expect("the file");
 
-        let key = read_key(&json_field(&big, "/key"), &env(), &no_keyring());
+        let key = read_key(
+            &json_field(&big, "/key"),
+            "example",
+            &env(),
+            &no_keyring(),
+        );
         let too_big = read_json_file(&huge);
 
         assert_eq!(key.expect("the key").as_str(), KEY);
@@ -310,11 +329,13 @@ mod tests {
 
         let key = read_key(
             &KeyPlace::EnvVar("MADE_UP_KEY".to_string()),
+            "example",
             &env,
             &no_keyring(),
         );
         let missing = read_key(
             &KeyPlace::EnvVar("OTHER_KEY".to_string()),
+            "example",
             &env,
             &no_keyring(),
         );
@@ -337,12 +358,14 @@ mod tests {
             pointer: Some("/key".to_string()),
         });
 
-        let before = read_key(&place, &env(), &outside);
-        outside.set_keyring_allowed(true);
-        let after = read_key(&place, &env(), &outside);
+        let before = read_key(&place, "example", &env(), &outside);
+        outside.set_keyring_plugins(vec!["example".to_string()]);
+        let after = read_key(&place, "example", &env(), &outside);
+        let other = read_key(&place, "other", &env(), &outside);
 
         assert!(matches!(before, Err(HostError::NotAllowed(_))));
         assert_eq!(after.expect("the key").as_str(), KEY);
+        assert!(matches!(other, Err(HostError::NotAllowed(_))));
     }
 
     #[test]
@@ -352,16 +375,19 @@ mod tests {
 
         let column = read_key(
             &sqlite_field(&database, "api_key", "secret", None),
+            "example",
             &env(),
             &no_keyring(),
         );
         let json_field = read_key(
             &sqlite_field(&database, "credential", "value", Some("/key")),
+            "example",
             &env(),
             &no_keyring(),
         );
         let no_field = read_key(
             &sqlite_field(&database, "credential", "value", Some("/access")),
+            "example",
             &env(),
             &no_keyring(),
         );
@@ -382,7 +408,7 @@ mod tests {
         ];
 
         for place in places {
-            let error = read_key(&place, &env(), &no_keyring())
+            let error = read_key(&place, "example", &env(), &no_keyring())
                 .expect_err("no key there");
 
             let text = format!("{error:?}");

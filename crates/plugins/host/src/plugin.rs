@@ -261,7 +261,12 @@ impl LoadedPlugin {
             return Err(HostError::NotAllowed(place_text(place)));
         }
 
-        read_key(place, &self.env, self.outside())
+        read_key(
+            place,
+            self.manifest.plugin().id(),
+            &self.env,
+            self.outside(),
+        )
     }
 }
 

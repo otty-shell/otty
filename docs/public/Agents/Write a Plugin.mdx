@@ -168,7 +168,7 @@ OTTY calls that part: above, the provider part may not read `~/.example-agent` b
 | `env`                            | both   | Reading these environment variables, using them in globs as `{NAME}`, and setting them for the programs the part runs. |
 | `[[agents.<kind>.permissions.run]]`      | both   | Running `program` with arguments that match `args`, once or line by line. |
 | `[[agents.<kind>.permissions.terminal]]` | both   | Running `program` with `args` in a hidden terminal.                     |
-| `[[agents.agent.permissions.keyring]]`  | agent  | Reading the keyring entry `service` / `user` once the user allows the keyring; `fields` are its key fields. |
+| `[[agents.agent.permissions.keyring]]`  | agent  | Reading the keyring entry `service` / `user` once the user allows your plugin to read the keyring; `fields` are its key fields. |
 | `[[agents.agent.permissions.keys]]`     | agent  | Where keys are: JSON `fields` of `files`, a `column` of a `table` in `sqlite` databases (with `fields` for a JSON column), or `env` variables. |
 | `[[agents.provider.permissions.keys]]`  | provider | JSON `fields` of `files` outside every profile folder, such as `~/.claude.json` next to `~/.claude`. Only files. |
 | `key_prefixes`                   | both   | Comparing its keys with exactly these texts with `has_prefix`, such as `sk-ant-admin`. One list for every key the part gets ([below](#key-prefixes)). |

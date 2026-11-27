@@ -1,21 +1,20 @@
 //! What the host operations reach outside OTTY besides files: the network
-//! and the system keyring, whether the user allowed the keyring, and the
-//! language OTTY's interface shows now. The engine holds the real ones;
-//! tests give mocks.
+//! and the system keyring, the plugins the user allowed to read the
+//! keyring, and the language OTTY's interface shows now. The engine holds
+//! the real ones; tests give mocks.
 
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 use crate::https::{HttpsSend, UreqClient};
 use crate::operations::v0_1::otty::host::types::HostError;
 use crate::system_keyring::{KeyringError, KeyringRead, SystemKeyring};
 
-/// The HTTPS client, the system keyring and the language of every plugin
-/// call.
+/// The HTTPS client, the system keyring with the plugins that may read
+/// it, and the language of every plugin call.
 pub(crate) struct Outside {
     https: Box<dyn HttpsSend>,
     keyring: Box<dyn KeyringRead>,
-    keyring_allowed: AtomicBool,
+    keyring_plugins: Mutex<Vec<String>>,
     language: Mutex<String>,
 }
 
@@ -27,14 +26,11 @@ impl Outside {
 
     /// The language OTTY's interface shows now, as a tag such as `ru`.
     pub(crate) fn language(&self) -> String {
-        match self.language.lock() {
-            Ok(language) => language.clone(),
-            Err(poisoned) => poisoned.into_inner().clone(),
-        }
+        locked(&self.language).clone()
     }
 
-    /// `https` and `keyring`, the keyring not allowed yet, the interface
-    /// in English.
+    /// `https` and `keyring`, the keyring allowed to no plugin yet, the
+    /// interface in English.
     pub(crate) fn new(
         https: Box<dyn HttpsSend>,
         keyring: Box<dyn KeyringRead>,
@@ -42,7 +38,7 @@ impl Outside {
         Self {
             https,
             keyring,
-            keyring_allowed: AtomicBool::new(false),
+            keyring_plugins: Mutex::new(Vec::new()),
             language: Mutex::new(String::from("en")),
         }
     }
@@ -50,12 +46,7 @@ impl Outside {
     /// The interface shows the language `tag` from now on: the next
     /// `env.language` of every plugin gives it.
     pub(crate) fn set_language(&self, tag: &str) {
-        let mut language = match self.language.lock() {
-            Ok(language) => language,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-
-        *language = tag.to_string();
+        *locked(&self.language) = tag.to_string();
     }
 
     /// The network with `ureq` and the system keyring.
@@ -63,25 +54,30 @@ impl Outside {
         Self::new(Box::new(UreqClient::new()), Box::new(SystemKeyring))
     }
 
-    /// Lets plugins read the keyring entries they declare, or stops them,
-    /// as the user chose in Agents mode.
-    pub(crate) fn set_keyring_allowed(&self, allowed: bool) {
-        self.keyring_allowed.store(allowed, Ordering::Relaxed);
+    /// Lets the plugins `plugins`, by their ids, read the keyring entries
+    /// they declare, in place of the plugins let before, as the user
+    /// allowed them in Agents mode.
+    pub(crate) fn set_keyring_plugins(&self, plugins: Vec<String>) {
+        *locked(&self.keyring_plugins) = plugins;
     }
 
-    /// The text of the keyring entry of `service` and `user`; `None` when
-    /// there is no such entry. Refused until the user allowed OTTY to read
-    /// the keyring.
+    /// The text of the keyring entry of `service` and `user` for a part of
+    /// the plugin `plugin`; `None` when there is no such entry. Refused
+    /// until the user allowed that plugin to read the keyring.
     pub(crate) fn keyring_entry(
         &self,
+        plugin: &str,
         service: &str,
         user: &str,
     ) -> Result<Option<String>, HostError> {
-        if !self.keyring_allowed.load(Ordering::Relaxed) {
-            return Err(HostError::NotAllowed(
-                "the system keyring: the user has not allowed OTTY to read it"
-                    .to_string(),
-            ));
+        let is_allowed = locked(&self.keyring_plugins)
+            .iter()
+            .any(|allowed| allowed == plugin);
+        if !is_allowed {
+            return Err(HostError::NotAllowed(String::from(
+                "the system keyring: the user has not allowed this plugin to \
+                 read it",
+            )));
         }
 
         self.keyring
@@ -92,6 +88,15 @@ impl Outside {
                 },
                 _ => HostError::Failed(error.to_string()),
             })
+    }
+}
+
+/// The value behind `mutex`, also after a thread panicked while holding
+/// it: each write replaces the value whole, so it is never half written.
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    match mutex.lock() {
+        Ok(value) => value,
+        Err(poisoned) => poisoned.into_inner(),
     }
 }
 
@@ -113,9 +118,36 @@ mod tests {
         keyring.expect_password().never();
         let outside = outside(keyring);
 
-        let entry = outside.keyring_entry("made-up", "work");
+        let entry = outside.keyring_entry("example", "made-up", "work");
 
         assert!(matches!(entry, Err(HostError::NotAllowed(_))));
+    }
+
+    /// Issue 07 of spec 2026-11-25-agents-review: the user allows the
+    /// keyring per plugin, so the allowance of one plugin lets no other
+    /// read it, and an allowance taken back refuses again.
+    #[test]
+    fn the_keyring_allowed_for_one_plugin_is_refused_to_another() {
+        let mut keyring = MockKeyringRead::new();
+        keyring
+            .expect_password()
+            .with(eq("made-up"), eq("work"))
+            .times(1)
+            .returning(|_, _| Ok(Some("ex-made-up-key".to_string())));
+        let outside = outside(keyring);
+
+        outside.set_keyring_plugins(vec!["example".to_string()]);
+        let allowed = outside.keyring_entry("example", "made-up", "work");
+        let other = outside.keyring_entry("other", "made-up", "work");
+        outside.set_keyring_plugins(Vec::new());
+        let taken_back = outside.keyring_entry("example", "made-up", "work");
+
+        assert_eq!(
+            allowed.expect("an entry").as_deref(),
+            Some("ex-made-up-key")
+        );
+        assert!(matches!(other, Err(HostError::NotAllowed(_))));
+        assert!(matches!(taken_back, Err(HostError::NotAllowed(_))));
     }
 
     #[test]
@@ -130,10 +162,10 @@ mod tests {
             .with(eq("made-up"), eq("home"))
             .returning(|_, _| Ok(None));
         let outside = outside(keyring);
-        outside.set_keyring_allowed(true);
+        outside.set_keyring_plugins(vec!["example".to_string()]);
 
-        let work = outside.keyring_entry("made-up", "work");
-        let home = outside.keyring_entry("made-up", "home");
+        let work = outside.keyring_entry("example", "made-up", "work");
+        let home = outside.keyring_entry("example", "made-up", "home");
 
         assert_eq!(work.expect("an entry").as_deref(), Some("ex-made-up-key"));
         assert_eq!(home.expect("no entry"), None);
@@ -151,10 +183,10 @@ mod tests {
             .with(eq("made-up"), eq("none"))
             .returning(|_, _| Err(KeyringError::NotAvailable));
         let outside = outside(keyring);
-        outside.set_keyring_allowed(true);
+        outside.set_keyring_plugins(vec!["example".to_string()]);
 
-        let locked = outside.keyring_entry("made-up", "locked");
-        let none = outside.keyring_entry("made-up", "none");
+        let locked = outside.keyring_entry("example", "made-up", "locked");
+        let none = outside.keyring_entry("example", "made-up", "none");
 
         assert!(matches!(locked, Err(HostError::NotAllowed(_))));
         assert!(matches!(none, Err(HostError::Failed(_))));

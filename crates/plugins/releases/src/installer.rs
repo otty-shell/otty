@@ -195,8 +195,8 @@ impl Installer {
     }
 
     /// Removes the plugin `plugin_id`: its record, its folder and its
-    /// compiled copy. Names and hidden items in `agents.json` are not
-    /// touched.
+    /// compiled copy. `agents.json` is not touched here: the app tells
+    /// Agents mode, which forgets what it keeps for the plugin.
     pub fn remove(&mut self, plugin_id: &str) -> Result<(), InstallError> {
         let Some(index) = self
             .file

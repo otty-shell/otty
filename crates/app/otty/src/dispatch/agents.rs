@@ -117,10 +117,10 @@ impl Delivery for AgentsIntent {
                 app.shell_session.program(),
             )
             .map(AppEvent::Agents),
-            // The user allowed the keyring: the plugins may read the
-            // entries their parts declare from now on.
-            AgentsOutcome::AllowPluginKeyring => {
-                app.plugin_io.engine.set_keyring_allowed(true);
+            // The plugins the user allowed may read the entries their parts
+            // declare from now on; every other plugin is refused.
+            AgentsOutcome::AllowPluginKeyring(plugins) => {
+                app.plugin_io.engine.set_keyring_plugins(plugins);
                 Task::none()
             },
             AgentsOutcome::LoadSessions(profile) => {

@@ -46,14 +46,15 @@ impl CallKind {
     }
 }
 
-/// What the store of one batch of calls holds: the part the calls are
-/// for, only that part's permissions, the environment, the plugin's log,
-/// and the running call's deadline. Host operations get it and check the
-/// permissions here, never another part's.
+/// What the store of one batch of calls holds: the plugin and the part the
+/// calls are for, only that part's permissions, the environment, the
+/// plugin's log, and the running call's deadline. Host operations get it
+/// and check the permissions here, never another part's.
 pub struct CallState {
     wasi: WasiCtx,
     table: ResourceTable,
     memory: MemoryCap,
+    plugin: String,
     part: PartRef,
     permissions: Arc<Permissions>,
     env: Environment,
@@ -67,6 +68,12 @@ pub struct CallState {
 }
 
 impl CallState {
+    /// The id of the plugin being called, which the keyring allowance is
+    /// kept by.
+    pub(crate) fn plugin(&self) -> &str {
+        &self.plugin
+    }
+
     /// The part being called.
     pub fn part(&self) -> &PartRef {
         &self.part
@@ -309,6 +316,7 @@ impl<'plugin> CallBatch<'plugin> {
             wasi: wasi.build(),
             table: ResourceTable::new(),
             memory: MemoryCap::new(),
+            plugin: self.plugin.manifest().plugin().id().to_string(),
             part: self.part.clone(),
             permissions: Arc::clone(&self.permissions),
             env: self.plugin.env().clone(),

@@ -47,7 +47,7 @@
 //!     { "id": "6f0c1e2a", "plugin": "example", "provider": "example-cloud", "agent": "coder" }
 //!   ],
 //!   "found_report_shown": true,
-//!   "keyring_allowed": true
+//!   "keyring_allowed_plugins": ["example"]
 //! }
 //! ```
 //!
@@ -57,9 +57,10 @@
 //! hidden profile: `hidden_profiles` are the profiles the user hid.
 //!
 //! `found_report_shown` tells that the Found by OTTY report was shown once,
-//! so it does not open by itself again. `keyring_allowed` tells that the
-//! user allowed the plugin parts that declare an entry of the system
-//! keyring to read it. A hidden profile is kept by its folder, not by an
+//! so it does not open by itself again. `keyring_allowed_plugins` lists
+//! the plugins whose parts the user allowed to read the entries of the
+//! system keyring they declare (issue 07 of spec
+//! 2026-11-25-agents-review). A hidden profile is kept by its folder, not by an
 //! entry, so a default profile the user did not change can be hidden too.
 //!
 //! An account entry keeps only the user's choices: a name, Hide, and where
@@ -69,9 +70,13 @@
 //! same between reads, so the choices survive a renewed token.
 //!
 //! Every part may be missing. The entries of an agent or a plugin no
-//! entry of the registry names are kept as they are and not read, so they
-//! come back when the plugin does (spec 2026-11-19-agent-plugins,
-//! "`agents.json`"). An unknown field is skipped. Agents mode was never
+//! entry of the registry names, such as one that is off or failed to
+//! load, are kept as they are and not read, so they come back when the
+//! plugin does (spec 2026-11-19-agent-plugins, "`agents.json`"). Removing
+//! a plugin forgets what is kept for it: its accounts with the places of
+//! the keys the user gave them, its own logins and its keyring allowance,
+//! so a plugin installed later under the same id starts with nothing
+//! (issue 07 of spec 2026-11-25-agents-review). An unknown field is skipped. Agents mode was never
 //! released, so no earlier layout of the file is read (spec 2026-11-23,
 //! Decision 12).
 
@@ -120,7 +125,7 @@ pub struct SavedProfiles {
     hidden_profiles: Vec<HiddenProfile>,
     own_logins: Vec<OwnLogin>,
     is_found_report_shown: bool,
-    is_keyring_allowed: bool,
+    keyring_plugins: Vec<String>,
 }
 
 impl SavedProfiles {
@@ -180,10 +185,20 @@ impl SavedProfiles {
         self.is_found_report_shown
     }
 
-    /// Whether the user allowed the plugin parts that declare an entry of
-    /// the system keyring to read it (spec 2026-11-19, Decision 8).
-    pub fn is_keyring_allowed(&self) -> bool {
-        self.is_keyring_allowed
+    /// Whether the user allowed the parts of the plugin `plugin` to read
+    /// the entries of the system keyring they declare (spec 2026-11-19,
+    /// Decision 8; issue 07 of spec 2026-11-25-agents-review).
+    ///
+    /// ```
+    /// use otty_agents::SavedProfiles;
+    ///
+    /// let saved = SavedProfiles::default().with_keyring_allowed_for("example");
+    ///
+    /// assert!(saved.is_keyring_allowed_for("example"));
+    /// assert!(!saved.is_keyring_allowed_for("other"));
+    /// ```
+    pub fn is_keyring_allowed_for(&self, plugin: &str) -> bool {
+        self.keyring_plugins.iter().any(|allowed| allowed == plugin)
     }
 
     /// The content read from the text of `agents.json`.
@@ -296,10 +311,12 @@ impl SavedProfiles {
         self
     }
 
-    /// The same content, remembering that the user allowed the plugin
-    /// parts to read the system keyring.
-    pub fn with_keyring_allowed(mut self) -> Self {
-        self.is_keyring_allowed = true;
+    /// The same content, remembering that the user allowed the parts of
+    /// the plugin `plugin` to read the system keyring.
+    pub fn with_keyring_allowed_for(mut self, plugin: &str) -> Self {
+        if !self.is_keyring_allowed_for(plugin) {
+            self.keyring_plugins.push(plugin.to_string());
+        }
         self
     }
 
@@ -316,11 +333,41 @@ impl SavedProfiles {
         self
     }
 
-    /// The same content without the own logins of the plugin `plugin`,
-    /// as after the plugin was removed with their folders (issue 13 of
-    /// spec 2026-11-23-accounts-apart-from-profiles).
-    pub fn without_own_logins_of(mut self, plugin: &str) -> Self {
+    /// The same content without anything kept for the plugin `plugin`, as
+    /// after the user removed it: its accounts, with their names, Hide and
+    /// the places of the keys the user gave them, its own logins, whose
+    /// folders went with the plugin, and its keyring allowance (issue 13
+    /// of spec 2026-11-23-accounts-apart-from-profiles; issue 07 of spec
+    /// 2026-11-25-agents-review). The keys stay where they are: only
+    /// their places are forgotten.
+    ///
+    /// ```
+    /// use otty_agents::{
+    ///     Account, AccountKind, KeyRef, ProviderId, SavedProfiles,
+    /// };
+    ///
+    /// let organization = Account::new(
+    ///     "example",
+    ///     ProviderId::new("example-cloud"),
+    ///     "org:made-up",
+    ///     "Made-up org",
+    ///     AccountKind::Organization,
+    ///     Vec::new(),
+    /// );
+    /// let key = KeyRef::EnvVar("EXAMPLE_ORG_KEY".into());
+    /// let saved = SavedProfiles::default()
+    ///     .with_given_key_of(&organization, "admin", Some(key))
+    ///     .with_keyring_allowed_for("example");
+    ///
+    /// let removed = saved.without_plugin("example");
+    ///
+    /// assert!(removed.given_keys_of(&organization).is_empty());
+    /// assert!(!removed.is_keyring_allowed_for("example"));
+    /// ```
+    pub fn without_plugin(mut self, plugin: &str) -> Self {
+        self.accounts.retain(|saved| saved.key.plugin() != plugin);
         self.own_logins.retain(|login| login.plugin() != plugin);
+        self.keyring_plugins.retain(|allowed| allowed != plugin);
         self
     }
 
@@ -796,21 +843,105 @@ mod tests {
         assert!(!load(&not_shown).is_found_report_shown());
     }
 
-    /// Spec 2026-11-19, Decision 8: the user allows the read of the
-    /// system keyring once, and the file remembers it.
+    /// Issue 07 of spec 2026-11-25-agents-review: the user allows the read
+    /// of the system keyring per plugin, and the file keeps the ids of
+    /// the plugins allowed, each once.
     #[test]
-    fn the_file_remembers_that_the_keyring_may_be_read() {
-        let allowed = SavedProfiles::default().with_keyring_allowed();
+    fn the_file_remembers_which_plugins_may_read_the_keyring() {
+        let allowed = SavedProfiles::default()
+            .with_keyring_allowed_for("example")
+            .with_keyring_allowed_for("keeper")
+            .with_keyring_allowed_for("example");
 
         let text = allowed.to_json().expect("the paths are text");
+        let loaded = load(&text);
         let not_allowed = SavedProfiles::default()
             .to_json()
             .expect("the paths are text");
 
-        assert!(text.contains(r#""keyring_allowed": true"#), "{text}");
-        assert!(load(&text).is_keyring_allowed());
+        assert_eq!(loaded, allowed);
+        assert_eq!(text.matches(r#""example""#).count(), 1, "{text}");
+        assert!(loaded.is_keyring_allowed_for("example"));
+        assert!(loaded.is_keyring_allowed_for("keeper"));
+        assert!(!loaded.is_keyring_allowed_for("other"));
         assert!(!not_allowed.contains("keyring"), "{not_allowed}");
-        assert!(!load(&not_allowed).is_keyring_allowed());
+    }
+
+    #[test]
+    fn the_text_lists_the_plugins_that_may_read_the_keyring() {
+        let text = r#"{ "keyring_allowed_plugins": ["example", ""] }"#;
+
+        let loaded = load(text);
+
+        assert_eq!(
+            loaded,
+            SavedProfiles::default().with_keyring_allowed_for("example")
+        );
+    }
+
+    /// Issue 07 of spec 2026-11-25-agents-review: removing a plugin
+    /// forgets everything OTTY keeps for it: its accounts with their
+    /// names, Hide and the places of the keys the user gave them, its own
+    /// logins and its keyring allowance. The entries of other plugins and
+    /// the profiles stay.
+    #[test]
+    fn a_removed_plugin_leaves_nothing_of_its_own_in_the_file() {
+        let of_plugin = |plugin: &str, id: &str| {
+            Account::new(
+                plugin,
+                crate::provider::ProviderId::new("anthropic"),
+                id,
+                "dev@example.com",
+                crate::account::AccountKind::Organization,
+                Vec::new(),
+            )
+        };
+        let own_login = |plugin: &str, id: &str| {
+            OwnLogin::new(
+                id,
+                plugin,
+                crate::provider::ProviderId::new("anthropic"),
+                claude_id(),
+            )
+        };
+        let admin_key = || Some(KeyRef::EnvVar(String::from("ORG_KEY")));
+        let others = || {
+            content()
+                .with_account_name(
+                    &of_plugin("other", "org:a"),
+                    Some(String::from("Acme")),
+                )
+                .with_given_key_of(
+                    &of_plugin("other", "org:b"),
+                    "admin",
+                    admin_key(),
+                )
+                .with_own_login(own_login("other", "c3"))
+                .with_keyring_allowed_for("other")
+        };
+        let saved = others()
+            .with_given_key_of(
+                &of_plugin("anthropic", "org:a"),
+                "admin",
+                admin_key(),
+            )
+            .with_account_name(
+                &of_plugin("anthropic", "org:b"),
+                Some(String::from("Home")),
+            )
+            .with_account_hidden(&of_plugin("anthropic", "org:c"), true)
+            .with_own_login(own_login("anthropic", "a1"))
+            .with_keyring_allowed_for("anthropic");
+
+        let removed = saved.without_plugin("anthropic");
+
+        assert_eq!(removed, others());
+        assert!(
+            removed
+                .given_keys_of(&of_plugin("anthropic", "org:a"))
+                .is_empty()
+        );
+        assert!(!removed.is_keyring_allowed_for("anthropic"));
     }
 
     #[test]
@@ -821,8 +952,8 @@ mod tests {
     }
 
     /// Spec 2026-11-19-agent-plugins, "`agents.json`": the entries of an
-    /// agent or a plugin no entry of the registry names, such as one the
-    /// user removed, are kept and written back, so they come back with
+    /// agent or a plugin no entry of the registry names, such as one that
+    /// is off, are kept and written back, so they come back with
     /// the plugin; an unknown field is skipped.
     #[test]
     fn the_entries_of_an_unknown_agent_or_provider_are_kept() {

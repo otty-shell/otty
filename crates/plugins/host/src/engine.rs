@@ -41,11 +41,16 @@ impl PluginEngine {
         Self::with_outside(cache_folder, Outside::real())
     }
 
-    /// Lets plugins read the keyring entries their parts declare, or
-    /// stops them, as the user chose in Agents mode. Until then every
-    /// keyring read is refused.
-    pub fn set_keyring_allowed(&self, allowed: bool) {
-        self.shared.outside.set_keyring_allowed(allowed);
+    /// Lets the parts of the plugins `plugins`, by their ids, read the
+    /// keyring entries they declare, in place of the plugins let before,
+    /// as the user allowed them in Agents mode. The keyring reads of every
+    /// other plugin are refused, and before the first call every read is.
+    ///
+    /// The allowance is per plugin (issue 07 of spec
+    /// 2026-11-25-agents-review): a plugin installed later, also one under
+    /// the id of a removed plugin, reads nothing until the user allows it.
+    pub fn set_keyring_plugins(&self, plugins: Vec<String>) {
+        self.shared.outside.set_keyring_plugins(plugins);
     }
 
     /// Tells the plugins that OTTY's interface shows the language `tag`,

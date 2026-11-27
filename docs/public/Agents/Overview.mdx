@@ -230,8 +230,8 @@ drop-down of another menu opens that one, and a press on the one that opened it 
   environment variable, never the key.
 
 Names, hidden items, the profiles you added, OTTY's own logins, the places of the keys you gave and
-whether the keyring may be read are kept in `~/.config/otty/agents.json`. A login itself is never
-kept there.
+the plugins you allowed to read the keyring are kept in `~/.config/otty/agents.json`. A login itself
+is never kept there.
 
 ### Add account
 
@@ -273,12 +273,17 @@ The folder lives next to the version folders of its plugin, so an update of the 
 Removing the plugin removes its own logins with it: the Remove dialog of Plugins mode says how many
 go ("OTTY's own logins of this plugin are removed too: 2"), and their entries leave `agents.json`.
 To see the account again after you add the plugin back, log in again with **Add account**.
+OTTY forgets the names, hidden flags and given keys of the plugin's accounts too
+([Remove](../plugins/#remove)).
 
 ### The system keyring
 
 A plugin part may read keys that an agent keeps in the system keyring. OTTY lets it read nothing
-there until you allow it once (need **Allow keyring**), and asks only while such a part is on. None
-of the official plugins reads the keyring, so with them alone this need does not appear.
+there until you allow it (need **Allow keyring**), and asks only while such a part is on. You allow
+each plugin once: the dialog names the parts of the plugins you have not allowed yet, so a plugin
+you add later that reads the keyring asks again, and one you allowed does not. Removing a plugin
+takes the keyring back from it at once and forgets your Allow. None of the official plugins reads
+the keyring, so with them alone this need does not appear.
 
 ### Format changed
 

@@ -22,7 +22,7 @@
 //! column is refused. Keyring entries are made up
 //! with [`TestHost::with_keyring_entry`] and read only after
 //! [`TestHost::with_keyring_allowed`], as OTTY reads them only after the
-//! user's Allow. `Key::has_prefix` answers only for a prefix the part
+//! user's Allow of the plugin. `Key::has_prefix` answers only for a prefix the part
 //! lists in `key_prefixes`, as in OTTY.
 //!
 //! What it does not do as OTTY does: it runs no program and no terminal:
@@ -186,8 +186,11 @@ impl TestHost {
         self
     }
 
-    /// The same host with the keyring allowed, as after the user's Allow
-    /// in Agents mode. Until then every keyring read is refused.
+    /// The same host with the keyring allowed for the plugin under test,
+    /// as after the user's Allow in Agents mode. OTTY keeps the allowance
+    /// per plugin and forgets it when the plugin is removed, so a plugin
+    /// reads nothing there before its own Allow; this host runs one plugin
+    /// only. Until then every keyring read is refused.
     pub fn with_keyring_allowed(self) -> Self {
         self.state.borrow_mut().keyring_allowed = true;
 
@@ -597,10 +600,10 @@ impl HostState {
         user: &str,
     ) -> Result<Option<String>, HostError> {
         if !self.keyring_allowed {
-            return Err(HostError::NotAllowed(
-                "the system keyring: the user has not allowed OTTY to read it"
-                    .to_string(),
-            ));
+            return Err(HostError::NotAllowed(String::from(
+                "the system keyring: the user has not allowed this plugin to \
+                 read it",
+            )));
         }
 
         let text = self

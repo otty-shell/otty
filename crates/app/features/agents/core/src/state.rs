@@ -51,7 +51,7 @@ pub(crate) struct AgentsState {
     fix_tabs: Vec<u64>,
     login_tabs: Vec<(u64, OwnLogin)>,
     is_keyring_dialog_open: bool,
-    is_keyring_given: bool,
+    keyring_given: Vec<String>,
     rename: Option<RenameDialog>,
     key_dialog: Option<KeyDialog>,
     add_account: Option<AddAccountDialog>,
@@ -136,9 +136,10 @@ impl AgentsState {
         self.is_keyring_dialog_open
     }
 
-    /// Whether the plugins were let read the system keyring in this run.
-    pub(crate) fn is_keyring_given(&self) -> bool {
-        self.is_keyring_given
+    /// The ids of the plugins let read the system keyring now, in this
+    /// run; empty before the first.
+    pub(crate) fn keyring_given(&self) -> &[String] {
+        &self.keyring_given
     }
 
     /// The open Rename dialog of an account or a profile.
@@ -286,7 +287,7 @@ impl AgentsState {
             fix_tabs: Vec::new(),
             login_tabs: Vec::new(),
             is_keyring_dialog_open: false,
-            is_keyring_given: false,
+            keyring_given: Vec::new(),
             rename: None,
             key_dialog: None,
             add_account: None,
@@ -881,10 +882,10 @@ impl AgentsState {
         self.is_keyring_dialog_open = is_open;
     }
 
-    /// Remember that the plugins were let read the system keyring in this
-    /// run.
-    pub(crate) fn give_keyring(&mut self) {
-        self.is_keyring_given = true;
+    /// Remember that the plugins `plugins`, by their ids, are let read the
+    /// system keyring, in place of the plugins let before.
+    pub(crate) fn give_keyring(&mut self, plugins: Vec<String>) {
+        self.keyring_given = plugins;
     }
 
     /// Open the statistics dialog in place of the one that was open.

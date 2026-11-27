@@ -30,7 +30,7 @@ pub(crate) fn open(
         return Err(HostError::NotAllowed(place_text(&place)));
     }
 
-    read_key(&place, state.env(), state.outside())?;
+    read_key(&place, state.plugin(), state.env(), state.outside())?;
 
     give_handle(state, place)
 }
@@ -134,7 +134,7 @@ pub(crate) fn key_of(
         .source()
         .clone();
 
-    read_source(&source, state.env(), state.outside())
+    read_source(&source, state.plugin(), state.env(), state.outside())
 }
 
 /// A handle to the key at `place`, given to the plugin.
@@ -261,11 +261,16 @@ mod tests {
     fn opened(
         home: &Home,
         place: &KeyPlace,
-        keyring_allowed: bool,
+        keyring_plugins: &[&str],
     ) -> Result<(KeyPlace, String), HostError> {
         let cache = TempDir::new();
         let engine = engine_with(&cache, MockHttpsSend::new(), keyring());
-        engine.set_keyring_allowed(keyring_allowed);
+        engine.set_keyring_plugins(
+            keyring_plugins
+                .iter()
+                .map(|plugin| plugin.to_string())
+                .collect(),
+        );
         let plugin = load_keys_plugin(&engine, &home.env());
 
         in_call(&plugin, &PartRef::agent("test-agent"), |state| {
@@ -293,7 +298,7 @@ mod tests {
 
         for place in places {
             let (held, fingerprint) =
-                opened(&home, &place, true).expect("a handle");
+                opened(&home, &place, &["test-plugin"]).expect("a handle");
 
             assert_eq!(format!("{held:?}"), format!("{place:?}"));
             assert!(!format!("{held:?}").contains(KEY));
@@ -366,7 +371,7 @@ mod tests {
         ];
 
         for place in places {
-            let opened = opened(&home, &place, true);
+            let opened = opened(&home, &place, &["test-plugin"]);
 
             assert!(
                 matches!(&opened, Err(HostError::NotAllowed(text)) if !text.contains(KEY)),
@@ -403,7 +408,22 @@ mod tests {
     fn a_keyring_key_is_refused_before_the_users_allow() {
         let home = Home::new();
 
-        let opened = opened(&home, &keyring_place("work", Some("/key")), false);
+        let opened = opened(&home, &keyring_place("work", Some("/key")), &[]);
+
+        assert!(matches!(opened, Err(HostError::NotAllowed(_))));
+    }
+
+    /// Issue 07 of spec 2026-11-25-agents-review: the keyring allowance of
+    /// another plugin gives this one no handle.
+    #[test]
+    fn a_keyring_key_is_refused_while_only_another_plugin_is_allowed() {
+        let home = Home::new();
+
+        let opened = opened(
+            &home,
+            &keyring_place("work", Some("/key")),
+            &["other-plugin"],
+        );
 
         assert!(matches!(opened, Err(HostError::NotAllowed(_))));
     }

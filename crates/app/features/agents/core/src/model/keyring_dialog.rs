@@ -1,12 +1,13 @@
 use otty_app_i18n::{self as i18n, Key};
 
-use super::super::keyring::{keyring_part_names, keyring_services};
+use super::super::keyring::{parts_to_allow, services_to_allow};
 use super::super::state::AgentsState;
 
 /// The dialog that asks the user to allow the plugin parts to read the
 /// system keyring (spec 2026-11-19, Decision 8): which parts read which
 /// entries, that they never change them, and that the system may ask to
-/// unlock the keyring.
+/// unlock the keyring. It names only the parts of the plugins not allowed
+/// yet, which Allow allows (issue 07 of spec 2026-11-25-agents-review).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct KeyringDialogViewModel {
     pub(crate) title: &'static str,
@@ -15,14 +16,16 @@ pub(crate) struct KeyringDialogViewModel {
 }
 
 impl KeyringDialogViewModel {
-    /// Build the dialog; `None` while it is closed.
+    /// Build the dialog; `None` while it is closed, or before
+    /// `agents.json` is read.
     pub(crate) fn from_state(state: &AgentsState) -> Option<Self> {
         if !state.is_keyring_dialog_open() {
             return None;
         }
+        let saved = state.profiles().saved()?;
 
-        let parts = keyring_part_names(state.registry()).join(", ");
-        let services = keyring_services(state.registry()).join(", ");
+        let parts = parts_to_allow(state.registry(), saved).join(", ");
+        let services = services_to_allow(state.registry(), saved).join(", ");
 
         Some(Self {
             title: i18n::t(Key::AgentsKeyringDialogTitle),

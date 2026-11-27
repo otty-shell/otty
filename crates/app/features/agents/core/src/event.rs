@@ -237,8 +237,11 @@ pub enum AgentsIntent {
     /// for its folder for Log in again, or why it could not.
     LogInAgainPrepared(PreparedOwnLogin),
     /// The plugin with this id was removed in Plugins mode, and its own
-    /// login folders with it: their entries leave `agents.json` (issue 13
-    /// of spec 2026-11-23-accounts-apart-from-profiles).
+    /// login folders with it: everything `agents.json` keeps for it
+    /// leaves, its accounts with the keys the user gave them, its own
+    /// logins and its keyring allowance, and it may not read the keyring
+    /// any more (issue 13 of spec 2026-11-23-accounts-apart-from-profiles;
+    /// issue 07 of spec 2026-11-25-agents-review).
     PluginRemoved(String),
     /// Edit of a profile's menu was pressed: open the profile dialog with
     /// it.
@@ -324,11 +327,13 @@ pub enum AgentsOutcome {
     /// is on screen, once per agent in a run. Answer
     /// [`AgentsIntent::VersionLoaded`].
     LoadVersion(AgentId),
-    /// Let the plugin parts read the entries of the system keyring they
-    /// declare, which the user allowed, until OTTY quits; the system may
-    /// ask the user to unlock it. Asked once Agents mode is on screen. No
-    /// answer: the next profiles read finds the keys there.
-    AllowPluginKeyring,
+    /// Let the parts of the plugins with these ids read the entries of the
+    /// system keyring they declare, which the user allowed, in place of
+    /// the plugins let before; every other plugin is refused. The system
+    /// may ask the user to unlock the keyring, so more plugins are let only
+    /// once Agents mode is on screen; a removed plugin is taken off at
+    /// once. No answer: the next profiles read finds the keys there.
+    AllowPluginKeyring(Vec<String>),
     /// Count the tokens this profile spent; answer
     /// [`AgentsIntent::SpendLoaded`].
     LoadSpend(Profile),

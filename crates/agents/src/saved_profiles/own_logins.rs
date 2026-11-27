@@ -108,7 +108,7 @@ mod tests {
             .with_own_login(claude.clone())
             .with_own_login(codex_login("7a1d2b3c"));
 
-        let forgotten = saved.without_own_logins_of("openai");
+        let forgotten = saved.without_plugin("openai");
 
         assert_eq!(forgotten.own_logins(), [claude]);
     }
@@ -124,8 +124,9 @@ mod tests {
         assert_eq!(removed.own_logins(), [codex_login("7a1d2b3c")]);
     }
 
-    /// Spec "What OTTY stores": removing a plugin keeps its entries, so
-    /// the own login of a plugin no entry of the registry names is kept.
+    /// Spec "What OTTY stores": the own login of a plugin no entry of the
+    /// registry names, such as one that is off, is kept; only removing
+    /// the plugin forgets it.
     #[test]
     fn an_own_login_of_an_unknown_plugin_is_kept() {
         let text = r#"{

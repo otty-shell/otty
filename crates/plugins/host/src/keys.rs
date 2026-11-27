@@ -65,15 +65,17 @@ pub enum KeySource {
     Given(KeyText),
 }
 
-/// The key of `source`, read now: from its place, with variables from
-/// `env` and keyring entries from `outside`.
+/// The key of `source`, read now for a part of the plugin `plugin`: from
+/// its place, with variables from `env` and keyring entries from
+/// `outside`.
 pub(crate) fn read_source(
     source: &KeySource,
+    plugin: &str,
     env: &Environment,
     outside: &Outside,
 ) -> Result<KeyText, HostError> {
     match source {
-        KeySource::Place(place) => read_key(place, env, outside),
+        KeySource::Place(place) => read_key(place, plugin, env, outside),
         KeySource::Given(key) => Ok(key.clone()),
     }
 }

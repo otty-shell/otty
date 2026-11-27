@@ -32,8 +32,8 @@ pub(super) struct FileContent {
     own_logins: Vec<OwnLoginEntry>,
     #[serde(default, skip_serializing_if = "is_false")]
     found_report_shown: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
-    keyring_allowed: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    keyring_allowed_plugins: Vec<String>,
 }
 
 impl FileContent {
@@ -70,15 +70,16 @@ impl FileContent {
                 .map(OwnLoginEntry::from_login)
                 .collect(),
             found_report_shown: saved.is_found_report_shown,
-            keyring_allowed: saved.is_keyring_allowed,
+            keyring_allowed_plugins: saved.keyring_plugins.clone(),
         }
     }
 
     /// The content this text holds. The entries of every agent and
     /// plugin are kept, whether or not an entry of the registry names
     /// them; an account entry that names no plugin or no id, or keeps
-    /// nothing, a given key of no place and an own login whose id is no
-    /// plain name are left out.
+    /// nothing, a given key of no place, an own login whose id is no
+    /// plain name and an empty plugin id of the keyring allowance are left
+    /// out.
     pub(super) fn into_saved(self) -> SavedProfiles {
         let mut saved = SavedProfiles::default();
 
@@ -114,7 +115,11 @@ impl FileContent {
             .filter_map(OwnLoginEntry::into_login)
             .collect();
         saved.is_found_report_shown = self.found_report_shown;
-        saved.is_keyring_allowed = self.keyring_allowed;
+        for plugin in self.keyring_allowed_plugins {
+            if !plugin.is_empty() {
+                saved = saved.with_keyring_allowed_for(&plugin);
+            }
+        }
 
         saved
     }
