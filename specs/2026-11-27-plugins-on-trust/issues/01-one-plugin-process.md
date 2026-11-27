@@ -55,10 +55,9 @@ a word. A panic in host code kills the plugin work thread
    - OTTY remembers whose call was running at each crash or kill. After 3
      in a row for one plugin it pauses that plugin and shows it in
      Plugins mode with the reason. The others keep working.
-   - The process gets an OS memory limit. On Linux use `setrlimit` with
-     `RLIMIT_AS`, or say why it does not fit (wasmtime reserves a lot of
-     virtual memory). On macOS use what is available, or none, and say
-     so.
+   - No OS memory limit on the process (owner, 2026-11-27): VS Code
+     and Zed have none either. The wasm memory cap of each `Store`
+     stays.
 6. **Tests.**
    - The channel's framing and request matching.
    - Restart on exit, on a hung call and on a crash, using a test child
@@ -76,3 +75,20 @@ a word. A panic in host code kills the plugin work thread
 - New dependencies only after asking the owner.
 
 ## Comments
+
+Owner decisions, 2026-11-27, before the work started:
+
+- **Same binary.** The plugin process is `otty --plugin-host`, not a
+  second binary. Its code lives in a crate that does not depend on iced,
+  so the process loads no window, GPU or font code; `main.rs` only reads
+  the argument (`std::env::args`, no `clap` for one flag) and calls the
+  window or the plugin process. The report gives the RSS of the plugin
+  process with the three official plugins loaded.
+- **JSON over the channel.** Both sides are one build of one binary, so
+  the messages are plain Rust types with serde, shared by both sides; no
+  protobuf and no schema files. Each message is a 4-byte length, then
+  JSON.
+- **Named calls.** A closure cannot cross a process, so each call of the
+  contract becomes a named message (`Call::ReadLimits` and so on), and
+  the client answers it on the calling thread, blocking, as today.
+- **No memory limit**, see point 5.
