@@ -9,6 +9,7 @@ wasmtime::component::bindgen!({
         "../sdk/wit/agents-provider/0.1.0",
     ],
     world: "otty:agents-provider/provider-part@0.1.0",
+    additional_derives: [PartialEq, serde::Serialize, serde::Deserialize],
     with: {
         "otty:host@0.1.0": crate::operations::v0_1::otty::host,
         "otty:agents-agent/types@0.1.0": crate::agents::agent::v0_1::otty::agents_agent::types,

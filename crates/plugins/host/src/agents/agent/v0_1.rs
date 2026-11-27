@@ -8,4 +8,5 @@ wasmtime::component::bindgen!({
     with: {
         "otty:host@0.1.0": crate::operations::v0_1::otty::host,
     },
+    additional_derives: [PartialEq, serde::Serialize, serde::Deserialize],
 });

@@ -6,7 +6,7 @@ use std::time::Instant;
 use ureq::http::Uri;
 
 use crate::calls::CallState;
-use crate::https::HttpsRequest;
+use crate::https::{HttpsRequest, SEND_TIMEOUT};
 use crate::operations::keys::key_of;
 use crate::operations::v0_1::otty::host::http::{Request, Response};
 use crate::operations::v0_1::otty::host::types::HostError;
@@ -54,6 +54,7 @@ pub(crate) fn send(
     };
 
     let started = Instant::now();
+    state.waiting(SEND_TIMEOUT);
     let answer = state.outside().https().send(&sent);
     drop(sent);
     state.extend_deadline(started.elapsed());

@@ -9,10 +9,12 @@ use otty_plugin_host::agents::agent::{
     Command as PartCommand, KeyAsk as PartKeyAsk, Need,
     NeedAction as PartAction,
 };
-use otty_plugin_host::{CalledPart, PluginPart, is_plugin_page};
+use otty_plugin_host::{PluginPart, is_plugin_page};
+use otty_plugin_process::{CalledPart, StartCheckError};
 
 use crate::command::AgentCommand;
 use crate::command_refused::CommandRefused;
+use crate::launch_error::LaunchError;
 
 /// One thing a plugin part asks the user to do, with one button.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,7 +74,7 @@ impl PartNeed {
     ///
     /// ```
     /// use otty_agents::{PartNeed, PartNeedAction};
-    /// use otty_plugin_host::{CalledPart, LoadedPlugin, PluginPart};
+    /// use otty_plugin_host::PluginPart;
     ///
     /// let part = PluginPart::new("example", "Example", "0.1.0", "", "coder");
     /// let need = PartNeed::new(
@@ -152,7 +154,12 @@ impl PartNeed {
         if let PartAction::Run(command) = &need.action {
             shown.action = match checked_command(part, command) {
                 Ok(command) => PartNeedAction::Run(command),
-                Err(refused) => PartNeedAction::Refused(refused),
+                Err(LaunchError::Refused(refused)) => {
+                    PartNeedAction::Refused(refused)
+                },
+                // The need shows again at the next read, once the plugin
+                // process answers.
+                Err(LaunchError::Unreachable(_)) => return None,
             };
         }
         Some(shown)
@@ -254,11 +261,13 @@ impl KeyAsk {
 /// 2026-11-25-agents-review): its program started the way the plugin
 /// starts its programs, by the full path it was found at (issue 32). A
 /// command the rules do not declare is refused, and the refusal is
-/// logged with the plugin, the part and the whole command.
+/// logged with the plugin, the part and the whole command. While the
+/// plugin process can not be reached nothing starts, and the error says
+/// so.
 pub(crate) fn checked_command(
     part: &CalledPart,
     command: &PartCommand,
-) -> Result<AgentCommand, CommandRefused> {
+) -> Result<AgentCommand, LaunchError> {
     let vars: Vec<&str> =
         command.env.iter().map(|(name, _)| name.as_str()).collect();
 
@@ -271,14 +280,17 @@ pub(crate) fn checked_command(
 
     match checked {
         Ok(program) => Ok(agent_command(command).with_program(program)),
-        Err(reason) => {
+        Err(StartCheckError::Refused(reason)) => {
             let refused = CommandRefused::new(
                 part.named().clone(),
                 agent_command(command),
                 reason,
             );
             log::warn!("{refused}");
-            Err(refused)
+            Err(LaunchError::Refused(refused))
+        },
+        Err(StartCheckError::Unreachable(_)) => {
+            Err(LaunchError::Unreachable(part.named().clone()))
         },
     }
 }

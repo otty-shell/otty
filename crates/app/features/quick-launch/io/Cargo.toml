@@ -12,14 +12,16 @@ rust-version = { workspace = true }
 
 # The I/O crate of quick launch: it depends on its feature (for the Intent)
 # and on what the I/O needs, never on another feature. `otty-app-shell` adds
-# the shell integration to a launch of a plain zsh or bash and tells
-# whether a program can be run, and `otty-libterm` logs in over SSH. Its own clippy.toml has no I/O bans. iced
+# the shell integration to a launch of a plain zsh or bash,
+# `otty-app-login-shell` tells whether a program can be run, and
+# `otty-libterm` logs in over SSH. Its own clippy.toml has no I/O bans. iced
 # runs the check and the save on tokio, as in the app.
 [dependencies]
 iced = { workspace = true, features = ["tokio"] }
 log = { workspace = true }
 otty-app-domain = { path = "../../../domain", version = "0.1.0" }
 otty-app-i18n = { path = "../../../i18n", version = "0.1.0" }
+otty-app-login-shell = { path = "../../../login-shell", version = "0.1.0" }
 otty-app-quick-launch = { path = "../core", version = "0.1.0" }
 otty-app-shell = { path = "../../../shell", version = "0.1.0" }
 otty-libterm = { path = "../../../../libterm", version = "0.1.0" }

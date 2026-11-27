@@ -484,6 +484,26 @@ fn try_again_starts_a_paused_part() {
     assert_eq!(outcomes, [PluginsOutcome::ReadAgain]);
 }
 
+/// Issue 01 of spec 2026-11-27-plugins-on-trust: Restart plugins starts
+/// the plugin process again and loads the parts that are on again, so a
+/// plugin that failed to load while the process was stopped comes back.
+#[test]
+fn restart_plugins_starts_the_process_and_loads_the_parts_again() {
+    let plugin = official_example();
+    let parts = vec![plugin.parts_to_load()];
+    let mut state = open_state(vec![plugin]);
+
+    let outcomes = reduce(&mut state, PluginsIntent::RestartPlugins);
+
+    assert_eq!(
+        outcomes,
+        [
+            PluginsOutcome::RestartPlugins,
+            PluginsOutcome::LoadParts(parts)
+        ]
+    );
+}
+
 /// Issue 09, 35: an automatic update says so in a notification and a
 /// release for a newer OTTY stays on the page; one that waits shows on
 /// the page and in the notes.

@@ -16,14 +16,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use otty_plugin_host::agents::agent::{
     Command as PartCommand, ProfilePlace, ProfileStatus as PartStatus,
 };
-use otty_plugin_host::{
-    AgentPart, CalledPart, LoadedPlugin, PartHealth, PartRef, ProgramInstall,
-};
+use otty_plugin_host::{AgentPart, PartHealth, PartRef, ProgramInstall};
+use otty_plugin_process::{CalledPart, RunningPlugin};
 
 use crate::agent::{Agent, AgentEntry, AgentId, AgentInstall, ConfigFolder};
 use crate::command::AgentCommand;
-use crate::command_refused::CommandRefused;
 use crate::env::AgentEnv;
+use crate::launch_error::LaunchError;
 use crate::part_need::{PartNeed, checked_command};
 use crate::plugin_sources::PluginSessions;
 use crate::plugin_spend::PluginSpend;
@@ -70,7 +69,7 @@ impl PluginAgent {
     /// it only inside the part's `read` masks: a folder outside them is
     /// kept on the entry as refused, and the agent has no default
     /// profile, as when the part names none.
-    pub fn new(plugin: Arc<LoadedPlugin>, id: &str) -> Option<Self> {
+    pub fn new(plugin: Arc<RunningPlugin>, id: &str) -> Option<Self> {
         let manifest_part = plugin
             .manifest()
             .agents()
@@ -204,12 +203,13 @@ impl Agent for PluginAgent {
     /// The part's command, checked against its `starts` rules. A read
     /// that fails falls back to the agent's own program with no argument
     /// and no variable, checked the same way: OTTY starts only what the
-    /// manifest declares.
+    /// manifest declares, and nothing while the plugin process can not be
+    /// reached.
     fn launch(
         &self,
         profile: &Profile,
         session: Option<&SessionId>,
-    ) -> Result<AgentCommand, CommandRefused> {
+    ) -> Result<AgentCommand, LaunchError> {
         let asked = part_profile(profile);
         let session = session.map(SessionId::as_str);
 
@@ -300,7 +300,7 @@ fn default_place(places: &[ProfilePlace]) -> Option<&ProfilePlace> {
 }
 
 /// The program places of `part` on the computer `plugin` sees.
-fn program_places(part: &AgentPart, plugin: &LoadedPlugin) -> Vec<PathBuf> {
+fn program_places(part: &AgentPart, plugin: &RunningPlugin) -> Vec<PathBuf> {
     part.program_places()
         .iter()
         .filter_map(|place| place.path_on(plugin.env()))
@@ -623,7 +623,9 @@ mod tests {
         let resume = agent.launch(&home.profile(), Some(&SessionId::new("w1")));
 
         assert_eq!(new, Ok(AgentCommand::new(AGENT)));
-        let refused = resume.expect_err("a refused command");
+        let Err(LaunchError::Refused(refused)) = resume else {
+            panic!("a refused command");
+        };
         assert_eq!(refused.part().plugin(), "example");
         assert_eq!(refused.part().part(), AGENT);
         assert_eq!(
@@ -674,7 +676,9 @@ mod tests {
         let refused = undeclared.launch(&home.profile(), None);
 
         assert_eq!(started, Ok(AgentCommand::new(AGENT)));
-        let refused = refused.expect_err("a refused command");
+        let Err(LaunchError::Refused(refused)) = refused else {
+            panic!("a refused command");
+        };
         assert_eq!(refused.command(), &AgentCommand::new(AGENT));
         assert_eq!(
             refused.reason(),

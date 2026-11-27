@@ -8,26 +8,26 @@
 use std::sync::Arc;
 
 use iced::Task;
-use otty_plugin_host::{LoadedPlugin, PluginEngine};
+use otty_plugin_process::{PluginProcess, RunningPlugin};
 
 use crate::background::wait_for_thread;
 
 /// The loaded plugins whose parts are on and that export the language
 /// receiver, shared by the calls that tell them a new language.
-pub type LanguageReceivers = Arc<[Arc<LoadedPlugin>]>;
+pub type LanguageReceivers = Arc<[Arc<RunningPlugin>]>;
 
 /// The language `tag`, such as `ru`, is the one of OTTY's interface from
-/// now on: the engine gives it to every plugin at its next call, and each
+/// now on: the plugin process gives it to every plugin at its next call, and each
 /// plugin of `receivers` is told, on a thread of its own. The answer is
 /// whether one of them said its texts depend on the language, so Agents
 /// mode reads its parts again; a thread that stops before it answers
 /// gives `false`.
 pub fn tell_language(
-    engine: Arc<PluginEngine>,
+    process: PluginProcess,
     receivers: LanguageReceivers,
     tag: String,
 ) -> Task<bool> {
-    let work = move || told_language(&engine, &receivers, &tag);
+    let work = move || told_language(&process, &receivers, &tag);
 
     Task::perform(wait_for_thread(work), |changed| changed.unwrap_or(false))
 }
@@ -36,11 +36,11 @@ pub fn tell_language(
 /// answered true. A receiver that fails counts as false, with a warning
 /// in the log.
 fn told_language(
-    engine: &PluginEngine,
-    receivers: &[Arc<LoadedPlugin>],
+    process: &PluginProcess,
+    receivers: &[Arc<RunningPlugin>],
     tag: &str,
 ) -> bool {
-    engine.set_language(tag);
+    process.set_language(tag);
 
     let mut changed = false;
     for plugin in receivers {
@@ -65,6 +65,7 @@ mod tests {
     use otty_agents::{AgentId, Profile, ProfileStatus};
     use otty_app_testing::temp_dir::TempDir;
     use otty_plugin_host::PartRef;
+    use otty_plugin_process::fixtures::in_thread_process;
     use otty_plugin_releases::fixtures::installed_in;
 
     use super::*;
@@ -106,16 +107,14 @@ mod tests {
     fn a_new_language_reaches_the_receiver_and_its_needs_follow() {
         let home = TempDir::new("plugin-language-home");
         let cache = TempDir::new("plugin-language-cache");
-        let engine = Arc::new(
-            PluginEngine::new(cache.path().to_path_buf()).expect("the engine"),
-        );
+        let process = in_thread_process(cache.path());
         let installed = [InstalledParts {
             folder: example_copy(),
             plugin: installed_in(&example_copy()),
             on: vec![PartRef::agent("example-agent")],
         }];
         let parts = PluginParts::load(
-            &engine,
+            &process,
             &installed,
             home.path().to_path_buf(),
             &[],
@@ -133,7 +132,8 @@ mod tests {
         };
 
         let before = title(&readers.agents);
-        let changed = told_language(&engine, &readers.language_receivers, "ru");
+        let changed =
+            told_language(&process, &readers.language_receivers, "ru");
         let after = title(&readers.agents);
 
         assert_eq!(readers.language_receivers.len(), 1);
@@ -148,9 +148,7 @@ mod tests {
     fn a_plugin_without_the_receiver_is_not_told() {
         let home = TempDir::new("plugin-language-english-home");
         let cache = TempDir::new("plugin-language-english-cache");
-        let engine = Arc::new(
-            PluginEngine::new(cache.path().to_path_buf()).expect("the engine"),
-        );
+        let process = in_thread_process(cache.path());
         let folder = english_only_folder(&home);
         let installed = [InstalledParts {
             plugin: installed_in(&folder),
@@ -158,7 +156,7 @@ mod tests {
             on: vec![PartRef::agent("test-agent")],
         }];
         let parts = PluginParts::load(
-            &engine,
+            &process,
             &installed,
             home.path().to_path_buf(),
             &[],
@@ -166,7 +164,8 @@ mod tests {
         );
         let readers = parts.into_readers();
 
-        let changed = told_language(&engine, &readers.language_receivers, "ru");
+        let changed =
+            told_language(&process, &readers.language_receivers, "ru");
 
         assert_eq!(readers.agents.len(), 1);
         assert!(readers.language_receivers.is_empty());

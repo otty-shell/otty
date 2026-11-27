@@ -6,12 +6,12 @@
 
 use std::path::{Path, PathBuf};
 
-use otty_agents::{AgentCommand, AgentSession, Profile, ProjectSession};
+use otty_agents::{AgentSession, Profile, ProjectSession};
 use otty_ui_kit::components::tag_search::TagSearchAction;
 
 use super::event::{AgentsOutcome, SessionAction};
+use super::launch::{LaunchAsk, LaunchThen};
 use super::menus::AgentsMenu;
-use super::refused_commands::refused_on_profile;
 use super::sessions_table::SessionKey;
 use super::state::AgentsState;
 use super::stats_dialog;
@@ -191,32 +191,26 @@ pub(super) fn new_session_with(
 }
 
 /// The terminal tab that starts `session` of `profile`, or a new session
-/// when there is none, in `folder`. It is named after the session, or the
-/// profile for a new one. A profile that can not start gives no tab, and
-/// a command its part's manifest does not allow gives none either: the
-/// profile's page shows the need, and a notification tells it. The New
-/// session dialog starts its tab here too.
+/// when there is none, in `folder`, once the agent gave its command. It is
+/// named after the session, or the profile for a new one. A profile that
+/// can not start gives no tab. The New session dialog starts its tab here
+/// too.
 pub(crate) fn open_tab(
     state: &mut AgentsState,
     profile: &Profile,
     session: Option<&AgentSession>,
     folder: &Path,
 ) -> Vec<AgentsOutcome> {
-    let command = match launch_command(state, profile, session) {
-        Ok(command) => command,
-        Err(outcomes) => return outcomes,
-    };
-
     let title = match session {
         Some(session) => session.title().to_string(),
         None => profile.name().to_string(),
     };
-
-    vec![AgentsOutcome::OpenTab {
+    let then = LaunchThen::Tab {
         title,
         folder: folder.to_path_buf(),
-        command,
-    }]
+    };
+
+    ask_launch(state, profile, session, then)
 }
 
 /// The key of the session at `index` of the shown table.
@@ -266,10 +260,9 @@ fn continue_in_split(
         return Vec::new();
     };
 
-    match launch_command(state, entry.profile(), Some(entry.session())) {
-        Ok(command) => vec![AgentsOutcome::OpenSplit { folder, command }],
-        Err(outcomes) => outcomes,
-    }
+    let then = LaunchThen::Split { folder };
+
+    ask_launch(state, entry.profile(), Some(entry.session()), then)
 }
 
 /// Copy the command that continues the session of `entry`, as its tab
@@ -281,18 +274,15 @@ fn copy_resume_command(
     state: &mut AgentsState,
     entry: &ProjectSession,
 ) -> Vec<AgentsOutcome> {
-    let Some(agent) = state.agent(entry.profile().agent()) else {
+    if state.agent(entry.profile().agent()).is_none() {
         return Vec::new();
-    };
-
-    let launched = agent.launch(entry.profile(), Some(entry.session().id()));
-
-    match launched {
-        Ok(command) => vec![AgentsOutcome::CopyCommand(command)],
-        Err(refused) => {
-            vec![refused_on_profile(state, entry.profile(), refused)]
-        },
     }
+
+    vec![AgentsOutcome::Launch(LaunchAsk {
+        profile: entry.profile().clone(),
+        session: Some(entry.session().id().clone()),
+        then: LaunchThen::Copy,
+    })]
 }
 
 /// The folder the session of `entry` continues in, the selected
@@ -308,36 +298,30 @@ fn continue_folder(
     state.openable_selected_folder().map(Path::to_path_buf)
 }
 
-/// The command that continues `session` of `profile`, or starts a new
-/// session when there is none; a command that starts clears the refused
-/// commands of its part. Else the outcomes to report in its place: none
-/// when the profile can not start or its agent is not known, the
-/// notification of a command its part's manifest does not allow, whose
-/// need the profile's page shows.
-fn launch_command(
-    state: &mut AgentsState,
+/// Asks the agent of `profile` for the command that continues `session`,
+/// or starts a new session when there is none, for `then`; the answer
+/// does the rest ([`crate::launch::launched`]). Nothing when the profile
+/// can not start or its agent is not known.
+fn ask_launch(
+    state: &AgentsState,
     profile: &Profile,
     session: Option<&AgentSession>,
-) -> Result<AgentCommand, Vec<AgentsOutcome>> {
+    then: LaunchThen,
+) -> Vec<AgentsOutcome> {
     if !state.profiles().can_start(profile) {
-        return Err(Vec::new());
+        return Vec::new();
     }
-    let Some(agent) = state.agent(profile.agent()) else {
+    if state.agent(profile.agent()).is_none() {
         let agent = profile.agent().as_str();
         log::debug!("no agent {agent} to start");
-        return Err(Vec::new());
-    };
-
-    let launched = agent.launch(profile, session.map(AgentSession::id));
-    let part = agent.entry().part().clone();
-
-    match launched {
-        Ok(command) => {
-            state.refused_mut().started(part.plugin(), part.part());
-            Ok(command)
-        },
-        Err(refused) => Err(vec![refused_on_profile(state, profile, refused)]),
+        return Vec::new();
     }
+
+    vec![AgentsOutcome::Launch(LaunchAsk {
+        profile: profile.clone(),
+        session: session.map(|session| session.id().clone()),
+        then,
+    })]
 }
 
 #[cfg(test)]
@@ -350,11 +334,10 @@ mod tests {
 
     use super::*;
     use crate::event::AgentsIntent;
-    use crate::reducer::reduce;
     use crate::testing::{
         TITLE_COLUMN, claude, claude_work, codex, codex_work, connected,
-        open_menu, open_tab, read, select_project, session,
-        two_agents_with_sessions, with_profiles,
+        open_menu, open_tab, read, reduce_launched as reduce, select_project,
+        session, two_agents_with_sessions, with_profiles,
     };
     use crate::types::LoadedSessions;
 

@@ -26,6 +26,8 @@
 //! folder.
 //! [`load_session_stats`] and [`load_project_stats`] read the statistics of
 //! a session or of a project folder from the agents' session files.
+//! [`launch`] asks an agent for the command that starts or continues a
+//! session, off the UI thread, since its part runs in the plugin process.
 //! [`load_version`] asks an agent's program for its version with
 //! `--version`, which the feature asks for only while the mode is on
 //! screen. [`save_profiles`] creates the folder of a new profile and writes
@@ -42,8 +44,9 @@
 //! user removed its account; [`log_in_again`] asks the part for the login
 //! command of a folder made before.
 //! [`PluginParts`] loads the parts that are on of the installed plugins
-//! ([`Readers`]): the agents, the provider parts and the registry. [`plugin_engine`] makes
-//! the one engine of the plugins, and [`readers_now`] and
+//! ([`Readers`]): the agents, the provider parts and the registry, which
+//! run in the plugin process, `otty-app-plugin-host`. [`engine_setup`]
+//! tells how that process sets its engine up, and [`readers_now`] and
 //! [`load_readers`] give what Agents mode reads with once the installed
 //! plugins are loaded ([`LoadedReaders`]), at start and on a thread of its
 //! own when they change. [`tell_language`] gives the plugins a language
@@ -51,19 +54,17 @@
 //! The binary only calls them and wraps the intent into its message.
 
 mod account_numbers;
-mod agent_program;
 mod background;
 mod bill;
 mod browser;
 mod clipboard;
 mod folder_lookup;
-mod hidden_terminal;
+mod launch;
 mod load;
 mod login_shell;
 mod own_login;
 mod plugin_language;
 mod plugin_parts;
-mod plugin_programs;
 mod plugin_readers;
 mod prices;
 mod profiles_file;
@@ -82,6 +83,7 @@ pub use bill::load_bill;
 pub use browser::open_page;
 pub use clipboard::{copy_command, copy_text};
 pub use folder_lookup::look_up_folder;
+pub use launch::launch;
 pub use load::{load_profiles, load_sessions};
 pub use own_login::{
     check_own_login, log_in_again, make_own_login_folder, prepare_own_login,
@@ -93,7 +95,7 @@ pub use plugin_parts::{
     Readers, RunningParts,
 };
 pub use plugin_readers::{
-    LoadedReaders, ReadVariable, agent_env, load_readers, plugin_engine,
+    LoadedReaders, ReadVariable, agent_env, engine_setup, load_readers,
     readers_now,
 };
 pub use prices::load_prices;

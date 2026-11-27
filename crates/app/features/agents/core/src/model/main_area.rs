@@ -40,6 +40,9 @@ impl<'a> MainAreaViewModel<'a> {
         state: &'a AgentsState,
         now: SystemTime,
     ) -> Self {
+        if state.agents().is_empty() && state.are_plugins_loading() {
+            return Self::Loading;
+        }
         if state.agents().is_empty() {
             return Self::NoAgentPart;
         }
@@ -105,6 +108,31 @@ mod tests {
     fn select(state: &mut AgentsState, folder: &str) {
         let _ =
             reduce(state, AgentsIntent::SelectProject(PathBuf::from(folder)));
+    }
+
+    /// Owner, decision B of issue 01 of spec 2026-11-27-plugins-on-trust:
+    /// the plugins load after the window opens; until they did, no agent
+    /// shows as looking for agents, not as no agent plugin.
+    #[test]
+    fn no_agent_while_the_plugins_load_shows_that_it_loads() {
+        let mut state =
+            AgentsState::new(no_agents(), crate::testing::registry(), env());
+        let _ = reduce(&mut state, AgentsIntent::PluginsLoading);
+
+        let is_loading = MainAreaViewModel::from_state(&state, now())
+            == MainAreaViewModel::Loading;
+        let _ = reduce(
+            &mut state,
+            AgentsIntent::ReadersChanged(crate::types::AgentReaders {
+                agents: no_agents(),
+                registry: crate::testing::registry(),
+                env: env(),
+            }),
+        );
+        let loaded = MainAreaViewModel::from_state(&state, now());
+
+        assert!(is_loading);
+        assert_eq!(loaded, MainAreaViewModel::NoAgentPart);
     }
 
     #[test]

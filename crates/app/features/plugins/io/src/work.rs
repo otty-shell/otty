@@ -304,14 +304,13 @@ fn on_own_thread<T: Send + 'static>(
 #[cfg(test)]
 mod tests {
     use std::path::Path;
-    use std::sync::Arc;
 
     use iced::futures::StreamExt;
     use iced::futures::executor::block_on;
     use iced_test::runtime::Action;
     use iced_test::runtime::task::into_stream;
     use otty_app_testing::temp_dir::TempDir;
-    use otty_plugin_host::PluginEngine;
+    use otty_plugin_process::fixtures::in_thread_process;
     use otty_plugin_releases::InstalledFilesError;
 
     use super::*;
@@ -395,12 +394,11 @@ mod tests {
     }
 
     fn shared_in(folder: &TempDir) -> SharedInstaller {
-        let engine =
-            PluginEngine::new(folder.path().join("cache")).expect("the engine");
+        let process = in_thread_process(&folder.path().join("cache"));
 
         SharedInstaller::open(
             places(&folder.path().join("config"), &folder.path().join("data")),
-            Arc::new(engine),
+            process,
         )
     }
 

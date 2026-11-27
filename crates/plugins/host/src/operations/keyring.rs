@@ -1,6 +1,8 @@
 //! `keyring.read`: a keyring entry the called part declares, as JSON with
 //! its key fields replaced by handles, once the user allowed the keyring.
 
+use std::time::{Duration, Instant};
+
 use serde_json::Value;
 
 use crate::calls::CallState;
@@ -10,6 +12,10 @@ use crate::operations::v0_1::otty::host::keys::{
     JsonWithKeys, KeyPlace, KeyringEntry,
 };
 use crate::operations::v0_1::otty::host::types::HostError;
+
+/// How long a read of the system keyring may wait: it may ask the user to
+/// unlock the keyring first, as the Keychain or the Secret Service does.
+pub(crate) const KEYRING_WAIT: Duration = Duration::from_secs(120);
 
 /// The entry of `service` and `user`; none when there is no such entry.
 /// An entry declared with no key fields is a key as a whole and comes as
@@ -25,11 +31,14 @@ pub(crate) fn read(
         )));
     }
 
-    let Some(text) =
-        state
-            .outside()
-            .keyring_entry(state.plugin(), service, user)?
-    else {
+    // The system may ask the user to unlock the keyring: OTTY is told
+    // before, and the wait does not count against the call.
+    let started = Instant::now();
+    state.waiting(KEYRING_WAIT);
+    let entry = state.outside().keyring_entry(state.plugin(), service, user);
+    state.extend_deadline(started.elapsed());
+
+    let Some(text) = entry? else {
         return Ok(None);
     };
 
@@ -146,6 +155,32 @@ mod tests {
         let (json, fingerprints) = entry.expect("an entry");
         assert_eq!(json, r#"{"key":{"$key":0},"name":"Work"}"#);
         assert_eq!(fingerprints, [FINGERPRINT]);
+    }
+
+    /// Issue 01 of spec 2026-11-27-plugins-on-trust: the system may ask
+    /// the user to unlock the keyring, so a read tells how long it may wait
+    /// before it reads, and OTTY gives the call that time.
+    #[test]
+    fn a_read_of_the_keyring_tells_its_wait_before_it_reads() {
+        let cache = TempDir::new();
+        let engine = engine_with(&cache, MockHttpsSend::new(), keyring());
+        engine.set_keyring_plugins(vec!["test-plugin".to_string()]);
+        let plugin = load_keys_plugin(&engine, &test_env());
+        let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let heard = std::sync::Arc::clone(&told);
+        let mut batch = plugin
+            .start_calls(&PartRef::agent("test-agent"))
+            .expect("a listed part")
+            .with_wait_listener(std::sync::Arc::new(move |wait| {
+                heard.lock().expect("the list").push(wait);
+            }));
+
+        let entry = batch.call(crate::calls::CallKind::Quick, |store, _| {
+            Ok(read(store.data_mut(), "test-agent", "work").is_ok())
+        });
+
+        assert_eq!(entry, Ok(true));
+        assert_eq!(*told.lock().expect("the list"), [KEYRING_WAIT]);
     }
 
     #[test]

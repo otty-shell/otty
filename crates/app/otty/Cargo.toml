@@ -36,9 +36,12 @@ otty-app-slots = { path = "../slots", version = "0.1.0" }
 otty-app-tabs = { path = "../features/tabs", version = "0.1.0" }
 otty-app-terminal = { path = "../features/terminal", version = "0.1.0" }
 otty-app-theme = { path = "../theme", version = "0.1.0" }
-# The one engine of the plugins, shared by the installer and the parts
-# Agents mode reads with.
+# The plugin process, `otty --plugin-host`, which runs every plugin.
+otty-app-plugin-host = { path = "../plugin-host", version = "0.1.0" }
 otty-plugin-host = { path = "../../plugins/host", version = "0.1.0" }
+# The client of the plugin process, shared by the installer and the parts
+# Agents mode reads with.
+otty-plugin-process = { path = "../../plugins/process", version = "0.1.0" }
 otty-ui-kit = { path = "../../ui/kit", version = "0.1.0" }
 otty-ui-term = { path = "../../ui/terminal", version = "0.1.0" }
 log = { workspace = true }

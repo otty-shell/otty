@@ -11,6 +11,7 @@ use iced::{Element, Length, Padding};
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_slots::{SectionMessage, SectionState};
 use otty_app_theme::icons;
+use otty_ui_kit::components::button::{Button, ButtonKind, ButtonSize};
 use otty_ui_kit::components::panel_section::PanelSection;
 use otty_ui_kit::components::scrollbar;
 use otty_ui_kit::components::search_field::SearchField;
@@ -21,7 +22,7 @@ use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::spacing;
 
 use crate::event::PluginsIntent;
-use crate::model::{PluginListRowViewModel, SidePanelViewModel};
+use crate::model::{PluginListRowViewModel, ProcessNote, SidePanelViewModel};
 
 /// What a press in the left panel sends: the chevron of Add plugin belongs
 /// to the frame, which keeps its menu; the rest to Plugins mode.
@@ -63,6 +64,9 @@ pub(crate) fn view<'a>(
     );
 
     let mut rows = Column::new().width(Length::Fill);
+    if let Some(process) = vm.process {
+        rows = rows.push(process_note(process, palette));
+    }
     for plugin in vm.rows {
         rows = rows.push(plugin_row(plugin, palette));
     }
@@ -89,6 +93,27 @@ pub(crate) fn view<'a>(
         .count(vm.count)
         .action(add)
         .body(body.map(SectionMessage::Feature))
+        .into()
+}
+
+/// Why the plugins are stopped, with Restart plugins when that helps.
+fn process_note<'a>(
+    note: ProcessNote,
+    palette: &UiPalette,
+) -> Element<'a, PluginsIntent> {
+    let mut body = column![small_text(note.text, palette.status_warn())]
+        .spacing(spacing::SPACE_1);
+    if note.can_restart {
+        body = body.push(
+            Button::new(i18n::t(Key::PluginsRestartPlugins), palette)
+                .kind(ButtonKind::Secondary)
+                .size(ButtonSize::Small)
+                .on_press(PluginsIntent::RestartPlugins),
+        );
+    }
+
+    container(body)
+        .padding(Padding::from([spacing::SPACE_1, spacing::SPACE_3]))
         .into()
 }
 
@@ -161,6 +186,7 @@ mod tests {
             count: rows.len(),
             rows,
             note: None,
+            process: None,
         }
     }
 
@@ -237,6 +263,28 @@ mod tests {
             sent.as_slice(),
             [SectionMessage::Feature(PluginsIntent::OpenMenu(id))]
                 if id == "example"
+        ));
+    }
+
+    /// Issue 01 of spec 2026-11-27-plugins-on-trust: a press on Restart
+    /// plugins starts the stopped plugin process again.
+    #[test]
+    fn restart_plugins_starts_the_stopped_plugin_process() {
+        let palette = UiPalette::otty_dark();
+        let mut vm = panel(vec![example()]);
+        vm.process = Some(ProcessNote {
+            text: "The plugins are stopped",
+            can_restart: true,
+        });
+        let mut ui = simulator(view(vm, closed_menu(), &palette));
+
+        assert!(ui.find("The plugins are stopped").is_ok());
+        let _ = ui.click(i18n::t(Key::PluginsRestartPlugins));
+
+        let sent: Vec<Message> = ui.into_messages().collect();
+        assert!(matches!(
+            sent.as_slice(),
+            [SectionMessage::Feature(PluginsIntent::RestartPlugins)]
         ));
     }
 

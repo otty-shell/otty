@@ -4127,6 +4127,7 @@ dependencies = [
  "otty-app-modes-io",
  "otty-app-notifications",
  "otty-app-palette",
+ "otty-app-plugin-host",
  "otty-app-plugins",
  "otty-app-plugins-io",
  "otty-app-quick-launch",
@@ -4142,6 +4143,7 @@ dependencies = [
  "otty-containers",
  "otty-libterm",
  "otty-plugin-host",
+ "otty-plugin-process",
  "otty-ui-kit",
  "otty-ui-term",
  "serde_json",
@@ -4157,6 +4159,7 @@ dependencies = [
  "log",
  "mockall",
  "otty-plugin-host",
+ "otty-plugin-process",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -4190,16 +4193,16 @@ dependencies = [
  "iced_test",
  "jiff",
  "log",
- "nix 0.31.2",
  "otty-agents",
  "otty-app-agents",
  "otty-app-browser",
  "otty-app-domain",
  "otty-app-i18n",
- "otty-app-shell",
+ "otty-app-login-shell",
+ "otty-app-plugin-host",
  "otty-app-testing",
- "otty-libterm",
  "otty-plugin-host",
+ "otty-plugin-process",
  "otty-plugin-releases",
  "thiserror 2.0.18",
 ]
@@ -4292,6 +4295,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "otty-app-login-shell"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "otty-app-testing",
+]
+
+[[package]]
 name = "otty-app-modes"
 version = "0.1.0"
 dependencies = [
@@ -4349,6 +4360,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "otty-app-plugin-host"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "nix 0.31.2",
+ "otty-agents",
+ "otty-app-login-shell",
+ "otty-app-testing",
+ "otty-libterm",
+ "otty-plugin-host",
+ "otty-plugin-process",
+]
+
+[[package]]
 name = "otty-app-plugins"
 version = "0.1.0"
 dependencies = [
@@ -4361,6 +4386,7 @@ dependencies = [
  "otty-app-theme",
  "otty-plugin-host",
  "otty-plugin-manifest",
+ "otty-plugin-process",
  "otty-plugin-releases",
  "otty-ui-kit",
 ]
@@ -4376,8 +4402,8 @@ dependencies = [
  "otty-app-domain",
  "otty-app-plugins",
  "otty-app-testing",
- "otty-plugin-host",
  "otty-plugin-manifest",
+ "otty-plugin-process",
  "otty-plugin-releases",
 ]
 
@@ -4409,6 +4435,7 @@ dependencies = [
  "log",
  "otty-app-domain",
  "otty-app-i18n",
+ "otty-app-login-shell",
  "otty-app-quick-launch",
  "otty-app-shell",
  "otty-app-testing",
@@ -4455,6 +4482,7 @@ dependencies = [
  "iced",
  "log",
  "otty-app-domain",
+ "otty-app-login-shell",
  "otty-app-testing",
  "otty-ui-term",
 ]
@@ -4583,6 +4611,7 @@ dependencies = [
  "rusqlite",
  "ruzstd",
  "semver",
+ "serde",
  "serde_json",
  "sha2 0.11.1",
  "thiserror 2.0.18",
@@ -4601,6 +4630,19 @@ dependencies = [
  "thiserror 2.0.18",
  "toml",
  "url",
+]
+
+[[package]]
+name = "otty-plugin-process"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "log",
+ "nix 0.31.2",
+ "otty-plugin-host",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
 ]
 
 [[package]]

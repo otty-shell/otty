@@ -489,7 +489,7 @@ fields = ["/api_key"]
 
     /// The lines of each part of `raw`, as sets.
     fn lines_of(raw: &RawManifest) -> Vec<(PartRef, BTreeSet<PermissionLine>)> {
-        let manifest = Manifest::of_raw(raw).expect("valid");
+        let manifest = Manifest::of_raw(raw, "").expect("valid");
 
         manifest
             .parts()

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use otty_plugin_manifest::PartRef;
+use otty_plugin_process::ProcessHealth;
 use otty_plugin_releases::{InstallPlan, InstallStep, PendingUpdate};
 use otty_ui_kit::components::context_menu::MenuPlace;
 
@@ -105,9 +106,16 @@ pub(crate) struct PluginsState {
     working_on: Option<String>,
     step: Option<InstallStep>,
     home: PathBuf,
+    process: ProcessHealth,
 }
 
 impl PluginsState {
+    /// Whether the plugin process runs, as the binary's client of it
+    /// tells.
+    pub(crate) fn process(&self) -> &ProcessHealth {
+        &self.process
+    }
+
     /// The open dialog, if any.
     pub(crate) fn dialog(&self) -> Option<&Dialog> {
         self.dialog.as_ref()
@@ -211,6 +219,7 @@ impl PluginsState {
             working_on: None,
             step: None,
             home: PathBuf::from("/"),
+            process: ProcessHealth::default(),
         }
     }
 
@@ -262,6 +271,11 @@ impl PluginsState {
         if is_menu_gone {
             self.menu = None;
         }
+    }
+
+    /// Watches `process`, the plugin process the plugins run in.
+    pub(crate) fn watch_process(&mut self, process: ProcessHealth) {
+        self.process = process;
     }
 
     pub(crate) fn set_running(&mut self, running: Vec<RunningPlugin>) {

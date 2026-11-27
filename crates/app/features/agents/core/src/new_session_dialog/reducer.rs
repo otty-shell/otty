@@ -92,10 +92,10 @@ mod tests {
     use super::*;
     use crate::event::AgentsIntent;
     use crate::folder_field::FolderFieldIntent;
-    use crate::reducer::reduce;
     use crate::testing::{
         claude, claude_work, codex, connected, folder_looked_up, folder_query,
-        fresh_profiles_loaded, read, session, with_profiles,
+        fresh_profiles_loaded, read, reduce_launched as reduce, session,
+        with_profiles,
     };
     use crate::types::{FolderAsker, FolderQuery};
 

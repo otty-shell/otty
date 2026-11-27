@@ -87,8 +87,17 @@ impl StartRule {
 }
 
 /// Why a command a part returned matches no `starts` rule of the part, in
-/// plain words for the log and a report.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+/// plain words for the log and a report. The plugin process checks a
+/// command, so it is a `serde` type.
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    thiserror::Error,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub enum StartRefusal {
     /// No rule names this program.
     #[error("the manifest declares no command of the program `{0}`")]

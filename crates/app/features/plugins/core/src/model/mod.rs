@@ -32,7 +32,9 @@ pub(crate) use recommended::RecommendedViewModel;
 pub(crate) use recommended::recommended_tiles;
 #[cfg(test)]
 pub(crate) use side_panel::PluginSign;
-pub(crate) use side_panel::{PluginListRowViewModel, SidePanelViewModel};
+pub(crate) use side_panel::{
+    PluginListRowViewModel, ProcessNote, SidePanelViewModel,
+};
 
 use crate::state::{Dialog, PluginsState};
 use crate::types::{ListedPlugin, LoadFailure};

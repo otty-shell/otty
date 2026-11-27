@@ -15,6 +15,7 @@ use crate::command::AgentCommand;
 use crate::command_refused::CommandRefused;
 use crate::env::AgentEnv;
 use crate::error::{SourceError, Unavailable};
+use crate::launch_error::LaunchError;
 use crate::local_time::LocalNow;
 use crate::part_need::{PartNeed, PartNeedAction};
 use crate::profile::{Profile, ProfileStatus};
@@ -101,7 +102,7 @@ impl Agent for StandIn {
         &self,
         profile: &Profile,
         session: Option<&SessionId>,
-    ) -> Result<AgentCommand, CommandRefused> {
+    ) -> Result<AgentCommand, LaunchError> {
         let command = profile_command(
             profile,
             self.entry.program(),
@@ -117,11 +118,11 @@ impl Agent for StandIn {
         }
 
         let program = self.entry.program().to_string();
-        Err(CommandRefused::new(
+        Err(LaunchError::Refused(CommandRefused::new(
             self.entry.part().clone(),
             resume.with_arg("--dangerously-skip-permissions"),
             StartRefusal::Arguments(program),
-        ))
+        )))
     }
 
     fn session_sources(&self) -> Vec<Box<dyn SessionSource>> {

@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use wasmtime::component::Resource;
 
-use crate::call_terminals::TerminalHandle;
+use crate::call_programs::RUN_TIME_CAP;
+use crate::call_terminals::{TERMINAL_TIME, TerminalHandle};
 use crate::calls::CallState;
 use crate::operations::v0_1::otty::host::terminal;
 use crate::operations::v0_1::otty::host::types::HostError;
@@ -29,6 +30,7 @@ impl terminal::HostHiddenTerminal for CallState {
     ) -> Result<Resource<TerminalHandle>, HostError> {
         let started = Instant::now();
 
+        self.waiting(RUN_TIME_CAP);
         let terminal = self
             .terminals_mut()
             .start(&program, &args, &env, cols, rows);
@@ -69,6 +71,7 @@ impl terminal::HostHiddenTerminal for CallState {
         let timeout = Duration::from_millis(u64::from(timeout_ms));
         let started = Instant::now();
 
+        self.waiting(timeout.min(TERMINAL_TIME));
         let changed = self.terminals_mut().wait_for_change(terminal, timeout);
         self.extend_deadline(started.elapsed());
 

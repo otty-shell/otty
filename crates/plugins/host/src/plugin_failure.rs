@@ -19,6 +19,13 @@ pub enum PluginFailureKind {
     /// The part is paused after three failed reads in a row, until Try
     /// again or a restart.
     Paused,
+    /// The plugin made the plugin process stop: three times in a row, or
+    /// once while it was loaded, so the plugin is paused (issue 01 of spec
+    /// 2026-11-27-plugins-on-trust).
+    CrashedProcess,
+    /// OTTY could not reach the plugin process, or it stopped because of
+    /// another plugin while the call ran; it starts again by itself.
+    Unreachable,
     /// The part answered that it could not read, for the reason `0`, such
     /// as "host error: not found": a host operation refused, or a reason
     /// of the domain's contract.
@@ -32,6 +39,12 @@ impl PluginFailureKind {
             PluginFailureKind::Stopped => "the plugin stopped with an error",
             PluginFailureKind::TooSlow => "the plugin did not finish in time",
             PluginFailureKind::Paused => "paused after three failures in a row",
+            PluginFailureKind::CrashedProcess => {
+                "the plugin made the plugin process stop"
+            },
+            PluginFailureKind::Unreachable => {
+                "OTTY could not reach the plugin process"
+            },
             PluginFailureKind::CouldNotRead(_) => {
                 "the plugin could not read what it needs"
             },
@@ -42,6 +55,7 @@ impl PluginFailureKind {
     pub fn of_call(error: &CallError) -> Self {
         match error {
             CallError::MissedDeadline(_) => PluginFailureKind::TooSlow,
+            CallError::ProcessStopped(_) => PluginFailureKind::Unreachable,
             _ => PluginFailureKind::Stopped,
         }
     }
@@ -194,6 +208,21 @@ mod tests {
         );
         assert_eq!(
             PluginFailureKind::of_call(&trap),
+            PluginFailureKind::Stopped
+        );
+        // Issue 01 of spec 2026-11-27-plugins-on-trust: a stop caused by
+        // another plugin is the process out of reach; a crash during the
+        // only running call is this plugin's.
+        assert_eq!(
+            PluginFailureKind::of_call(&CallError::ProcessStopped(
+                "it ended".to_string()
+            )),
+            PluginFailureKind::Unreachable
+        );
+        assert_eq!(
+            PluginFailureKind::of_call(&CallError::ProcessCrashed(
+                "it ended".to_string()
+            )),
             PluginFailureKind::Stopped
         );
         assert_eq!(

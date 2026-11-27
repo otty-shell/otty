@@ -585,6 +585,15 @@ mod tests {
             },
         )));
         running.click_text(i18n::t(Key::AgentsStart));
+        // The command is asked off the UI thread; its answer opens the tab.
+        let answer = crate::testing::agents::launched_in_tab(
+            running.app(),
+            crate::testing::agents::codex_profile(),
+            None,
+            "Codex",
+            home.clone(),
+        );
+        running.deliver(answer);
 
         let app = running.app();
         assert!(opened);

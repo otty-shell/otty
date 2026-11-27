@@ -32,7 +32,18 @@ impl fmt::Display for Domain {
 
 /// The kind of a plugin part: one extension point of one domain, with its
 /// own versioned contract (spec 2026-11-19-agent-plugins, Decision 3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub enum PartKind {
     /// An `[[agents.agent]]` part: reads an agent's profiles, sessions
     /// and tokens.
@@ -95,8 +106,11 @@ impl fmt::Display for PartKind {
 }
 
 /// One part of a plugin, as a call names it: agent ids and provider ids
-/// are separate lists, so the kind is part of the name.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+/// are separate lists, so the kind is part of the name. It crosses to the
+/// plugin process with each call, so it is a `serde` type.
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct PartRef {
     kind: PartKind,
     id: String,

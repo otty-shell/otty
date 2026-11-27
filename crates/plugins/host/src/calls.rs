@@ -24,6 +24,12 @@ use crate::outside::Outside;
 use crate::plugin::LoadedPlugin;
 use crate::plugin_log::PluginLog;
 
+/// What is told before a host operation waits, with the longest it may
+/// wait: the plugin process tells OTTY, which watches the call from
+/// outside and gives it that much more time before the wait begins (issue
+/// 01 of spec 2026-11-27-plugins-on-trust).
+pub type WaitListener = Arc<dyn Fn(Duration) + Send + Sync>;
+
 /// What a call does, which sets its deadline (spec "Engine limits").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CallKind {
@@ -65,6 +71,7 @@ pub struct CallState {
     terminals: CallTerminals,
     zstd_cursor: ZstdCursor,
     prices: Option<Arc<dyn PriceList>>,
+    wait_listener: Option<WaitListener>,
 }
 
 impl CallState {
@@ -152,6 +159,15 @@ impl CallState {
     pub fn extend_deadline(&mut self, wait: Duration) {
         self.deadline += wait;
     }
+
+    /// A host operation is about to wait, at most `up_to`, such as a
+    /// program run with its time limit: the batch's listener is told now,
+    /// before the wait, so a watcher outside gives the call that time.
+    pub fn waiting(&self, up_to: Duration) {
+        if let Some(listener) = &self.wait_listener {
+            listener(up_to);
+        }
+    }
 }
 
 impl WasiView for CallState {
@@ -172,6 +188,7 @@ pub struct CallBatch<'plugin> {
     part: PartRef,
     permissions: Arc<Permissions>,
     starts_programs: bool,
+    wait_listener: Option<WaitListener>,
     running: Option<(Store<CallState>, Instance)>,
 }
 
@@ -226,6 +243,7 @@ impl<'plugin> CallBatch<'plugin> {
             part,
             permissions,
             starts_programs: true,
+            wait_listener: None,
             running: None,
         }
     }
@@ -235,6 +253,14 @@ impl<'plugin> CallBatch<'plugin> {
     /// a limit source is not paced and the next read starts it.
     pub fn without_programs(mut self) -> Self {
         self.starts_programs = false;
+
+        self
+    }
+
+    /// The same batch, whose host operations tell `listener` the longest
+    /// they may wait before each wait.
+    pub fn with_wait_listener(mut self, listener: WaitListener) -> Self {
+        self.wait_listener = Some(listener);
 
         self
     }
@@ -335,6 +361,7 @@ impl<'plugin> CallBatch<'plugin> {
             ),
             zstd_cursor: ZstdCursor::default(),
             prices: None,
+            wait_listener: self.wait_listener.clone(),
         };
 
         let mut store = Store::new(self.plugin.engine(), state);
@@ -352,8 +379,18 @@ impl<'plugin> CallBatch<'plugin> {
     }
 }
 
-/// Why a call into a plugin failed, in plain words.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+/// Why a call into a plugin failed, in plain words. It crosses from the
+/// plugin process to OTTY with the answer of a call, so it is a `serde`
+/// type.
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    thiserror::Error,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub enum CallError {
     /// The plugin has no such part.
     #[error("The plugin has no {0}")]
@@ -378,6 +415,16 @@ pub enum CallError {
     /// The plugin trapped or a host operation failed it.
     #[error("The plugin stopped with an error: {0}")]
     Trap(String),
+    /// The plugin process stopped while the call ran because of another
+    /// plugin, or could not be reached (issue 01 of spec
+    /// 2026-11-27-plugins-on-trust); OTTY starts it again. It does not
+    /// count against the part.
+    #[error("The plugin process stopped: {0}")]
+    ProcessStopped(String),
+    /// The plugin process crashed while this call, the only one running,
+    /// ran: the call is taken for the cause and counts against the part.
+    #[error("The plugin process crashed during the call: {0}")]
+    ProcessCrashed(String),
 }
 
 /// The error the epoch callback stops a call with.
@@ -586,6 +633,40 @@ mod tests {
         assert!(matches!(result, Err(CallError::MissedDeadline(_))));
         assert!(took >= Duration::from_millis(3500), "{took:?}");
         assert!(took < Duration::from_millis(4500), "{took:?}");
+    }
+
+    /// Issue 01 of spec 2026-11-27-plugins-on-trust: OTTY watches a call
+    /// from outside the plugin process, so a host operation tells the
+    /// batch's listener the longest it may wait before it waits; moving the
+    /// deadline afterwards tells nothing more.
+    #[test]
+    fn a_host_wait_is_told_to_the_wait_listener() {
+        let cache = TempDir::new();
+        let engine =
+            PluginEngine::new(cache.path().to_path_buf()).expect("engine");
+        let plugin = load_fixture(&engine, "minimal");
+        let told = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let heard = Arc::clone(&told);
+        let mut batch = plugin
+            .start_calls(&PartRef::agent("test-agent"))
+            .expect("a listed part")
+            .with_wait_listener(Arc::new(move |wait| {
+                heard.lock().expect("the list").push(wait);
+            }));
+
+        let result = batch.call(CallKind::Quick, |store, _| {
+            store.data().waiting(Duration::from_millis(1500));
+            store
+                .data_mut()
+                .extend_deadline(Duration::from_millis(1500));
+            Ok(())
+        });
+
+        assert_eq!(result, Ok(()));
+        assert_eq!(
+            *told.lock().expect("the list"),
+            [Duration::from_millis(1500)]
+        );
     }
 
     #[test]

@@ -19,15 +19,42 @@ use crate::permissions::{
 use crate::plugin_page::is_plugin_page;
 use crate::version::PluginVersion;
 
-/// A checked manifest.
+/// A checked manifest, with the text it was read from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manifest {
     plugin: PluginInfo,
     agents: Vec<AgentPart>,
     providers: Vec<ProviderPart>,
+    text: String,
 }
 
 impl Manifest {
+    /// The TOML text the manifest was read from: the plugin process reads
+    /// the manifest again from it, as OTTY read it.
+    ///
+    /// ```
+    /// use otty_plugin_manifest::Manifest;
+    ///
+    /// let text = r#"
+    ///     [plugin]
+    ///     id = "example"
+    ///     name = "Example"
+    ///     version = "0.1.0"
+    ///     wasm = "example.wasm"
+    ///
+    ///     [[agents.agent]]
+    ///     id = "example-agent"
+    ///     name = "Example agent"
+    ///     icon = "example.svg"
+    ///     "#;
+    /// let manifest = Manifest::parse(text).expect("a valid manifest");
+    ///
+    /// assert_eq!(Manifest::parse(manifest.text()), Ok(manifest));
+    /// ```
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
     /// `[plugin]`.
     pub fn plugin(&self) -> &PluginInfo {
         &self.plugin
@@ -121,11 +148,15 @@ impl Manifest {
             ManifestError::Shape(error.message().to_string())
         })?;
 
-        Self::of_raw(&raw)
+        Self::of_raw(&raw, text)
     }
 
-    /// The manifest `raw` as `toml` read it, checked as a whole.
-    pub(crate) fn of_raw(raw: &RawManifest) -> Result<Self, ManifestError> {
+    /// The manifest `raw` as `toml` read it from `text`, checked as a
+    /// whole.
+    pub(crate) fn of_raw(
+        raw: &RawManifest,
+        text: &str,
+    ) -> Result<Self, ManifestError> {
         let plugin = PluginInfo::of_raw(&raw.plugin)?;
         let agents = raw
             .agents
@@ -144,6 +175,7 @@ impl Manifest {
             plugin,
             agents,
             providers,
+            text: text.to_string(),
         };
         manifest.check_parts()?;
 

@@ -17,10 +17,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use otty_plugin_host::agents::agent::{
-    AgentCalls, AnswerCost as PartCost, Answers, HostError, ReadError,
+    AnswerCost as PartCost, Answers, HostError, ReadError,
 };
 use otty_plugin_host::agents::prices::PriceList;
-use otty_plugin_host::{CallError, CalledPart, PluginFailureKind};
+use otty_plugin_host::{CallError, PluginFailureKind};
+use otty_plugin_process::{AgentCalls, CalledPart};
 
 use crate::api_prices::ApiPrices;
 use crate::dollars::Dollars;

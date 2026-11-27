@@ -1,0 +1,21 @@
+[package]
+name = "otty-app-login-shell"
+homepage = "https://otty.run"
+repository = "https://github.com/otty-shell/otty"
+description = "How the OTTY app runs a program through the user's login shell"
+readme = "README.md"
+authors = ["Ilya Shvyryalkin <ilyashvy@gmail.com>"]
+version = "0.1.0"
+license = "Apache-2.0"
+edition = { workspace = true }
+rust-version = { workspace = true }
+
+# A helper crate with no `iced`, so the plugin process can use it: the
+# arguments that run a script in the user's login shell, the quoting of a
+# word for it, whether a file can be run as a program, and the wait for one
+# with a time limit.
+[dependencies]
+log = { workspace = true }
+
+[dev-dependencies]
+otty-app-testing = { path = "../testing", version = "0.1.0" }

@@ -5,10 +5,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use otty_plugin_host::agents::agent::{
-    AgentCalls, HostError, ReadError, Session,
-};
-use otty_plugin_host::{CallError, CalledPart, PluginFailureKind};
+use otty_plugin_host::agents::agent::{HostError, ReadError, Session};
+use otty_plugin_host::{CallError, PluginFailureKind};
+use otty_plugin_process::{AgentCalls, CalledPart};
 
 use crate::error::{SourceError, Unavailable};
 use crate::file_memory::FileMemory;

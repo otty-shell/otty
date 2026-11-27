@@ -16,7 +16,7 @@ use crate::operations::v0_1::otty::host::types::HostError;
 /// the user or the plugin.
 pub(crate) const USER_AGENT: &str = concat!("otty/", env!("CARGO_PKG_VERSION"));
 /// How long one request may take, from the connection to the last byte.
-const TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const SEND_TIMEOUT: Duration = Duration::from_secs(30);
 /// The most bytes of an answer's body.
 const MOST_ANSWER_BYTES: u64 = 8 * 1024 * 1024;
 
@@ -74,7 +74,7 @@ impl UreqClient {
     pub(crate) fn new() -> Self {
         let config = ureq::Agent::config_builder()
             .https_only(true)
-            .timeout_global(Some(TIMEOUT))
+            .timeout_global(Some(SEND_TIMEOUT))
             .http_status_as_error(false)
             .max_redirects(0)
             .user_agent(USER_AGENT)

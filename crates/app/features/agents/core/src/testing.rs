@@ -1317,3 +1317,42 @@ pub(crate) fn usage_block() -> UsageBlockViewModel {
         period_picker: PeriodPicker::Menu,
     }
 }
+
+/// `outcomes`, each ask of a launch answered as the io crate answers it:
+/// the agent asked for its command, here on the test's thread, and the
+/// answer reduced.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the tests answer the launch the io crate answers"
+)]
+pub(crate) fn answer_launches(
+    state: &mut AgentsState,
+    outcomes: Vec<AgentsOutcome>,
+) -> Vec<AgentsOutcome> {
+    let mut answered = Vec::new();
+
+    for outcome in outcomes {
+        let AgentsOutcome::Launch(ask) = outcome else {
+            answered.push(outcome);
+            continue;
+        };
+        let launched = state
+            .agent(ask.profile.agent())
+            .map(|agent| agent.launch(&ask.profile, ask.session.as_ref()))
+            .expect("the agent of the profile");
+        answered
+            .extend(reduce(state, AgentsIntent::Launched { ask, launched }));
+    }
+
+    answered
+}
+
+/// [`reduce`], each ask of a launch answered ([`answer_launches`]).
+pub(crate) fn reduce_launched(
+    state: &mut AgentsState,
+    intent: AgentsIntent,
+) -> Vec<AgentsOutcome> {
+    let outcomes = reduce(state, intent);
+
+    answer_launches(state, outcomes)
+}

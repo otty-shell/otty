@@ -30,6 +30,9 @@ otty-app-slots = { path = "../../../slots", version = "0.1.0" }
 otty-app-theme = { path = "../../../theme", version = "0.1.0" }
 otty-plugin-host = { path = "../../../../plugins/host", version = "0.1.0" }
 otty-plugin-manifest = { path = "../../../../plugins/manifest", version = "0.1.0" }
+# Whether the plugin process runs, which the left panel shows with Restart
+# plugins.
+otty-plugin-process = { path = "../../../../plugins/process", version = "0.1.0" }
 otty-plugin-releases = { path = "../../../../plugins/releases", version = "0.1.0" }
 otty-ui-kit = { path = "../../../../ui/kit", version = "0.1.0" }
 
@@ -38,3 +41,5 @@ iced_test = "0.14"
 otty-app-testing = { path = "../../../testing", version = "0.1.0" }
 otty-plugin-releases = { path = "../../../../plugins/releases", version = "0.1.0", features = ["fixtures"] }
 otty-plugin-host = { path = "../../../../plugins/host", version = "0.1.0", features = ["fixtures"] }
+# `fixtures` gives the health of a stopped plugin process.
+otty-plugin-process = { path = "../../../../plugins/process", version = "0.1.0", features = ["fixtures"] }

@@ -92,7 +92,7 @@ fn tell_plugins_language(app: &App) -> Task<AppEvent> {
     let tag = i18n::current_locale().tag().to_string();
 
     otty_app_agents_io::tell_language(
-        Arc::clone(&app.plugin_io.engine),
+        app.plugin_io.process.clone(),
         Arc::clone(&app.language_receivers),
         tag,
     )

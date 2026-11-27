@@ -142,7 +142,6 @@ pub fn read_bill(
 
 #[cfg(test)]
 mod tests {
-    use otty_plugin_host::KeySource;
     use otty_plugin_host::agents::provider::Bill as PartBill;
 
     use super::*;
@@ -194,7 +193,7 @@ mod tests {
             .expect_read_bill()
             .withf(|account, given, days| {
                 account.id == "org:made-up-org"
-                    && matches!(given, [(slot, KeySource::Given(key))]
+                    && matches!(given, [(slot, key)]
                         if slot == "admin" && key.as_str() == "made-up-key")
                     && days.last == "2026-11-16"
             })

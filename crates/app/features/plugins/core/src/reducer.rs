@@ -207,6 +207,23 @@ pub(crate) fn reduce(
         // A plugin that failed to load is broken: Agents mode draws the
         // broken plugin icon for its parts. One whose files changed outside
         // OTTY is told once, with its page.
+        PluginsIntent::WatchProcess(process) => {
+            state.watch_process(process);
+            Vec::new()
+        },
+        // The plugins that failed to load while the process was stopped
+        // load again in the new one.
+        PluginsIntent::RestartPlugins => {
+            let parts = state
+                .plugins()
+                .iter()
+                .map(ListedPlugin::parts_to_load)
+                .collect();
+            vec![
+                PluginsOutcome::RestartPlugins,
+                PluginsOutcome::LoadParts(parts),
+            ]
+        },
         PluginsIntent::Running { running, failed } => {
             let mut outcomes = files_changed_notices(state, &failed);
             state.set_running(running);

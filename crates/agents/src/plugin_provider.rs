@@ -18,10 +18,8 @@ use otty_plugin_host::agents::provider::{
     AccountNumbers as PartNumbers, Bill as PartBill, DayRange, LoginFolder,
     Money,
 };
-use otty_plugin_host::{
-    CallBatch, CalledPart, KeySource, KeyText, LoadedPlugin, PartHealth,
-    PartRef,
-};
+use otty_plugin_host::{KeyText, PartHealth, PartRef, PluginFailureKind};
+use otty_plugin_process::{CallBatch, CalledPart, RunningPlugin};
 
 use crate::account::{Account, AccountKind, FoundIn};
 use crate::account_numbers::AccountNumbers;
@@ -33,6 +31,7 @@ use crate::command::AgentCommand;
 use crate::dollars::Dollars;
 use crate::error::{SourceError, Unavailable};
 use crate::given_key::{GivenSecret, KeySecret};
+use crate::launch_error::LaunchError;
 use crate::limits::{Billing, ExtraUsage, Limits, UsageWindows};
 use crate::money_estimate::MoneyByKind;
 use crate::own_login::OwnLogin;
@@ -75,7 +74,7 @@ pub(crate) trait ProviderPartCalls: Send + Sync {
     fn read_numbers(
         &self,
         account: &PartAccount,
-        given: &[(String, KeySource)],
+        given: &[(String, KeyText)],
         starts_programs: bool,
         prices: &Arc<dyn PriceList>,
     ) -> Result<PartNumbers, SourceError>;
@@ -85,7 +84,7 @@ pub(crate) trait ProviderPartCalls: Send + Sync {
     fn read_bill(
         &self,
         account: &PartAccount,
-        given: &[(String, KeySource)],
+        given: &[(String, KeyText)],
         days: &DayRange,
     ) -> Result<PartBill, SourceError>;
 
@@ -122,7 +121,7 @@ impl PluginProvider {
 
     /// The provider part `id` of `plugin`; `None` when the plugin has no
     /// such part.
-    pub fn new(plugin: Arc<LoadedPlugin>, id: &str) -> Option<Self> {
+    pub fn new(plugin: Arc<RunningPlugin>, id: &str) -> Option<Self> {
         let manifest_part = plugin
             .manifest()
             .providers()
@@ -469,7 +468,7 @@ impl ProviderPartCalls for PartCalls {
     fn read_numbers(
         &self,
         account: &PartAccount,
-        given: &[(String, KeySource)],
+        given: &[(String, KeyText)],
         starts_programs: bool,
         prices: &Arc<dyn PriceList>,
     ) -> Result<PartNumbers, SourceError> {
@@ -492,7 +491,7 @@ impl ProviderPartCalls for PartCalls {
     fn read_bill(
         &self,
         account: &PartAccount,
-        given: &[(String, KeySource)],
+        given: &[(String, KeyText)],
         days: &DayRange,
     ) -> Result<PartBill, SourceError> {
         let answer = self.part.read(READ_BILL, |batch| {
@@ -519,9 +518,16 @@ impl ProviderPartCalls for PartCalls {
             return Ok(None);
         };
 
-        checked_command(&self.part, &command)
-            .map(Some)
-            .map_err(SourceError::CommandRefused)
+        match checked_command(&self.part, &command) {
+            Ok(command) => Ok(Some(command)),
+            Err(LaunchError::Refused(refused)) => {
+                Err(SourceError::CommandRefused(refused))
+            },
+            Err(LaunchError::Unreachable(_)) => Err(self
+                .part
+                .failure(READ_LOG_IN, PluginFailureKind::Unreachable)
+                .into()),
+        }
     }
 }
 
@@ -596,18 +602,17 @@ fn part_account(account: &Account) -> PartAccount {
     }
 }
 
-/// A handle source for `key`, a key OTTY read itself; a blank key is
-/// gone.
-fn given_source(key: &KeySecret) -> Result<KeySource, SourceError> {
+/// `key`, a key OTTY read itself, as the part gets a handle to it; a
+/// blank key is gone.
+fn given_source(key: &KeySecret) -> Result<KeyText, SourceError> {
     KeyText::new(key.secret())
-        .map(KeySource::Given)
         .ok_or(SourceError::NotAvailable(Unavailable::KeyGone))
 }
 
-/// A handle source for each key of `given`, with its slot.
+/// Each key of `given`, with its slot, as the part gets a handle to it.
 fn given_sources(
     given: &[GivenSecret],
-) -> Result<Vec<(String, KeySource)>, SourceError> {
+) -> Result<Vec<(String, KeyText)>, SourceError> {
     given
         .iter()
         .map(|given| {
@@ -1130,7 +1135,7 @@ mod tests {
         calls
             .expect_read_numbers()
             .withf(|_, given, _, _| {
-                matches!(given, [(slot, KeySource::Given(key))]
+                matches!(given, [(slot, key)]
                     if slot == "admin" && key.as_str() == "sk-made-up-admin-1")
             })
             .times(1)
@@ -1307,7 +1312,7 @@ mod tests {
             .expect_read_bill()
             .withf(|account, given, days| {
                 account.id == "org:made-up"
-                    && matches!(given, [(slot, KeySource::Given(org))]
+                    && matches!(given, [(slot, org)]
                         if slot == "admin"
                             && org.as_str() == "sk-made-up-org-key")
                     && days.first == "2026-10-17"

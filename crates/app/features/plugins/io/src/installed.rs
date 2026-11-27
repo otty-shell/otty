@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use otty_app_plugins::ListedPlugin;
-use otty_plugin_host::PluginEngine;
 use otty_plugin_manifest::{Manifest, PartKind};
+use otty_plugin_process::PluginProcess;
 use otty_plugin_releases::{
-    InstallError, InstalledFiles, Installer, Places, UreqClient,
+    InstallError, InstalledFiles, Installer, Places, PluginCompiler, UreqClient,
 };
 
 /// The file of the config folder that records the installed plugins.
@@ -29,12 +29,14 @@ pub struct SharedInstaller {
 impl SharedInstaller {
     /// The installed plugins as `places` records them. The installer
     /// reaches GitHub with OTTY's client and checks and compiles plugins
-    /// with `engine`.
-    pub fn open(places: Places, engine: Arc<PluginEngine>) -> Self {
+    /// in the plugin process `process` (issue 01 of spec
+    /// 2026-11-27-plugins-on-trust), so a plugin that crashes the compiler
+    /// takes down that process only.
+    pub fn open(places: Places, process: PluginProcess) -> Self {
         let opened = Installer::open(
             places,
             Box::new(UreqClient::new()),
-            Box::new(engine),
+            Box::new(ProcessCompiler { process }),
         );
         if let Err(error) = &opened {
             log::warn!("the installed plugins can not be read: {error}");
@@ -66,6 +68,21 @@ impl SharedInstaller {
             Ok(installer) => work(installer),
             Err(error) => Err(error.clone()),
         }
+    }
+}
+
+/// The check and the compile of a plugin, run in the plugin process.
+struct ProcessCompiler {
+    process: PluginProcess,
+}
+
+impl PluginCompiler for ProcessCompiler {
+    fn compile(&self, manifest: &Manifest, wasm: &Path) -> Result<(), String> {
+        self.process.compile(manifest, wasm)
+    }
+
+    fn remove_compiled(&self, wasm_sha256: &str) -> Result<(), String> {
+        self.process.remove_compiled(wasm_sha256)
     }
 }
 
@@ -128,6 +145,7 @@ fn first_icon(manifest: &Manifest, folder: &Path) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use otty_app_testing::temp_dir::TempDir;
+    use otty_plugin_process::fixtures::in_thread_process;
 
     use super::*;
 
@@ -155,12 +173,11 @@ mod tests {
         let config = folder.path().join("config");
         std::fs::create_dir_all(&config).expect("the folder");
         std::fs::write(config.join(PLUGINS_FILE), "not json").expect("written");
-        let engine =
-            PluginEngine::new(folder.path().join("cache")).expect("the engine");
+        let process = in_thread_process(&folder.path().join("cache"));
 
         let shared = SharedInstaller::open(
             places(&config, &folder.path().join("data")),
-            Arc::new(engine),
+            process,
         );
 
         assert!(shared.plugins().is_empty());

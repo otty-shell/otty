@@ -49,6 +49,9 @@ semver = "1.0.28"
 # The SHA-256 that names a compiled plugin in the cache. The version
 # otty-agents uses, so no second copy is built.
 sha2 = { version = "0.11.1", default-features = false }
+# The values of the contracts' calls and the errors of a call, which
+# cross from OTTY to the plugin process as JSON.
+serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 # `http.send`: HTTPS with rustls, ring and the webpki roots, as otty-agents

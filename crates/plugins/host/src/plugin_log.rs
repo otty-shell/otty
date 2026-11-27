@@ -13,11 +13,16 @@ use wasmtime_wasi::cli::OutputFile;
 /// How many bytes a plugin's log keeps (spec "Engine limits").
 pub const LOG_CAP: usize = 64 * 1024;
 
+/// What is told of each write to a log: the plugin process gives OTTY
+/// what its plugins write.
+pub type LogListener = Arc<dyn Fn(&[u8]) + Send + Sync>;
+
 /// The capped log of one plugin, shared by all its calls. Cloning gives
-/// another handle to the same log.
-#[derive(Debug, Clone, Default)]
+/// another handle to the same log, with the same listener.
+#[derive(Clone, Default)]
 pub struct PluginLog {
     bytes: Arc<Mutex<VecDeque<u8>>>,
+    listener: Arc<Mutex<Option<LogListener>>>,
 }
 
 impl PluginLog {
@@ -35,8 +40,8 @@ impl PluginLog {
     }
 
     /// Adds `written` at the end, dropping the oldest bytes beyond
-    /// [`LOG_CAP`].
-    pub(crate) fn push(&self, written: &[u8]) {
+    /// [`LOG_CAP`], and tells the listener, if there is one.
+    pub fn push(&self, written: &[u8]) {
         let mut bytes =
             self.bytes.lock().unwrap_or_else(PoisonError::into_inner);
 
@@ -44,6 +49,25 @@ impl PluginLog {
         bytes.extend(kept);
         let extra = bytes.len().saturating_sub(LOG_CAP);
         bytes.drain(..extra);
+        drop(bytes);
+
+        let listener = self
+            .listener
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some(listener) = listener {
+            listener(kept);
+        }
+    }
+
+    /// Tells `listener` every write from now on, in place of the listener
+    /// before.
+    pub fn set_listener(&self, listener: LogListener) {
+        let mut kept =
+            self.listener.lock().unwrap_or_else(PoisonError::into_inner);
+
+        *kept = Some(listener);
     }
 
     /// A stderr for the WASI context of the plugin's calls: the write end
@@ -70,6 +94,15 @@ impl PluginLog {
     }
 }
 
+impl std::fmt::Debug for PluginLog {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PluginLog")
+            .field("bytes", &self.bytes)
+            .finish_non_exhaustive()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,6 +115,20 @@ mod tests {
         log.push(b"second line\n");
 
         assert_eq!(log.text(), "first line\nsecond line\n");
+    }
+
+    /// Issue 01 of spec 2026-11-27-plugins-on-trust: the plugin process
+    /// tells OTTY each write, so OTTY's copy of the log shows it.
+    #[test]
+    fn a_write_is_told_to_the_listener() {
+        let log = PluginLog::new();
+        let copy = PluginLog::new();
+        let told = copy.clone();
+
+        log.set_listener(Arc::new(move |written| told.push(written)));
+        log.clone().push(b"a line\n");
+
+        assert_eq!(copy.text(), "a line\n");
     }
 
     #[test]

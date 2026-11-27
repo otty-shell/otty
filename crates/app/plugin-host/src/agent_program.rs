@@ -18,9 +18,7 @@ use nix::unistd::Pid;
 use otty_agents::{
     AgentCommand, ProgramError, ProgramOutput, RunningProgram, StartProgram,
 };
-use otty_app_shell::{exec_script, login_shell_args};
-
-use crate::login_shell::wait_with_limit;
+use otty_app_login_shell::{exec_script, login_shell_args, wait_with_limit};
 
 /// How long a program may take to end after its input is closed, and
 /// again after it is asked to stop, before it is killed.

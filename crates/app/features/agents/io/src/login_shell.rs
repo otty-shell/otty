@@ -1,6 +1,5 @@
 //! Questions to the user's login shell with a time limit, such as whether
-//! it finds a program or what value a variable has, and the wait for a
-//! process with a time limit.
+//! it finds a program or what value a variable has.
 //!
 //! The shell is started as a login and interactive shell, the way the
 //! agent tab starts it, so it reads the user's start files. Start files
@@ -8,17 +7,15 @@
 //! when it takes too long.
 
 use std::io::Read;
-use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
+use std::process::{ChildStdout, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use otty_app_shell::login_shell_args;
+use otty_app_login_shell::{login_shell_args, wait_with_limit};
 
 /// How long the user's shell may take to answer. A shell whose start files
 /// wait for something is stopped after it.
 pub(crate) const SHELL_TIMEOUT: Duration = Duration::from_secs(10);
-/// How often a running process is asked whether it ended.
-const POLL: Duration = Duration::from_millis(20);
 
 /// Run `script` in the user's login shell at `shell` and return what the
 /// shell printed. `None` when the shell can not start, fails, or takes
@@ -59,32 +56,6 @@ pub(crate) fn ask_login_shell(
 
     let left = limit.saturating_sub(started.elapsed());
     output?.recv_timeout(left).ok()
-}
-
-/// Wait for `child` to end, asking every few milliseconds, for at most
-/// `limit`. The status it ended with, or `None` when it still runs after
-/// `limit` or can not be asked. An ended process is reaped, so it leaves
-/// nothing behind; one that still runs is left running.
-pub(crate) fn wait_with_limit(
-    child: &mut Child,
-    limit: Duration,
-) -> Option<ExitStatus> {
-    let started = Instant::now();
-
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Some(status),
-            Ok(None) if started.elapsed() < limit => std::thread::sleep(POLL),
-            Ok(None) => return None,
-            Err(err) => {
-                log::warn!(
-                    "waiting for the process {} failed: {err}",
-                    child.id()
-                );
-                return None;
-            },
-        }
-    }
 }
 
 /// Read `output` to its end on a thread of its own, so a shell that prints

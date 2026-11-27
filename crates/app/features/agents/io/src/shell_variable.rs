@@ -6,7 +6,7 @@
 //! The value may be a secret, such as an admin key: it is never logged.
 
 use otty_agents::KeyRef;
-use otty_app_shell::quote_word;
+use otty_app_login_shell::quote_word;
 
 use crate::login_shell::{SHELL_TIMEOUT, ask_login_shell};
 

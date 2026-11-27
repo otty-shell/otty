@@ -5,6 +5,7 @@ use otty_app_domain::place::AppPlace;
 use otty_app_domain::plugins::{PluginNotes, PluginsPlace};
 use otty_app_domain::web_page::{PageOpenError, WebPage};
 use otty_plugin_manifest::PartRef;
+use otty_plugin_process::ProcessHealth;
 use otty_plugin_releases::{
     InstallError, InstallPlan, InstallStep, PendingUpdate, UpdateOutcome,
     UpdateReport,
@@ -136,6 +137,11 @@ pub enum PluginsIntent {
     },
     /// The timer of the daily update check.
     UpdateTick,
+    /// The binary started: whether the plugin process runs, which the
+    /// left panel shows.
+    WatchProcess(ProcessHealth),
+    /// Restart plugins, after the plugin process stopped too often.
+    RestartPlugins,
     /// The binary loaded the parts that are on: the parts that run now,
     /// and the plugins it could not load, which are broken.
     Running {
@@ -208,6 +214,8 @@ pub enum PluginsOutcome {
     Notes(PluginNotes),
     /// A paused part runs again: Agents mode reads again.
     ReadAgain,
+    /// Start the plugin process again after it stopped too often.
+    RestartPlugins,
     /// Tell the user what an action did, such as "Plugin Example
     /// reloaded": a neutral notification (issue 35).
     Done(String),

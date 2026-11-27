@@ -3,10 +3,12 @@
 //! feature asks for it only while Agents mode is on screen and once per
 //! agent in a run, for profiles whose session files name no version.
 
+use std::sync::Arc;
+
 use iced::Task;
 use otty_agents::{AgentId, agent_of, version_in_output};
 use otty_app_agents::{AgentList, AgentsIntent, LoadedVersion};
-use otty_app_shell::quote_word;
+use otty_app_login_shell::quote_word;
 
 use crate::background::on_own_thread;
 use crate::login_shell::{SHELL_TIMEOUT, ask_login_shell};
@@ -39,13 +41,18 @@ pub fn load_version(
     agent: AgentId,
     shell: &str,
 ) -> Task<AgentsIntent> {
-    let program =
-        agent_of(agents, &agent).map(|known| known.program_to_start());
+    let agents = Arc::clone(agents);
+    let asked = agent.clone();
     let shell = shell.to_string();
 
+    // The program to start may be asked of the plugin process: never on
+    // the UI thread.
     on_own_thread(
         format!("asking {} for its version", agent.as_str()),
-        move || program.and_then(|program| program_version(&shell, &program)),
+        move || {
+            let program = agent_of(&agents, &asked)?.program_to_start();
+            program_version(&shell, &program)
+        },
         || None,
         move |version| {
             AgentsIntent::VersionLoaded(LoadedVersion { agent, version })

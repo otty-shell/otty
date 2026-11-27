@@ -6,8 +6,8 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use otty_plugin_host::CalledPart;
 use otty_plugin_host::agents::agent::{Place, PlaceItem};
+use otty_plugin_process::CalledPart;
 
 /// The files of `places` that `part` may read, by path, each as the part
 /// is asked to read it: with its size, its change time and the kind of

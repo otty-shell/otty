@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use wasmtime::component::Resource;
 
-use crate::call_programs::TalkHandle;
+use crate::call_programs::{RUN_TIME_CAP, TALK_TIME, TalkHandle};
 use crate::calls::CallState;
 use crate::operations::v0_1::otty::host::programs::{self, Output};
 use crate::operations::v0_1::otty::host::types::HostError;
@@ -23,6 +23,7 @@ impl programs::Host for CallState {
         let timeout = Duration::from_millis(u64::from(timeout_ms));
         let started = Instant::now();
 
+        self.waiting(timeout.min(RUN_TIME_CAP));
         let output = self.programs_mut().run(&program, &args, &env, timeout);
         self.extend_deadline(started.elapsed());
 
@@ -44,6 +45,7 @@ impl programs::HostTalk for CallState {
     ) -> Result<Resource<TalkHandle>, HostError> {
         let started = Instant::now();
 
+        self.waiting(RUN_TIME_CAP);
         let talk = self.programs_mut().start_talk(&program, &args, &env);
         self.extend_deadline(started.elapsed());
 
@@ -73,6 +75,7 @@ impl programs::HostTalk for CallState {
         let timeout = Duration::from_millis(u64::from(timeout_ms));
         let started = Instant::now();
 
+        self.waiting(timeout.min(TALK_TIME));
         let line = self.programs_mut().next_line(talk, timeout);
         self.extend_deadline(started.elapsed());
 

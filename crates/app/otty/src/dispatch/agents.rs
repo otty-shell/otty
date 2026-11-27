@@ -125,7 +125,7 @@ impl Delivery for AgentsIntent {
             // The plugins the user allowed may read the entries their parts
             // declare from now on; every other plugin is refused.
             AgentsOutcome::AllowPluginKeyring(plugins) => {
-                app.plugin_io.engine.set_keyring_plugins(plugins);
+                app.plugin_io.process.set_keyring_plugins(plugins);
                 Task::none()
             },
             AgentsOutcome::LoadSessions(profile) => {
@@ -237,6 +237,12 @@ impl Delivery for AgentsIntent {
             ),
             AgentsOutcome::CopyCommand(command) => {
                 agents_io::copy_command(&command).map(AppEvent::Agents)
+            },
+            // The agent's part runs in the plugin process: its command is
+            // asked off the UI thread, and the answer opens the tab.
+            AgentsOutcome::Launch(ask) => {
+                agents_io::launch(app.agents.known_agents(), ask)
+                    .map(AppEvent::Agents)
             },
             AgentsOutcome::CopyText(text) => {
                 agents_io::copy_text(text).map(AppEvent::Agents)
@@ -832,7 +838,18 @@ mod tests {
             &mut app,
             AppEvent::Keyboard(enter_press()),
         );
+        // The command is asked off the UI thread; its answer opens the tab.
+        let asked_only = app.tabs.is_empty();
+        let answer = crate::testing::agents::launched_in_tab(
+            &app,
+            crate::testing::agents::codex_profile(),
+            Some("c1"),
+            SESSION_TITLE,
+            PathBuf::from(crate::testing::agents::PROJECT),
+        );
+        let _ = crate::dispatch::dispatch(&mut app, answer);
 
+        assert!(asked_only);
         assert_eq!(app.tabs.len(), 1);
         assert_eq!(app.tabs.active_tab_title(), Some(SESSION_TITLE));
         assert_eq!(app.modes.active(), Mode::Terminal);

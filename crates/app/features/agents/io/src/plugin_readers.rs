@@ -1,7 +1,7 @@
 //! What Agents mode reads with once the plugins are loaded (spec
-//! 2026-11-19-agent-plugins, "How plugins talk to OTTY"): the one plugin
-//! engine, the parts that are on of the installed plugins, and what the
-//! agents look at in the environment. It is built at start and again on a thread of its own
+//! 2026-11-19-agent-plugins, "How plugins talk to OTTY"): the setup of the
+//! engine of the plugin process, the parts that are on of the installed
+//! plugins, and what the agents look at in the environment. It is built at start and again on a thread of its own
 //! each time the installed plugins change.
 
 use std::ffi::OsString;
@@ -11,11 +11,9 @@ use std::sync::Arc;
 use iced::Task;
 use otty_agents::{Agent, AgentEnv, AgentId, ProviderId, Registry};
 use otty_app_agents::AgentReaders;
-use otty_plugin_host::{EngineError, PluginEngine};
+use otty_plugin_process::{EngineSetup, PluginProcess};
 
-use crate::agent_program::LoginShellPrograms;
 use crate::background::wait_for_thread;
-use crate::hidden_terminal::LoginShellTerminals;
 use crate::plugin_language::LanguageReceivers;
 use crate::plugin_parts::{
     FailedPlugin, InstalledParts, PluginParts, ProviderList, RunningParts,
@@ -64,23 +62,29 @@ impl std::fmt::Debug for LoadedReaders {
     }
 }
 
-/// The one engine of the app's plugins: its compiled plugins are kept in
-/// `cache_dir`, and it starts their programs and hidden terminals through
-/// the user's login shell `shell`.
-pub fn plugin_engine(
-    cache_dir: &Path,
-    shell: &str,
-) -> Result<PluginEngine, EngineError> {
-    let engine = PluginEngine::new(cache_dir.join(COMPILED_FOLDER))?;
-    let probe_dir = cache_dir.join(PROBE_FOLDER);
-
-    Ok(engine
-        .with_programs(Arc::new(LoginShellPrograms::new(shell)))
-        .with_terminals(Arc::new(LoginShellTerminals::new(shell, &probe_dir))))
+/// How the plugin process sets its one engine up: its compiled plugins
+/// are kept in `cache_dir`, and it starts their programs and hidden
+/// terminals through the user's login shell `shell`.
+///
+/// ```
+/// use std::path::Path;
+///
+/// let setup =
+///     otty_app_agents_io::engine_setup(Path::new("/cache"), "/bin/zsh");
+///
+/// assert_eq!(setup.compiled_folder, Path::new("/cache/plugins"));
+/// assert_eq!(setup.terminal_folder, Path::new("/cache/agent-probe"));
+/// ```
+pub fn engine_setup(cache_dir: &Path, shell: &str) -> EngineSetup {
+    EngineSetup {
+        compiled_folder: cache_dir.join(COMPILED_FOLDER),
+        shell: shell.to_string(),
+        terminal_folder: cache_dir.join(PROBE_FOLDER),
+    }
 }
 
 /// The readers of Agents mode now: the parts that are on of `plugins`,
-/// loaded by `engine`. The agents look at `home` and the variables
+/// loaded in the plugin process `process`. The agents look at `home` and the variables
 /// `variable` gives; no part reaches OTTY's own folders `otty_folders`,
 /// its config, data and cache folders. The agents and providers whose ids
 /// `hidden` lists are left out, as the owner asks with
@@ -88,7 +92,7 @@ pub fn plugin_engine(
 /// may compile a plugin, so it is for the start; [`load_readers`] reads on
 /// a thread of its own.
 pub fn readers_now(
-    engine: &PluginEngine,
+    process: &PluginProcess,
     plugins: &[InstalledParts],
     home: PathBuf,
     otty_folders: &[PathBuf],
@@ -96,7 +100,7 @@ pub fn readers_now(
     hidden: &[String],
 ) -> LoadedReaders {
     let parts = PluginParts::load(
-        engine,
+        process,
         plugins,
         home.clone(),
         otty_folders,
@@ -109,7 +113,7 @@ pub fn readers_now(
 /// [`readers_now`] on a thread of its own, as when the installed plugins
 /// change. When the thread stops before it answers, no part serves.
 pub fn load_readers(
-    engine: Arc<PluginEngine>,
+    process: PluginProcess,
     plugins: Vec<InstalledParts>,
     home: PathBuf,
     otty_folders: Vec<PathBuf>,
@@ -119,7 +123,7 @@ pub fn load_readers(
     let fallback_home = home.clone();
     let fallback_hidden = hidden.clone();
     let work = move || {
-        readers_now(&engine, &plugins, home, &otty_folders, variable, &hidden)
+        readers_now(&process, &plugins, home, &otty_folders, variable, &hidden)
     };
 
     Task::perform(wait_for_thread(work), move |loaded| {
@@ -200,6 +204,7 @@ mod tests {
 
     use otty_app_testing::temp_dir::TempDir;
     use otty_plugin_host::PartRef;
+    use otty_plugin_process::fixtures::in_thread_process;
     use otty_plugin_releases::fixtures::installed_in;
 
     use super::*;
@@ -215,8 +220,7 @@ mod tests {
     fn the_installed_parts_are_the_readers() {
         let home = TempDir::new("plugin-readers-home");
         let cache = TempDir::new("plugin-readers-cache");
-        let engine =
-            plugin_engine(cache.path(), "/bin/sh").expect("the engine");
+        let process = in_thread_process(cache.path());
         let plugins = vec![InstalledParts {
             folder: example_copy(),
             plugin: installed_in(&example_copy()),
@@ -227,7 +231,7 @@ mod tests {
         }];
 
         let loaded = run_task(load_readers(
-            Arc::new(engine),
+            process,
             plugins,
             home.path().to_path_buf(),
             Vec::new(),
@@ -253,8 +257,7 @@ mod tests {
     #[test]
     fn the_hidden_entries_leave_the_registry_and_the_agents() {
         let cache = TempDir::new("plugin-readers-hidden-cache");
-        let engine =
-            plugin_engine(cache.path(), "/bin/sh").expect("the engine");
+        let process = in_thread_process(cache.path());
 
         let plugins = [InstalledParts {
             folder: example_copy(),
@@ -263,7 +266,7 @@ mod tests {
         }];
 
         let loaded = readers_now(
-            &engine,
+            &process,
             &plugins,
             PathBuf::from("/home/user"),
             &[],
@@ -288,8 +291,7 @@ mod tests {
     #[test]
     fn a_plugin_that_declares_no_keyring_entry_gives_its_parts_none() {
         let cache = TempDir::new("plugin-readers-keyring-cache");
-        let engine =
-            plugin_engine(cache.path(), "/bin/sh").expect("the engine");
+        let process = in_thread_process(cache.path());
         let plugins = [InstalledParts {
             folder: example_copy(),
             plugin: installed_in(&example_copy()),
@@ -300,7 +302,7 @@ mod tests {
         }];
 
         let loaded = readers_now(
-            &engine,
+            &process,
             &plugins,
             PathBuf::from("/no/such/home"),
             &[],

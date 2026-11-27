@@ -22,6 +22,10 @@ log = { workspace = true }
 # `PluginProvider` call them, and the host walks, reads keys and checks
 # permissions for them.
 otty-plugin-host = { path = "../plugins/host", version = "0.1.0" }
+# The plugin parts run in the plugin process (issue 01 of spec
+# 2026-11-27-plugins-on-trust): `PluginAgent` and `PluginProvider` call
+# them through its client.
+otty-plugin-process = { path = "../plugins/process", version = "0.1.0" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # The fingerprint of a key, SHA-256, so the same key found in two places
@@ -43,3 +47,6 @@ fixtures = []
 
 [dev-dependencies]
 mockall = { workspace = true }
+# `fixtures` runs the plugin process on threads of the tests, so they call
+# the example plugin with no binary to start.
+otty-plugin-process = { path = "../plugins/process", version = "0.1.0", features = ["fixtures"] }

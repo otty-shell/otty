@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use otty_app_shell::quote_word;
+use otty_app_login_shell::quote_word;
 
 use crate::login_shell::{SHELL_TIMEOUT, ask_login_shell};
 

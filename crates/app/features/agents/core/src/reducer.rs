@@ -30,6 +30,9 @@ pub(super) fn reduce(
             reduce(state, AgentsIntent::Enter)
         },
         AgentsIntent::ModeChanged(_) => reduce(state, AgentsIntent::Leave),
+        AgentsIntent::Launched { ask, launched } => {
+            crate::launch::launched(state, ask, launched)
+        },
         AgentsIntent::LoadInBackground => reads::start_in_background(state),
         AgentsIntent::Enter => {
             state.set_active(true);
@@ -43,6 +46,10 @@ pub(super) fn reduce(
             Vec::new()
         },
         AgentsIntent::Refresh => reads::load_profiles(state),
+        AgentsIntent::PluginsLoading => {
+            state.plugins_loading();
+            Vec::new()
+        },
         AgentsIntent::ReadersChanged(readers) => {
             state.replace_readers(readers);
             reads::load_profiles(state)
@@ -1597,7 +1604,10 @@ mod tests {
         assert_eq!(opened, vec![AgentsOutcome::MenuOpened]);
         assert_eq!(open_menu(&state), Some(AgentsMenu::NewSession));
 
-        let started = reduce(&mut state, AgentsIntent::NewSessionWith(codex()));
+        let started = crate::testing::reduce_launched(
+            &mut state,
+            AgentsIntent::NewSessionWith(codex()),
+        );
         assert_eq!(
             started,
             vec![open_tab("Codex", "/work/site", AgentCommand::new("codex"))]

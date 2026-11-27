@@ -42,6 +42,7 @@ pub(crate) struct AgentsState {
     is_active: bool,
     told: ToldProblems,
     refused: RefusedCommands,
+    are_plugins_loading: bool,
     profiles: Profiles,
     selection: Option<Selection>,
     table: SessionsTable,
@@ -77,6 +78,17 @@ impl AgentsState {
     /// The agents OTTY knows.
     pub(crate) fn agents(&self) -> &AgentList {
         &self.agents
+    }
+
+    /// Whether the installed plugins are still loading at start, so no
+    /// agent yet means nothing.
+    pub(crate) fn are_plugins_loading(&self) -> bool {
+        self.are_plugins_loading
+    }
+
+    /// The installed plugins load in the background from now on.
+    pub(crate) fn plugins_loading(&mut self) {
+        self.are_plugins_loading = true;
     }
 
     /// The agents and providers OTTY knows right now: the names, icons,
@@ -278,6 +290,7 @@ impl AgentsState {
             is_active: false,
             told: ToldProblems::default(),
             refused: RefusedCommands::default(),
+            are_plugins_loading: false,
             profiles,
             selection: None,
             table: SessionsTable::default(),
@@ -324,6 +337,7 @@ impl AgentsState {
     /// change. What was read stays until it is read again; the commands
     /// the old parts asked for that were refused go.
     pub(crate) fn replace_readers(&mut self, readers: AgentReaders) {
+        self.are_plugins_loading = false;
         self.profiles.set_readers(Arc::clone(&readers.registry));
         self.stats_agents = stats_agents(&readers.agents);
         self.agents = readers.agents;

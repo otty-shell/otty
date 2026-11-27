@@ -1,6 +1,6 @@
 # 01 Starting a session runs no plugin on the UI thread
 
-Status: needs-triage
+Status: done
 
 Moved from issue 11 of `specs/2026-11-25-agents-review`. Line
 numbers are at `3187214e`. Re-check it against ADR 0002 after
@@ -37,3 +37,21 @@ and for `launch`.
 4. Tests for the new intents.
 
 ## Comments
+
+Done with issue 01 of `specs/2026-11-27-plugins-on-trust`, 2026-11-27
+(the agent part runs in the plugin process, so the window must never wait
+for it):
+
+- Points 1, 3 and 4 are built. The core reports `AgentsOutcome::Launch`
+  (`LaunchAsk`: the profile, the session, and what the command is for: a
+  tab, a split or the clipboard); `otty-app-agents-io::launch` asks the
+  agent on a thread of its own and answers `AgentsIntent::Launched`; the
+  core then opens the tab or the split, copies the command, shows a
+  refused command on the profile's page, or says that the plugins could
+  not be reached. `otty_agents::Agent::launch` is banned in
+  `crates/app/features/clippy.toml`. The program path of an agent for
+  `--version` is asked off the UI thread too.
+- Point 2 is not done: the core still keeps `AgentList`, for `has_stats`
+  and to hand the agents to the binary; it no longer calls an I/O method
+  of an agent. Moving the list to the io crate or the binary is left for
+  a later change.

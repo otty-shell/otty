@@ -11,6 +11,8 @@
 //!   that decide what a terminal shows.
 //! - [`fonts`]: the kit's fonts, for the drawing tests that measure text.
 //! - [`mouse`]: the mouse input `iced_test` has no helper for.
+//! - `scripts`: made-up programs and a made-up login shell, for the tests
+//!   of Agents mode and of the plugin process that start programs (Unix).
 //! - [`temp_dir`]: a folder for one test, for the tests that read and write
 //!   files and the drawing tests that keep a reference picture.
 //! - [`terminal`]: terminals whose program is a mock, for the tests that
@@ -20,5 +22,6 @@ pub mod alone;
 pub mod blocks;
 pub mod fonts;
 pub mod mouse;
+pub mod scripts;
 pub mod temp_dir;
 pub mod terminal;

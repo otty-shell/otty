@@ -14,11 +14,12 @@ use otty_app_domain::quick_launch::{
     CommandSpec, CustomCommand, NodePath, QuickLaunch, SshCommand,
 };
 use otty_app_i18n::{self as i18n, Key};
+use otty_app_login_shell::is_executable_file;
 use otty_app_quick_launch::{
     LaunchRequest, QuickLaunchIntent, QuickLaunchSetupOutcome, SshSecretKind,
     SshSecretRequest,
 };
-use otty_app_shell::{is_executable_file, with_shell_integration};
+use otty_app_shell::with_shell_integration;
 use otty_libterm::pty::{self, SSHAuth, Session, SessionError};
 use otty_ui_term::settings::{
     LocalSessionOptions, SSHSessionOptions, SessionKind, Settings,

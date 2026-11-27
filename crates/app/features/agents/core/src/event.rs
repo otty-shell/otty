@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use otty_agents::{
-    Account, AgentCommand, AgentId, GivenKey, OwnLogin, Profile, ProviderId,
-    SavedProfiles, SessionId,
+    Account, AgentCommand, AgentId, GivenKey, LaunchError, OwnLogin, Profile,
+    ProviderId, SavedProfiles, SessionId,
 };
 use otty_app_domain::mode::Mode;
 use otty_app_domain::place::AppPlace;
@@ -12,6 +12,7 @@ use otty_ui_kit::components::tag_search::TagSearchAction;
 
 use super::add_account_dialog::AddAccountIntent;
 use super::key_dialog::KeyDialogIntent;
+use super::launch::LaunchAsk;
 use super::need::NeedAction;
 use super::new_session_dialog::NewSessionDialogIntent;
 use super::profile_dialog::ProfileDialogIntent;
@@ -32,6 +33,14 @@ pub enum AgentsIntent {
     /// The active mode changed: Agents mode enters, any other mode leaves
     /// it.
     ModeChanged(Mode),
+    /// The agent answered [`AgentsOutcome::Launch`]: the command, or why
+    /// nothing starts.
+    Launched {
+        /// What was asked.
+        ask: LaunchAsk,
+        /// The command, or why nothing starts.
+        launched: Result<AgentCommand, LaunchError>,
+    },
     /// OTTY started: read what Agents mode shows while the mode is not on
     /// screen, the profiles first, then the other kinds together (spec
     /// Decision 10).
@@ -46,6 +55,10 @@ pub enum AgentsIntent {
     /// The installed plugins changed: read with these agents and this
     /// registry from now on, and read the profiles again.
     ReadersChanged(AgentReaders),
+    /// OTTY started and loads the installed plugins in the background:
+    /// until [`AgentsIntent::ReadersChanged`] the mode shows that it looks
+    /// for agents, not that there are none.
+    PluginsLoading,
     /// What the mode shows of the installed plugins changed: the parts
     /// that are off and the updates that wait.
     PluginNotesChanged(PluginNotes),
@@ -480,6 +493,10 @@ pub enum AgentsOutcome {
     /// Put the line that runs `command` in a shell on the clipboard: its
     /// variables, then the program and its arguments, each quoted.
     CopyCommand(AgentCommand),
+    /// Ask the agent of a profile for the command that starts or continues
+    /// a session, on a thread of its own, since its part runs in the plugin
+    /// process; answer [`AgentsIntent::Launched`].
+    Launch(LaunchAsk),
     /// Put this text on the clipboard.
     CopyText(String),
     /// Open this page in the user's browser, such as the usage page of an

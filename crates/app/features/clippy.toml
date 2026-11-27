@@ -56,6 +56,7 @@ disallowed-methods = [
     # core learns what an agent can do from its registry entry and from
     # `Agent::has_stats` and `Agent::writes_cost`.
     { path = "otty_agents::Agent::detect", reason = "a feature reads no agent; its io crate does it" },
+    { path = "otty_agents::Agent::launch", reason = "a feature runs no plugin; it reports AgentsOutcome::Launch and its io crate asks the agent off the UI thread" },
     { path = "otty_agents::Agent::session_sources", reason = "a feature reads no agent; its io crate does it" },
     { path = "otty_agents::Agent::spend_counter", reason = "a feature reads no agent; its io crate does it" },
     { path = "otty_agents::Agent::stats_source", reason = "a feature reads no agent; its io crate does it; ask Agent::has_stats" },

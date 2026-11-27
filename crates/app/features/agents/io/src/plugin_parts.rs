@@ -1,6 +1,6 @@
 //! The plugin parts Agents mode reads with (spec 2026-11-19-agent-plugins,
 //! "How plugins talk to OTTY"): the folder of each installed plugin holds
-//! its manifest, its `.wasm` and its icons; the engine loads it, and its
+//! its manifest, its `.wasm` and its icons; the plugin process loads it, and its
 //! parts that are on make one list of agents, one list of providers and
 //! one registry. A plugin whose manifest or `.wasm` is not the file OTTY
 //! installed is not loaded (issue 23 of spec 2026-11-25-agents-review).
@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use otty_agents::{Agent, PluginAgent, PluginProvider, Registry};
 use otty_plugin_host::{
-    Environment, LoadedPlugin, Manifest, PartHealth, PartKind, PartRef,
-    PluginEngine, PluginLog,
+    Environment, Manifest, PartHealth, PartKind, PartRef, PluginLog,
 };
+use otty_plugin_process::{PluginProcess, RunningPlugin};
 use otty_plugin_releases::{
     InstalledFiles, InstalledFilesError, InstalledPlugin,
 };
@@ -101,7 +101,7 @@ pub struct PluginParts {
     agents: Vec<PluginAgent>,
     providers: Vec<PluginProvider>,
     running: Vec<RunningParts>,
-    language_receivers: Vec<Arc<LoadedPlugin>>,
+    language_receivers: Vec<Arc<RunningPlugin>>,
     failed: Vec<FailedPlugin>,
 }
 
@@ -116,16 +116,17 @@ impl PluginParts {
         &self.providers
     }
 
-    /// The parts that are on of the plugins `installed`, loaded by
-    /// `engine` from the very bytes whose hashes were checked. The parts
+    /// The parts that are on of the plugins `installed`, loaded in the
+    /// plugin process `process` from the very bytes whose hashes were
+    /// checked. The parts
     /// see the home folder `home` and the variables they list in `env`,
-    /// with the values `variable` gives, and the language the engine gives
+    /// with the values `variable` gives, and the language the process gives
     /// at each call; no glob of theirs reaches OTTY's own folders
     /// `otty_folders`. A plugin that can not be read is left out, with a
     /// warning in the log; one whose files changed outside OTTY or that
-    /// the engine refused is named with why.
+    /// the process refused is named with why.
     pub fn load(
-        engine: &PluginEngine,
+        process: &PluginProcess,
         installed: &[InstalledParts],
         home: PathBuf,
         otty_folders: &[PathBuf],
@@ -157,7 +158,7 @@ impl PluginParts {
         for (plugin, files) in read {
             let (manifest, wasm) = files.into_parts();
             let id = manifest.plugin().id().to_string();
-            let loaded = match engine.load_wasm(manifest, &wasm, &env) {
+            let loaded = match process.load_wasm(manifest, wasm, &env) {
                 Ok(loaded) => Arc::new(loaded),
                 Err(error) => {
                     log::warn!("the plugin {id} was not loaded: {error}");
@@ -198,7 +199,7 @@ impl PluginParts {
     /// Adds the parts of `plugin` that `installed` has on.
     fn add_parts(
         &mut self,
-        plugin: &Arc<LoadedPlugin>,
+        plugin: &Arc<RunningPlugin>,
         installed: &InstalledParts,
     ) {
         let manifest = plugin.manifest();
@@ -305,6 +306,7 @@ mod tests {
     use std::path::Path;
 
     use otty_app_testing::temp_dir::TempDir;
+    use otty_plugin_process::fixtures::in_thread_process;
     use otty_plugin_releases::MANIFEST_FILE;
     use otty_plugin_releases::fixtures::installed_in;
 
@@ -312,8 +314,7 @@ mod tests {
     use crate::testing::example_copy;
 
     fn load(home: &TempDir, cache: &TempDir, on: Vec<PartRef>) -> PluginParts {
-        let engine =
-            PluginEngine::new(cache.path().to_path_buf()).expect("the engine");
+        let process = in_thread_process(cache.path());
         let installed = [InstalledParts {
             folder: example_copy(),
             plugin: installed_in(&example_copy()),
@@ -321,7 +322,7 @@ mod tests {
         }];
 
         PluginParts::load(
-            &engine,
+            &process,
             &installed,
             home.path().to_path_buf(),
             &[],
@@ -356,11 +357,10 @@ mod tests {
         cache: &TempDir,
         installed: &[InstalledParts],
     ) -> Readers {
-        let engine =
-            PluginEngine::new(cache.path().to_path_buf()).expect("the engine");
+        let process = in_thread_process(cache.path());
 
         PluginParts::load(
-            &engine,
+            &process,
             installed,
             home.path().to_path_buf(),
             &[],

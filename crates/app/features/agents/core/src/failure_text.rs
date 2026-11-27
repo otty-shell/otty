@@ -73,6 +73,10 @@ fn plugin_failure_text(kind: PluginFailureKind) -> &'static str {
         PluginFailureKind::Stopped => Key::AgentsPluginFailureStopped,
         PluginFailureKind::TooSlow => Key::AgentsPluginFailureTooSlow,
         PluginFailureKind::Paused => Key::AgentsPluginFailurePaused,
+        PluginFailureKind::CrashedProcess => {
+            Key::AgentsPluginFailureCrashedProcess
+        },
+        PluginFailureKind::Unreachable => Key::AgentsPluginFailureUnreachable,
         PluginFailureKind::CouldNotRead(_) => {
             Key::AgentsPluginFailureCouldNotRead
         },
@@ -247,6 +251,8 @@ mod tests {
             plugin_failed(PluginFailureKind::Stopped),
             plugin_failed(PluginFailureKind::TooSlow),
             plugin_failed(PluginFailureKind::Paused),
+            plugin_failed(PluginFailureKind::CrashedProcess),
+            plugin_failed(PluginFailureKind::Unreachable),
             plugin_failed(PluginFailureKind::CouldNotRead("failed")),
         ]
     }

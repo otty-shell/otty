@@ -129,6 +129,7 @@ mod hiding;
 mod key_dialog;
 mod key_place_field;
 mod keyring;
+mod launch;
 mod limits;
 mod login_tabs;
 mod menu_actions;
@@ -180,6 +181,7 @@ use iced::widget::Id;
 use iced::{Element, Subscription};
 pub use key_dialog::KeyDialogIntent;
 pub use key_place_field::KeyPlaceChoice;
+pub use launch::{LaunchAsk, LaunchThen};
 use model::{
     AddAccountDialogViewModel, FoundReportViewModel, KeyDialogViewModel,
     KeyringDialogViewModel, LeftPanelViewModel, MainAreaViewModel,
@@ -804,6 +806,9 @@ mod tests {
         assert!((narrow - smallest).abs() < 0.5, "{narrow} vs {smallest}");
     }
 
+    /// Followup 01 of spec 2026-11-27-agents-review-followups: the feature
+    /// runs no plugin; it asks for the command of the split, which the io
+    /// crate answers off the UI thread.
     #[test]
     fn continue_in_a_split_splits_the_pane_the_ctx_tells_of() {
         let mut feature = agents_with_a_project();
@@ -821,8 +826,10 @@ mod tests {
 
         assert!(matches!(
             outcomes.as_slice(),
-            [AgentsOutcome::OpenSplit { folder, .. }]
-                if folder == &PathBuf::from("/work/otty")
+            [AgentsOutcome::Launch(LaunchAsk {
+                then: LaunchThen::Split { folder },
+                ..
+            })] if folder == &PathBuf::from("/work/otty")
         ));
     }
 

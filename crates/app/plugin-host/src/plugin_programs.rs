@@ -12,7 +12,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use otty_agents::{AgentCommand, ProgramOutput};
-use otty_app_shell::{exec_script, login_shell_args};
+use otty_app_login_shell::{exec_script, login_shell_args};
 use otty_plugin_host::{
     LineOutput, ProgramCommand, RunOutput, RunningProgram, RunningTerminal,
     StartProgram, StartTerminal,

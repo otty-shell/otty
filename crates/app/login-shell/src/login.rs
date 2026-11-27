@@ -14,7 +14,7 @@
 /// # Example
 ///
 /// ```
-/// use otty_app_shell::login_shell_args;
+/// use otty_app_login_shell::login_shell_args;
 ///
 /// assert_eq!(
 ///     login_shell_args("command -v 'coder'"),
@@ -31,7 +31,7 @@ pub fn login_shell_args(script: &str) -> Vec<String> {
 /// # Example
 ///
 /// ```
-/// use otty_app_shell::quote_word;
+/// use otty_app_login_shell::quote_word;
 ///
 /// assert_eq!(quote_word("coder"), "'coder'");
 /// assert_eq!(quote_word("it's"), r"'it'\''s'");
@@ -50,7 +50,7 @@ pub fn quote_word(word: &str) -> String {
 /// # Example
 ///
 /// ```
-/// use otty_app_shell::exec_script;
+/// use otty_app_login_shell::exec_script;
 ///
 /// let args = [String::from("resume"), String::from("a1")];
 ///

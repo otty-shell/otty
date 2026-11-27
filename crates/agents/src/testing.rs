@@ -7,18 +7,18 @@ use std::time::{Duration, SystemTime};
 
 use jiff::tz::TimeZone;
 use mockall::mock;
-use otty_plugin_host::{
-    Environment, LoadedPlugin, Manifest, PluginEngine, PluginPart,
-};
+use otty_plugin_host::{Environment, Manifest, PluginPart};
+use otty_plugin_process::RunningPlugin;
+use otty_plugin_process::fixtures::in_thread_process;
 
 use crate::account::{Account, AccountKind, FoundIn};
 use crate::agent::{Agent, AgentEntry, AgentId, ConfigFolder};
 use crate::api_prices::ApiPrices;
 use crate::command::AgentCommand;
-use crate::command_refused::CommandRefused;
 use crate::dollars::Dollars;
 use crate::env::AgentEnv;
 use crate::fixtures::stand_in::{default_config_dir, profile_command};
+use crate::launch_error::LaunchError;
 use crate::local_time::LocalNow;
 use crate::price_table::TokenPrices;
 use crate::profile::{Profile, ProfileStatus};
@@ -57,7 +57,7 @@ mock! {
             &self,
             profile: &Profile,
             session: Option<&'a SessionId>,
-        ) -> Result<AgentCommand, CommandRefused>;
+        ) -> Result<AgentCommand, LaunchError>;
         fn session_sources(&self) -> Vec<Box<dyn SessionSource>>;
         fn session_source_ids(&self) -> &'static [SourceId];
         fn spend_counter(&self) -> Option<Box<dyn SpendCounter>>;
@@ -156,30 +156,33 @@ impl TemplateHome {
         set_file_time(&path, at(changed));
     }
 
-    /// The example plugin, loaded by an engine of its own for this home.
-    pub(crate) fn plugin(&self) -> Arc<LoadedPlugin> {
+    /// The example plugin, loaded by a plugin process of its own for this
+    /// home.
+    pub(crate) fn plugin(&self) -> Arc<RunningPlugin> {
         self.plugin_with_manifest(&example_manifest())
     }
 
     /// The example plugin with the manifest `text`, such as
-    /// [`example_manifest`] with a `starts` rule changed, loaded by an
-    /// engine of its own for this home.
-    pub(crate) fn plugin_with_manifest(&self, text: &str) -> Arc<LoadedPlugin> {
+    /// [`example_manifest`] with a `starts` rule changed, loaded by a
+    /// plugin process of its own for this home.
+    pub(crate) fn plugin_with_manifest(
+        &self,
+        text: &str,
+    ) -> Arc<RunningPlugin> {
         self.plugin_with_vars(text, &[])
     }
 
     /// The example plugin with the manifest `text` and the variables
-    /// `vars` set, loaded by an engine of its own for this home.
+    /// `vars` set, loaded by a plugin process of its own for this home.
     pub(crate) fn plugin_with_vars(
         &self,
         text: &str,
         vars: &[(&str, &Path)],
-    ) -> Arc<LoadedPlugin> {
+    ) -> Arc<RunningPlugin> {
         let copy = example_copy();
         let manifest = Manifest::parse(text).expect("a valid manifest");
-        let wasm = copy.join("example.wasm");
-        let engine = PluginEngine::new(self.cache.path().to_path_buf())
-            .expect("the engine");
+        let wasm = std::fs::read(copy.join("example.wasm")).expect("the .wasm");
+        let process = in_thread_process(self.cache.path());
 
         let env = vars.iter().fold(
             Environment::new(self.home().to_path_buf()),
@@ -187,7 +190,9 @@ impl TemplateHome {
                 env.with_var(name, &value.display().to_string())
             },
         );
-        let plugin = engine.load(manifest, &wasm, &env).expect("the example");
+        let plugin = process
+            .load_wasm(manifest, wasm, &env)
+            .expect("the example");
         Arc::new(plugin)
     }
 }
@@ -264,7 +269,7 @@ impl Agent for Coder {
         &self,
         profile: &Profile,
         session: Option<&SessionId>,
-    ) -> Result<AgentCommand, CommandRefused> {
+    ) -> Result<AgentCommand, LaunchError> {
         let command = self.command(profile);
 
         match session {

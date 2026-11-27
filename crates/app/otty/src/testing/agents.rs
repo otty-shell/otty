@@ -7,8 +7,8 @@ use std::time::SystemTime;
 
 use otty_agents::{AgentId, AgentSession, Profile, ProfileStatus, SessionId};
 use otty_app_agents::{
-    AgentsCtx, AgentsIntent, LoadedProfile, LoadedProfiles, LoadedSessions,
-    SessionsRead,
+    AgentsCtx, AgentsIntent, LaunchAsk, LaunchThen, LoadedProfile,
+    LoadedProfiles, LoadedSessions, SessionsRead,
 };
 use otty_app_domain::mode::Mode;
 use otty_app_modes::ModesIntent;
@@ -22,6 +22,32 @@ use crate::message::AppEvent;
 pub(crate) const PROJECT: &str = "/work/otty";
 /// The title of the made-up sessions.
 pub(crate) const SESSION_TITLE: &str = "Fix the tabs";
+
+/// The answer to the ask of a launch of a new session of `profile`, or
+/// of `session`, in a tab named `title` in `folder`, as the io crate gives
+/// it: the agent asked for its command here, on the test's thread.
+pub(crate) fn launched_in_tab(
+    app: &App,
+    profile: Profile,
+    session: Option<&str>,
+    title: &str,
+    folder: PathBuf,
+) -> AppEvent {
+    let ask = LaunchAsk {
+        profile,
+        session: session.map(SessionId::new),
+        then: LaunchThen::Tab {
+            title: title.to_string(),
+            folder,
+        },
+    };
+    let launched =
+        otty_agents::agent_of(app.agents.known_agents(), ask.profile.agent())
+            .expect("the agent of the profile")
+            .launch(&ask.profile, ask.session.as_ref());
+
+    AppEvent::Agents(AgentsIntent::Launched { ask, launched })
+}
 
 /// The default Codex profile in a made-up home folder.
 pub(crate) fn codex_profile() -> Profile {

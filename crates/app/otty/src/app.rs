@@ -12,7 +12,8 @@ use otty_app_explorer::Explorer;
 use otty_app_modes::Modes;
 use otty_app_notifications::{Notifications, NotificationsIntent};
 use otty_app_palette::Palette;
-use otty_app_plugins::{PartsToLoad, Plugins};
+use otty_app_plugin_host::PLUGIN_HOST_FLAG;
+use otty_app_plugins::{PartsToLoad, Plugins, PluginsIntent};
 use otty_app_plugins_io::SharedInstaller;
 use otty_app_quick_launch::{QuickLaunchFile, QuickLaunches};
 use otty_app_settings::{Settings, SettingsData};
@@ -21,7 +22,7 @@ use otty_app_slots::Component;
 use otty_app_tabs::Tabs;
 use otty_app_terminal::TerminalWorkspace;
 use otty_app_theme::theme::ThemeManager;
-use otty_plugin_host::PluginEngine;
+use otty_plugin_process::{PluginProcess, ProcessCommand};
 
 use crate::frame::sidebar::SidebarWidget;
 use crate::frame::title_bar::TitleBar;
@@ -98,9 +99,11 @@ pub(crate) struct App {
     /// Plugins mode: the installed plugins and their parts, opened
     /// from Settings and from Agents mode.
     pub(crate) plugins: Plugins,
-    /// The engine of the plugins and the installed plugins, kept for the
-    /// whole run.
+    /// The plugin process and the installed plugins, kept for the whole
+    /// run.
     pub(crate) plugin_io: PluginIo,
+    /// The loads of the installed plugins asked so far.
+    pub(crate) plugin_loads: PluginLoads,
 }
 
 impl App {
@@ -134,28 +137,19 @@ impl App {
             modes_problem,
         );
 
-        // The installed plugins load before Agents mode reads anything:
-        // their parts that are on join the readers built into OTTY (spec
-        // 2026-11-19-agent-plugins, "How plugins talk to OTTY").
+        // The installed plugins load in the background once the window is
+        // open (owner, decision B of issue 01 of spec
+        // 2026-11-27-plugins-on-trust): Agents mode shows that it looks for
+        // agents until their parts join its readers.
         let plugin_io =
             PluginIo::in_folders(&config_dir, &cache_dir, &data_dir, &shell);
         // The plugins write their texts in the language of the interface,
-        // which the engine gives them at every call.
+        // which the plugin process gives them at every call.
         plugin_io
-            .engine
+            .process
             .set_language(otty_app_i18n::current_locale().tag());
         let plugins =
             Plugins::new(plugin_io.installer.plugins(), files_home.clone());
-        let loaded = otty_app_agents_io::readers_now(
-            &plugin_io.engine,
-            &installed_parts(plugins.parts_to_load()),
-            files_home,
-            &[config_dir.clone(), data_dir.clone(), cache_dir.clone()],
-            read_variable,
-            &hidden_entries(),
-        );
-        let readers = loaded.readers.clone();
-
         let mut app = Self::with_saved(
             saved,
             &pinned_modes,
@@ -165,29 +159,30 @@ impl App {
             config_dir,
             cache_dir,
             data_dir,
-            readers.agents,
-            readers.registry,
-            readers.env,
+            Arc::from(Vec::new()),
+            Arc::new(Registry::default()),
+            AgentEnv::new(files_home.clone()),
             TerminalWorkspace::new(),
             plugin_io,
         );
+        let parts = plugins.parts_to_load();
         app.plugins = plugins;
+        let _none = dispatch::deliver(&mut app, AgentsIntent::PluginsLoading);
+        let loads =
+            dispatch::load_parts(&mut app, parts).map(Message::Internal);
         let notes = app.plugins.notes();
         let _none = dispatch::deliver(
             &mut app,
             AgentsIntent::PluginNotesChanged(notes),
         );
-        // Agents mode was made with these readers: only the provider parts
-        // and the health and logs of the parts are left to give.
-        app.plugin_providers = loaded.providers;
-        app.language_receivers = loaded.language_receivers;
-        let running = dispatch::running_plugins(loaded.running, loaded.failed);
-        let _none = dispatch::deliver(&mut app, running);
+        let process = app.plugin_io.process.health();
+        let _none =
+            dispatch::deliver(&mut app, PluginsIntent::WatchProcess(process));
         let told = app.tell_start_problems(problems);
         let first =
             startup::run(shell, app.config_dir.clone()).map(Message::Internal);
 
-        (app, Task::batch([told, first]))
+        (app, Task::batch([told, first, loads]))
     }
 
     /// Build the window state from what was read at start: the saved
@@ -200,7 +195,7 @@ impl App {
     /// `terminal` is the terminal feature, which carries how the terminal
     /// of a new pane is started: the app gives the one that starts real
     /// programs, a test may give one whose programs are mocks. `plugin_io`
-    /// is the engine of the plugins and the installed plugins; the
+    /// is the plugin process and the installed plugins; the
     /// Plugins mode starts with none listed.
     pub(crate) fn with_saved(
         saved: SettingsData,
@@ -264,6 +259,7 @@ impl App {
             plugin_providers: Arc::from(Vec::new()),
             language_receivers: Arc::from(Vec::new()),
             plugin_io,
+            plugin_loads: PluginLoads::default(),
         }
     }
 
@@ -321,35 +317,60 @@ impl App {
     }
 }
 
-/// The one engine of the plugins and the installed plugins it checks and
-/// compiles: Plugins mode changes them, and Agents mode reads with
-/// the parts that are on.
+/// The loads of the installed plugins asked so far: they run in the
+/// background and may answer in another order, and only the answer of the
+/// latest is taken.
+#[derive(Debug, Default)]
+pub(crate) struct PluginLoads {
+    latest: u64,
+}
+
+impl PluginLoads {
+    /// The number of a new load, the latest from now on.
+    pub(crate) fn next(&mut self) -> u64 {
+        self.latest += 1;
+        self.latest
+    }
+
+    /// Whether `load` is the latest load asked.
+    pub(crate) fn is_latest(&self, load: u64) -> bool {
+        load == self.latest
+    }
+}
+
+/// The plugin process, which runs every plugin (issue 01 of spec
+/// 2026-11-27-plugins-on-trust), and the installed plugins it checks and
+/// compiles: Plugins mode changes them, and Agents mode reads with the
+/// parts that are on.
 pub(crate) struct PluginIo {
-    pub(crate) engine: Arc<PluginEngine>,
+    pub(crate) process: PluginProcess,
     pub(crate) installer: SharedInstaller,
 }
 
 impl PluginIo {
-    /// The engine, its compiled plugins in `cache_dir`, starting the
-    /// programs of plugins through the user's login shell `shell`; the
-    /// installed plugins in `data_dir`, recorded in `plugins.json` of
-    /// `config_dir`.
+    /// The plugin process, this binary started with [`PLUGIN_HOST_FLAG`]
+    /// when a plugin is first needed: its compiled plugins in `cache_dir`,
+    /// starting the programs of plugins through the user's login shell
+    /// `shell`; the installed plugins in `data_dir`, recorded in
+    /// `plugins.json` of `config_dir`.
     pub(crate) fn in_folders(
         config_dir: &Path,
         cache_dir: &Path,
         data_dir: &Path,
         shell: &str,
     ) -> Self {
-        let engine = otty_app_agents_io::plugin_engine(cache_dir, shell)
-            .expect("the plugin engine starts");
-        let engine = Arc::new(engine);
+        let binary = plugin_host_binary();
+        let command =
+            ProcessCommand::child(binary, vec![PLUGIN_HOST_FLAG.to_string()]);
+        let setup = otty_app_agents_io::engine_setup(cache_dir, shell);
+        let process = PluginProcess::new(command, setup);
 
         let installer = SharedInstaller::open(
             otty_app_plugins_io::places(config_dir, data_dir),
-            Arc::clone(&engine),
+            process.clone(),
         );
 
-        Self { engine, installer }
+        Self { process, installer }
     }
 }
 
@@ -411,6 +432,19 @@ fn data_dir(home: &Path, xdg_data_home: Option<OsString>) -> PathBuf {
         .unwrap_or_else(|| home.join(".local").join("share"));
 
     base.join("otty")
+}
+
+/// The binary the plugin process is started from: on Linux this very
+/// binary through `/proc/self/exe`, even when an update replaced the file
+/// meanwhile; elsewhere the file it was started from, which an update may
+/// have replaced, so the process checks OTTY's build.
+fn plugin_host_binary() -> PathBuf {
+    if cfg!(target_os = "linux") {
+        return PathBuf::from("/proc/self/exe");
+    }
+
+    std::env::current_exe()
+        .unwrap_or_else(|_| PathBuf::from(env!("CARGO_PKG_NAME")))
 }
 
 /// The ids of `ids`, split by commas.

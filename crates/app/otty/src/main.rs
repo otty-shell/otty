@@ -26,6 +26,7 @@ mod view;
 use env_logger::Env;
 use iced::{Size, window};
 use image::ImageFormat;
+use otty_app_plugin_host::PLUGIN_HOST_FLAG;
 use otty_app_theme::icons::APP_ICON_DATA;
 
 use crate::app::{App, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
@@ -40,6 +41,18 @@ fn main() -> iced::Result {
     env_logger::Builder::from_env(Env::default().default_filter_or("info"))
         .format_timestamp_millis()
         .init();
+
+    // `otty --plugin-host` is the plugin process: it serves the window over
+    // its stdin and stdout and never starts a window of its own.
+    if std::env::args().nth(1).as_deref() == Some(PLUGIN_HOST_FLAG) {
+        match otty_app_plugin_host::run() {
+            Ok(code) => std::process::exit(code),
+            Err(reason) => {
+                log::error!("the plugin process stopped: {reason}");
+                std::process::exit(1);
+            },
+        }
+    }
 
     let app = iced::application(App::new, App::update, App::view)
         .title(App::title)

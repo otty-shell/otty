@@ -130,6 +130,7 @@ pub mod fixtures;
 mod given_key;
 mod hidden_terminal;
 mod https;
+mod launch_error;
 mod limits;
 mod litellm;
 mod local_time;
@@ -193,6 +194,7 @@ pub use crate::given_key::{GivenKey, KeyRef, KeySecret};
 pub use crate::hidden_terminal::{
     RunningTerminal, ScreenOutput, StartTerminal,
 };
+pub use crate::launch_error::LaunchError;
 pub use crate::limits::{
     Billing, Credits, ExtraUsage, LimitWindow, Limits, UsageWindows, WindowId,
 };

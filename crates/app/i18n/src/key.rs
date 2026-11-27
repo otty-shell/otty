@@ -1477,6 +1477,12 @@ pub enum Key {
     AgentsPluginFailureTooSlow,
     /// Reason of a plugin failure: the part is paused after three failed reads in a row.
     AgentsPluginFailurePaused,
+    /// Reason of a plugin failure: the plugin is paused because it made the plugin process stop.
+    AgentsPluginFailureCrashedProcess,
+    /// Reason of a plugin failure: OTTY could not reach the plugin process.
+    AgentsPluginFailureUnreachable,
+    /// Notification when a session could not start because the plugin process could not be reached. Placeholder: `{plugin}`.
+    TplAgentsLaunchUnreachable,
     /// Reason of a plugin failure: the part answered that it could not read.
     AgentsPluginFailureCouldNotRead,
     /// Title of the need of a profile whose agent changed its session files, such as "Coder 2.2.0 changed its session files". Placeholders: `{agent}`, `{version}`.
@@ -1736,6 +1742,12 @@ pub enum Key {
     PluginsSearchPlaceholder,
     /// Line of Plugins mode when the search hides every plugin.
     PluginsNoMatch,
+    /// Plugins mode: the plugin process stopped too often and is started no more.
+    PluginsStoppedTooOften,
+    /// Plugins mode: the button that starts the stopped plugin process again.
+    PluginsRestartPlugins,
+    /// Plugins mode: OTTY was updated while it ran, so the plugins run after a restart of OTTY.
+    PluginsOttyUpdated,
     /// Title of the main area of Plugins mode with no plugin selected.
     PluginsNoneSelected,
     /// Line of the main area of Plugins mode with no plugin selected.
@@ -2164,7 +2176,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 999] = [
+    pub(super) const ALL: [Self; 1005] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2844,6 +2856,9 @@ impl Key {
         Self::AgentsPluginFailureStopped,
         Self::AgentsPluginFailureTooSlow,
         Self::AgentsPluginFailurePaused,
+        Self::AgentsPluginFailureCrashedProcess,
+        Self::AgentsPluginFailureUnreachable,
+        Self::TplAgentsLaunchUnreachable,
         Self::AgentsPluginFailureCouldNotRead,
         Self::TplAgentsNeedFormatChangedTitle,
         Self::TplAgentsNeedFormatChangedNoVersion,
@@ -2971,6 +2986,9 @@ impl Key {
         Self::PluginsSectionInstalled,
         Self::PluginsSearchPlaceholder,
         Self::PluginsNoMatch,
+        Self::PluginsStoppedTooOften,
+        Self::PluginsRestartPlugins,
+        Self::PluginsOttyUpdated,
         Self::PluginsNoneSelected,
         Self::PluginsPickHint,
         Self::PluginsSignOff,

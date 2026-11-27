@@ -4,8 +4,6 @@
 //! mode shows of them. Settings and Agents mode open the mode at a place
 //! through [`open_plugins_mode`].
 
-use std::sync::Arc;
-
 use iced::Task;
 use iced::widget::operation;
 use otty_app_agents::AgentsIntent;
@@ -17,8 +15,8 @@ use otty_app_domain::plugins::PluginsPlace;
 use otty_app_modes::ModesIntent;
 use otty_app_notifications::NotificationsIntent;
 use otty_app_plugins::{
-    LoadFailure, PluginLoadFailure, Plugins, PluginsCtx, PluginsIntent,
-    PluginsOutcome, RunningPlugin,
+    LoadFailure, PartsToLoad, PluginLoadFailure, Plugins, PluginsCtx,
+    PluginsIntent, PluginsOutcome, RunningPlugin,
 };
 use otty_app_plugins_io as plugins_io;
 
@@ -95,20 +93,17 @@ impl Delivery for PluginsIntent {
             PluginsOutcome::CopyText(text) => {
                 agents_io::copy_text(text).map(AppEvent::Agents)
             },
-            PluginsOutcome::LoadParts(parts) => agents_io::load_readers(
-                Arc::clone(&app.plugin_io.engine),
-                installed_parts(parts),
-                app.agents.env().home().to_path_buf(),
-                app.otty_folders.clone(),
-                read_variable,
-                hidden_entries(),
-            )
-            .map(AppEvent::PluginsLoaded),
+            PluginsOutcome::LoadParts(parts) => load_parts(app, parts),
             PluginsOutcome::Notes(notes) => {
                 deliver(app, AgentsIntent::PluginNotesChanged(notes))
             },
             // Try again started a paused part: Agents mode reads again.
             PluginsOutcome::ReadAgain => deliver(app, AgentsIntent::Refresh),
+            // Restart plugins after the plugin process stopped too often.
+            PluginsOutcome::RestartPlugins => {
+                app.plugin_io.process.restart();
+                Task::none()
+            },
             // What Reload, Check for updates or an update did (issue 35).
             PluginsOutcome::Done(text) => {
                 deliver(app, NotificationsIntent::PushDone(text))
@@ -140,10 +135,37 @@ pub(crate) fn open_plugins_mode(
 /// The parts of the installed plugins were loaded: Agents mode reads with
 /// them and their provider parts from now on, and Plugins mode shows their
 /// health and logs, and the plugins that did not load as broken.
+/// Loads the parts `parts` of the installed plugins in the background, as
+/// at start and after each change of the installed plugins; only the
+/// answer of the latest load is taken.
+pub(crate) fn load_parts(
+    app: &mut App,
+    parts: Vec<PartsToLoad>,
+) -> Task<AppEvent> {
+    let load = app.plugin_loads.next();
+
+    agents_io::load_readers(
+        app.plugin_io.process.clone(),
+        installed_parts(parts),
+        app.agents.env().home().to_path_buf(),
+        app.otty_folders.clone(),
+        read_variable,
+        hidden_entries(),
+    )
+    .map(move |loaded| AppEvent::PluginsLoaded(load, loaded))
+}
+
 pub(crate) fn loaded_plugins(
     app: &mut App,
+    load: u64,
     loaded: LoadedReaders,
 ) -> Task<AppEvent> {
+    // A load that an newer one followed, such as the one at start after a
+    // part was turned on meanwhile, would bring back what that changed.
+    if !app.plugin_loads.is_latest(load) {
+        return Task::none();
+    }
+
     app.plugin_providers = loaded.providers;
     app.language_receivers = loaded.language_receivers;
     let running = running_plugins(loaded.running, loaded.failed);
@@ -156,7 +178,7 @@ pub(crate) fn loaded_plugins(
 
 /// The loaded plugins and the ones that did not load, as Plugins mode is
 /// told of them.
-pub(crate) fn running_plugins(
+fn running_plugins(
     running: Vec<RunningParts>,
     failed: Vec<FailedPlugin>,
 ) -> PluginsIntent {
@@ -330,13 +352,53 @@ mod tests {
         assert_eq!(top_overlay(&app), None);
     }
 
+    /// Issue 01 of spec 2026-11-27-plugins-on-trust: the load at start may
+    /// answer after a load asked later, as when a part was turned on
+    /// meanwhile; its answer is dropped, so it does not bring back what
+    /// the later load changed.
+    #[test]
+    fn the_answer_of_an_older_load_is_dropped() {
+        let mut app = app();
+        let readers = || {
+            agents_io::readers_now(
+                &app_process(),
+                &[],
+                std::env::temp_dir(),
+                &[],
+                |_| None,
+                &[String::from("codex")],
+            )
+        };
+        let older = app.plugin_loads.next();
+        let newer = app.plugin_loads.next();
+
+        let _none = loaded_plugins(&mut app, older, readers());
+        let after_older = app.agents.known_agents().len();
+        let _none = loaded_plugins(&mut app, newer, readers());
+        let after_newer = app.agents.known_agents().len();
+
+        assert_eq!(after_older, 1, "the older answer is dropped");
+        assert_eq!(after_newer, 0, "the newer answer is taken");
+    }
+
+    /// A process for loads of no plugin.
+    fn app_process() -> otty_plugin_process::PluginProcess {
+        otty_plugin_process::PluginProcess::new(
+            otty_plugin_process::ProcessCommand::child(
+                std::path::PathBuf::from("/no/such/otty"),
+                Vec::new(),
+            ),
+            agents_io::engine_setup(&std::env::temp_dir(), "/bin/sh"),
+        )
+    }
+
     /// Issue 07, left for issue 09: the loaded parts give Agents mode its
     /// readers and the provider parts that read the accounts.
     #[test]
     fn loaded_plugins_reach_agents_mode() {
         let mut app = app();
         let loaded = agents_io::readers_now(
-            &app.plugin_io.engine,
+            &app.plugin_io.process,
             &[],
             std::env::temp_dir(),
             &[],
@@ -344,7 +406,8 @@ mod tests {
             &[String::from("codex")],
         );
 
-        let _none = loaded_plugins(&mut app, loaded);
+        let load = app.plugin_loads.next();
+        let _none = loaded_plugins(&mut app, load, loaded);
 
         assert!(
             app.agents.known_agents().iter().all(|agent| agent

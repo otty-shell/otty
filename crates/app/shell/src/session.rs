@@ -6,9 +6,8 @@ use std::env;
 use std::path::{Path, PathBuf};
 
 use otty_app_domain::shell_session::shell_name;
+use otty_app_login_shell::{exec_script, login_shell_args};
 use otty_ui_term::settings::{LocalSessionOptions, SessionKind};
-
-use crate::login::{exec_script, login_shell_args};
 
 /// The user's shell that new terminal tabs start: its name and its launch
 /// options. A shell always runs on this computer.
@@ -49,7 +48,7 @@ impl ShellSession {
 
     /// Return the session that runs `program` with `args` and the
     /// variables `env` in `folder`, through the user's login shell (see
-    /// [`login_shell_args`](crate::login_shell_args)).
+    /// [`login_shell_args`]).
     ///
     /// The shell starts without the OTTY shell integration: its files would
     /// take the place of the user's own start files, where version managers

@@ -1,19 +1,20 @@
-//! One part of a loaded plugin as OTTY calls it, whatever domain it serves
-//! (issue 21): each read of the part is one batch of calls with that
-//! part's permissions only, and a read that traps or misses its deadline
-//! counts towards pausing the part. Every failure of a call is kept as the
-//! part's last one.
+//! One part of a running plugin as OTTY calls it, whatever domain it
+//! serves (issue 21): each read of the part is one batch of calls with that
+//! part's permissions only, and a read that traps, misses its deadline or
+//! made the plugin process stop counts towards pausing the part; one that
+//! only ran while another plugin stopped the process does not. Every
+//! failure of a call is kept as the part's last one.
 
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use otty_plugin_manifest::PartRef;
+use otty_plugin_host::{
+    CallError, PartHealth, PartRef, PluginFailure, PluginFailureKind,
+    PluginPart,
+};
 
-use crate::calls::{CallBatch, CallError};
-use crate::part_health::PartHealth;
-use crate::plugin::LoadedPlugin;
-use crate::plugin_failure::{PluginFailure, PluginFailureKind};
-use crate::plugin_part::PluginPart;
+use crate::call_batch::CallBatch;
+use crate::running_plugin::RunningPlugin;
 
 /// What the calls of one read may start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,10 +25,10 @@ enum Starts {
     Nothing,
 }
 
-/// One part of a loaded plugin: the plugin, the part, what names it in
+/// One part of a running plugin: the plugin, the part, what names it in
 /// reports, and how its reads went.
 pub struct CalledPart {
-    plugin: Arc<LoadedPlugin>,
+    plugin: Arc<RunningPlugin>,
     part: PartRef,
     named: PluginPart,
     health: PartHealth,
@@ -35,7 +36,7 @@ pub struct CalledPart {
 
 impl CalledPart {
     /// The plugin.
-    pub fn plugin(&self) -> &LoadedPlugin {
+    pub fn plugin(&self) -> &RunningPlugin {
         &self.plugin
     }
 
@@ -55,15 +56,18 @@ impl CalledPart {
         &self.health
     }
 
-    /// The part `part` of `plugin`.
-    pub fn new(plugin: Arc<LoadedPlugin>, part: PartRef) -> Self {
+    /// The part `part` of `plugin`; it is paused too when the plugin is
+    /// paused for the stops of the plugin process.
+    pub fn new(plugin: Arc<RunningPlugin>, part: PartRef) -> Self {
         let named = PluginPart::of_manifest(plugin.manifest(), part.id());
+        let health = PartHealth::default();
 
+        plugin.watch_part(&part, &health);
         Self {
             plugin,
             part,
             named,
-            health: PartHealth::default(),
+            health,
         }
     }
 
@@ -121,8 +125,21 @@ impl CalledPart {
                     self.part,
                     self.named.plugin()
                 );
+                let kind = PluginFailureKind::of_call(&error);
+
+                // The process stopped because of another plugin, or could
+                // not be reached: the part did nothing wrong. Paused while
+                // the call ran, for the stops of the process: that reason
+                // stays the part's last failure.
+                let is_not_its_fault =
+                    matches!(error, CallError::ProcessStopped(_));
+                if is_not_its_fault || self.health.is_paused() {
+                    let failure =
+                        PluginFailure::new(self.named.clone(), call, kind);
+                    return Err(Box::new(failure));
+                }
                 self.health.failed();
-                Err(self.failure(call, PluginFailureKind::of_call(&error)))
+                Err(self.failure(call, kind))
             },
         }
     }
@@ -149,13 +166,10 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
-    use crate::engine::PluginEngine;
-    use crate::testing::{TempDir, load_fixture};
+    use crate::testing::{TempDir, load_minimal};
 
     fn called_part(cache: &TempDir) -> CalledPart {
-        let engine =
-            PluginEngine::new(cache.path().to_path_buf()).expect("engine");
-        let plugin = Arc::new(load_fixture(&engine, "minimal"));
+        let plugin = Arc::new(load_minimal(cache));
 
         CalledPart::new(plugin, PartRef::agent("test-agent"))
     }
@@ -187,6 +201,28 @@ mod tests {
         assert!(!called.get());
         assert_eq!(again.ok(), Some(7));
         assert!(!part.health().is_paused());
+    }
+
+    /// Issue 01 of spec 2026-11-27-plugins-on-trust: a read that failed
+    /// only because another plugin stopped the process does not count
+    /// against the part.
+    #[test]
+    fn a_stop_caused_by_another_plugin_does_not_count() {
+        let cache = TempDir::new();
+        let part = called_part(&cache);
+
+        for _ in 0..5 {
+            let stopped = part.read("sessions", |_| -> Result<(), CallError> {
+                Err(CallError::ProcessStopped("it ended".to_string()))
+            });
+            assert_eq!(
+                stopped.err().map(|failure| failure.kind()),
+                Some(PluginFailureKind::Unreachable)
+            );
+        }
+
+        assert!(!part.health().is_paused());
+        assert!(part.health().last_failure().is_none());
     }
 
     /// Issue 19: the failure that paused the part stays its last failure;

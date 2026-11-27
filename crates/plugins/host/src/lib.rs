@@ -51,7 +51,6 @@ pub mod agents;
 mod cache;
 mod call_programs;
 mod call_terminals;
-mod called_part;
 mod calls;
 mod contract;
 mod engine;
@@ -92,8 +91,9 @@ pub use crate::agents::provider::ProviderCalls;
 pub use crate::cache::LoadKind;
 pub use crate::call_programs::TalkHandle;
 pub use crate::call_terminals::TerminalHandle;
-pub use crate::called_part::CalledPart;
-pub use crate::calls::{CallBatch, CallError, CallKind, CallState};
+pub use crate::calls::{
+    CallBatch, CallError, CallKind, CallState, WaitListener,
+};
 pub use crate::contract::{ContractError, ExportedApi};
 pub use crate::engine::{EngineError, LoadError, PluginEngine, TICK};
 pub use crate::keys::{KeyHandle, KeySource, KeyText};
@@ -103,7 +103,7 @@ pub use crate::operations::v0_1::otty::host::files::FileInfo;
 pub use crate::part_health::{LastFailure, PAUSE_AFTER, PartHealth};
 pub use crate::plugin::LoadedPlugin;
 pub use crate::plugin_failure::{PluginFailure, PluginFailureKind};
-pub use crate::plugin_log::{LOG_CAP, PluginLog};
+pub use crate::plugin_log::{LOG_CAP, LogListener, PluginLog};
 pub use crate::plugin_part::PluginPart;
 pub use crate::programs::{
     LineOutput, ProgramCommand, ProgramError, RunOutput, RunningProgram,

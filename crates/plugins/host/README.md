@@ -15,15 +15,23 @@ where OTTY found its program.
 
 It is a separate crate so that running untrusted code stays in one place
 that knows no agent and no provider. It must not depend on `iced`, on any
-crate under `crates/app/`, or on `otty-agents`; `otty-agents` uses it.
+crate under `crates/app/`, or on `otty-agents`. It runs inside the plugin
+process (`otty-plugin-process`, ADR 0002, point 3), never in OTTY's
+window: OTTY calls the parts through that crate's client, and the values
+of the contracts and the errors of a call are `serde` types so they cross
+the channel. The bindings of `otty:host/types` and `otty:host/files` are
+made on their own for that, since the rest of the host world holds key
+handles, which never cross; a host wait that moves a call's deadline is
+told to a listener, so OTTY watches the call with the same deadline.
 
-Calling a part is no domain's business, so it lives here too: one read of
-a part is one batch with that part's permissions only; a trap or a
-missed deadline fails that read, and three failed reads in a row pause
-the part until Try again; the last failure is kept for the part's card
-in Plugins mode, and the report of a failure names the plugin, its
-version and repository, the part, the call and the kind of error, never
-a value. What a domain's parts answer is the domain's: `otty-agents`
+Calling a part is no domain's business, so its pieces live here too: one
+read of a part is one batch with that part's permissions only; a trap or
+a missed deadline fails that read, and three failed reads in a row pause
+the part until Try again (`PartHealth`, counted by `CalledPart` of
+`otty-plugin-process`); the last failure is kept for the part's card in
+Plugins mode, and the report of a failure names the plugin, its version
+and repository, the part, the call and the kind of error, never a
+value. What a domain's parts answer is the domain's: `otty-agents`
 turns the `read-error` of the `agents` contracts into a short tag of the
 report. So Plugins mode lists the parts of any domain without
 knowing one.

@@ -16,9 +16,9 @@ use std::time::{Duration, Instant};
 #[cfg(unix)]
 use otty_agents::ScreenOutput;
 use otty_agents::{AgentCommand, ProgramError, RunningTerminal, StartTerminal};
-use otty_app_shell::is_executable_file;
+use otty_app_login_shell::is_executable_file;
 #[cfg(unix)]
-use otty_app_shell::{exec_script, login_shell_args};
+use otty_app_login_shell::{exec_script, login_shell_args};
 #[cfg(unix)]
 use otty_libterm::surface::{Flags, SnapshotOwned, Surface, SurfaceConfig};
 #[cfg(unix)]

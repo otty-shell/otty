@@ -11,7 +11,7 @@ use std::path::Path;
 /// ```
 /// use std::path::Path;
 ///
-/// use otty_app_shell::is_executable_file;
+/// use otty_app_login_shell::is_executable_file;
 ///
 /// assert!(!is_executable_file(Path::new("/no/such/program")));
 /// ```

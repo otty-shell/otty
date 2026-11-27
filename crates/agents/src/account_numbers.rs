@@ -130,7 +130,6 @@ pub fn read_account_numbers(
 mod tests {
     use std::path::PathBuf;
 
-    use otty_plugin_host::KeySource;
     use otty_plugin_host::agents::provider::{
         AccountNumbers as PartNumbers, Money,
     };
@@ -338,7 +337,7 @@ mod tests {
         calls
             .expect_read_numbers()
             .withf(|_, given, _, _| {
-                matches!(given, [(slot, KeySource::Given(key))]
+                matches!(given, [(slot, key)]
                     if slot == "admin" && key.as_str() == "sk-made-up-org")
             })
             .times(1)

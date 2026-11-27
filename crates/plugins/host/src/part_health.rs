@@ -59,21 +59,25 @@ impl PartHealth {
     }
 
     /// One read of the part failed with a trap or a missed deadline.
-    pub(crate) fn failed(&self) {
+    pub fn failed(&self) {
         self.failures_in_a_row.fetch_add(1, Ordering::Relaxed);
     }
 
     /// One read of the part answered.
-    pub(crate) fn answered(&self) {
+    pub fn answered(&self) {
         self.failures_in_a_row.store(0, Ordering::Relaxed);
     }
 
+    /// Pauses the part at once for `reason`, which happened at `at`, kept
+    /// as its last failure: as when the plugin process stopped too often
+    /// while its plugin ran. Try again starts it.
+    pub fn pause(&self, reason: &PluginFailure, at: SystemTime) {
+        self.failures_in_a_row.store(PAUSE_AFTER, Ordering::Relaxed);
+        self.remember_failure(reason, at);
+    }
+
     /// Keeps `failure`, which happened at `at`, as the last failure.
-    pub(crate) fn remember_failure(
-        &self,
-        failure: &PluginFailure,
-        at: SystemTime,
-    ) {
+    pub fn remember_failure(&self, failure: &PluginFailure, at: SystemTime) {
         let mut last = self
             .last_failure
             .lock()
@@ -166,6 +170,27 @@ mod tests {
 
         assert!(paused);
         assert!(!health.is_paused());
+    }
+
+    /// Issue 01 of spec 2026-11-27-plugins-on-trust: a plugin whose calls
+    /// were running at three stops of the plugin process in a row is
+    /// paused at once, with the reason kept for its card.
+    #[test]
+    fn a_part_paused_with_a_reason_keeps_it_until_try_again() {
+        let health = PartHealth::default();
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(30);
+        let reason =
+            failure("plugin-process", PluginFailureKind::CrashedProcess);
+
+        health.pause(&reason, at);
+        let paused = health.is_paused();
+        health.try_again();
+
+        assert!(paused);
+        assert!(!health.is_paused());
+        let last = health.last_failure().expect("the reason");
+        assert_eq!(last.failure(), &reason);
+        assert_eq!(last.at(), at);
     }
 
     /// Issue 19: the card of the part in Plugins mode shows the last

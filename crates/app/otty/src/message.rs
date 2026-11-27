@@ -77,7 +77,7 @@ pub(crate) enum AppEvent {
     Plugins(PluginsIntent),
     /// The parts that are on of the installed plugins were loaded: Agents
     /// mode reads with them from now on.
-    PluginsLoaded(LoadedReaders),
+    PluginsLoaded(u64, LoadedReaders),
     /// Run an app command, from a shortcut or a header button.
     Command(AppCommand),
     /// The session new terminal tabs start, built after the shell

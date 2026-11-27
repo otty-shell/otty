@@ -5,6 +5,7 @@
 //! 2026-11-23-accounts-apart-from-profiles).
 
 use otty_app_i18n::{self as i18n, Key};
+use otty_plugin_process::ProcessStop;
 use otty_ui_kit::components::session_row::SessionTone;
 
 use super::broken_reason;
@@ -24,6 +25,9 @@ pub(crate) struct SidePanelViewModel<'a> {
     /// "No plugin matches the search" when the search hides every
     /// installed plugin.
     pub(crate) note: Option<&'static str>,
+    /// Why the plugins are stopped, when the plugin process is started no
+    /// more.
+    pub(crate) process: Option<ProcessNote>,
 }
 
 impl<'a> SidePanelViewModel<'a> {
@@ -46,6 +50,33 @@ impl<'a> SidePanelViewModel<'a> {
             rows,
             count,
             note,
+            process: state.process().stop().map(ProcessNote::of),
+        }
+    }
+}
+
+/// Why the plugins are stopped, over the list of the left panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ProcessNote {
+    /// The text.
+    pub(crate) text: &'static str,
+    /// Whether Restart plugins starts them: not after an update of OTTY,
+    /// which only a restart of OTTY runs.
+    pub(crate) can_restart: bool,
+}
+
+impl ProcessNote {
+    /// The note of `stop`.
+    fn of(stop: ProcessStop) -> Self {
+        match stop {
+            ProcessStop::TooOften => Self {
+                text: i18n::t(Key::PluginsStoppedTooOften),
+                can_restart: true,
+            },
+            ProcessStop::OttyUpdated => Self {
+                text: i18n::t(Key::PluginsOttyUpdated),
+                can_restart: false,
+            },
         }
     }
 }
@@ -177,6 +208,7 @@ fn sign(
 mod tests {
     use otty_plugin_host::fixtures::paused_health;
     use otty_plugin_host::{PartHealth, PluginLog};
+    use otty_plugin_process::ProcessHealth;
     use otty_plugin_releases::fixtures::{
         example_manifest, pending_update, with_part_on,
     };
@@ -190,6 +222,31 @@ mod tests {
 
     fn names(vm: &SidePanelViewModel<'_>) -> Vec<String> {
         vm.rows.iter().map(|row| row.name.clone()).collect()
+    }
+
+    /// Issue 01 of spec 2026-11-27-plugins-on-trust: a plugin process
+    /// that stopped too often shows why, with Restart plugins; after an
+    /// update of OTTY only a restart of OTTY helps, so no button.
+    #[test]
+    fn a_stopped_plugin_process_shows_why_over_the_list() {
+        let mut stopped = PluginsState::new(vec![official_example()]);
+        let mut updated = PluginsState::new(vec![official_example()]);
+        let running = PluginsState::new(vec![official_example()]);
+
+        stopped.watch_process(ProcessHealth::stopped(ProcessStop::TooOften));
+        updated.watch_process(ProcessHealth::stopped(ProcessStop::OttyUpdated));
+
+        let stopped = SidePanelViewModel::from_state(&stopped).process;
+        let updated = SidePanelViewModel::from_state(&updated).process;
+        assert_eq!(
+            stopped,
+            Some(ProcessNote {
+                text: i18n::t(Key::PluginsStoppedTooOften),
+                can_restart: true,
+            })
+        );
+        assert_eq!(updated.map(|note| note.can_restart), Some(false));
+        assert_eq!(SidePanelViewModel::from_state(&running).process, None);
     }
 
     /// Issue 30: the search keeps the plugins whose names hold it, letter

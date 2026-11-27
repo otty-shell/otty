@@ -30,7 +30,7 @@ the plugin work moved to `specs/2026-11-27-plugins-on-trust`.
 
 | # | Issue | Axis | Was | Status |
 |---|---|---|---|---|
-| 01 | [Starting a session runs no plugin on the UI thread](issues/01-launch-off-ui-thread.md) | bug, arch | 11 | needs-triage |
+| 01 | [Starting a session runs no plugin on the UI thread](issues/01-launch-off-ui-thread.md) | bug, arch | 11 | done |
 | 02 | [Stopped plugin work keeps the plugin list](issues/02-stopped-work-keeps-plugins.md) | bug | 12 | needs-triage |
 | 03 | [By project keeps folders with the same name apart](issues/03-by-project-same-folder-names.md) | bug | 13 | needs-triage |
 | 04 | [Core crates build without wasmtime and the installer](issues/04-core-crates-without-engine.md) | arch | 14 | needs-triage |

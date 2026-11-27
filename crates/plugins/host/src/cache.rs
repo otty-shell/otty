@@ -78,8 +78,10 @@ impl CompiledCache {
     }
 }
 
-/// How a component was loaded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// How a component was loaded. The plugin process tells it OTTY.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize,
+)]
 pub enum LoadKind {
     /// Compiled with Cranelift and written to the cache.
     Compiled,
