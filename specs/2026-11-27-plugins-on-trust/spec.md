@@ -1,0 +1,54 @@
+# Plugins on trust (2026-11-27)
+
+Status: open
+
+## What this is
+
+The work that ADR `docs/adr/0002-plugins-on-trust.md` (owner, 2026-11-27)
+asks for. Read the ADR first: it says why, and what others do.
+
+In short:
+
+- plugins get full access, like VS Code, Cursor and Zed: no permissions
+  in the manifest, no checks in the host, no key handles;
+- a registry repository decides what can be installed (release tags with
+  SHA-256, every update a reviewed pull request, yanked versions);
+- all plugins run in one plugin process, so a plugin that crashes, hangs
+  or eats memory takes down only that process;
+- the contract is frozen per version, with two renames before the first
+  release;
+- an agent may be a manifest alone.
+
+The work before this is the review `specs/2026-11-25-agents-review`
+(closed). Its open issues that do not belong here moved to
+`specs/2026-11-27-agents-review-followups`.
+
+## How to work on an issue
+
+- Tests first (AGENTS.md), one issue per commit, the usual checks.
+- Agents mode is unreleased: no migrations and no compatibility with old
+  files or formats.
+- Each change to the plugin repos (`../otty-plugin-anthropic`,
+  `../otty-plugin-openai`, `../otty-plugin-opencode`,
+  `../otty-plugin-template`) is made in the same issue. Their tests run
+  against the local SDK with
+  `cargo test --config 'patch."https://github.com/otty-shell/otty".otty-plugin-sdk.path="<repo>/crates/plugins/sdk"'`.
+- An issue with `Status: needs-triage` waits for an owner decision.
+
+## Order
+
+01 first, so the plugin process protects OTTY before the checks go away.
+Then 02 to 07 in order, then the followups spec, then 08.
+
+## Issues
+
+| # | Issue | Status |
+|---|---|---|
+| 01 | [All plugins run in one plugin process](issues/01-one-plugin-process.md) | ready-for-agent |
+| 02 | [No permission model: plugins have full access](issues/02-no-permission-model.md) | ready-for-agent |
+| 03 | [A registry decides what can be installed](issues/03-plugin-registry.md) | needs-triage |
+| 04 | [Contract names: `read-usage` and `read-spend`](issues/04-contract-renames.md) | ready-for-agent |
+| 05 | [An agent may be a manifest alone](issues/05-manifest-only-agent.md) | ready-for-agent |
+| 06 | [Commands start directly with the login shell's environment](issues/06-commands-start-directly.md) | ready-for-agent |
+| 07 | [OTTY's own robustness](issues/07-otty-robustness.md) | ready-for-agent |
+| 08 | [OTTY's state in one SQLite database](issues/08-state-in-sqlite.md) | needs-triage |

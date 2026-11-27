@@ -1,6 +1,6 @@
 # 16 One copy of the host operations for OTTY and the SDK test host
 
-Status: needs-triage
+Status: wontfix
 Severity: high (for plugin authors: tests pass, OTTY answers differently)
 
 ## Problem
@@ -37,3 +37,7 @@ A new crate: agree on it and its name. Its dependencies (globset, memchr,
 ruzstd, rusqlite, sha2, base64) are already in both crates.
 
 ## Comments
+
+Coordinator, 2026-11-27: wontfix. ADR 0002 removes the permission checks
+and key handles, which were most of what the two copies shared. What is
+left of the SDK test host is a host with no checks.

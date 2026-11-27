@@ -1,6 +1,15 @@
 # Review of branch `agents` (2026-11-25)
 
-Status: open
+Status: closed (2026-11-27)
+
+ADR `docs/adr/0002-plugins-on-trust.md` replaced the permission model this
+review worked on.
+
+- Its work goes on in `specs/2026-11-27-plugins-on-trust`, which also
+  undoes the permission parts of issues 01, 02, 04, 09 and 10.
+- The other open issues moved to `specs/2026-11-27-agents-review-followups`.
+- This folder stays because code comments cite its issues. The moved
+  issues are stubs that point to their new place.
 
 ## What this is
 
@@ -20,7 +29,8 @@ rules.
 
 ## Security model
 
-ADR `docs/adr/0001-plugin-security-model.md` (owner, 2026-11-26): the main
+ADR `docs/adr/0001-plugin-security-model.md` (owner, 2026-11-26, superseded
+by 0002 on 2026-11-27): the main
 protection is trust in the plugin's source; permissions describe and
 refuse the undeclared; OTTY shows each part as Limited or Full access and
 does not add containment rules for holes only a Full access part can use.
@@ -51,24 +61,24 @@ Judge the security issues below by that.
 | 02 | [`key.has-prefix` can not spell out a key](issues/02-key-prefix-oracle.md) | security | done |
 | 03 | [SQLite key databases are key files](issues/03-sqlite-key-databases-are-key-files.md) | security | wontfix |
 | 04 | [Updates compare permissions, not their words](issues/04-permission-diff-by-structure.md) | security | done |
-| 05 | [Commands are safe in every login shell](issues/05-shell-quoting.md) | security | ready-for-agent |
+| 05 | [Commands are safe in every login shell](issues/05-shell-quoting.md) | security | moved |
 | 06 | [Only https pages open](issues/06-only-https-pages-open.md) | security | done |
 | 07 | [Removing a plugin forgets its accounts and keys](issues/07-removed-plugin-forgets-keys.md) | security | done |
-| 08 | [Limits on what a plugin call may use](issues/08-plugin-call-limits.md) | security | ready-for-agent |
+| 08 | [Limits on what a plugin call may use](issues/08-plugin-call-limits.md) | security | moved |
 | 09 | [Links and folders can not lead outside the permissions](issues/09-links-and-folders.md) | security | done |
 | 10 | [Full access is shown, permission words say what they allow](issues/10-honest-permission-words.md) | security | done |
-| 11 | [Starting a session runs no plugin on the UI thread](issues/11-launch-off-ui-thread.md) | bug, arch | ready-for-agent |
-| 12 | [Stopped plugin work keeps the plugin list](issues/12-stopped-work-keeps-plugins.md) | bug | ready-for-agent |
-| 13 | [By project keeps folders with the same name apart](issues/13-by-project-same-folder-names.md) | bug | ready-for-agent |
-| 14 | [Core crates build without wasmtime and the installer](issues/14-core-crates-without-engine.md) | arch | ready-for-agent |
-| 15 | [Plugins core keeps snapshots, not live engine handles](issues/15-plugins-core-snapshots.md) | arch | ready-for-agent |
-| 16 | [One copy of the host operations for OTTY and the SDK test host](issues/16-shared-host-operations.md) | dup, arch | needs-triage |
-| 17 | [otty-agents without leftovers from before plugins](issues/17-otty-agents-cleanup.md) | arch, dup | ready-for-agent |
-| 18 | [Agents core grouped, one save path](issues/18-agents-core-structure.md) | arch, dup | ready-for-agent |
-| 19 | [Binary and io crates without copies of plugin data](issues/19-binary-and-io-copies.md) | arch, dup | ready-for-agent |
-| 20 | [Repeated UI blocks move to the kit](issues/20-ui-blocks-to-kit.md) | dup | ready-for-agent |
-| 21 | [View models: one rule, one place](issues/21-view-model-rules.md) | dup, rules | ready-for-agent |
-| 22 | [Small rule fixes](issues/22-small-rule-fixes.md) | rules | ready-for-agent |
+| 11 | [Starting a session runs no plugin on the UI thread](issues/11-launch-off-ui-thread.md) | bug, arch | moved |
+| 12 | [Stopped plugin work keeps the plugin list](issues/12-stopped-work-keeps-plugins.md) | bug | moved |
+| 13 | [By project keeps folders with the same name apart](issues/13-by-project-same-folder-names.md) | bug | moved |
+| 14 | [Core crates build without wasmtime and the installer](issues/14-core-crates-without-engine.md) | arch | moved |
+| 15 | [Plugins core keeps snapshots, not live engine handles](issues/15-plugins-core-snapshots.md) | arch | moved |
+| 16 | [One copy of the host operations for OTTY and the SDK test host](issues/16-shared-host-operations.md) | dup, arch | wontfix |
+| 17 | [otty-agents without leftovers from before plugins](issues/17-otty-agents-cleanup.md) | arch, dup | moved |
+| 18 | [Agents core grouped, one save path](issues/18-agents-core-structure.md) | arch, dup | moved |
+| 19 | [Binary and io crates without copies of plugin data](issues/19-binary-and-io-copies.md) | arch, dup | moved |
+| 20 | [Repeated UI blocks move to the kit](issues/20-ui-blocks-to-kit.md) | dup | moved |
+| 21 | [View models: one rule, one place](issues/21-view-model-rules.md) | dup, rules | moved |
+| 22 | [Small rule fixes](issues/22-small-rule-fixes.md) | rules | moved |
 | 23 | [Installed plugin files are checked at every load](issues/23-installed-files-checked-at-load.md) | security | done |
 
 ## What the review found sound
