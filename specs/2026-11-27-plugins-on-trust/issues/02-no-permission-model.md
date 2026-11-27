@@ -68,6 +68,56 @@ the plugin process (01) are what protect the user.
 - The keyring consent per plugin, as a guard against unlock prompts.
 - The hashes and the check at every load.
 - The host operations, as helpers with no checks.
+- The import allowlist (`crates/plugins/host/src/imports.rs`): a plugin
+  still reaches the system only through OTTY's host operations, never
+  through `wasi:filesystem` or other WASI parts. So OTTY still sees what
+  a plugin does: its log, the deadlines of its calls, its waits.
+
+## Keys without handles: what it means
+
+A plugin still asks the host for everything. Only the handles and the
+refusals go away. For example, the OpenAI plugin needs the token in
+`~/.codex/auth.json`:
+
+- today `files.read` refuses that file; the plugin calls `keys.open`,
+  gets a handle, and can only ask the host about it (`has-prefix`) or
+  pass it to `http.send`, which puts the text in for it;
+- after this issue the plugin calls `files.read`, parses the JSON itself
+  and puts the token into the `http.send` header; a prefix check is a
+  plain `starts_with`.
+
+The `keys` interface and `read-json-with-keys` leave the WIT, and
+`keyring.read` gives the entry's text.
+
+## After 01
+
+Issue 01 (`e7b1ba61`) put the plugins in the plugin process
+(`crates/plugins/process`). This issue also covers what it added:
+
+- **Requests only for permissions.** Remove `Request::CheckStart` (the
+  `starts` rules; `StartCheckError::Refused`, `StartRefusal`, the call in
+  `crates/agents/src/part_need.rs`) and `Request::ReadsWholeFolder` (the
+  default folder inside the `read` masks; the call in
+  `crates/agents/src/plugin_agent.rs`).
+- **`ListFiles` stays without masks.** It finds the session places
+  (`crates/agents/src/plugin_places.rs`) and gives every file that matches
+  the glob.
+- **Given keys stay text.** Today they cross the channel as text and
+  become key handles in the process (`batch_thread.rs`, `key_sources`,
+  `KeySource::Given`). They now go into the call as text. `GivenKey`
+  still hides the key in its debug output.
+- **Whether a part exists.** `RunningPlugin::start_calls` looks at
+  `manifest.permissions_of(part)`. It must look at the manifest's parts,
+  or every call fails with `UnknownPart`.
+- **Keyring consent.** `Request::SetKeyringPlugins` now means "these
+  plugins may read the keyring", not "may read the entries they
+  declare". The 120 s wait of a keyring read stays.
+- **Protocol version.** The messages change, so bump the protocol version
+  in `BUILD_ID` by hand.
+- **Tests of the process.** The test manifest in
+  `crates/plugins/process/src/testing.rs` has
+  `[agents.agent.permissions]`, and `tests/restart.rs` calls
+  `check_start`. Rewrite them.
 
 ## The four plugins
 
