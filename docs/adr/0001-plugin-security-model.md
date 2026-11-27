@@ -1,6 +1,6 @@
 # 0001 Plugin security model: trust the source, describe honestly
 
-Status: accepted (owner, 2026-11-26)
+Status: superseded by 0002 (owner, 2026-11-27)
 
 ## Context
 
