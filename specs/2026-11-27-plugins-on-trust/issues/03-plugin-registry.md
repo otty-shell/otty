@@ -64,9 +64,11 @@ reviewed list of what can be installed, as Zed has with
 
 ## Open questions (owner)
 
-1. **Repository and Actions.** Who creates `otty-shell/plugins` and its
-   GitHub Actions? This is an outward-facing step on GitHub, so the
-   coordinator does it only with the owner's go-ahead.
+1. **Repository and Actions.** The owner created
+   https://github.com/otty-shell/plugins on 2026-11-27, empty. Still open:
+   who adds `plugins.toml` and the GitHub Actions check. Pushing there is
+   an outward-facing step, so the coordinator does it only with the
+   owner's go-ahead.
 2. **Where OTTY reads the file:** the raw URL of the default branch, or a
    tagged copy?
 3. **How often OTTY refreshes the catalog:** once a day with the update

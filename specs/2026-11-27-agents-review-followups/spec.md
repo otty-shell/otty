@@ -22,7 +22,7 @@ the plugin work moved to `specs/2026-11-27-plugins-on-trust`.
 
 ## Order
 
-1. Bugs users can hit: 01–03.
+1. Bugs users can hit: 12 (found later, ready now), then 01–03.
 2. Architecture: 04–05, then 06–08.
 3. Duplication and rules: 09–11.
 
@@ -41,3 +41,4 @@ the plugin work moved to `specs/2026-11-27-plugins-on-trust`.
 | 09 | [Repeated UI blocks move to the kit](issues/09-ui-blocks-to-kit.md) | dup | 20 | needs-triage |
 | 10 | [View models: one rule, one place](issues/10-view-model-rules.md) | dup, rules | 21 | needs-triage |
 | 11 | [Small rule fixes](issues/11-small-rule-fixes.md) | rules | 22 | needs-triage |
+| 12 | [The zsh integration keeps the user's zsh files and folders](issues/12-zsh-integration-zdotdir.md) | bug | new | ready-for-agent |
