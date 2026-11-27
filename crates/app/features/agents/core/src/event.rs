@@ -450,8 +450,15 @@ pub enum AgentsOutcome {
     /// Remove the folder of this own login, where no login is or whose
     /// account the user removed; answer
     /// [`AgentsIntent::OwnLoginFolderRemoved`]. Only that folder goes,
-    /// never a profile folder.
-    RemoveOwnLoginFolder(OwnLogin),
+    /// never a profile folder: it is kept when one of `profile_folders`,
+    /// the folders of every profile OTTY knows, really leads into it
+    /// (issue 09 of spec 2026-11-25-agents-review).
+    RemoveOwnLoginFolder {
+        /// The own login whose folder goes.
+        login: OwnLogin,
+        /// The config folders of the profiles, shown and added.
+        profile_folders: Vec<PathBuf>,
+    },
     /// Ask the provider part of this own login for the agent's login
     /// command pointed at its folder, for Log in again; answer
     /// [`AgentsIntent::LogInAgainPrepared`]. Nothing is made on disk.

@@ -11,6 +11,7 @@ use otty_app_i18n::{self as i18n, Key};
 
 use super::event::AgentsOutcome;
 use super::failure_text::source_error_text;
+use super::own_login_actions::remove_own_login_folder;
 use super::profile_actions::save;
 use super::reads;
 use super::state::AgentsState;
@@ -64,7 +65,7 @@ fn no_login(state: &mut AgentsState, login: OwnLogin) -> Vec<AgentsOutcome> {
         outcomes.push(save(changed));
     }
 
-    outcomes.push(AgentsOutcome::RemoveOwnLoginFolder(login));
+    outcomes.push(remove_own_login_folder(state, login));
     outcomes.push(AgentsOutcome::Failed(
         i18n::t(Key::AgentsLoginNotFinished).to_string(),
     ));
@@ -73,6 +74,8 @@ fn no_login(state: &mut AgentsState, login: OwnLogin) -> Vec<AgentsOutcome> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use otty_agents::{
         Account, AccountKind, FoundAccounts, FoundIn, OwnLogin, ProviderId,
         SavedProfiles, SourceError, Unavailable,
@@ -191,7 +194,10 @@ mod tests {
                     saved: SavedProfiles::default(),
                     create_dir: None,
                 },
-                AgentsOutcome::RemoveOwnLoginFolder(own_login()),
+                AgentsOutcome::RemoveOwnLoginFolder {
+                    login: own_login(),
+                    profile_folders: vec![PathBuf::from("/home/user/.claude")],
+                },
                 AgentsOutcome::Failed(
                     i18n::t(Key::AgentsLoginNotFinished).to_string()
                 ),
@@ -217,7 +223,7 @@ mod tests {
         assert!(
             failed.iter().all(|outcome| !matches!(
                 outcome,
-                AgentsOutcome::RemoveOwnLoginFolder(_)
+                AgentsOutcome::RemoveOwnLoginFolder { .. }
                     | AgentsOutcome::SaveProfiles { .. }
             )),
             "{failed:?}"

@@ -59,6 +59,23 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+    use crate::folder_field::full_folder;
+
+    /// Issue 09 of spec 2026-11-25-agents-review: a folder typed with
+    /// `..` that leads into the own login folders of a plugin is caught
+    /// as one.
+    #[test]
+    fn a_typed_folder_into_an_own_login_folder_through_dot_dot_is_caught() {
+        let agent = AgentId::new("codex");
+        let plugins = Path::new("/data/otty/plugins");
+        let typed = "/data/otty/plugins/openai/../openai/accounts/a";
+        let folder =
+            full_folder(typed, Path::new("/home/user")).expect("a full path");
+
+        let checked = check_folder(&agent, &folder, None, &[], Some(plugins));
+
+        assert_eq!(checked, Err(FolderProblem::OwnLogin));
+    }
 
     #[test]
     fn the_folder_of_another_profile_of_the_agent_is_taken() {

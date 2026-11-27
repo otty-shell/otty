@@ -102,13 +102,15 @@ pub(crate) fn needs_of_account(
 }
 
 /// What the profiles need from the user, in the order of the profiles,
-/// each as [`needs_of_profile`] lists them.
+/// each as [`needs_of_profile`] lists them, then the needs of the agents
+/// whose default folder OTTY refused.
 pub(crate) fn profile_needs(state: &AgentsState) -> Vec<NeedViewModel> {
     state
         .profiles()
         .shown()
         .iter()
         .flat_map(|shown| needs_of_profile(state, shown))
+        .chain(refused_default_folder_needs(state))
         .collect()
 }
 
@@ -132,6 +134,41 @@ pub(crate) fn needs_of_profile(
         .chain(profile_need(state, shown))
         .chain(format_changed_need(state, shown))
         .chain(profile_plugin_failed_needs(shown))
+        .collect()
+}
+
+/// The needs of the agents whose part named a default profile folder
+/// outside its `read` masks (issue 09 of spec 2026-11-25-agents-review):
+/// which folder the plugin named, and that OTTY does not use it. Such an
+/// agent has no default profile, so the need is about the agent, and it
+/// has no button: the user adds a profile and picks its folder.
+fn refused_default_folder_needs(state: &AgentsState) -> Vec<NeedViewModel> {
+    state
+        .registry()
+        .agents()
+        .iter()
+        .filter_map(|entry| {
+            let folder = entry.refused_default_folder()?;
+            let plugin = entry.part().name();
+            let folder = tilde_path(folder, state.env().home());
+
+            Some(NeedViewModel {
+                place: entry.name().to_string(),
+                plugin: Some(i18n::filled(
+                    Key::TplAgentsNeedPluginLabel,
+                    &[("plugin", plugin)],
+                )),
+                title: i18n::after_comma(i18n::t(
+                    Key::AgentsNeedDefaultFolderRefusedTitle,
+                )),
+                line: i18n::filled(
+                    Key::TplAgentsNeedDefaultFolderRefused,
+                    &[("plugin", plugin), ("folder", &folder)],
+                ),
+                fix: None,
+                extra: None,
+            })
+        })
         .collect()
 }
 
@@ -815,6 +852,42 @@ mod tests {
                         refused_login().report()
                     )),
                 }),
+                extra: None,
+            }]
+        );
+    }
+
+    /// Issue 09 of spec 2026-11-25-agents-review: the part of Codex named
+    /// `~/.ssh` as its default folder, outside its `read` masks, so Codex
+    /// has no default profile. The profiles' needs say which folder the
+    /// plugin named and why OTTY does not use it, about the agent, with no
+    /// button: the user adds a profile and picks its folder.
+    #[test]
+    fn a_refused_default_folder_shows_as_a_need_of_its_agent() {
+        let state = with_registry_and_profiles(
+            registry_with_codex(|entry| {
+                entry.with_refused_default_folder(PathBuf::from(
+                    "/home/user/.ssh",
+                ))
+            }),
+            &[],
+        );
+
+        let needs = profile_needs(&state);
+
+        assert_eq!(
+            needs,
+            vec![NeedViewModel {
+                place: String::from("Codex"),
+                plugin: plugin_label("OpenAI"),
+                title: i18n::after_comma(i18n::t(
+                    Key::AgentsNeedDefaultFolderRefusedTitle
+                )),
+                line: i18n::filled(
+                    Key::TplAgentsNeedDefaultFolderRefused,
+                    &[("plugin", "OpenAI"), ("folder", "~/.ssh")]
+                ),
+                fix: None,
                 extra: None,
             }]
         );

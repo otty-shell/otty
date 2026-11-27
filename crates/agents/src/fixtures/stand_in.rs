@@ -74,8 +74,8 @@ impl Agent for StandIn {
         false
     }
 
-    fn default_config_dir(&self, env: &AgentEnv) -> PathBuf {
-        default_config_dir(&self.folder, env)
+    fn default_config_dir(&self, env: &AgentEnv) -> Option<PathBuf> {
+        Some(default_config_dir(&self.folder, env))
     }
 
     /// Nobody is logged in: the need runs the agent's login.

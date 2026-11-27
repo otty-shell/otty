@@ -9,7 +9,9 @@
 //! again when the plugin still finds it in a profile. What a removed
 //! plugin leaves behind is forgotten in `removed_plugin.rs`.
 
-use otty_agents::{Account, OwnLogin, SourceError};
+use std::path::PathBuf;
+
+use otty_agents::{Account, OwnLogin, SavedProfiles, SourceError};
 
 use super::add_account_dialog::log_in_label;
 use super::event::AgentsOutcome;
@@ -122,9 +124,37 @@ pub(crate) fn confirm_removal(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     state.profiles_mut().apply_saved(changed.clone());
 
     let mut outcomes = vec![save(changed)];
+    outcomes.extend(
+        logins
+            .into_iter()
+            .map(|login| remove_own_login_folder(state, login)),
+    );
     outcomes
-        .extend(logins.into_iter().map(AgentsOutcome::RemoveOwnLoginFolder));
-    outcomes
+}
+
+/// The removal of the folder of `login`, with the config folders of the
+/// profiles OTTY shows and of those `agents.json` adds: the io crate keeps
+/// the folder when one of them really leads into it, through a link (issue
+/// 09 of spec 2026-11-25-agents-review).
+pub(crate) fn remove_own_login_folder(
+    state: &AgentsState,
+    login: OwnLogin,
+) -> AgentsOutcome {
+    let profiles = state.profiles();
+    let shown = profiles.shown().iter().map(|shown| shown.profile());
+    let added = profiles.saved().into_iter().flat_map(SavedProfiles::added);
+
+    let mut profile_folders: Vec<PathBuf> = shown
+        .chain(added)
+        .map(|profile| profile.config_dir().to_path_buf())
+        .collect();
+    profile_folders.sort();
+    profile_folders.dedup();
+
+    AgentsOutcome::RemoveOwnLoginFolder {
+        login,
+        profile_folders,
+    }
 }
 
 /// The login of the part that made `login` starts: the commands of that
@@ -137,6 +167,8 @@ fn started_by(state: &mut AgentsState, login: &OwnLogin) {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use otty_agents::{
         AgentCommand, PartNeed, PartNeedAction, SavedProfiles, SourceError,
         Unavailable,
@@ -374,7 +406,10 @@ mod tests {
 
     /// Issue 09: a confirmed Remove deletes only the own login's folder and
     /// its `own_logins` entry. The added profile, the account's name and
-    /// its Hide stay in `agents.json`, as for a removed plugin.
+    /// its Hide stay in `agents.json`, as for a removed plugin. Issue 09 of
+    /// spec 2026-11-25-agents-review: the removal names the folders of the
+    /// shown profiles and of those `agents.json` adds, so the io crate
+    /// keeps a folder one of them leads into.
     #[test]
     fn a_confirmed_remove_deletes_the_own_folder_and_entry_only() {
         let kept = SavedProfiles::default()
@@ -395,7 +430,13 @@ mod tests {
             removed,
             [
                 save(kept.clone()),
-                AgentsOutcome::RemoveOwnLoginFolder(codex_own_login()),
+                AgentsOutcome::RemoveOwnLoginFolder {
+                    login: codex_own_login(),
+                    profile_folders: vec![
+                        PathBuf::from("/home/user/.codex"),
+                        PathBuf::from("/home/user/.codex-work"),
+                    ],
+                },
             ]
         );
         assert_eq!(state.profiles().saved(), Some(&kept));

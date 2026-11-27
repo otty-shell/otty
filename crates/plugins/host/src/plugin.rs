@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use otty_plugin_manifest::{
@@ -19,7 +19,9 @@ use crate::cache::LoadKind;
 use crate::calls::{CallBatch, CallError, CallState};
 use crate::contract::ContractExports;
 use crate::engine::{EngineShared, Starters};
-use crate::keys::{KeyText, permission_place, place_text, read_key};
+use crate::keys::{
+    KeyText, permission_place, place_text, reachable_place, read_key,
+};
 use crate::operations::list_files;
 use crate::operations::v0_1::otty::host::files::FileInfo;
 use crate::operations::v0_1::otty::host::keys::KeyPlace;
@@ -245,6 +247,16 @@ impl LoadedPlugin {
         list_files(permissions, &self.env, glob)
     }
 
+    /// Whether a `read` mask of the part `part` holds everything inside
+    /// `folder`, as [`Permissions::reads_whole_folder`] tells: OTTY takes
+    /// the default profile folder an agent part names only then (issue 09
+    /// of spec 2026-11-25-agents-review).
+    pub fn reads_whole_folder(&self, part: &PartRef, folder: &Path) -> bool {
+        self.permissions
+            .get(part)
+            .is_some_and(|permissions| permissions.reads_whole_folder(folder))
+    }
+
     /// The key at `place`, which the part `part` declares, read now for
     /// OTTY's own use: the fingerprint accounts are joined by, or a reader
     /// built into OTTY that still sends the key itself. It is never given
@@ -254,15 +266,17 @@ impl LoadedPlugin {
         part: &PartRef,
         place: &KeyPlace,
     ) -> Result<KeyText, HostError> {
-        let may_open = self.permissions.get(part).is_some_and(|permissions| {
-            permissions.may_open_key(&permission_place(place))
-        });
-        if !may_open {
+        let Some(permissions) =
+            self.permissions.get(part).filter(|permissions| {
+                permissions.may_open_key(&permission_place(place))
+            })
+        else {
             return Err(HostError::NotAllowed(place_text(place)));
-        }
+        };
 
+        let real = reachable_place(place, permissions, &self.env)?;
         read_key(
-            place,
+            &real,
             self.manifest.plugin().id(),
             &self.env,
             self.outside(),

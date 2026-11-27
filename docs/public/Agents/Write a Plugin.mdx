@@ -178,7 +178,12 @@ OTTY calls that part: above, the provider part may not read `~/.example-agent` b
 
 Paths start with `~` or with a listed variable (`{XDG_DATA_HOME}/...`) and may not contain `..`.
 The paths of `logins` are the exception: they are written from inside the folder, with no `~`,
-no leading `/`, no variable and no `..`. Ids use lowercase letters, digits and dashes. The hosts of
+no leading `/`, no variable and no `..`. A path that leads through a symbolic link counts where it
+really leads: OTTY reads, queries, opens a key file or a key database, or deletes through a link
+only when the real place matches the part's globs too, written from the home folder or from the
+folder of a listed variable it lies in. A link inside `~/.example-agent` that points to
+`~/.ssh` gives nothing, and a link is deleted itself, never what it points to. So a key file that
+is a link into a dotfiles folder is refused unless the part declares that real place too. Ids use lowercase letters, digits and dashes. The hosts of
 `hosts` and `http` are names in lowercase letters: an IP address, in any spelling a browser reads
 as one (`127.0.0.1`, `127.1`, `0x7f000001`, `::1`), `localhost` and the names under it are refused,
 as no plugin sends requests to this computer or to an address with no name. Each part needs an icon: an SVG of at most 16 KiB with no scripts, links
@@ -320,7 +325,7 @@ of part may be exported without a part, except `language`, which belongs to the 
 
 | `Agent`                                   | Gives OTTY                                                          |
 | ----------------------------------------- | ------------------------------------------------------------------- |
-| `profiles(agent)`                         | The agent's default config folder only, marked `is_default`: the folder the agent uses with no variable set, or the one its variable names. OTTY ignores any other place, and the user adds other folders as profiles. |
+| `profiles(agent)`                         | The agent's default config folder only, marked `is_default`: the folder the agent uses with no variable set, or the one its variable names. OTTY ignores any other place, and the user adds other folders as profiles. OTTY takes the folder only when one `read` glob of the part holds all of it, such as `~/.example-agent*/**` for `~/.example-agent`, since the provider part reads and writes its `logins` there. A folder outside them, such as `~/.ssh`, is not taken: the agent has no default profile, and OTTY shows a need that names the folder. With no answer, or no place marked `is_default`, the agent has no default profile either; OTTY guesses no folder. |
 | `detect(profile)`                         | `ProfileStatus::Found`, or `ProfileStatus::NotLoggedIn(need)` with the [need](#login-needs) that says how to log in. Never whose login it is. OTTY asks only about a folder that is there and itself says "folder not found" for one that is not, so you decide what an empty folder needs, as a new profile is: a login, or nothing when the agent works with no login. |
 | `version(profile)`                        | The version written in the newest files. `None` makes OTTY run `<program> --version`. |
 | `session_places(profile)`                 | File globs or a database that hold the sessions. OTTY re-reads only what changed. |
@@ -585,7 +590,7 @@ permissions of the called part; a refused call returns `HostError::NotAllowed`.
 | `files::list`, `files::read`                         | Paths, sizes and times; the bytes of a file up to 4 MiB. | `read`             |
 | `files::lines(path, markers)`                        | Batches of complete lines holding a marker; zstd files decoded. | `read`      |
 | `files::json_with_keys`                              | A key file as JSON, each key as `{"$key": n}`.           | `keys`             |
-| `files::remove`                                      | Deletes one file, or an empty folder.                    | `write`            |
+| `files::remove`                                      | Deletes one file, or an empty folder; a link itself, never what it points to. | `write`            |
 | `sqlite::query`                                      | One read-only `SELECT`, at most 50,000 rows.             | `sqlite`           |
 | `http::request`                                      | An HTTPS request; `Request::header_with_key` puts a key in. | `http`          |
 | `programs::run`, `Talk::start`                       | Runs a program once, or talks to it line by line.        | `run`              |

@@ -1,7 +1,7 @@
 //! The full path of a typed path, the folder a typed path names, and what
 //! is wrong with a typed path that is not one.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use otty_app_domain::folder_path::expand_home;
 
@@ -14,8 +14,10 @@ pub(crate) enum PathProblem {
     NotFull,
 }
 
-/// The full path typed as `text`: spaces at the ends do not count, and `~`
-/// stands for the home folder `home`.
+/// The full path typed as `text`: spaces at the ends do not count, `~`
+/// stands for the home folder `home`, and each `..` takes away the folder
+/// before it (issue 09 of spec 2026-11-25-agents-review), with no look at
+/// the disk.
 pub(crate) fn full_path(
     text: &str,
     home: &Path,
@@ -30,7 +32,7 @@ pub(crate) fn full_path(
         return Err(PathProblem::NotFull);
     }
 
-    Ok(path)
+    Ok(collapsed(&path))
 }
 
 /// The folder typed as `text`, as [`full_path`] reads it, with no slash
@@ -42,6 +44,24 @@ pub(crate) fn full_folder(
     let path = full_path(text, home)?;
 
     Ok(path.components().collect())
+}
+
+/// `path` with each `..` taking away the folder before it and each `.`
+/// left out, by its text alone; a `..` at the root stays at the root.
+fn collapsed(path: &Path) -> PathBuf {
+    let mut collapsed = PathBuf::new();
+
+    for component in path.components() {
+        match component {
+            Component::ParentDir => {
+                collapsed.pop();
+            },
+            Component::CurDir => {},
+            _ => collapsed.push(component),
+        }
+    }
+
+    collapsed
 }
 
 #[cfg(test)]
@@ -81,6 +101,25 @@ mod tests {
         );
         assert_eq!(full_folder("~/", home), Ok(PathBuf::from(HOME)));
         assert_eq!(full_folder("work/", home), Err(PathProblem::NotFull));
+    }
+
+    /// Issue 09 of spec 2026-11-25-agents-review: each `..` takes away
+    /// the folder before it and `.` is left out, with no look at the disk,
+    /// so `x/../x` names the same folder as `x` for the checks.
+    #[test]
+    fn a_parent_folder_step_is_collapsed() {
+        let home = Path::new(HOME);
+
+        assert_eq!(
+            parse("/data/otty/plugins/openai/../openai/accounts/a"),
+            Ok(PathBuf::from("/data/otty/plugins/openai/accounts/a"))
+        );
+        assert_eq!(parse("~/../other/./a"), Ok(PathBuf::from("/home/other/a")));
+        assert_eq!(parse("/../a"), Ok(PathBuf::from("/a")));
+        assert_eq!(
+            full_folder("~/work/../.codex-work/", home),
+            Ok(PathBuf::from("/home/user/.codex-work"))
+        );
     }
 
     #[test]

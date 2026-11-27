@@ -81,10 +81,15 @@ impl Delivery for AgentsIntent {
                 login,
             )
             .map(AppEvent::Agents),
-            AgentsOutcome::RemoveOwnLoginFolder(login) => {
-                agents_io::remove_own_login_folder(&app.plugins_folder, login)
-                    .map(AppEvent::Agents)
-            },
+            AgentsOutcome::RemoveOwnLoginFolder {
+                login,
+                profile_folders,
+            } => agents_io::remove_own_login_folder(
+                &app.plugins_folder,
+                login,
+                profile_folders,
+            )
+            .map(AppEvent::Agents),
             AgentsOutcome::PrepareLogInAgain(login) => agents_io::log_in_again(
                 &app.plugin_providers,
                 &app.plugins_folder,

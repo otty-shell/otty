@@ -7,11 +7,11 @@
 //! the user removed its account. Log in again asks the part for the login
 //! command of a folder already made. They touch files or call a plugin
 //! part, so each runs on a thread of its own. Only the folder of an own
-//! login is ever removed, never a profile folder.
+//! login is ever removed, never a profile folder, also through a link.
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -157,17 +157,21 @@ pub fn check_own_login(
 }
 
 /// Remove the folder of `login` in `plugins_folder` in the background, with
-/// everything in it, and nothing else. The answer comes back as
-/// [`AgentsIntent::OwnLoginFolderRemoved`] with the error ready to show.
+/// everything in it, and nothing else. The folder is kept when it really
+/// lies somewhere else, or when one of `profile_folders` really leads into
+/// it, both through links (issue 09 of spec 2026-11-25-agents-review). The
+/// answer comes back as [`AgentsIntent::OwnLoginFolderRemoved`] with the
+/// error ready to show.
 pub fn remove_own_login_folder(
     plugins_folder: &Path,
     login: OwnLogin,
+    profile_folders: Vec<PathBuf>,
 ) -> Task<AgentsIntent> {
     let plugins_folder = plugins_folder.to_path_buf();
 
     on_own_thread(
         String::from("removing the folder of an own login"),
-        move || remove_folder(&plugins_folder, &login),
+        move || remove_folder(&plugins_folder, &login, &profile_folders),
         || Err(i18n::t(Key::AgentsSaveStopped).to_string()),
         AgentsIntent::OwnLoginFolderRemoved,
     )
@@ -244,21 +248,52 @@ fn has_account(
 }
 
 /// Remove the folder of `login` in `plugins_folder` with what it holds. A
-/// folder that is gone already is removed.
+/// folder that is gone already is removed. The real paths, every link
+/// resolved, decide: the folder must really be the one in the real plugins
+/// folder, and no folder of `profile_folders` may really lie in it.
 fn remove_folder(
     plugins_folder: &Path,
     login: &OwnLogin,
+    profile_folders: &[PathBuf],
 ) -> Result<(), String> {
     let folder = login.folder_in(plugins_folder);
+    let not_removed = |error: std::io::Error| {
+        folder_text(Key::TplAgentsOwnFolderNotRemoved, &folder, &error)
+    };
+    let kept = |reason: Key| {
+        i18n::filled(
+            Key::TplAgentsOwnFolderNotRemoved,
+            &[
+                ("path", &folder.display().to_string()),
+                ("error", i18n::t(reason)),
+            ],
+        )
+    };
+
+    let real = match std::fs::canonicalize(&folder) {
+        Ok(real) => real,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(());
+        },
+        Err(error) => return Err(not_removed(error)),
+    };
+    let real_plugins =
+        std::fs::canonicalize(plugins_folder).map_err(not_removed)?;
+    if real != login.folder_in(&real_plugins) {
+        return Err(kept(Key::AgentsOwnFolderLeadsOut));
+    }
+    let is_used = profile_folders
+        .iter()
+        .filter_map(|profile| std::fs::canonicalize(profile).ok())
+        .any(|profile| profile.starts_with(&real));
+    if is_used {
+        return Err(kept(Key::AgentsOwnFolderUsedByProfile));
+    }
 
     match std::fs::remove_dir_all(&folder) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(folder_text(
-            Key::TplAgentsOwnFolderNotRemoved,
-            &folder,
-            &error,
-        )),
+        Err(error) => Err(not_removed(error)),
     }
 }
 
@@ -374,10 +409,81 @@ mod tests {
         write(&gone.folder_in(plugins.path()).join("x.json"), "{}");
         write(&kept.folder_in(plugins.path()).join("y.json"), "{}");
 
-        let removed = remove_folder(plugins.path(), &gone);
+        let removed = remove_folder(plugins.path(), &gone, &[]);
 
         assert_eq!(removed, Ok(()));
         assert!(!gone.folder_in(plugins.path()).exists());
         assert!(kept.folder_in(plugins.path()).join("y.json").exists());
+    }
+
+    /// The line of a folder of `login` in `plugins` kept for `reason`.
+    fn kept_line(plugins: &Path, login: &OwnLogin, reason: Key) -> String {
+        i18n::filled(
+            Key::TplAgentsOwnFolderNotRemoved,
+            &[
+                ("path", &login.folder_in(plugins).display().to_string()),
+                ("error", i18n::t(reason)),
+            ],
+        )
+    }
+
+    /// Issue 09 of spec 2026-11-25-agents-review: a profile whose folder
+    /// is a link into the own login's folder, or a folder below a link to
+    /// it, keeps that folder: Remove never deletes a profile's folder. An
+    /// unrelated profile does not.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_a_profile_leads_into_through_a_link_is_kept() {
+        let home = TempDir::new("own-login-profile-link");
+        let plugins = home.path().join("plugins");
+        let login = example_login("a1");
+        let folder = login.folder_in(&plugins);
+        write(&folder.join("x.json"), "{}");
+        let link = home.path().join("work-link");
+        std::os::unix::fs::symlink(&folder, &link).expect("a link");
+        let plugin_link = home.path().join("plugin-link");
+        std::os::unix::fs::symlink(plugins.join("example"), &plugin_link)
+            .expect("a link");
+        let below = plugin_link.join("accounts/a1");
+        let unrelated = home.path().join(".example-agent");
+        std::fs::create_dir_all(&unrelated).expect("a folder");
+
+        let through_link = remove_folder(&plugins, &login, &[link]);
+        let through_folder_link =
+            remove_folder(&plugins, &login, &[unrelated.clone(), below]);
+        let line =
+            kept_line(&plugins, &login, Key::AgentsOwnFolderUsedByProfile);
+
+        assert_eq!(through_link, Err(line.clone()));
+        assert_eq!(through_folder_link, Err(line));
+        assert!(folder.join("x.json").exists());
+        assert_eq!(remove_folder(&plugins, &login, &[unrelated]), Ok(()));
+        assert!(!folder.exists());
+    }
+
+    /// Issue 09: an own login's folder that really is somewhere else, as
+    /// when the plugin's `accounts` folder is a link, is not deleted.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_leads_out_of_its_plugin_is_kept() {
+        let home = TempDir::new("own-login-leads-out");
+        let plugins = home.path().join("plugins");
+        let elsewhere = home.path().join("projects");
+        write(&elsewhere.join("a1/notes.txt"), "mine");
+        std::fs::create_dir_all(plugins.join("example")).expect("a folder");
+        std::os::unix::fs::symlink(
+            &elsewhere,
+            plugins.join("example/accounts"),
+        )
+        .expect("a link");
+        let login = example_login("a1");
+
+        let removed = remove_folder(&plugins, &login, &[]);
+
+        assert_eq!(
+            removed,
+            Err(kept_line(&plugins, &login, Key::AgentsOwnFolderLeadsOut))
+        );
+        assert!(elsewhere.join("a1/notes.txt").exists());
     }
 }

@@ -7,12 +7,12 @@ mod key_fields;
 mod key_text;
 mod place;
 
-use otty_plugin_manifest::Environment;
+use otty_plugin_manifest::{Environment, Permissions};
 
 pub(crate) use crate::keys::key_fields::{key_value, take_key_fields};
 pub use crate::keys::key_text::KeyText;
 pub(crate) use crate::keys::place::{
-    permission_place, place_text, read_json_file, read_key,
+    permission_place, place_text, reachable_place, read_json_file, read_key,
 };
 use crate::operations::v0_1::otty::host::keys::KeyPlace;
 use crate::operations::v0_1::otty::host::types::HostError;
@@ -65,17 +65,23 @@ pub enum KeySource {
     Given(KeyText),
 }
 
-/// The key of `source`, read now for a part of the plugin `plugin`: from
-/// its place, with variables from `env` and keyring entries from
-/// `outside`.
+/// The key of `source`, read now for a part of the plugin `plugin` with
+/// `permissions`: from its place where it really is, which the part must
+/// reach (issue 09 of spec 2026-11-25-agents-review), with variables from
+/// `env` and keyring entries from `outside`.
 pub(crate) fn read_source(
     source: &KeySource,
     plugin: &str,
+    permissions: &Permissions,
     env: &Environment,
     outside: &Outside,
 ) -> Result<KeyText, HostError> {
     match source {
-        KeySource::Place(place) => read_key(place, plugin, env, outside),
+        KeySource::Place(place) => {
+            let place = reachable_place(place, permissions, env)?;
+
+            read_key(&place, plugin, env, outside)
+        },
         KeySource::Given(key) => Ok(key.clone()),
     }
 }

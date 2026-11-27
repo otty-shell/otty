@@ -2,7 +2,7 @@
 //! gives them.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD_INDIFFERENT;
@@ -11,8 +11,9 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::test_host::files::io_error;
+use crate::test_host::real_path::reachable_file;
 use crate::test_host::{HostState, keyring, sqlite};
-use crate::{HostError, Key, KeyPlace};
+use crate::{HostError, JsonField, Key, KeyPlace, SqliteField};
 
 /// SHA-256 of `key` without the spaces around it, lowercase hex, as OTTY
 /// computes it.
@@ -48,7 +49,8 @@ pub(super) fn open(
         return Err(HostError::NotAllowed(format!("{place:?}")));
     }
 
-    let value = read_at(state, place)?;
+    let real = reachable_place(state, permissions, place)?;
+    let value = read_at(state, &real)?;
 
     Ok(state.add_key(value))
 }
@@ -61,7 +63,7 @@ pub(super) fn read_at(
 ) -> Result<String, HostError> {
     let value = match place {
         KeyPlace::JsonField(field) => {
-            json_field(&PathBuf::from(&field.file), &field.pointer)?
+            json_field(Path::new(&field.file), &field.pointer)?
         },
         KeyPlace::EnvVar(name) => state
             .var(name)
@@ -77,8 +79,51 @@ pub(super) fn read_at(
     Ok(value)
 }
 
+/// `place` with its key file or key database where it really is, when the
+/// part with `permissions` may open a key there both as written and as it
+/// really is, as OTTY checks it (issue 09 of spec
+/// 2026-11-25-agents-review). A variable or a keyring entry stays as it
+/// is.
+fn reachable_place(
+    state: &HostState,
+    permissions: &Permissions,
+    place: &KeyPlace,
+) -> Result<KeyPlace, HostError> {
+    let env = state.environment();
+    let may_open = |permissions: &Permissions, path: &Path| {
+        permissions.may_open_key(&permission_place(&at_path(place, path)))
+    };
+
+    let path = match place {
+        KeyPlace::JsonField(field) => Path::new(&field.file),
+        KeyPlace::SqliteField(field) => Path::new(&field.database),
+        _ => return Ok(place.clone()),
+    };
+    let real = reachable_file(permissions, &env, path, may_open)?;
+
+    Ok(at_path(place, &real))
+}
+
+/// `place` with its key file or key database at `path`; a place that is
+/// no file stays as it is.
+fn at_path(place: &KeyPlace, path: &Path) -> KeyPlace {
+    let path = path.display().to_string();
+
+    match place {
+        KeyPlace::JsonField(field) => KeyPlace::JsonField(JsonField {
+            file: path,
+            pointer: field.pointer.clone(),
+        }),
+        KeyPlace::SqliteField(field) => KeyPlace::SqliteField(SqliteField {
+            database: path,
+            ..field.clone()
+        }),
+        _ => place.clone(),
+    }
+}
+
 /// The text at `pointer` of the JSON file `file`.
-fn json_field(file: &PathBuf, pointer: &str) -> Result<String, HostError> {
+fn json_field(file: &Path, pointer: &str) -> Result<String, HostError> {
     let text =
         fs::read_to_string(file).map_err(|error| io_error(&error, file))?;
     let document: Value = serde_json::from_str(&text).map_err(|_| {

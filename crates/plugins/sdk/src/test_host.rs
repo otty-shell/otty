@@ -36,6 +36,7 @@ mod http;
 mod keyring;
 mod keys;
 mod programs;
+mod real_path;
 mod sqlite;
 mod sqlite_keys;
 
@@ -760,7 +761,13 @@ pub(crate) fn read_json_with_keys(
 pub(crate) fn remove_file(path: &str) -> Result<(), HostError> {
     with_host(|state, permissions| {
         let path = PathBuf::from(path);
-        if !permissions.may_write(&path) {
+        let real = real_path::reachable_entry(
+            permissions,
+            &state.environment(),
+            &path,
+            Permissions::may_write,
+        );
+        if matches!(real, Err(HostError::NotAllowed(_))) {
             return Err(not_allowed(&path));
         }
         if fs::symlink_metadata(&path).is_err() {
@@ -1633,6 +1640,62 @@ mod tests {
         assert_eq!(refused, Err(HostError::NotAllowed(text(&state))));
         assert_eq!(host.removed(), std::slice::from_ref(&probe));
         assert!(probe.exists());
+    }
+
+    /// Issue 09 of spec 2026-11-25-agents-review: as in OTTY, a folder
+    /// link in the write area does not lead a removal out of it.
+    #[cfg(unix)]
+    #[test]
+    fn a_removal_through_a_folder_link_out_of_the_write_area_is_refused() {
+        let plugin = MadeUpPlugin::new();
+        let outside = plugin.write(".ssh/p.jsonl", b"secret");
+        let made_up = plugin.folder().join("fixtures/.made-up");
+        std::fs::create_dir_all(&made_up).expect("the folder");
+        std::os::unix::fs::symlink(
+            outside.parent().expect("a folder"),
+            made_up.join("probe"),
+        )
+        .expect("a link");
+        let host = TestHost::new(plugin.folder());
+        let through = host.home().join(".made-up/probe/p.jsonl");
+
+        let refused = host.as_agent(AGENT, || files::remove(&text(&through)));
+
+        assert_eq!(refused, Err(HostError::NotAllowed(text(&through))));
+        assert!(host.removed().is_empty());
+    }
+
+    /// Issue 09: a key file that is a link out of the part's place gives
+    /// no JSON and no key, as in OTTY.
+    #[cfg(unix)]
+    #[test]
+    fn a_key_file_that_is_a_link_out_of_its_place_is_refused() {
+        let plugin = MadeUpPlugin::new();
+        let secret = plugin
+            .write(".ssh/auth.json", br#"{"work": {"key": "ex-made-up-key"}}"#);
+        let auth = plugin.folder().join("fixtures/.made-up/auth.json");
+        std::fs::create_dir_all(auth.parent().expect("a folder"))
+            .expect("the folder");
+        std::os::unix::fs::symlink(&secret, &auth).expect("a link");
+        let host = TestHost::new(plugin.folder());
+        let auth = host.home().join(".made-up/auth.json");
+        let place = KeyPlace::JsonField(JsonField {
+            file: text(&auth),
+            pointer: "/work/key".to_string(),
+        });
+
+        let (read, opened) = host.as_agent(AGENT, || {
+            (
+                files::json_with_keys(&text(&auth)).map(|_| ()),
+                keys::open(&place).map(|_| ()),
+            )
+        });
+
+        assert_eq!(read, Err(HostError::NotAllowed(text(&auth))));
+        assert!(
+            matches!(opened, Err(HostError::NotAllowed(_))),
+            "{opened:?}"
+        );
     }
 
     #[test]

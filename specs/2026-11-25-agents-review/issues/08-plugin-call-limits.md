@@ -53,3 +53,32 @@ A plugin can make OTTY use unbounded memory, disk walking or time:
 Tests for 1, 2, 4, 7.
 
 ## Comments
+Coordinator, 2026-11-27: proposal, waiting for the owner.
+
+Measured on the owner's machine (read-only) and compared with Zed
+(commit 961ac220, which sets no memory, time or size limits at all):
+
+- The current plugins fit all limits except one: the OpenCode messages
+  query selects the whole `data` JSON (answer text, reasoning, the user's
+  prompts and files). A real page of 2000 rows is about 10-40 MB. The
+  plugin needs only role, tokens, model and cost: select them with
+  `json_extract` (about 400 B a row). That is also a privacy fix: its
+  code comment says it never reads the text.
+- Largest walk 3059 entries (`~/.codex/sessions`); Numbers calls wait at
+  most about 65 s; one wasm memory and two small tables per plugin; no
+  plugin skips ahead in a zstd file; no FIFOs in read paths.
+- No call times are recorded anywhere (`PluginLog` is memory only).
+
+Proposed values: SQLite answer 16 MiB and one value 16 MiB, with a
+clear "take a smaller page" error; total call time 2x the deadline
+(4 / 240 / 180 s); the sum of all wasm memories at most 64 MiB, at most
+10 tables of 10 000 elements; `files.list` prunes by "could a path below
+match", 100 000 visited entries; zstd skip to an offset at most 16 MiB
+(reading on in sequence is not capped); regular files only, checked
+after links are resolved; 3 skipped releases; https-only redirects;
+unique cache temp names; log the work and wait time of each call.
+
+Also proposed, not decided: a host operation `read-fields` that parses
+JSONL lines in OTTY and gives the plugin only the JSON pointers it names,
+so session text never reaches the wasm (Anthropic and OpenAI plugins
+would move to it).

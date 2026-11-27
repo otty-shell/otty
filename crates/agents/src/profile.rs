@@ -103,11 +103,15 @@ impl Profile {
         Self::new(agent, name.into(), config_dir, Origin::Added)
     }
 
-    /// The same profile, knowing the agent's default config folder:
-    /// whether its own folder is that one decides whether the commands set
-    /// the agent's config folder variable.
-    pub(crate) fn with_agent_default_dir(mut self, default_dir: &Path) -> Self {
-        self.is_in_default_config_dir = self.config_dir == default_dir;
+    /// The same profile, knowing the agent's default config folder, or
+    /// that it has none: whether its own folder is that one decides
+    /// whether the commands set the agent's config folder variable.
+    pub(crate) fn with_agent_default_dir(
+        mut self,
+        default_dir: Option<&Path>,
+    ) -> Self {
+        self.is_in_default_config_dir = default_dir
+            .is_some_and(|default_dir| self.config_dir == default_dir);
         self
     }
 

@@ -1,7 +1,7 @@
 //! A coding agent OTTY knows, and how it is told apart from the others.
 
 use std::borrow::Cow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use otty_plugin_host::PluginPart;
 
@@ -54,6 +54,7 @@ pub struct AgentEntry {
     provider_name: String,
     part: PluginPart,
     keyring_services: Vec<String>,
+    refused_default_folder: Option<PathBuf>,
 }
 
 impl AgentEntry {
@@ -108,6 +109,14 @@ impl AgentEntry {
         &self.keyring_services
     }
 
+    /// The folder the agent's part named as its default profile folder
+    /// that OTTY did not take, since the part's `read` masks do not hold
+    /// it (issue 09 of spec 2026-11-25-agents-review); the agent then has
+    /// no default profile.
+    pub fn refused_default_folder(&self) -> Option<&Path> {
+        self.refused_default_folder.as_deref()
+    }
+
     /// An entry with no icon, read by `part`.
     ///
     /// ```
@@ -143,6 +152,7 @@ impl AgentEntry {
             provider_name: provider_name.into(),
             part,
             keyring_services: Vec::new(),
+            refused_default_folder: None,
         }
     }
 
@@ -168,6 +178,35 @@ impl AgentEntry {
     /// The same entry whose program `install` installs.
     pub fn with_install(mut self, install: AgentInstall) -> Self {
         self.install = Some(install);
+        self
+    }
+
+    /// The same entry whose part named `folder` as its default profile
+    /// folder, outside its `read` masks, so OTTY did not take it.
+    ///
+    /// ```
+    /// use std::path::{Path, PathBuf};
+    ///
+    /// use otty_agents::{AgentEntry, AgentId};
+    /// use otty_plugin_host::PluginPart;
+    ///
+    /// let part = PluginPart::new("example", "Example", "0.1.0", "", "coder");
+    /// let entry = AgentEntry::new(
+    ///     AgentId::new("coder"),
+    ///     "Coder",
+    ///     "coder",
+    ///     "Example",
+    ///     part,
+    /// )
+    /// .with_refused_default_folder(PathBuf::from("/home/user/.ssh"));
+    ///
+    /// assert_eq!(
+    ///     entry.refused_default_folder(),
+    ///     Some(Path::new("/home/user/.ssh"))
+    /// );
+    /// ```
+    pub fn with_refused_default_folder(mut self, folder: PathBuf) -> Self {
+        self.refused_default_folder = Some(folder);
         self
     }
 }
@@ -288,8 +327,11 @@ pub trait Agent: Send + Sync {
     fn writes_cost(&self) -> bool;
 
     /// Config folder of the default profile: the only folder of the agent
-    /// OTTY lists by itself (spec 2026-11-23, Decision 4).
-    fn default_config_dir(&self, env: &AgentEnv) -> PathBuf;
+    /// OTTY lists by itself (spec 2026-11-23, Decision 4). `None`: the
+    /// agent has no default profile, such as when its part named a folder
+    /// outside its `read` masks (issue 09 of spec 2026-11-25-agents-review),
+    /// and the user picks a folder for each profile.
+    fn default_config_dir(&self, env: &AgentEnv) -> Option<PathBuf>;
 
     /// Whether the profile is installed and logged in.
     fn detect(&self, profile: &Profile) -> ProfileStatus;

@@ -58,7 +58,10 @@ pub fn profiles(
 
     for agent in agents {
         let changes = saved.default_changes_of(agent.entry().id());
-        let profile = default_profile(agent.as_ref(), env, changes);
+        let Some(profile) = default_profile(agent.as_ref(), env, changes)
+        else {
+            continue;
+        };
 
         let is_installed = profile.config_dir().is_dir()
             || find_program(agent.as_ref(), &is_program_found);
@@ -70,7 +73,11 @@ pub fn profiles(
     for profile in saved.added() {
         if let Some(agent) = agent_of(agents, profile.agent()) {
             let default_dir = agent.default_config_dir(env);
-            list.push(profile.clone().with_agent_default_dir(&default_dir));
+            list.push(
+                profile
+                    .clone()
+                    .with_agent_default_dir(default_dir.as_deref()),
+            );
         }
     }
 
@@ -164,27 +171,33 @@ fn find_program(
     is_found
 }
 
-/// The default profile of `agent` with the user's `changes`, if any.
+/// The default profile of `agent` with the user's `changes`, if any;
+/// `None` when the agent has no default folder, so no default profile.
 fn default_profile(
     agent: &dyn Agent,
     env: &AgentEnv,
     changes: Option<&DefaultProfileChanges>,
-) -> Profile {
+) -> Option<Profile> {
     let entry = agent.entry();
-    let default_dir = agent.default_config_dir(env);
+    let default_dir = agent.default_config_dir(env)?;
 
     let Some(changes) = changes else {
-        return Profile::default_for(
+        return Some(Profile::default_for(
             entry.id().clone(),
             entry.name(),
             default_dir,
-        );
+        ));
     };
 
     let name = changes.name().unwrap_or(entry.name());
     let config_dir = changes.config_dir().unwrap_or(&default_dir);
-    Profile::default_for(entry.id().clone(), name, config_dir.to_path_buf())
-        .with_agent_default_dir(&default_dir)
+    let profile = Profile::default_for(
+        entry.id().clone(),
+        name,
+        config_dir.to_path_buf(),
+    )
+    .with_agent_default_dir(Some(&default_dir));
+    Some(profile)
 }
 
 #[cfg(test)]
@@ -303,7 +316,7 @@ mod tests {
 
         let expected =
             Profile::default_for(coder_id(), "Coder (Home)", moved_dir.clone())
-                .with_agent_default_dir(&temp.path().join(".coder"));
+                .with_agent_default_dir(Some(&temp.path().join(".coder")));
         assert_eq!(list, [expected]);
         assert_eq!(
             test_agents()[0].launch(&list[0], None).expect("allowed"),
@@ -458,6 +471,32 @@ mod tests {
         );
     }
 
+    /// Issue 09 of spec 2026-11-25-agents-review: an agent whose part
+    /// named no folder OTTY takes has no default profile, also when the
+    /// user once changed it, and a profile the user added sets the
+    /// agent's variable.
+    #[test]
+    fn an_agent_with_no_default_folder_has_only_the_added_profiles() {
+        let temp = TempDir::new();
+        make_dir(&temp.path().join(".mock"));
+        let work = make_dir(&temp.path().join(".mock-work"));
+        let mut agent = mock();
+        agent.expect_default_config_dir().return_const(None);
+        let agents: Vec<Box<dyn Agent>> = vec![Box::new(agent)];
+        let added = mock_profile_in(&work);
+        let saved = SavedProfiles::default()
+            .with_default_changes(
+                DefaultProfileChanges::new(AgentId::new("mock"))
+                    .with_name("Renamed"),
+            )
+            .with_added(added.clone());
+
+        let list = profiles(&agents, &env_in(temp.path()), &saved, finds_mock);
+
+        assert_eq!(list, [added]);
+        assert!(!list[0].is_in_default_config_dir());
+    }
+
     /// A made-up agent whose program is `mock-agent`.
     fn mock() -> MockAgent {
         let mut agent = MockAgent::new();
@@ -537,7 +576,7 @@ mod tests {
         let mut agent = mock_with_places(vec![place]);
         agent
             .expect_default_config_dir()
-            .return_const(home.join(".mock"));
+            .return_const(Some(home.join(".mock")));
         let agents: Vec<Box<dyn Agent>> = vec![Box::new(agent)];
 
         let list = profiles(

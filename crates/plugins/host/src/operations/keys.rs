@@ -2,15 +2,17 @@
 //! `files.read-json-with-keys`: a plugin gets handles for the key places
 //! its called part declares, and learns of a key only what a handle tells.
 
-use std::path::PathBuf;
+use std::path::Path;
 
+use otty_plugin_manifest::Permissions;
 use wasmtime::component::Resource;
 
 use crate::calls::CallState;
 use crate::keys::{
     KeyHandle, KeySource, KeyText, permission_place, place_text,
-    read_json_file, read_key, read_source, take_key_fields,
+    reachable_place, read_json_file, read_key, read_source, take_key_fields,
 };
+use crate::operations::real_path::reachable_file;
 use crate::operations::v0_1::otty::host::keys::{
     JsonField, JsonWithKeys, KeyPlace,
 };
@@ -30,7 +32,8 @@ pub(crate) fn open(
         return Err(HostError::NotAllowed(place_text(&place)));
     }
 
-    read_key(&place, state.plugin(), state.env(), state.outside())?;
+    let real = reachable_place(&place, state.permissions(), state.env())?;
+    read_key(&real, state.plugin(), state.env(), state.outside())?;
 
     give_handle(state, place)
 }
@@ -83,18 +86,22 @@ pub(crate) fn given_in_otty(
 }
 
 /// The key file `path` as JSON, the key fields the called part declares
-/// replaced by `{"$key": n}`.
+/// replaced by `{"$key": n}`. The part must reach the file as written and
+/// where it really is (issue 09 of spec 2026-11-25-agents-review).
 pub(crate) fn read_json_with_keys(
     state: &mut CallState,
     path: &str,
 ) -> Result<JsonWithKeys, HostError> {
-    let file = PathBuf::from(path);
-    if !state.permissions().may_read_with_keys(&file) {
-        return Err(HostError::NotAllowed(path.to_string()));
-    }
+    let file = Path::new(path);
+    let real = reachable_file(
+        state.permissions(),
+        state.env(),
+        file,
+        Permissions::may_read_with_keys,
+    )?;
 
-    let mut document = read_json_file(&file)?;
-    let fields = state.permissions().key_fields(&file);
+    let mut document = read_json_file(&real)?;
+    let fields = state.permissions().key_fields(file);
     let pointers = take_key_fields(&mut document, &fields);
 
     let places = pointers.into_iter().map(|pointer| {
@@ -134,7 +141,13 @@ pub(crate) fn key_of(
         .source()
         .clone();
 
-    read_source(&source, state.plugin(), state.env(), state.outside())
+    read_source(
+        &source,
+        state.plugin(),
+        state.permissions(),
+        state.env(),
+        state.outside(),
+    )
 }
 
 /// A handle to the key at `place`, given to the plugin.
@@ -653,5 +666,126 @@ mod tests {
         });
 
         assert!(matches!(read, Err(HostError::NotFound(_))));
+    }
+
+    /// `relative` in the home of `home` moved to `moved`, with a link
+    /// to it left in its place.
+    #[cfg(unix)]
+    fn move_behind_a_link(home: &Home, relative: &str, moved: &str) {
+        let place = home.folder.path().join(relative);
+        let moved = home.folder.path().join(moved);
+        std::fs::create_dir_all(moved.parent().expect("a parent"))
+            .expect("the folder");
+        std::fs::copy(&place, &moved).expect("copied");
+        std::fs::remove_file(&place).expect("removed");
+        std::os::unix::fs::symlink(&moved, &place).expect("a link");
+    }
+
+    /// Issue 09 of spec 2026-11-25-agents-review: the key file becomes a
+    /// link to a file out of the part's place. It is read neither with
+    /// its keys replaced nor for a new handle, and a handle given before
+    /// reads nothing through it.
+    #[cfg(unix)]
+    #[test]
+    fn a_key_file_that_is_a_link_out_of_its_place_is_refused() {
+        let home = Home::new();
+        let cache = TempDir::new();
+        let engine =
+            engine_with(&cache, MockHttpsSend::new(), MockKeyringRead::new());
+        let plugin = load_keys_plugin(&engine, &home.env());
+        let auth = home.path(".test-agent/auth.json");
+        move_behind_a_link(&home, ".test-agent/auth.json", ".ssh/auth.json");
+
+        let (read, opened, used) =
+            in_call(&plugin, &PartRef::agent("test-agent"), |state| {
+                let given = state
+                    .table()
+                    .push(KeyHandle::new(home.json_field("/work/key")))
+                    .expect("a handle");
+
+                (
+                    read_json_with_keys(state, &auth).map(|_| ()),
+                    open(state, home.json_field("/work/key")).map(|_| ()),
+                    fingerprint(state, &given),
+                )
+            });
+
+        assert!(matches!(read, Err(HostError::NotAllowed(_))), "{read:?}");
+        assert!(
+            matches!(opened, Err(HostError::NotAllowed(_))),
+            "{opened:?}"
+        );
+        assert!(matches!(used, Err(HostError::NotAllowed(_))), "{used:?}");
+    }
+
+    /// Issue 09: a key database that is a link out of the part's place
+    /// gives no key, from a new handle or one given before.
+    #[cfg(unix)]
+    #[test]
+    fn a_key_database_that_is_a_link_out_of_its_place_is_refused() {
+        let home = Home::new();
+        let cache = TempDir::new();
+        let engine =
+            engine_with(&cache, MockHttpsSend::new(), MockKeyringRead::new());
+        let plugin = load_keys_plugin(&engine, &home.env());
+        move_behind_a_link(&home, ".test-agent/data.db", ".other/data.db");
+        let place = home.sqlite_field("api_key", "secret", None);
+
+        let (opened, used) =
+            in_call(&plugin, &PartRef::agent("test-agent"), |state| {
+                let given = state
+                    .table()
+                    .push(KeyHandle::new(place.clone()))
+                    .expect("a handle");
+
+                (
+                    open(state, place.clone()).map(|_| ()),
+                    fingerprint(state, &given),
+                )
+            });
+
+        assert!(
+            matches!(opened, Err(HostError::NotAllowed(_))),
+            "{opened:?}"
+        );
+        assert!(matches!(used, Err(HostError::NotAllowed(_))), "{used:?}");
+    }
+
+    /// Issue 09: with a home folder that is a link, the key file is read
+    /// as before: the link stays inside the part's place.
+    #[cfg(unix)]
+    #[test]
+    fn a_key_file_through_a_home_folder_link_is_read() {
+        let home = Home::new();
+        let root = TempDir::new();
+        let linked_home = root.path().join("home-link");
+        std::os::unix::fs::symlink(home.folder.path(), &linked_home)
+            .expect("a link");
+        let env = Environment::new(linked_home.clone());
+        let cache = TempDir::new();
+        let engine =
+            engine_with(&cache, MockHttpsSend::new(), MockKeyringRead::new());
+        let plugin = load_keys_plugin(&engine, &env);
+        let auth = linked_home
+            .join(".test-agent/auth.json")
+            .display()
+            .to_string();
+        let place = KeyPlace::JsonField(JsonField {
+            file: auth.clone(),
+            pointer: "/work/key".to_string(),
+        });
+
+        let (read, key) =
+            in_call(&plugin, &PartRef::agent("test-agent"), |state| {
+                let read = read_json_with_keys(state, &auth)
+                    .map(|document| document.keys.len());
+                let key = open(state, place)
+                    .and_then(|handle| fingerprint(state, &handle));
+
+                (read, key)
+            });
+
+        assert!(matches!(read, Ok(2)), "{read:?}");
+        assert_eq!(key.expect("the key"), FINGERPRINT);
     }
 }

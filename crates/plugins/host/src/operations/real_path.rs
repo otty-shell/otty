@@ -1,6 +1,9 @@
 //! Where a path really leads. A part reaches a file through a symlink
 //! only when the real file lies inside the part's globs too, so a symlink
-//! in an agent's folder can not hand a plugin `~/.ssh`.
+//! in an agent's folder can not hand a plugin `~/.ssh`. The same rule
+//! holds for every way a part reaches a file: reads, queries, key files
+//! and key databases, and removals (issue 09 of spec
+//! 2026-11-25-agents-review).
 //!
 //! The real file is checked as if it were written from the home folder or
 //! the variable folder it lies in, so a home folder that is itself a
@@ -45,7 +48,7 @@ impl RealFolders {
         &self,
         permissions: &Permissions,
         real: &Path,
-        allows: fn(&Permissions, &Path) -> bool,
+        allows: impl Fn(&Permissions, &Path) -> bool,
     ) -> bool {
         if allows(permissions, real) {
             return true;
@@ -60,11 +63,11 @@ impl RealFolders {
 
 /// The real file behind `path`, every symlink resolved, when `allows`
 /// lets the part reach both `path` as written and that real file.
-pub(super) fn reachable_file(
+pub(crate) fn reachable_file(
     permissions: &Permissions,
     env: &Environment,
     path: &Path,
-    allows: fn(&Permissions, &Path) -> bool,
+    allows: impl Fn(&Permissions, &Path) -> bool,
 ) -> Result<PathBuf, HostError> {
     if !allows(permissions, path) {
         return Err(not_allowed(path));
@@ -72,6 +75,38 @@ pub(super) fn reachable_file(
 
     let real =
         fs::canonicalize(path).map_err(|error| io_error(&error, path))?;
+    if real == path {
+        return Ok(real);
+    }
+
+    if !RealFolders::new(env).allows(permissions, &real, allows) {
+        return Err(not_allowed(path));
+    }
+
+    Ok(real)
+}
+
+/// Where the entry `path` itself really is: the symlinks of its folders
+/// resolved, but not a symlink it is itself, when `allows` lets the part
+/// reach both `path` as written and that real place. A removal finds its
+/// file this way, so a link is removed itself, never what it points to,
+/// and a folder link does not lead a removal out of the part's globs.
+pub(super) fn reachable_entry(
+    permissions: &Permissions,
+    env: &Environment,
+    path: &Path,
+    allows: impl Fn(&Permissions, &Path) -> bool,
+) -> Result<PathBuf, HostError> {
+    if !allows(permissions, path) {
+        return Err(not_allowed(path));
+    }
+    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(not_allowed(path));
+    };
+
+    let real_folder =
+        fs::canonicalize(folder).map_err(|error| io_error(&error, path))?;
+    let real = real_folder.join(name);
     if real == path {
         return Ok(real);
     }

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use globset::{GlobBuilder, GlobMatcher, GlobSet};
 
 use crate::environment::Environment;
-use crate::path_glob::{glob_set, is_plain_absolute, pattern_set};
+use crate::path_glob::{PathGlob, glob_set, is_plain_absolute, pattern_set};
 use crate::permissions::declared::{
     JsonPointer, KeyRule, KeyringRule, LoginRule, PartPermissions, ProgramRule,
 };
@@ -33,6 +33,7 @@ use crate::permissions::starts::{StartRefusal, StartRule};
 #[derive(Debug, Clone)]
 pub struct Permissions {
     read: GlobSet,
+    read_folders: GlobSet,
     write: GlobSet,
     sqlite: GlobSet,
     key_files: GlobSet,
@@ -88,6 +89,7 @@ impl Permissions {
 
         Self {
             read: glob_set(declared.read(), env),
+            read_folders: whole_folders(declared.read(), env),
             write: glob_set(declared.write(), env),
             sqlite: glob_set(declared.sqlite(), env),
             key_files: glob_set(&key_files, env),
@@ -212,6 +214,22 @@ impl Permissions {
         is_plain_absolute(path)
             && self.is_key_file(path)
             && !self.is_otty_own(path)
+    }
+
+    /// Whether a `read` mask of the part holds everything inside the
+    /// folder `folder`: a mask that ends in `/**` whose folder matches
+    /// `folder` or a folder that holds it, such as `~/.codex*/**` for
+    /// `~/.codex` (issue 09 of spec 2026-11-25-agents-review). A mask that
+    /// reads only some files of a folder does not hold it, and a folder
+    /// inside OTTY's own folders is never held.
+    pub fn reads_whole_folder(&self, folder: &Path) -> bool {
+        let folder: PathBuf = folder.components().collect();
+
+        is_plain_absolute(&folder)
+            && folder
+                .ancestors()
+                .any(|holder| self.read_folders.is_match(holder))
+            && !self.is_otty_own(&folder)
     }
 
     /// The JSON fields that hold keys in the key file `file`; none for a
@@ -724,6 +742,18 @@ impl KeyMatcher {
     }
 }
 
+/// The folders whose whole contents the globs `globs` hold, for the
+/// folders of `env`: the folder part of each glob that ends in `/**`.
+fn whole_folders(globs: &[PathGlob], env: &Environment) -> GlobSet {
+    let folders: Vec<String> = globs
+        .iter()
+        .filter_map(|glob| glob.resolve(env))
+        .filter_map(|pattern| pattern.strip_suffix("/**").map(str::to_string))
+        .collect();
+
+    pattern_set(&folders)
+}
+
 /// Whether `field` is one of `fields`; with no fields, the whole value is
 /// the key and only `None` is allowed.
 fn field_allowed(fields: &[JsonPointer], field: Option<&str>) -> bool {
@@ -941,6 +971,49 @@ mod tests {
         assert!(!codex.may_read(Path::new("/home/user/.codex/../.ssh/key")));
         assert!(!codex.may_read(Path::new("relative/.codex/a.jsonl")));
         assert!(!codex.may_write(Path::new("/home/user/.codex/a.jsonl")));
+    }
+
+    /// Issue 09 of spec 2026-11-25-agents-review: a folder lies inside
+    /// the part's `read` masks only when one mask holds all of it, so an
+    /// agent part can not name `~/.ssh` as its default folder.
+    #[test]
+    fn a_folder_is_read_whole_only_under_a_mask_that_holds_all_of_it() {
+        let codex = permissions_of(OPENAI_MANIFEST, &PartRef::agent("codex"));
+        let held = |folder: &str| codex.reads_whole_folder(Path::new(folder));
+
+        assert!(held("/home/user/.codex"));
+        assert!(held("/home/user/.codex-work"));
+        assert!(held("/home/user/.codex/sessions"));
+        assert!(held("/data/codex"));
+        assert!(held("/data/codex/"));
+        assert!(!held("/home/user/.ssh"));
+        assert!(!held("/home/user"));
+        assert!(!held("/home/user/.codex/../.ssh"));
+        assert!(!held("relative/.codex"));
+    }
+
+    /// Issue 09: a mask that reads only some files of a folder does not
+    /// hold the folder, and no mask holds OTTY's own folders.
+    #[test]
+    fn a_folder_with_only_some_files_read_or_of_otty_is_not_read_whole() {
+        let some_files = edited(
+            OPENAI_MANIFEST,
+            r#"read = ["~/.codex*/**", "{CODEX_HOME}/**"]"#,
+            r#"read = ["~/.codex/sessions/**/*.jsonl", "~/.local/**"]"#,
+        );
+        let manifest = Manifest::parse(&some_files).expect("valid");
+        let declared = manifest
+            .permissions_of(&PartRef::agent("codex"))
+            .expect("listed part");
+        let env = env().with_otty_folder("/home/user/.local/share/otty");
+        let codex = Permissions::new(declared, &env);
+        let held = |folder: &str| codex.reads_whole_folder(Path::new(folder));
+
+        assert!(!held("/home/user/.codex"));
+        assert!(!held("/home/user/.codex/sessions"));
+        assert!(held("/home/user/.local/share/agent"));
+        assert!(!held("/home/user/.local/share/otty"));
+        assert!(!held("/home/user/.local/share/otty/plugins/x"));
     }
 
     #[test]

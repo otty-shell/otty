@@ -11,6 +11,7 @@ use otty_plugin_manifest::{JsonPointer, Permissions};
 use serde_json::{Map, Value};
 
 use crate::files::{Batch, FileInfo};
+use crate::test_host::real_path::reachable_file;
 use crate::test_host::{HostState, not_allowed};
 use crate::{HostError, JsonWithKeys};
 
@@ -157,19 +158,24 @@ pub(super) fn read_lines(
 }
 
 /// The JSON key file `path` with the key fields the part declares
-/// replaced by `{"$key": n}`.
+/// replaced by `{"$key": n}`. The part must reach the file as written and
+/// where it really is, as in OTTY (issue 09 of spec
+/// 2026-11-25-agents-review).
 pub(super) fn read_json_with_keys(
     state: &mut HostState,
     permissions: &Permissions,
     path: &str,
 ) -> Result<JsonWithKeys, HostError> {
     let path = PathBuf::from(path);
-    if !permissions.may_read_with_keys(&path) {
-        return Err(not_allowed(&path));
-    }
+    let real = reachable_file(
+        permissions,
+        &state.environment(),
+        &path,
+        Permissions::may_read_with_keys,
+    )?;
 
     let text =
-        fs::read_to_string(&path).map_err(|error| io_error(&error, &path))?;
+        fs::read_to_string(&real).map_err(|error| io_error(&error, &path))?;
     let mut document: Value = serde_json::from_str(&text).map_err(|_| {
         HostError::Failed(format!("{} is not JSON", path.display()))
     })?;

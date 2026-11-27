@@ -124,7 +124,7 @@ impl files::Host for CallState {
     }
 
     fn remove(&mut self, path: String) -> Result<(), HostError> {
-        remove::remove(self.permissions(), Path::new(&path))
+        remove::remove(self.permissions(), self.env(), Path::new(&path))
     }
 }
 

@@ -10,7 +10,7 @@ mod lines;
 mod listing;
 mod local_offset;
 mod programs;
-mod real_path;
+pub(crate) mod real_path;
 mod remove;
 mod serve;
 mod small_file;

@@ -50,7 +50,7 @@ mock! {
         fn entry(&self) -> &AgentEntry;
         fn config_folder(&self) -> ConfigFolder;
         fn writes_cost(&self) -> bool;
-        fn default_config_dir(&self, env: &AgentEnv) -> PathBuf;
+        fn default_config_dir(&self, env: &AgentEnv) -> Option<PathBuf>;
         fn detect(&self, profile: &Profile) -> ProfileStatus;
         fn version(&self, profile: &Profile) -> Option<String>;
         fn launch<'a>(
@@ -165,13 +165,28 @@ impl TemplateHome {
     /// [`example_manifest`] with a `starts` rule changed, loaded by an
     /// engine of its own for this home.
     pub(crate) fn plugin_with_manifest(&self, text: &str) -> Arc<LoadedPlugin> {
+        self.plugin_with_vars(text, &[])
+    }
+
+    /// The example plugin with the manifest `text` and the variables
+    /// `vars` set, loaded by an engine of its own for this home.
+    pub(crate) fn plugin_with_vars(
+        &self,
+        text: &str,
+        vars: &[(&str, &Path)],
+    ) -> Arc<LoadedPlugin> {
         let copy = example_copy();
         let manifest = Manifest::parse(text).expect("a valid manifest");
         let wasm = copy.join("example.wasm");
         let engine = PluginEngine::new(self.cache.path().to_path_buf())
             .expect("the engine");
 
-        let env = Environment::new(self.home().to_path_buf());
+        let env = vars.iter().fold(
+            Environment::new(self.home().to_path_buf()),
+            |env, (name, value)| {
+                env.with_var(name, &value.display().to_string())
+            },
+        );
         let plugin = engine.load(manifest, &wasm, &env).expect("the example");
         Arc::new(plugin)
     }
@@ -226,8 +241,8 @@ impl Agent for Coder {
         false
     }
 
-    fn default_config_dir(&self, env: &AgentEnv) -> PathBuf {
-        default_config_dir(&CODER_FOLDER, env)
+    fn default_config_dir(&self, env: &AgentEnv) -> Option<PathBuf> {
+        Some(default_config_dir(&CODER_FOLDER, env))
     }
 
     fn detect(&self, profile: &Profile) -> ProfileStatus {

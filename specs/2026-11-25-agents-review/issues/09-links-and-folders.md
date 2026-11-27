@@ -1,6 +1,6 @@
 # 09 Links and folders can not lead outside the permissions
 
-Status: ready-for-agent
+Status: done
 Severity: medium
 
 ## Problem
@@ -24,16 +24,41 @@ Severity: medium
    another letter case on macOS passes, and a later Remove of that own login
    deletes the profile's folder.
 
+## Decision (owner, 2026-11-27)
+
+- One rule for links everywhere, as for reads today (`reachable_file`):
+  a path that leads through a link is allowed only when the real path is
+  allowed too. Accepted cost: a key file or a profile file that is a link
+  into a dotfiles folder is refused unless the part declares the real place
+  too.
+- A default profile folder outside the agent part's `read` masks is not
+  taken (variant A): the agent has no default profile, the user picks a
+  folder, and OTTY shows a need that says which folder the plugin named
+  and why it was refused (like refused commands, issue 01). Refusing the
+  whole part (variant B) was rejected.
+- The program defaulting to the part id when the manifest names no
+  `program` is a manifest rule, documented and checked against `starts`;
+  it stays. Only the guessed folder `~/.<id>` goes away.
+
 ## What to build
 
-1. `remove` canonicalises the parent folder and checks `may_write` on the
-   real path.
-2. Key files go through the same real-path check as other reads.
-3. Accept a default profile folder only inside the agent part's read globs;
-   no guessed program or folder when the part did not answer.
-4. Collapse `..` in `full_path`; the io crate checks the canonical path
-   before deleting an own-login folder.
-Tests for each.
+1. `files.remove` resolves the real parent folder and checks `may_write`
+   on the real path, with the same home-folder and variable-folder
+   handling as `RealFolders`. A link itself is still removed, never what
+   it points to.
+2. Key files (`keys` with `fields`, `operations/keys.rs`
+   `read_json_with_keys`, and key reads in `keys/place.rs`) go through
+   the same real-path check as other reads.
+3. The default profile folder the agent part names is taken only when it
+   lies inside the part's `read` masks. Otherwise, or when the part does
+   not answer, there is no default folder (no `~/.<id>` guess), and a
+   need explains a refused folder.
+4. `full_path` / `full_folder` collapse `..`; the io crate compares
+   canonical paths before it deletes an own-login folder.
+5. Tests first, for each: removal through a folder link refused; a key
+   file that is a link out of its place refused, a link inside allowed;
+   `~/.ssh` as default folder refused with the need; no answer gives no
+   default folder; `x/../x` and a link into an own-login folder caught.
 
 ## Level (ADR 0001)
 
@@ -45,3 +70,21 @@ Tests for each.
   login from deleting a profile's folder.
 
 ## Comments
+
+Coordinator, 2026-11-27: done.
+
+- `reachable_entry` (remove) and `reachable_place` (key files and key
+  databases, at open and at every use of a handle) use the same rule as
+  reads, in `host/src/operations/real_path.rs`. The SDK test host has a
+  copy of it (`test_host/real_path.rs`) until issue 16 shares the code.
+- The default profile folder is taken only when a `read` glob `P/**` of
+  the agent part holds it (`Permissions::reads_whole_folder`). A refused
+  folder gives a need without a button. No answer gives no default
+  profile.
+- Remove of an own login compares real paths in io, and keeps the folder
+  when any profile folder really leads into it.
+- Left open:
+  - deleting the own-login folders of a removed plugin (plugins io) has no
+    real-path check;
+  - macOS letter case is only as good as `canonicalize`;
+  - the SDK test host checks plain reads on the written path only.

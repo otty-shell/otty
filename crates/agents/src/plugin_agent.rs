@@ -4,9 +4,12 @@
 //! keeps the generic work, such as walking the spend places. Other folders
 //! are profiles only when the user adds them (spec 2026-11-23, Decision
 //! 4). The accounts are the provider part's (Decision 5): OTTY no longer
-//! asks an agent part for the logins of a profile.
+//! asks an agent part for the logins of a profile. The default folder is
+//! taken only inside the part's `read` masks (issue 09 of spec
+//! 2026-11-25-agents-review), since the provider part of the same plugin
+//! reads and writes its `logins` files in a profile's folder.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -42,7 +45,7 @@ pub struct PluginAgent {
     part: Arc<CalledPart>,
     entry: AgentEntry,
     tested_version: Option<String>,
-    default_folder: PathBuf,
+    default_folder: Option<PathBuf>,
     folder_variable: String,
     sessions: Arc<PluginSessions>,
     spend: Arc<PluginSpend>,
@@ -63,7 +66,10 @@ impl PluginAgent {
     }
 
     /// The agent part `id` of `plugin`; `None` when the plugin has no such
-    /// part. It asks the part for its default folder once, now.
+    /// part. It asks the part for its default folder once, now, and takes
+    /// it only inside the part's `read` masks: a folder outside them is
+    /// kept on the entry as refused, and the agent has no default
+    /// profile, as when the part names none.
     pub fn new(plugin: Arc<LoadedPlugin>, id: &str) -> Option<Self> {
         let manifest_part = plugin
             .manifest()
@@ -100,7 +106,13 @@ impl PluginAgent {
             .cloned()
             .unwrap_or_default();
 
-        let default_folder = default_folder(&part, id);
+        let (default_folder, entry) = match default_folder(&part) {
+            DefaultFolder::Taken(folder) => (Some(folder), entry),
+            DefaultFolder::Refused(folder) => {
+                (None, entry.with_refused_default_folder(folder))
+            },
+            DefaultFolder::NotNamed => (None, entry),
+        };
         let writes_cost = Arc::new(AtomicBool::new(false));
         let tested_version = manifest_part.tested_version().map(String::from);
         let sessions = Arc::new(PluginSessions::new(Arc::clone(&part)));
@@ -135,12 +147,17 @@ impl Agent for PluginAgent {
         &self.entry
     }
 
+    /// The name of the default folder starts the folder proposed for a new
+    /// profile; with no default folder, `.` and the part's id does, such as
+    /// `~/.example-agent-work`. It is only a proposal the user can change,
+    /// never a folder OTTY reads by itself.
     fn config_folder(&self) -> ConfigFolder {
         let name = self
             .default_folder
-            .file_name()
+            .as_deref()
+            .and_then(Path::file_name)
             .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
+            .unwrap_or_else(|| format!(".{}", self.entry.id().as_str()));
 
         ConfigFolder::of_plugin(name, self.folder_variable.clone())
     }
@@ -149,7 +166,7 @@ impl Agent for PluginAgent {
         self.writes_cost.load(Ordering::Relaxed)
     }
 
-    fn default_config_dir(&self, _env: &AgentEnv) -> PathBuf {
+    fn default_config_dir(&self, _env: &AgentEnv) -> Option<PathBuf> {
         self.default_folder.clone()
     }
 
@@ -237,19 +254,42 @@ impl Agent for PluginAgent {
     }
 }
 
-/// The default folder of the part `id`, asked once; the folder `~/.<id>`
-/// when the read fails or the part marks no place as the default one.
-fn default_folder(part: &CalledPart, id: &str) -> PathBuf {
-    let home = part.plugin().env().home().to_path_buf();
-    let fallback = home.join(format!(".{id}"));
+/// The default profile folder an agent part named, as OTTY takes it.
+#[derive(Debug, PartialEq, Eq)]
+enum DefaultFolder {
+    /// Inside the part's `read` masks: the folder of the default profile.
+    Taken(PathBuf),
+    /// Outside them: there is no default profile, and a need names it.
+    Refused(PathBuf),
+    /// The part marked no place as the default one, or did not answer:
+    /// there is no default profile.
+    NotNamed,
+}
 
+/// The default folder `part` names, asked once, checked against the
+/// part's `read` masks.
+fn default_folder(part: &CalledPart) -> DefaultFolder {
     let places = part.read("profiles", |batch| batch.agent()?.profiles());
 
-    match places {
-        Ok(places) => default_place(&places)
-            .map(|place| PathBuf::from(&place.folder))
-            .unwrap_or(fallback),
-        Err(_) => fallback,
+    checked_default_folder(places.ok().as_deref(), |folder| {
+        part.plugin().reads_whole_folder(part.part(), folder)
+    })
+}
+
+/// The default folder of the places a part gave, `None` when the read
+/// failed: taken when `is_inside_read_masks` holds it, else refused.
+fn checked_default_folder(
+    places: Option<&[ProfilePlace]>,
+    is_inside_read_masks: impl Fn(&Path) -> bool,
+) -> DefaultFolder {
+    let Some(place) = places.and_then(default_place) else {
+        return DefaultFolder::NotNamed;
+    };
+
+    let folder = PathBuf::from(&place.folder);
+    match is_inside_read_masks(&folder) {
+        true => DefaultFolder::Taken(folder),
+        false => DefaultFolder::Refused(folder),
     }
 }
 
@@ -281,6 +321,8 @@ fn agent_install(install: &ProgramInstall) -> AgentInstall {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use otty_plugin_host::StartRefusal;
 
     use super::*;
@@ -348,6 +390,67 @@ mod tests {
             folder: folder.to_string(),
             is_default,
         }
+    }
+
+    /// Issue 09 of spec 2026-11-25-agents-review: the part names `~/.ssh`
+    /// as its default folder, which its `read` masks do not hold. OTTY
+    /// does not take it: the agent has no default profile, no folder
+    /// `~/.<id>` is guessed, and the entry keeps the refused folder for
+    /// the need that names it.
+    #[test]
+    fn a_default_folder_outside_the_read_masks_is_refused() {
+        let home = TemplateHome::new();
+        let ssh = home.home().join(".ssh");
+        write_file(&ssh.join("id_ed25519"), "made-up secret");
+        let manifest = edited(
+            &example_manifest(),
+            r#"read = ["~/.example-agent*/**", "{EXAMPLE_AGENT_HOME}/**"]"#,
+            r#"read = ["~/.example-agent*/**"]"#,
+        );
+        let plugin =
+            home.plugin_with_vars(&manifest, &[("EXAMPLE_AGENT_HOME", &ssh)]);
+        let agents: Vec<Box<dyn Agent>> = vec![Box::new(
+            PluginAgent::new(plugin, AGENT).expect("the agent part"),
+        )];
+        let env = AgentEnv::new(home.home().to_path_buf());
+
+        let list = profiles(&agents, &env, &SavedProfiles::default(), |_| true);
+
+        assert_eq!(list, []);
+        assert_eq!(agents[0].default_config_dir(&env), None);
+        assert_eq!(
+            agents[0].entry().refused_default_folder(),
+            Some(ssh.as_path())
+        );
+        assert_eq!(agents[0].config_folder().name(), ".example-agent");
+    }
+
+    /// Issue 09: OTTY takes the default place the part marks only inside
+    /// its `read` masks; with no answer or no place marked there is no
+    /// default folder, and no folder is guessed.
+    #[test]
+    fn the_default_folder_is_taken_only_inside_the_read_masks() {
+        let own = [place("/home/dev/.example-agent", true)];
+        let ssh = [place("/home/dev/.ssh", true)];
+        let unmarked = [place("/home/dev/.example-agent-work", false)];
+        let is_inside =
+            |folder: &Path| folder == Path::new("/home/dev/.example-agent");
+
+        let taken = checked_default_folder(Some(&own), is_inside);
+        let refused = checked_default_folder(Some(&ssh), is_inside);
+        let none_marked = checked_default_folder(Some(&unmarked), is_inside);
+        let no_answer = checked_default_folder(None, is_inside);
+
+        assert_eq!(
+            taken,
+            DefaultFolder::Taken(PathBuf::from("/home/dev/.example-agent"))
+        );
+        assert_eq!(
+            refused,
+            DefaultFolder::Refused(PathBuf::from("/home/dev/.ssh"))
+        );
+        assert_eq!(none_marked, DefaultFolder::NotNamed);
+        assert_eq!(no_answer, DefaultFolder::NotNamed);
     }
 
     /// Spec 2026-11-23, Decision 4: OTTY takes the place the part marks

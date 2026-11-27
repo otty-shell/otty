@@ -1518,6 +1518,10 @@ pub enum Key {
     TplAgentsNeedCommandRefused,
     /// Notification of a refused command: {plugin} is the plugin's name. Pressing it opens the page of the need.
     TplAgentsCommandRefusedNotice,
+    /// Title of the need of an agent whose plugin part named a default profile folder outside its `read` masks, which OTTY does not use.
+    AgentsNeedDefaultFolderRefusedTitle,
+    /// Line of the need of a refused default folder: {plugin} is the plugin's name, {folder} the folder it named, such as `~/.ssh`.
+    TplAgentsNeedDefaultFolderRefused,
     /// The button of a missing program that runs its install in a terminal tab: {agent} is the agent's name, such as "OpenCode".
     TplAgentsInstallAgent,
     /// A line of the dialog of a key a plugin part asks for: what the key starts with, {prefix}.
@@ -2112,6 +2116,10 @@ pub enum Key {
     TplAgentsOwnFolderNotMade,
     /// The folder of OTTY's own login could not be removed. Placeholders: `{path}`, `{error}`.
     TplAgentsOwnFolderNotRemoved,
+    /// Why the folder of OTTY's own login is kept: it really leads out of the own logins folder of its plugin, through a link. Shown as `{error}` of the line above.
+    AgentsOwnFolderLeadsOut,
+    /// Why the folder of OTTY's own login is kept: the config folder of a profile really leads into it, through a link. Shown as `{error}` of the line above.
+    AgentsOwnFolderUsedByProfile,
     /// Read by: no plugin serves the provider.
     AgentsReadByNoPlugin,
     /// Read by: a part that is off; {plugin} is its plugin and version.
@@ -2156,7 +2164,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 995] = [
+    pub(super) const ALL: [Self; 999] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2856,6 +2864,8 @@ impl Key {
         Self::AgentsNeedCommandRefusedTitle,
         Self::TplAgentsNeedCommandRefused,
         Self::TplAgentsCommandRefusedNotice,
+        Self::AgentsNeedDefaultFolderRefusedTitle,
+        Self::TplAgentsNeedDefaultFolderRefused,
         Self::TplAgentsInstallAgent,
         Self::TplAgentsKeyStartsWith,
         Self::AgentsSevenDays,
@@ -3135,6 +3145,8 @@ impl Key {
         Self::AgentsNoLogIn,
         Self::TplAgentsOwnFolderNotMade,
         Self::TplAgentsOwnFolderNotRemoved,
+        Self::AgentsOwnFolderLeadsOut,
+        Self::AgentsOwnFolderUsedByProfile,
         Self::AgentsReadByNoPlugin,
         Self::TplAgentsReadByOff,
         Self::AgentsPluginsPlace,

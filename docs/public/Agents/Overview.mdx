@@ -73,7 +73,9 @@ Anthropic and OpenAI, each from its own repository. See
 
 **Profiles.** OTTY shows the default profile of each agent whose plugin part is on: the folder the
 agent uses with no variable set, or the one its variable names, such as `~/.codex` or the folder of
-`CODEX_HOME`. Other folders you add with **Add profile**. OTTY does not look through your home
+`CODEX_HOME`. OTTY takes that folder only when the plugin's permissions let it read all of it: a
+plugin that names another folder, such as `~/.ssh`, leaves the agent with no default profile, and
+**Needs you** says which folder the plugin named. Other folders you add with **Add profile**. OTTY does not look through your home
 folder for more, such as `~/.codex-work`. A profile shows "folder not found" only when its folder is
 not there. A new folder that is still empty is there: its agent says what it needs, such as **Run
 codex login** in it, or nothing, as OpenCode, and its page says it has no sessions yet.
@@ -265,7 +267,8 @@ renews its own login there as it always does.
 - **Log in again** (in the menu, or the button in the account's header) runs the login command
   again in the same folder, in a tab OTTY watches like the first one.
 - **Remove** asks "Remove this account?" first, then deletes only OTTY's own folder of it. Your
-  agents and their own logins stay as they are. An account that is also found in a profile stays,
+  agents and their own logins stay as they are. When a profile's folder leads into that folder
+  through a link, or the folder itself leads elsewhere, OTTY keeps it and says why. An account that is also found in a profile stays,
   with "Found in ~/.codex" only, else it leaves the list. Its name and hidden flag stay in
   `agents.json`.
 
