@@ -4,6 +4,7 @@
 //! item closes its menu first. A menu opened by a right press on a row
 //! leaves what is shown as it is.
 
+use otty_app_domain::web_page::{PageOpenError, WebPage};
 use otty_app_i18n::{self as i18n, Key};
 
 use super::event::{AccountAction, AgentsOutcome, ProfileAction};
@@ -48,7 +49,7 @@ pub(crate) fn act_on_account(
         AccountAction::OpenUsagePage => state
             .registry()
             .usage_page(&account)
-            .map(|page| vec![AgentsOutcome::OpenPage(page.to_string())])
+            .map(open_plugin_page)
             .unwrap_or_default(),
         AccountAction::Hide => {
             hiding::set_account_hidden(state, &account, true)
@@ -109,14 +110,28 @@ pub(crate) fn show_found_report(state: &mut AgentsState) {
 }
 
 /// Tell why the browser could not be started for a page.
-pub(crate) fn page_opened(result: Result<(), String>) -> Vec<AgentsOutcome> {
+pub(crate) fn page_opened(
+    result: Result<(), PageOpenError>,
+) -> Vec<AgentsOutcome> {
     match result {
         Ok(()) => Vec::new(),
-        Err(error) => vec![AgentsOutcome::Failed(i18n::with_error(
-            Key::TplLinkOpenFailed,
-            &error,
-        ))],
+        Err(error) => vec![page_not_opened(&error.to_string())],
     }
+}
+
+/// Open `page`, a page a plugin named, such as a usage page or the page of
+/// a key. A page that is no `https` page with a host is not opened and is
+/// told as a page that could not open.
+pub(crate) fn open_plugin_page(page: &str) -> Vec<AgentsOutcome> {
+    match WebPage::parse_plugin_page(page) {
+        Ok(page) => vec![AgentsOutcome::OpenPage(page)],
+        Err(error) => vec![page_not_opened(&error.to_string())],
+    }
+}
+
+/// The message of a page that could not open, for `error`.
+fn page_not_opened(error: &str) -> AgentsOutcome {
+    AgentsOutcome::Failed(i18n::with_error(Key::TplLinkOpenFailed, error))
 }
 
 #[cfg(test)]
@@ -124,7 +139,9 @@ mod tests {
     use std::path::PathBuf;
 
     use otty_agents::SavedProfiles;
+    use otty_app_domain::web_page::WebPageError;
 
+    use super::*;
     use crate::event::{
         AccountAction, AgentsIntent, AgentsOutcome, ProfileAction,
     };
@@ -153,7 +170,7 @@ mod tests {
 
         assert_eq!(
             outcomes,
-            vec![AgentsOutcome::OpenPage(String::from(
+            vec![AgentsOutcome::OpenPage(crate::testing::web_page(
                 "https://chatgpt.com/codex/settings/usage"
             ))]
         );
@@ -244,12 +261,54 @@ mod tests {
 
         let outcomes = reduce(
             &mut state,
-            AgentsIntent::PageOpened(Err(String::from("no xdg-open"))),
+            AgentsIntent::PageOpened(Err(PageOpenError::NotStarted {
+                program: String::from("xdg-open"),
+                reason: String::from("No such file or directory"),
+            })),
         );
 
         assert!(matches!(
             outcomes.as_slice(),
-            [AgentsOutcome::Failed(text)] if text.contains("no xdg-open")
+            [AgentsOutcome::Failed(text)] if text.contains("cannot run xdg-open")
         ));
+    }
+
+    /// Issue 06 of spec 2026-11-25-agents-review: a page of a plugin that
+    /// is no `https` page with a host is not opened; it is told as a page
+    /// that could not open.
+    #[test]
+    fn a_plugin_page_that_is_no_https_page_is_told_and_not_opened() {
+        let refused = [
+            ("http://example.com/usage", WebPageError::NotHttps),
+            (
+                "file:///home/user/payload.desktop",
+                WebPageError::NotAWebPage(String::from("file")),
+            ),
+        ];
+
+        for (page, error) in refused {
+            let outcomes = open_plugin_page(page);
+
+            assert_eq!(
+                outcomes,
+                vec![AgentsOutcome::Failed(i18n::with_error(
+                    Key::TplLinkOpenFailed,
+                    &error.to_string()
+                ))],
+                "{page}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_plugin_page_opens_as_the_browser_reads_it() {
+        let outcomes = open_plugin_page("https://evil.io\\@example.com/usage");
+
+        assert_eq!(
+            outcomes,
+            vec![AgentsOutcome::OpenPage(crate::testing::web_page(
+                "https://evil.io/@example.com/usage"
+            ))]
+        );
     }
 }

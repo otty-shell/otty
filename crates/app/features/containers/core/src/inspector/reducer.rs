@@ -3107,7 +3107,7 @@ mod tests {
         );
         assert_eq!(
             outcomes,
-            vec![ContainersOutcome::OpenUrl(String::from(
+            vec![ContainersOutcome::OpenUrl(crate::testing::web_page(
                 "http://localhost:18081"
             ))]
         );

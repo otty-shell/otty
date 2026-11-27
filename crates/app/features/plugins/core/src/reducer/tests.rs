@@ -1,6 +1,7 @@
 use iced::{Point, Size};
 use otty_app_domain::place::AppPlace;
 use otty_app_domain::plugins::{PluginNotes, WaitingUpdate};
+use otty_app_domain::web_page::{PageOpenError, WebPage, WebPageError};
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_host::fixtures::paused_health;
 use otty_plugin_host::{PartHealth, PluginLog};
@@ -8,7 +9,7 @@ use otty_plugin_manifest::PluginVersion;
 use otty_plugin_releases::fixtures::{
     example_manifest, install_plan, pending_update, report, with_part_on,
 };
-use otty_plugin_releases::{InstallPlan, InstallStep};
+use otty_plugin_releases::{InstallPlan, InstallStep, Source};
 use otty_ui_kit::components::context_menu::MenuPlace;
 
 use super::*;
@@ -16,7 +17,8 @@ use crate::model::{
     DialogViewModel, MainViewModel, PluginPageViewModel, ProgressViewModel,
 };
 use crate::testing::{
-    agent, fork, official_example, provider, released_example, with_id,
+    agent, example_from, fork, official_example, provider, released_example,
+    with_id,
 };
 use crate::types::RunningPlugin;
 
@@ -977,10 +979,61 @@ fn open_repository_opens_the_repository_it_came_from() {
 
     assert_eq!(
         outcomes,
-        [PluginsOutcome::OpenPage(String::from(
-            "https://github.com/otty-shell/otty-plugin-example"
+        [PluginsOutcome::OpenPage(
+            WebPage::parse_plugin_page(
+                "https://github.com/otty-shell/otty-plugin-example"
+            )
+            .expect("an https page")
+        )]
+    );
+}
+
+/// Issue 06 of spec 2026-11-25-agents-review: a repository that is no
+/// `https` page with a host is not opened; it is told as a page that could
+/// not open.
+#[test]
+fn a_repository_that_is_no_https_page_is_told_and_not_opened() {
+    let plain = example_from(
+        Source::Release {
+            url: String::from("http://github.com/someone/otty-plugin-example"),
+        },
+        "0.1.0",
+    );
+    let mut state = open_state(vec![plain]);
+
+    let outcomes = reduce(
+        &mut state,
+        PluginsIntent::OpenRepository(String::from("example")),
+    );
+
+    assert_eq!(
+        outcomes,
+        [PluginsOutcome::Failed(i18n::with_error(
+            Key::TplLinkOpenFailed,
+            &WebPageError::NotHttps.to_string()
         ))]
     );
+}
+
+#[test]
+fn a_page_that_could_not_open_is_told() {
+    let mut state = open_state(vec![official_example()]);
+    let error = PageOpenError::NotStarted {
+        program: String::from("xdg-open"),
+        reason: String::from("not found"),
+    };
+
+    let failed = reduce(&mut state, PluginsIntent::PageOpened(Err(error)));
+    let opened = reduce(&mut state, PluginsIntent::PageOpened(Ok(())));
+
+    assert_eq!(
+        failed,
+        [PluginsOutcome::Failed(i18n::with_error(
+            Key::TplLinkOpenFailed,
+            "cannot run xdg-open: not found"
+        ))]
+    );
+    assert!(opened.is_empty());
 }
 
 #[test]

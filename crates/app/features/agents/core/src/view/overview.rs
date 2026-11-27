@@ -325,7 +325,7 @@ mod tests {
             line: String::from("Nobody is logged in."),
             fix: Some(NeedFixViewModel {
                 label: String::from("Log in"),
-                action: Some(NeedAction::OpenPage(String::from(
+                action: Some(NeedAction::OpenPage(crate::testing::web_page(
                     "https://example.com/login",
                 ))),
             }),
@@ -402,9 +402,9 @@ mod tests {
         let intents: Vec<AgentsIntent> = ui.into_messages().collect();
         assert_eq!(
             intents,
-            vec![AgentsIntent::FixNeed(NeedAction::OpenPage(String::from(
-                "https://example.com/login"
-            )))]
+            vec![AgentsIntent::FixNeed(NeedAction::OpenPage(
+                crate::testing::web_page("https://example.com/login")
+            ))]
         );
     }
 

@@ -13,6 +13,9 @@ rust-version = { workspace = true }
 # No iced, no I/O and no tokio: every app crate may depend on this one.
 [dependencies]
 serde = { workspace = true }
+thiserror = { workspace = true }
+# `WebPage` reads an address as a browser does.
+url = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }

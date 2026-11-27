@@ -87,8 +87,8 @@ impl Delivery for PluginsIntent {
                 plugins_io::apply_update(installer, *update)
                     .map(AppEvent::Plugins)
             },
-            PluginsOutcome::OpenPage(address) => {
-                agents_io::open_page(address).map(AppEvent::Agents)
+            PluginsOutcome::OpenPage(page) => {
+                plugins_io::open_page(page).map(AppEvent::Plugins)
             },
             PluginsOutcome::CopyText(text) => {
                 agents_io::copy_text(text).map(AppEvent::Agents)

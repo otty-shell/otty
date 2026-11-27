@@ -82,7 +82,7 @@ pub use otty_plugin_manifest::{
     JsonPointer, KeyPlace, KeyRule, KeyringRule, Manifest, ManifestError,
     PartKind, PartPermissions, PartRef, PathGlob, PermissionLine, Permissions,
     PluginInfo, PluginVersion, ProgramInstall, ProgramPlace, ProgramRule,
-    ProviderPart, StartRefusal, StartRule,
+    ProviderPart, StartRefusal, StartRule, is_plugin_page,
 };
 /// The error wasmtime gives inside a call.
 pub use wasmtime::Error;

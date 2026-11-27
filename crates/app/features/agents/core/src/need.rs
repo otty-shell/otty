@@ -6,6 +6,7 @@
 
 use otty_agents::{Account, AgentCommand, KeyAsk};
 use otty_app_domain::plugins::PluginsPlace;
+use otty_app_domain::web_page::WebPage;
 
 use super::event::AgentsOutcome;
 use super::state::AgentsState;
@@ -47,7 +48,7 @@ pub enum NeedAction {
     ReviewPluginUpdate(String),
     /// Open this page in the user's browser, such as the repository of the
     /// plugin that saw a changed format, or the page a part's need names.
-    OpenPage(String),
+    OpenPage(WebPage),
 }
 
 /// Do what the button of a need asks.
@@ -74,7 +75,7 @@ pub(crate) fn act(
         NeedAction::ReviewPluginUpdate(plugin) => {
             vec![AgentsOutcome::OpenPlugins(PluginsPlace::Review(plugin))]
         },
-        NeedAction::OpenPage(address) => vec![AgentsOutcome::OpenPage(address)],
+        NeedAction::OpenPage(page) => vec![AgentsOutcome::OpenPage(page)],
     }
 }
 

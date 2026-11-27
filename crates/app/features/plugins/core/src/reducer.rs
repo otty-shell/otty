@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use otty_app_domain::place::AppPlace;
 use otty_app_domain::plugins::PluginsPlace;
+use otty_app_domain::web_page::{PageOpenError, WebPage};
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_manifest::PartRef;
 use otty_plugin_releases::{InstallError, UpdateOutcome, UpdateReport};
@@ -143,9 +144,9 @@ pub(crate) fn reduce(
             Vec::new()
         },
         PluginsIntent::OpenRepository(plugin) => repository_of(state, &plugin)
-            .map(PluginsOutcome::OpenPage)
-            .into_iter()
-            .collect(),
+            .map(|repository| open_repository(&repository))
+            .unwrap_or_default(),
+        PluginsIntent::PageOpened(result) => page_opened(result),
         PluginsIntent::AskRemove(plugin) => {
             let own_logins = ctx.own_logins.get(&plugin).copied().unwrap_or(0);
             state.show(Dialog::Remove { plugin, own_logins });
@@ -591,6 +592,31 @@ fn plugin_name(state: &PluginsState, plugin: &str) -> String {
 /// The repository of the plugin `plugin`.
 fn repository_of(state: &PluginsState, plugin: &str) -> Option<String> {
     state.plugin(plugin)?.repository().map(String::from)
+}
+
+/// Open `repository`, the repository of a plugin, in the browser. A
+/// repository that is no `https` page with a host is not opened and is
+/// told as a page that could not open (issue 06 of spec
+/// 2026-11-25-agents-review).
+fn open_repository(repository: &str) -> Vec<PluginsOutcome> {
+    match WebPage::parse_plugin_page(repository) {
+        Ok(page) => vec![PluginsOutcome::OpenPage(page)],
+        Err(error) => vec![page_not_opened(&error.to_string())],
+    }
+}
+
+/// Tell why the browser could not be started, when it could not.
+fn page_opened(result: Result<(), PageOpenError>) -> Vec<PluginsOutcome> {
+    let Err(error) = result else {
+        return Vec::new();
+    };
+
+    vec![page_not_opened(&error.to_string())]
+}
+
+/// The message of a page that could not open, for `error`.
+fn page_not_opened(error: &str) -> PluginsOutcome {
+    PluginsOutcome::Failed(i18n::with_error(Key::TplLinkOpenFailed, error))
 }
 
 /// A folder as the user typed it, `~` standing for `home`.

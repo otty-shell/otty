@@ -4193,6 +4193,8 @@ dependencies = [
  "nix 0.31.2",
  "otty-agents",
  "otty-app-agents",
+ "otty-app-browser",
+ "otty-app-domain",
  "otty-app-i18n",
  "otty-app-shell",
  "otty-app-testing",
@@ -4200,6 +4202,14 @@ dependencies = [
  "otty-plugin-host",
  "otty-plugin-releases",
  "thiserror 2.0.18",
+]
+
+[[package]]
+name = "otty-app-browser"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "otty-app-domain",
 ]
 
 [[package]]
@@ -4228,7 +4238,9 @@ dependencies = [
  "iced",
  "iced_test",
  "log",
+ "otty-app-browser",
  "otty-app-containers",
+ "otty-app-domain",
  "otty-containers",
 ]
 
@@ -4238,6 +4250,8 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "thiserror 2.0.18",
+ "url",
 ]
 
 [[package]]
@@ -4358,6 +4372,8 @@ dependencies = [
  "iced",
  "iced_test",
  "log",
+ "otty-app-browser",
+ "otty-app-domain",
  "otty-app-plugins",
  "otty-app-testing",
  "otty-plugin-host",
@@ -4584,6 +4600,7 @@ dependencies = [
  "serde",
  "thiserror 2.0.18",
  "toml",
+ "url",
 ]
 
 [[package]]

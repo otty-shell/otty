@@ -249,9 +249,9 @@ mod tests {
             line: LINE.to_string(),
             fix: Some(NeedFixViewModel {
                 label: BUTTON.to_string(),
-                action: Some(NeedAction::OpenPage(
-                    "https://example.com".to_string(),
-                )),
+                action: Some(NeedAction::OpenPage(crate::testing::web_page(
+                    "https://example.com",
+                ))),
             }),
             extra: None,
         }

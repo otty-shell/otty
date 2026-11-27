@@ -2,6 +2,7 @@
 //! 2026-11-19-agent-plugins, issue 20): what the part asks, the provider
 //! of the account, where the key is kept, and why it can not be saved yet.
 
+use otty_app_domain::web_page::WebPage;
 use otty_app_i18n::{self as i18n, Key};
 
 use super::super::key_dialog::can_submit;
@@ -66,7 +67,10 @@ impl<'a> KeyDialogViewModel<'a> {
             prefix: ask.prefix().map(|prefix| {
                 i18n::filled(Key::TplAgentsKeyStartsWith, &[("prefix", prefix)])
             }),
-            page: ask.page().map(open_page_label),
+            page: ask
+                .page()
+                .and_then(|page| WebPage::parse_plugin_page(page).ok())
+                .map(|page| open_page_label(&page)),
             provider: provider.to_string(),
             key_choice: dialog.key().choice(),
             key: dialog.key().text(),

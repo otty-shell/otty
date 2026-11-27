@@ -10,6 +10,7 @@ use otty_agents::{Account, KeyAsk};
 
 use super::event::AgentsOutcome;
 use super::key_place_field::{KeyPlaceChoice, KeyPlaceField};
+use super::menu_actions;
 use super::profile_actions::{save, unread_file};
 use super::state::AgentsState;
 
@@ -119,9 +120,8 @@ pub(crate) fn reduce(
         KeyDialogIntent::PageOpened => state
             .key_dialog()
             .and_then(|dialog| dialog.ask().page())
-            .map(|page| AgentsOutcome::OpenPage(page.to_string()))
-            .into_iter()
-            .collect(),
+            .map(menu_actions::open_plugin_page)
+            .unwrap_or_default(),
         KeyDialogIntent::KeyChoicePicked(choice) => {
             if let Some(dialog) = state.key_dialog_mut() {
                 dialog.key.pick(choice);
@@ -357,7 +357,7 @@ mod tests {
 
         assert_eq!(
             page,
-            [AgentsOutcome::OpenPage(String::from(
+            [AgentsOutcome::OpenPage(crate::testing::web_page(
                 "https://example.com/keys"
             ))]
         );

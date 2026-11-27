@@ -174,9 +174,9 @@ mod tests {
                 line: String::from("Log in to use it."),
                 fix: Some(NeedFixViewModel {
                     label: i18n::t(Key::AgentsLogIn).to_string(),
-                    action: Some(NeedAction::OpenPage(String::from(
-                        "https://example.com/login",
-                    ))),
+                    action: Some(NeedAction::OpenPage(
+                        crate::testing::web_page("https://example.com/login"),
+                    )),
                 }),
                 extra: None,
             }],
@@ -383,9 +383,9 @@ mod tests {
 
         assert_eq!(
             log_in,
-            [AgentsIntent::FixNeed(NeedAction::OpenPage(String::from(
-                "https://example.com/login"
-            )))]
+            [AgentsIntent::FixNeed(NeedAction::OpenPage(
+                crate::testing::web_page("https://example.com/login")
+            ))]
         );
     }
 

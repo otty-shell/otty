@@ -2,6 +2,7 @@
 //! engines found and their lists loaded, the steps a person takes in the
 //! engine tree and the tag search, and the view models built from a state.
 
+use otty_app_domain::web_page::WebPage;
 use otty_app_i18n::{self as i18n, Key};
 use otty_containers::{EngineAddress, EngineInfo, EngineKind, fixtures};
 use otty_ui_kit::components::tag_search::TagSearchAction;
@@ -15,6 +16,11 @@ use crate::state::ContainersState;
 use crate::types::{LoadedLists, Place, ResourceKind};
 
 pub(crate) const NOW: i64 = 1_793_557_960;
+
+/// The page at `address`, an `http` or `https` page.
+pub(crate) fn web_page(address: &str) -> WebPage {
+    WebPage::parse(address).expect("a web page")
+}
 
 /// All three parts of Containers mode at [`NOW`].
 pub(crate) struct Vm<'a> {

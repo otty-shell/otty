@@ -7,6 +7,7 @@ use otty_agents::{
 use otty_app_domain::mode::Mode;
 use otty_app_domain::place::AppPlace;
 use otty_app_domain::plugins::{PluginNotes, PluginsPlace};
+use otty_app_domain::web_page::{PageOpenError, WebPage};
 use otty_ui_kit::components::tag_search::TagSearchAction;
 
 use super::add_account_dialog::AddAccountIntent;
@@ -186,7 +187,7 @@ pub enum AgentsIntent {
     Rename(RenameIntent),
     /// The browser was asked to open a page; the error is why it could
     /// not be started.
-    PageOpened(Result<(), String>),
+    PageOpened(Result<(), PageOpenError>),
     /// Remove of an added profile was pressed: ask first.
     RemoveProfile(Profile),
     /// The removal was confirmed.
@@ -469,9 +470,9 @@ pub enum AgentsOutcome {
     CopyCommand(AgentCommand),
     /// Put this text on the clipboard.
     CopyText(String),
-    /// Open this address in the user's browser, such as the usage page of
-    /// an account at its provider; answer [`AgentsIntent::PageOpened`].
-    OpenPage(String),
+    /// Open this page in the user's browser, such as the usage page of an
+    /// account at its provider; answer [`AgentsIntent::PageOpened`].
+    OpenPage(WebPage),
     /// Show Terminal mode with the Files panel open at this folder, such
     /// as the config folder of a profile. Nothing is started in it.
     ShowInFiles(PathBuf),

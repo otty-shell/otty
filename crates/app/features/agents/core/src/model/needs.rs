@@ -21,6 +21,7 @@ use otty_agents::{
     SourceError, SourceFailure,
 };
 use otty_app_domain::folder_path::tilde_path;
+use otty_app_domain::web_page::WebPage;
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_host::PluginFailure;
 
@@ -190,14 +191,14 @@ fn part_need_view(
     };
 
     let fix = match need.action() {
-        PartNeedAction::Run(command) => NeedFixViewModel {
+        PartNeedAction::Run(command) => Some(NeedFixViewModel {
             label: run_label(command),
             action: Some(NeedAction::Run {
                 title: place.to_string(),
                 command: command.clone(),
             }),
-        },
-        PartNeedAction::AskKey(ask) => NeedFixViewModel {
+        }),
+        PartNeedAction::AskKey(ask) => Some(NeedFixViewModel {
             label: i18n::filled(
                 Key::TplAgentsNeedAskKey,
                 &[("label", ask.label())],
@@ -207,19 +208,16 @@ fn part_need_view(
                 plugin: plugin.to_string(),
                 ask: ask.clone(),
             }),
-        },
-        PartNeedAction::OpenPage(page) => NeedFixViewModel {
-            label: open_page_label(page),
-            action: Some(NeedAction::OpenPage(page.clone())),
-        },
-        PartNeedAction::CopyReport(report) => NeedFixViewModel {
+        }),
+        PartNeedAction::OpenPage(page) => page_button(page),
+        PartNeedAction::CopyReport(report) => Some(NeedFixViewModel {
             label: i18n::t(Key::AgentsCopyReport).to_string(),
             action: Some(NeedAction::CopyReport(report.clone())),
-        },
-        PartNeedAction::Refused(refused) => NeedFixViewModel {
+        }),
+        PartNeedAction::Refused(refused) => Some(NeedFixViewModel {
             label: i18n::t(Key::AgentsCopyReport).to_string(),
             action: Some(NeedAction::CopyReport(refused.report())),
-        },
+        }),
     };
 
     NeedViewModel {
@@ -230,7 +228,7 @@ fn part_need_view(
         )),
         title: i18n::after_comma(need.title()),
         line,
-        fix: Some(fix),
+        fix,
         extra: None,
     }
 }
@@ -288,15 +286,23 @@ fn refused_need_view(refused: &CommandRefused, place: &str) -> NeedViewModel {
     }
 }
 
-/// The label of a button that opens `page`: "Open" and its host, such as
-/// "Open console.example.com".
-pub(crate) fn open_page_label(page: &str) -> String {
-    let host = page
-        .strip_prefix("https://")
-        .and_then(|rest| rest.split(['/', '?', '#']).next())
-        .unwrap_or(page);
+/// The label of a button that opens `page`: "Open" and the host the
+/// browser opens, such as "Open console.example.com" (issue 06 of spec
+/// 2026-11-25-agents-review).
+pub(crate) fn open_page_label(page: &WebPage) -> String {
+    i18n::filled(Key::TplAgentsNeedOpenPage, &[("host", page.host())])
+}
 
-    i18n::filled(Key::TplAgentsNeedOpenPage, &[("host", host)])
+/// The button that opens `page`, a page a plugin named: "Open" and its
+/// host. `None` for a page that is no `https` page with a host, which OTTY
+/// does not open.
+fn page_button(page: &str) -> Option<NeedFixViewModel> {
+    let page = WebPage::parse_plugin_page(page).ok()?;
+
+    Some(NeedFixViewModel {
+        label: open_page_label(&page),
+        action: Some(NeedAction::OpenPage(page)),
+    })
 }
 
 /// The need of a part in `failure`, when the read waits for the user.
@@ -538,10 +544,6 @@ fn program_not_found_need(
     };
 
     let place = shown.profile().name().to_string();
-    let page_button = |page: &str| NeedFixViewModel {
-        label: open_page_label(page),
-        action: Some(NeedAction::OpenPage(page.to_string())),
-    };
     let (fix, extra) = match command {
         Some(command) => {
             let install = NeedFixViewModel {
@@ -554,9 +556,9 @@ fn program_not_found_need(
                     command: command.clone(),
                 }),
             };
-            (Some(install), page.map(page_button))
+            (Some(install), page.and_then(page_button))
         },
-        None => (page.map(page_button), None),
+        None => (page.and_then(page_button), None),
     };
 
     NeedViewModel {
@@ -632,16 +634,14 @@ fn format_changed_need(
 }
 
 /// Open plugin repository, for a changed format a plugin part saw whose
-/// plugin names its repository.
+/// plugin names its repository, an `https` page with a host.
 fn plugin_repository(change: &FormatChange) -> Option<NeedFixViewModel> {
     let repository = change.plugin()?.repository();
-    if repository.is_empty() {
-        return None;
-    }
+    let page = WebPage::parse_plugin_page(repository).ok()?;
 
     Some(NeedFixViewModel {
         label: i18n::t(Key::AgentsOpenPluginRepository).to_string(),
-        action: Some(NeedAction::OpenPage(repository.to_string())),
+        action: Some(NeedAction::OpenPage(page)),
     })
 }
 
@@ -978,10 +978,12 @@ mod tests {
                     }),
                 }),
                 extra: Some(NeedFixViewModel {
-                    label: open_page_label("https://example.com/docs"),
-                    action: Some(NeedAction::OpenPage(String::from(
+                    label: open_page_label(&crate::testing::web_page(
                         "https://example.com/docs"
-                    ))),
+                    )),
+                    action: Some(NeedAction::OpenPage(
+                        crate::testing::web_page("https://example.com/docs")
+                    )),
                 }),
             }]
         );
@@ -1009,8 +1011,10 @@ mod tests {
         assert_eq!(
             needs[0].fix,
             Some(NeedFixViewModel {
-                label: open_page_label("https://example.com/docs"),
-                action: Some(NeedAction::OpenPage(String::from(
+                label: open_page_label(&crate::testing::web_page(
+                    "https://example.com/docs"
+                )),
+                action: Some(NeedAction::OpenPage(crate::testing::web_page(
                     "https://example.com/docs"
                 ))),
             })
@@ -1168,6 +1172,55 @@ mod tests {
         assert_eq!(needs[0].title, i18n::after_comma("The login expired"));
     }
 
+    /// Issue 06 of spec 2026-11-25-agents-review: the button names the
+    /// host the browser opens, not the text before an `@`.
+    #[test]
+    fn the_button_of_a_page_names_the_host_the_browser_opens() {
+        let need = PartNeed::new(
+            otty_agents::fixtures::plugin_part("example", "example"),
+            "new-key",
+            "The key was refused",
+            "Make a new key.",
+            PartNeedAction::OpenPage(String::from(
+                "https://console.example.com@evil.io/",
+            )),
+        );
+
+        let shown = part_need_view(&need, "Place", None);
+
+        assert_eq!(
+            shown.fix,
+            Some(NeedFixViewModel {
+                label: i18n::filled(
+                    Key::TplAgentsNeedOpenPage,
+                    &[("host", "evil.io")]
+                ),
+                action: Some(NeedAction::OpenPage(crate::testing::web_page(
+                    "https://console.example.com@evil.io/"
+                ))),
+            })
+        );
+    }
+
+    /// Issue 06 of spec 2026-11-25-agents-review: a page that is no
+    /// `https` page with a host gets no button.
+    #[test]
+    fn a_page_that_is_no_https_page_gets_no_button() {
+        for page in ["http://console.example.com/keys", "file:///etc/passwd"] {
+            let need = PartNeed::new(
+                otty_agents::fixtures::plugin_part("example", "example"),
+                "new-key",
+                "The key was refused",
+                "Make a new key.",
+                PartNeedAction::OpenPage(page.to_string()),
+            );
+
+            let shown = part_need_view(&need, "Place", None);
+
+            assert_eq!(shown.fix, None, "{page}");
+        }
+    }
+
     #[test]
     fn each_action_of_a_part_need_gets_its_button() {
         let part = otty_agents::fixtures::plugin_part("example", "example");
@@ -1202,7 +1255,7 @@ mod tests {
                     Key::TplAgentsNeedOpenPage,
                     &[("host", "console.example.com")]
                 ),
-                action: Some(NeedAction::OpenPage(String::from(
+                action: Some(NeedAction::OpenPage(crate::testing::web_page(
                     "https://console.example.com/keys"
                 ))),
             })
@@ -1375,7 +1428,7 @@ mod tests {
             needs[0].extra,
             Some(NeedFixViewModel {
                 label: i18n::t(Key::AgentsOpenPluginRepository).to_string(),
-                action: Some(NeedAction::OpenPage(String::from(
+                action: Some(NeedAction::OpenPage(crate::testing::web_page(
                     "https://github.com/otty-shell/otty-plugin-example"
                 ))),
             })

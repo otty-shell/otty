@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use crate::environment::Environment;
 use crate::path_glob::{GlobStart, is_plain_absolute, split_start};
+use crate::plugin_page::is_plugin_page;
 
 /// One place an agent's installer puts its program, such as
 /// `~/.opencode/bin/opencode`: from home (`~`), from a variable its part
@@ -172,10 +173,11 @@ impl ProgramInstall {
             ));
         }
         if let Some(page) = page
-            && !page.starts_with("https://")
+            && !is_plugin_page(page)
         {
             return Err(format!(
-                "has the install page `{page}`, not an https:// link"
+                "has the install page `{page}`, not an https:// page with a \
+                 host"
             ));
         }
 

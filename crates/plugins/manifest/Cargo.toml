@@ -22,3 +22,6 @@ serde = { workspace = true }
 thiserror = { workspace = true }
 # The plugin manifest, `otty-plugin.toml`: only reading, no writing.
 toml = { version = "1.2.1", default-features = false, features = ["std", "parse", "serde"] }
+# The pages a plugin names are read as a browser reads them, so only an
+# `https` page with a host passes (issue 06 of spec 2026-11-25-agents-review).
+url = { workspace = true }

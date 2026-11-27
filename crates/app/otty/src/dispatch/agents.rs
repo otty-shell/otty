@@ -236,8 +236,8 @@ impl Delivery for AgentsIntent {
             AgentsOutcome::CopyText(text) => {
                 agents_io::copy_text(text).map(AppEvent::Agents)
             },
-            AgentsOutcome::OpenPage(address) => {
-                agents_io::open_page(address).map(AppEvent::Agents)
+            AgentsOutcome::OpenPage(page) => {
+                agents_io::open_page(page).map(AppEvent::Agents)
             },
             // Terminal mode with the Files panel shown at the folder, as a
             // terminal that went there would show it; no tab opens.

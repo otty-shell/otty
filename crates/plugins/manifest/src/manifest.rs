@@ -16,6 +16,7 @@ use crate::permissions::{
     LoginRule, PartPermissions, PermissionLine, check_host, program_lines,
     start_rules,
 };
+use crate::plugin_page::is_plugin_page;
 use crate::version::PluginVersion;
 
 /// A checked manifest.
@@ -205,7 +206,7 @@ impl PluginInfo {
         self.description.as_deref()
     }
 
-    /// The plugin's repository.
+    /// The plugin's repository, an `https` page with a host.
     pub fn repository(&self) -> Option<&str> {
         self.repository.as_deref()
     }
@@ -237,6 +238,11 @@ impl PluginInfo {
         };
         if !is_plain_file_name(&raw.wasm, ".wasm") {
             return Err(ManifestError::BadWasmName(raw.wasm.clone()));
+        }
+        if let Some(repository) = &raw.repository
+            && !is_plugin_page(repository)
+        {
+            return Err(ManifestError::BadRepository(repository.clone()));
         }
 
         Ok(Self {
@@ -489,11 +495,12 @@ impl ProviderPart {
             check_host(host, &part)?;
         }
         for page in raw.usage_page.iter().chain(&raw.plan_usage_page) {
-            if !page.starts_with("https://") {
+            if !is_plugin_page(page) {
                 return Err(ManifestError::BadPart {
                     part,
                     reason: format!(
-                        "has the usage page `{page}`, not an https:// link"
+                        "has the usage page `{page}`, not an https:// page \
+                         with a host"
                     ),
                 });
             }
@@ -1174,6 +1181,68 @@ sqlite = ["~/.codex/state.db"]"#,
         assert!(matches!(error, ManifestError::BadPart { .. }), "{error:?}");
     }
 
+    /// Issue 06 of spec 2026-11-25-agents-review: a usage page opens on
+    /// one click, so it is an `https` page with a host, read as the
+    /// browser reads it.
+    #[test]
+    fn a_usage_page_that_is_no_https_page_with_a_host_is_refused() {
+        for page in ["https://", "https://:443/usage", "file:///etc/passwd"] {
+            let error = refusal(&edited(
+                OPENAI_MANIFEST,
+                "https://platform.openai.com/usage",
+                page,
+            ));
+
+            assert!(
+                matches!(&error, ManifestError::BadPart { reason, .. }
+                    if reason.contains("not an https:// page")),
+                "{page}: {error:?}"
+            );
+        }
+    }
+
+    /// Issue 06 of spec 2026-11-25-agents-review: "Open plugin repository"
+    /// opens the repository on one click, so it is an `https` page with a
+    /// host.
+    #[test]
+    fn a_repository_that_is_no_https_page_with_a_host_is_refused() {
+        let bad = [
+            "http://github.com/otty-shell/otty-plugin-openai",
+            "file:///home/user/payload.desktop",
+            "smb://server/share",
+            "vscode://file/home/user/x",
+            "-aCalculator",
+            "https://",
+        ];
+
+        for repository in bad {
+            let error = refusal(&edited(
+                OPENAI_MANIFEST,
+                "https://github.com/otty-shell/otty-plugin-openai",
+                repository,
+            ));
+
+            assert_eq!(
+                error,
+                ManifestError::BadRepository(repository.to_string()),
+                "{repository}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_plugin_may_name_no_repository() {
+        let text = edited(
+            OPENAI_MANIFEST,
+            "repository = \"https://github.com/otty-shell/otty-plugin-openai\"\n",
+            "",
+        );
+
+        let manifest = Manifest::parse(&text).expect("valid");
+
+        assert_eq!(manifest.plugin().repository(), None);
+    }
+
     /// Issue 23: a provider whose name in the LiteLLM price table is not
     /// its id gives that name.
     #[test]
@@ -1337,7 +1406,15 @@ sqlite = ["~/.codex/state.db"]"#,
             ("[agents.agent.install]\ncommand = [\"\"]", "empty program"),
             (
                 "[agents.agent.install]\npage = \"http://example.com/docs\"",
-                "not an https:// link",
+                "not an https:// page with a host",
+            ),
+            (
+                "[agents.agent.install]\npage = \"https://\"",
+                "not an https:// page with a host",
+            ),
+            (
+                "[agents.agent.install]\npage = \"-aCalculator\"",
+                "not an https:// page with a host",
             ),
         ];
 

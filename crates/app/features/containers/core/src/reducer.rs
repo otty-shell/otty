@@ -2,6 +2,7 @@ use std::time::Instant;
 
 use iced::Point;
 use otty_app_domain::mode::Mode;
+use otty_app_domain::web_page::{PageOpenError, WebPage};
 use otty_app_i18n::{self as i18n, Key};
 use otty_containers::{Discovery, EngineAddress, EngineInfo};
 
@@ -104,9 +105,8 @@ fn reduce_intent(
         },
         ContainersIntent::OpenPortLink { row, link } => state
             .port_url_of_row(row, link)
-            .map(ContainersOutcome::OpenUrl)
-            .into_iter()
-            .collect(),
+            .map(|url| open_link(&url))
+            .unwrap_or_default(),
         ContainersIntent::SortBy(column) => {
             state.sort_by(column);
             Vec::new()
@@ -130,9 +130,7 @@ fn reduce_intent(
         ContainersIntent::CopyCommand(command) => {
             vec![ContainersOutcome::CopyToClipboard(command)]
         },
-        ContainersIntent::OpenLink(url) => {
-            vec![ContainersOutcome::OpenUrl(url)]
-        },
+        ContainersIntent::OpenLink(url) => open_link(&url),
         ContainersIntent::LinkOpened(result) => link_opened(result),
         ContainersIntent::SelectInspectorTab(tab) => {
             state.select_inspector_tab(tab);
@@ -238,7 +236,7 @@ fn follow_link(
     target: LinkTarget,
 ) -> Vec<ContainersOutcome> {
     match target {
-        LinkTarget::Url(url) => vec![ContainersOutcome::OpenUrl(url)],
+        LinkTarget::Url(url) => open_link(&url),
         LinkTarget::Item(resource, id) => {
             if let Some(engine) =
                 state.place().map(|place| place.engine().clone())
@@ -256,13 +254,27 @@ fn follow_link(
 
 /// What an attempt to open a page leads to: nothing when the browser
 /// started; the user is told when it could not be started.
-fn link_opened(result: Result<(), String>) -> Vec<ContainersOutcome> {
+fn link_opened(result: Result<(), PageOpenError>) -> Vec<ContainersOutcome> {
     let Err(error) = result else {
         return Vec::new();
     };
 
-    let text = i18n::with_error(Key::TplLinkOpenFailed, &error);
-    vec![ContainersOutcome::Failed(text)]
+    vec![link_not_opened(&error.to_string())]
+}
+
+/// Open `url`, such as the `http` page of a published port or the `https`
+/// page of a fix, in the browser. A text that is no `http` or `https` page
+/// with a host is not opened and is told as a link that could not open.
+fn open_link(url: &str) -> Vec<ContainersOutcome> {
+    match WebPage::parse(url) {
+        Ok(page) => vec![ContainersOutcome::OpenUrl(page)],
+        Err(error) => vec![link_not_opened(&error.to_string())],
+    }
+}
+
+/// The message of a link that could not open, for `error`.
+fn link_not_opened(error: &str) -> ContainersOutcome {
+    ContainersOutcome::Failed(i18n::with_error(Key::TplLinkOpenFailed, error))
 }
 
 /// An engine event changed `resource`: reload it while Containers mode is
@@ -641,6 +653,7 @@ fn open_row_menu(
 #[cfg(test)]
 mod tests {
     use otty_app_domain::mode::Mode;
+    use otty_app_domain::web_page::WebPageError;
     use otty_app_i18n::{self as i18n, Key, Locale};
     use otty_containers::{
         Container, EngineInfo, EngineKind, Image, Network, Volume, fixtures,
@@ -658,6 +671,7 @@ mod tests {
     use crate::sort::default_sort;
     use crate::state::ListLoad;
     use crate::table_search::{COMPOSE_KEY, keys, keys_in};
+    use crate::testing::web_page;
     use crate::types::{
         ActionRequest, ContainersError, EngineAction, InspectorTab,
         LoadedLists, Place,
@@ -780,9 +794,7 @@ mod tests {
 
         assert_eq!(
             outcomes,
-            vec![ContainersOutcome::OpenUrl(String::from(
-                "https://podman.io"
-            ))]
+            vec![ContainersOutcome::OpenUrl(web_page("https://podman.io"))]
         );
     }
 
@@ -1063,7 +1075,7 @@ mod tests {
 
         assert_eq!(
             sent,
-            vec![ContainersOutcome::OpenUrl(String::from(
+            vec![ContainersOutcome::OpenUrl(web_page(
                 "http://localhost:18080"
             ))]
         );
@@ -1082,7 +1094,7 @@ mod tests {
 
         assert_eq!(
             sent,
-            vec![ContainersOutcome::OpenUrl(String::from(
+            vec![ContainersOutcome::OpenUrl(web_page(
                 "http://localhost:18081"
             ))]
         );
@@ -1095,9 +1107,9 @@ mod tests {
             reduce(state, ContainersIntent::OpenPortLink { row, link: 0 })
         };
         let opens = |port: u16| {
-            vec![ContainersOutcome::OpenUrl(format!(
+            vec![ContainersOutcome::OpenUrl(web_page(&format!(
                 "http://localhost:{port}"
-            ))]
+            )))]
         };
         let mut state = loaded_state();
 
@@ -2676,7 +2688,7 @@ mod tests {
 
         assert_eq!(
             sent,
-            vec![ContainersOutcome::OpenUrl(String::from(
+            vec![ContainersOutcome::OpenUrl(web_page(
                 "http://localhost:18081"
             ))]
         );
@@ -3056,7 +3068,7 @@ mod tests {
 
         assert_eq!(
             sent,
-            vec![ContainersOutcome::OpenUrl(String::from(
+            vec![ContainersOutcome::OpenUrl(web_page(
                 "http://localhost:18081"
             ))]
         );
@@ -3376,9 +3388,10 @@ mod tests {
 
         let outcomes = reduce(
             &mut state,
-            ContainersIntent::LinkOpened(Err(String::from(
-                "cannot run xdg-open: not found",
-            ))),
+            ContainersIntent::LinkOpened(Err(PageOpenError::NotStarted {
+                program: String::from("xdg-open"),
+                reason: String::from("not found"),
+            })),
         );
 
         let expected = i18n::with_error(
@@ -3386,6 +3399,42 @@ mod tests {
             "cannot run xdg-open: not found",
         );
         assert_eq!(outcomes, vec![ContainersOutcome::Failed(expected)]);
+    }
+
+    /// Issue 06 of spec 2026-11-25-agents-review: only `http` and `https`
+    /// pages with a host open.
+    #[test]
+    fn a_link_that_is_no_web_page_is_told_and_not_opened() {
+        let mut state = ContainersState::default();
+        let file = String::from("file:///home/user/payload.desktop");
+
+        let outcomes = reduce(&mut state, ContainersIntent::OpenLink(file));
+
+        let expected = i18n::with_error(
+            Key::TplLinkOpenFailed,
+            &WebPageError::NotAWebPage(String::from("file")).to_string(),
+        );
+        assert_eq!(outcomes, vec![ContainersOutcome::Failed(expected)]);
+    }
+
+    /// Issue 06 of spec 2026-11-25-agents-review: the page of a port is an
+    /// `http` page, on an IPv6 address in brackets too.
+    #[test]
+    fn the_http_page_of_a_port_on_an_ipv6_address_opens() {
+        let mut state = ContainersState::default();
+        let target = LinkTarget::Url(String::from("http://[fd00::5]:8443"));
+
+        let outcomes = reduce(
+            &mut state,
+            ContainersIntent::Inspector(InspectorIntent::LinkPressed(target)),
+        );
+
+        assert_eq!(
+            outcomes,
+            vec![ContainersOutcome::OpenUrl(web_page(
+                "http://[fd00::5]:8443"
+            ))]
+        );
     }
 
     #[test]
@@ -3608,7 +3657,7 @@ mod tests {
 
         assert_eq!(
             effects,
-            vec![ContainersOutcome::OpenUrl(String::from(
+            vec![ContainersOutcome::OpenUrl(web_page(
                 "http://localhost:18081"
             ))]
         );

@@ -47,8 +47,8 @@ impl Delivery for ContainersIntent {
             ContainersOutcome::CopyToClipboard(text) => {
                 containers_io::copy_to_clipboard(text).map(AppEvent::Containers)
             },
-            ContainersOutcome::OpenUrl(url) => {
-                containers_io::open_url(url).map(AppEvent::Containers)
+            ContainersOutcome::OpenUrl(page) => {
+                containers_io::open_url(page).map(AppEvent::Containers)
             },
             ContainersOutcome::RevealInspector => {
                 deliver(app, SidebarIntent::RevealRight)
@@ -138,6 +138,7 @@ fn shell_tab_intent(
 mod tests {
     use iced_test::simulator;
     use otty_app_containers::LoadedLists;
+    use otty_app_domain::web_page::PageOpenError;
     use otty_app_slots::Component;
     use otty_containers::{EngineKind, fixtures};
 
@@ -405,9 +406,10 @@ mod tests {
 
         let _ = deliver(
             &mut app,
-            ContainersIntent::LinkOpened(Err(String::from(
-                "cannot run xdg-open: not found",
-            ))),
+            ContainersIntent::LinkOpened(Err(PageOpenError::NotStarted {
+                program: String::from("xdg-open"),
+                reason: String::from("not found"),
+            })),
         );
 
         let text = otty_app_i18n::with_error(

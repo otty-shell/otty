@@ -14,11 +14,14 @@
 //! answer, each sends the steps the installer reaches as
 //! [`PluginsIntent::Progressed`](otty_app_plugins::PluginsIntent::Progressed);
 //! the daily update check sends none. OTTY installs no plugin by itself.
+//! [`open_page`] opens the repository of a plugin in the user's browser.
 //! The binary only calls them and wraps the intent into its message.
 
+mod browser;
 mod installed;
 mod work;
 
+pub use browser::open_page;
 pub use installed::{SharedInstaller, places};
 pub use work::{
     apply_update, check_update, check_updates_if_due, find_local, find_release,

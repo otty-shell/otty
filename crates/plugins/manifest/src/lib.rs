@@ -16,7 +16,8 @@
 //! program, call a host, open a key place or compare a key with a prefix,
 //! and whether a command a part returned is one of its [`StartRule`]s. A
 //! provider part's [`LoginRule`]s add what it reads inside the
-//! [`LoginFolder`]s OTTY gives it for one call.
+//! [`LoginFolder`]s OTTY gives it for one call. Every page a plugin names
+//! passes [`is_plugin_page`]: `https` with a host.
 
 mod agent_program;
 mod contract;
@@ -26,6 +27,7 @@ mod manifest;
 mod part;
 mod path_glob;
 mod permissions;
+mod plugin_page;
 #[cfg(test)]
 mod testing;
 mod version;
@@ -43,4 +45,5 @@ pub use crate::permissions::{
     LoginFolder, LoginKeys, LoginRule, PartPermissions, PermissionLine,
     Permissions, ProgramRule, StartRefusal, StartRule, read_whole_by,
 };
+pub use crate::plugin_page::is_plugin_page;
 pub use crate::version::PluginVersion;

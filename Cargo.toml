@@ -13,6 +13,7 @@ members = [
     "crates/plugins/releases",
     "crates/plugins/sdk",
     "crates/ui/*",
+    "crates/app/browser",
     "crates/app/domain",
     "crates/app/i18n",
     "crates/app/shell",
@@ -60,3 +61,8 @@ mockall = "0.15.0"
 # Dates, times and time zones. Only `std` here: the crate that reads the
 # user's time zone turns on the features for it.
 jiff = { version = "0.2.17", default-features = false, features = ["std"] }
+# Web addresses read by the WHATWG URL rules a browser uses, so the host OTTY
+# shows is the host the browser opens (issue 06 of spec
+# 2026-11-25-agents-review). Already in the tree through bollard and
+# wasmtime-wasi.
+url = "2.5.9"

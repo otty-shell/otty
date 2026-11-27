@@ -1,10 +1,11 @@
 # Rules of the app helper crates: otty-app-domain, otty-app-i18n,
 # otty-app-slots, otty-app-theme and otty-app-testing.
 # Clippy reads the nearest clippy.toml from the crate folder upwards, so the
-# features, the io crates, otty-app-shell and the binary have nearer files of
-# their own, and this one covers only the helpers. The thresholds are copied
-# from the root file. A helper holds types and pure logic; the I/O of the app
-# lives in the io crates, otty-app-shell and the binary's startup.rs.
+# features, the io crates, otty-app-shell, otty-app-browser and the binary
+# have nearer files of their own, and this one covers only the helpers. The
+# thresholds are copied from the root file. A helper holds types and pure
+# logic; the I/O of the app lives in the io crates, otty-app-shell,
+# otty-app-browser and the binary's startup.rs.
 too-many-arguments-threshold = 30
 enum-variant-name-threshold = 10
 type-complexity-threshold = 250

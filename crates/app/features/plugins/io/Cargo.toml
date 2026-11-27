@@ -19,6 +19,9 @@ rust-version = { workspace = true }
 [dependencies]
 iced = { workspace = true }
 log = { workspace = true }
+# Opens the repository of a plugin in the user's browser.
+otty-app-browser = { path = "../../../browser", version = "0.1.0" }
+otty-app-domain = { path = "../../../domain", version = "0.1.0" }
 otty-app-plugins = { path = "../core", version = "0.1.0" }
 otty-plugin-host = { path = "../../../../plugins/host", version = "0.1.0" }
 otty-plugin-manifest = { path = "../../../../plugins/manifest", version = "0.1.0" }

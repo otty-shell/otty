@@ -444,7 +444,7 @@ mod tests {
     fn need_of(title: &str, buttons: &[&str]) -> NeedViewModel {
         let fix = |label: &str| NeedFixViewModel {
             label: label.to_string(),
-            action: Some(NeedAction::OpenPage(String::from(
+            action: Some(NeedAction::OpenPage(crate::testing::web_page(
                 "https://example.com",
             ))),
         };

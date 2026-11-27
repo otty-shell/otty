@@ -30,6 +30,9 @@ pub enum ManifestError {
     /// The plugin version is not semver.
     #[error("The plugin version `{0}` is not a semver version such as 1.2.0")]
     BadVersion(String),
+    /// `[plugin] repository` is not an `https` page with a host.
+    #[error("The repository `{0}` is not an https:// page with a host")]
+    BadRepository(String),
     /// The plugin or a part has an empty name.
     #[error("The {0} has no name")]
     MissingName(String),

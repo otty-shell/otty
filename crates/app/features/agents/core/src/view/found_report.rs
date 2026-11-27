@@ -172,9 +172,9 @@ mod tests {
                 line: String::from("Nobody is logged in."),
                 fix: Some(NeedFixViewModel {
                     label: String::from("Log in"),
-                    action: Some(NeedAction::OpenPage(String::from(
-                        "https://example.com/login",
-                    ))),
+                    action: Some(NeedAction::OpenPage(
+                        crate::testing::web_page("https://example.com/login"),
+                    )),
                 }),
                 extra: None,
             }],
@@ -212,7 +212,7 @@ mod tests {
             intents,
             vec![
                 AgentsIntent::FoundReportNeed(NeedAction::OpenPage(
-                    String::from("https://example.com/login")
+                    crate::testing::web_page("https://example.com/login")
                 )),
                 AgentsIntent::CloseFoundReport,
             ]

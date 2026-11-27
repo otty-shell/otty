@@ -4,7 +4,8 @@
 //! that are off or the page a notification leads to; and how a folder is
 //! written: short, as a terminal prompt writes it, by its name, and with `~`
 //! for the home folder; and the order of text in a table, A to Z whatever
-//! the case.
+//! the case; and the web page OTTY may open in the browser, and why it
+//! could not open.
 //!
 //! This crate has no iced, no I/O and no tokio, so the binary, every feature
 //! and every helper crate may depend on it.
@@ -21,3 +22,4 @@ pub mod shell_session;
 pub mod shortcuts;
 pub mod tab;
 pub mod text_order;
+pub mod web_page;

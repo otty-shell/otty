@@ -9,7 +9,7 @@ use otty_plugin_host::agents::agent::{
     Command as PartCommand, KeyAsk as PartKeyAsk, Need,
     NeedAction as PartAction,
 };
-use otty_plugin_host::{CalledPart, PluginPart};
+use otty_plugin_host::{CalledPart, PluginPart, is_plugin_page};
 
 use crate::command::AgentCommand;
 use crate::command_refused::CommandRefused;
@@ -119,7 +119,7 @@ impl PartNeed {
                 PartNeedAction::Run(agent_command(command))
             },
             PartAction::AskKey(ask) => PartNeedAction::AskKey(KeyAsk::of(ask)?),
-            PartAction::OpenPage(page) if is_https(page) => {
+            PartAction::OpenPage(page) if is_plugin_page(page) => {
                 PartNeedAction::OpenPage(page.clone())
             },
             PartAction::CopyReport(report) => {
@@ -235,7 +235,7 @@ impl KeyAsk {
         page: Option<String>,
     ) -> Self {
         self.prefix = prefix;
-        self.page = page.filter(|page| is_https(page));
+        self.page = page.filter(|page| is_plugin_page(page));
         self
     }
 
@@ -294,12 +294,6 @@ pub(crate) fn agent_command(command: &PartCommand) -> AgentCommand {
     }
 
     agent_command
-}
-
-/// Whether `page` is an `https` address with a host.
-fn is_https(page: &str) -> bool {
-    page.strip_prefix("https://")
-        .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
 }
 
 #[cfg(test)]
@@ -387,15 +381,29 @@ mod tests {
         assert_eq!(refused.part().part(), "example-cloud");
     }
 
-    /// Spec issue 20: `open-page` is `https` only.
+    /// Spec issue 20: `open-page` is `https` only; issue 06 of spec
+    /// 2026-11-25-agents-review: with a host, read as the browser reads it.
     #[test]
     fn a_page_that_is_not_https_is_not_shown() {
-        let plain = need(PartAction::OpenPage("http://example.com".into()));
-        let file = need(PartAction::OpenPage("file:///etc/passwd".into()));
+        let refused = [
+            "http://example.com",
+            "file:///etc/passwd",
+            "smb://server/share",
+            "vscode://file/home/user/x",
+            "-aCalculator",
+            "https://",
+            "https://:443/keys",
+        ];
         let good = need(PartAction::OpenPage("https://example.com".into()));
 
-        assert_eq!(PartNeed::of_part(&part(), &plain), None);
-        assert_eq!(PartNeed::of_part(&part(), &file), None);
+        for page in refused {
+            let shown = PartNeed::of_part(
+                &part(),
+                &need(PartAction::OpenPage(page.into())),
+            );
+
+            assert_eq!(shown, None, "{page}");
+        }
         assert!(PartNeed::of_part(&part(), &good).is_some());
     }
 
@@ -413,6 +421,7 @@ mod tests {
 
         let good = PartNeed::of_part(&part(), &ask("https://example.com/k"));
         let bad = PartNeed::of_part(&part(), &ask("javascript:alert(1)"));
+        let no_host = PartNeed::of_part(&part(), &ask("https://:443/keys"));
 
         let Some(PartNeedAction::AskKey(good)) = good.map(|need| need.action)
         else {
@@ -425,6 +434,12 @@ mod tests {
         assert_eq!(good.page(), Some("https://example.com/k"));
         assert_eq!(good.prefix(), Some("ex-admin-"));
         assert_eq!(bad.page(), None);
+        let Some(PartNeedAction::AskKey(no_host)) =
+            no_host.map(|need| need.action)
+        else {
+            panic!("a key to ask for");
+        };
+        assert_eq!(no_host.page(), None);
     }
 
     /// Spec 2026-11-23, Decision 10: OTTY keeps no key of an account of

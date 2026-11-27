@@ -17,6 +17,7 @@ use otty_agents::{
     SavedProfiles, SessionId, SourceError, SourceFailure, SourceId, Spend,
     TokenCount, TokenPrices, Unavailable, UsageWindows, WindowId,
 };
+use otty_app_domain::web_page::WebPage;
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_host::PluginPart;
 use otty_ui_kit::components::context_menu::MenuPlace;
@@ -288,6 +289,11 @@ pub(crate) fn login_expired() -> SourceError {
     );
 
     SourceError::NeedsUser(Box::new(need))
+}
+
+/// The page at `address`, an `https` page a plugin names.
+pub(crate) fn web_page(address: &str) -> WebPage {
+    WebPage::parse_plugin_page(address).expect("an https page")
 }
 
 /// The need of the Tealcloud part whose key the provider refused: the

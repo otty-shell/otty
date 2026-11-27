@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use iced::{Point, Size};
 use otty_app_domain::mode::Mode;
+use otty_app_domain::web_page::{PageOpenError, WebPage};
 use otty_containers::{
     Container, Discovery, EngineAddress, EngineInfo, RunRequest,
 };
@@ -102,7 +103,7 @@ pub enum ContainersIntent {
     SelectInspectorTab(InspectorTab),
     /// The browser was asked to open a page; the error is why it could not
     /// be started.
-    LinkOpened(Result<(), String>),
+    LinkOpened(Result<(), PageOpenError>),
     /// An engine event changed this list of this engine (the events watch
     /// sends it at most once per 500 ms per list).
     ListChanged {
@@ -182,7 +183,7 @@ pub enum ContainersOutcome {
     /// Put this text on the clipboard.
     CopyToClipboard(String),
     /// Open this page in the default browser.
-    OpenUrl(String),
+    OpenUrl(WebPage),
     /// A row press selected a row: make the right panel visible, so the
     /// inspector shows it.
     RevealInspector,

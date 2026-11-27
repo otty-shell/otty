@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use iced::widget::Id;
 use otty_app_domain::place::AppPlace;
 use otty_app_domain::plugins::{PluginNotes, PluginsPlace};
+use otty_app_domain::web_page::{PageOpenError, WebPage};
 use otty_plugin_manifest::PartRef;
 use otty_plugin_releases::{
     InstallError, InstallPlan, InstallStep, PendingUpdate, UpdateOutcome,
@@ -90,8 +91,11 @@ pub enum PluginsIntent {
     },
     /// Show log of a plugin.
     ShowLog(String),
-    /// Open repository of a plugin.
+    /// Open repository of a plugin; answer [`PluginsIntent::PageOpened`].
     OpenRepository(String),
+    /// The browser was asked to open a page; the error is why it could
+    /// not be started.
+    PageOpened(Result<(), PageOpenError>),
     /// Remove of a plugin: the dialog that asks first.
     AskRemove(String),
     /// Remove of that dialog.
@@ -191,8 +195,9 @@ pub enum PluginsOutcome {
         /// The update.
         update: Box<PendingUpdate>,
     },
-    /// Open this page in the user's browser, such as a repository.
-    OpenPage(String),
+    /// Open this page in the user's browser, such as a repository; answer
+    /// [`PluginsIntent::PageOpened`].
+    OpenPage(WebPage),
     /// Put this text on the clipboard, such as the report of a failed
     /// call.
     CopyText(String),
