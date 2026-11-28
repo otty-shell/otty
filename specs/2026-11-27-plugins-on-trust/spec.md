@@ -17,7 +17,8 @@ In short:
   or eats memory takes down only that process;
 - the contract is frozen per version, with two renames before the first
   release;
-- an agent may be a manifest alone.
+- every agent plugin has wasm, because OTTY sees an agent's sessions
+  only through code that reads its files (issue 05, dropped).
 
 The work before this is the review `specs/2026-11-25-agents-review`
 (closed). Its open issues that do not belong here moved to
@@ -48,7 +49,7 @@ Then 02 to 07 in order, then the followups spec, then 08.
 | 02 | [No permission model: plugins have full access](issues/02-no-permission-model.md) | done |
 | 03 | [A registry decides what can be installed](issues/03-plugin-registry.md) | needs-triage |
 | 04 | [Contract names: `read-usage` and `read-spend`](issues/04-contract-renames.md) | done |
-| 05 | [An agent may be a manifest alone](issues/05-manifest-only-agent.md) | ready-for-agent |
+| 05 | [An agent may be a manifest alone](issues/05-manifest-only-agent.md) | wontfix |
 | 06 | [Commands start directly with the login shell's environment](issues/06-commands-start-directly.md) | ready-for-agent |
 | 07 | [OTTY's own robustness](issues/07-otty-robustness.md) | ready-for-agent |
 | 08 | [OTTY's state in one SQLite database](issues/08-state-in-sqlite.md) | ready-for-agent |

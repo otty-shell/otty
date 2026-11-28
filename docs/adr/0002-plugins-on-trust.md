@@ -1,6 +1,7 @@
 # 0002 Plugins on trust: a registry, one plugin process, a frozen contract
 
-Status: accepted (owner, 2026-11-27); supersedes 0001
+Status: accepted (owner, 2026-11-27); supersedes 0001; point 5 changed
+(owner, 2026-11-28)
 
 ## Context
 
@@ -56,7 +57,7 @@ Two more findings shaped this decision:
 2. **A registry decides what can be installed.** It is a repository
    `otty-shell/plugins` with one file `plugins.toml`. For every plugin it holds the plugin's id and repository, and
    every allowed version: its release tag and the SHA-256 of its manifest
-   and wasm (a manifest-only plugin has no wasm).
+   and wasm.
    - A new plugin or a new version is a pull request. CI checks that the
      plugin's repository has a release with that tag and that the hashes
      of its files match; a person reviews the code between the tags and
@@ -104,16 +105,20 @@ Two more findings shaped this decision:
    - `read-answers` becomes `read-spend` (tokens and cost of the model's
      answers);
    - `read-sessions`, `read-bill` and the rest keep their names.
-5. **An agent may be a manifest alone.** For an agent with no sessions,
-   spend or limits to read, the plugin is only `otty-plugin.toml`:
-   `program`, `version` (a command), `folder_env`, `default_folder`,
-   `launch`, `resume` with `{session}`, and `install.command`. OTTY
-   implements the contract for such an agent from the manifest: one
-   general implementation, with no code for any particular agent. Wasm is
-   needed only to read sessions, spend, accounts and limits. Shared parts
-   of that work go into the SDK as library code, such as reading spend
-   from JSONL, a usage request with an OAuth token, key files and pricing
-   with `price-of`.
+5. **Every agent plugin has wasm.** Every agent has sessions, and OTTY
+   sees them only through code that reads the agent's own files. OTTY
+   walks the files, keeps what each gave, joins the sessions and
+   continues them; the plugin says where the sessions are, what one file
+   tells, and the command that continues one. What breaks when the agent
+   updates stays in the plugin. Shared parts of that work go into the SDK
+   as library code, such as reading spend from JSONL, a usage request
+   with an OAuth token, key files and pricing with `price-of`.
+   - Changed on 2026-11-28: this point first allowed an agent that is a
+     manifest alone, with no wasm (issue 05). The owner dropped it: such
+     an agent could only start the program, which Quick Launch already
+     does, and its sessions would still need code. Describing session
+     files in the manifest instead would need a small language that does
+     not fit even the three agents OTTY has.
 6. **OTTY's own robustness stays.** These are not limits on plugins:
    - OTTY opens only `http` and `https` pages (issue 06);
    - removing a plugin forgets its accounts, the keys given to them and
@@ -141,7 +146,7 @@ Two more findings shaped this decision:
   changed. The registry review is what checks an update now.
 - **Plugin authors:**
   - every release of a plugin goes into the registry as a pull request;
-  - a simple agent needs no Rust and no wasm;
+  - an agent needs wasm, and the SDK keeps the code agents share;
   - a plugin built for a contract version keeps working.
 - **One crash restarts all plugins.** A plugin that crashes the process
   again and again also restarts the others, until it is paused.

@@ -20,7 +20,7 @@ reviewed list of what can be installed, as Zed has with
   [[anthropic.versions]]
   tag = "v0.1.0"
   manifest_sha256 = "…"
-  wasm_sha256 = "…"          # absent for a manifest-only plugin
+  wasm_sha256 = "…"
 
   [[anthropic.versions]]
   tag = "v0.1.1"

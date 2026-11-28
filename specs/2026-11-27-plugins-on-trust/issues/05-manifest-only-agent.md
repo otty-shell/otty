@@ -1,6 +1,6 @@
 # 05 An agent may be a manifest alone
 
-Status: ready-for-agent
+Status: wontfix
 Blocked by: 02
 
 ## Why
@@ -49,3 +49,20 @@ in one table this way.
    - A wasm plugin is unchanged.
 
 ## Comments
+
+- 2026-11-28, owner: not needed. Every agent has sessions, and OTTY sees
+  them only through code that reads the agent's own files, so a useful
+  agent plugin needs wasm anyway. A manifest-only agent could only start
+  the program, which Quick Launch already does; its `resume` would never
+  run, because the session ids come from the session list the wasm
+  reads.
+- The split stays as it is: OTTY walks the session files, keeps what
+  each gave, joins the sessions, shows them and continues them; the
+  plugin says where they are (`session-places`), what one file tells
+  (`read-sessions`) and the command (`launch`). Reading the files in
+  OTTY, or describing them in the manifest, would put what breaks when
+  an agent updates into OTTY, and no simple description fits Claude
+  Code, Codex and OpenCode alike.
+- To make new agent plugins smaller, shared reading code goes into the
+  SDK (ADR 0002, point 5) once a fourth agent shows what is really
+  shared.
