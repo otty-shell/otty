@@ -26,6 +26,7 @@ mod view;
 use env_logger::Env;
 use iced::{Size, window};
 use image::ImageFormat;
+use otty_app_login_shell::PRINT_ENV_FLAG;
 use otty_app_plugin_host::PLUGIN_HOST_FLAG;
 use otty_app_theme::icons::APP_ICON_DATA;
 
@@ -38,6 +39,13 @@ use crate::app::{App, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 const LINUX_APP_ID: &str = "run.otty.Otty";
 
 fn main() -> iced::Result {
+    // `otty --print-env` is run by the user's login shell, which OTTY asks
+    // for the environment it gives its programs: it prints this process's
+    // environment and ends, with no window and no log.
+    if std::env::args().nth(1).as_deref() == Some(PRINT_ENV_FLAG) {
+        std::process::exit(otty_app_login_shell::print_env());
+    }
+
     env_logger::Builder::from_env(Env::default().default_filter_or("info"))
         .format_timestamp_millis()
         .init();

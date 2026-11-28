@@ -19,7 +19,8 @@ log = { workspace = true }
 # The program and terminal starters are built on the traits of the
 # programs Agents mode starts.
 otty-agents = { path = "../../agents", version = "0.1.0" }
-# How a program runs through the user's login shell.
+# The environment of the user's login shell, which the plugins' programs
+# start with.
 otty-app-login-shell = { path = "../login-shell", version = "0.1.0" }
 # Runs an agent's program in a hidden pseudo-terminal and keeps its screen
 # with OTTY's own terminal engine, for a part that reads the screen.

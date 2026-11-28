@@ -1,7 +1,8 @@
 //! The plugin process of the OTTY app, `otty --plugin-host` (ADR 0002,
 //! point 3): [`run`] serves OTTY over this process's stdin and stdout with
 //! the one plugin engine, whose plugins start their programs and hidden
-//! terminals through the user's login shell.
+//! terminals directly, with the environment of the user's login shell. The
+//! process asks the shell for it on its own, as the app does.
 //!
 //! The binary's `main` reads the flag [`PLUGIN_HOST_FLAG`] and calls
 //! [`run`] before it starts the window, so the process loads no window,
@@ -20,15 +21,17 @@ mod plugin_programs;
 #[cfg(test)]
 mod testing;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
+use otty_app_login_shell::{LoginEnvironment, this_binary};
 use otty_plugin_host::{EngineError, PluginEngine};
 #[cfg(target_os = "linux")]
 use otty_plugin_process::PARENT_PID_VARIABLE;
 use otty_plugin_process::{EngineSetup, Served, VERSION_MISMATCH_EXIT};
 
-use crate::agent_program::LoginShellPrograms;
-use crate::hidden_terminal::LoginShellTerminals;
+use crate::agent_program::DirectPrograms;
+use crate::hidden_terminal::DirectTerminals;
 
 /// The argument that starts OTTY's binary as the plugin process.
 pub const PLUGIN_HOST_FLAG: &str = "--plugin-host";
@@ -58,15 +61,20 @@ pub fn run() -> Result<i32, String> {
 
 /// The engine of the plugin process that `setup` asks for: its compiled
 /// plugins in the cache folder, its programs and hidden terminals started
-/// through the user's login shell. The tests of Agents mode run it on
-/// threads of their own.
+/// directly with the environment of the user's login shell `setup.shell`,
+/// asked by this binary in the home folder the first time a program
+/// starts. The tests of Agents mode run it on threads of their own.
 pub fn plugin_engine(setup: &EngineSetup) -> Result<PluginEngine, EngineError> {
     let engine = PluginEngine::new(setup.compiled_folder.clone())?;
+    let home =
+        std::env::var_os("HOME").map_or_else(std::env::temp_dir, PathBuf::from);
+    let login_env =
+        Arc::new(LoginEnvironment::new(&setup.shell, &this_binary(), &home));
     let terminals =
-        LoginShellTerminals::new(&setup.shell, &setup.terminal_folder);
+        DirectTerminals::new(Arc::clone(&login_env), &setup.terminal_folder);
 
     Ok(engine
-        .with_programs(Arc::new(LoginShellPrograms::new(&setup.shell)))
+        .with_programs(Arc::new(DirectPrograms::new(login_env)))
         .with_terminals(Arc::new(terminals)))
 }
 

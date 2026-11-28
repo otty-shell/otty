@@ -11,19 +11,25 @@ edition = { workspace = true }
 rust-version = { workspace = true }
 
 # A helper crate with I/O that belongs to it by meaning: it writes the shell
-# integration scripts to disk and reads `HOME` and `ZDOTDIR`. Several
-# features need it (the new shell
-# tabs of the terminal, quick launch and Agents mode), so it is no part of
-# one feature. Its own clippy.toml has no I/O bans. `iced` gives the
-# `Task` that writes the files in the background, as the io crates of the
-# features return theirs.
+# integration scripts to disk, reads `HOME` and `ZDOTDIR`, and asks the
+# user's login shell for its environment to start a command with. Several
+# features need it (the new shell tabs of the terminal, quick launch and
+# Agents mode), so it is no part of one feature. Its own clippy.toml has no
+# I/O bans. `iced` gives the `Task` that writes the files and builds the
+# session of a command in the background, as the io crates of the features
+# return theirs. It must not depend on `otty-agents` (`deny.toml`): a
+# command comes as its program, arguments and variables.
 [dependencies]
 iced = { workspace = true }
 log = { workspace = true }
 otty-app-domain = { path = "../domain", version = "0.1.0" }
-# How a program runs through the user's login shell.
+# The environment of the user's login shell, which a command starts with.
 otty-app-login-shell = { path = "../login-shell", version = "0.1.0" }
 otty-ui-term = { path = "../../ui/terminal", version = "0.1.0" }
+# The error of a command that can not be written as a line.
+thiserror = { workspace = true }
 
+# `iced_test` runs the task that builds the session of a command.
 [dev-dependencies]
+iced_test = "0.14"
 otty-app-testing = { path = "../testing", version = "0.1.0" }

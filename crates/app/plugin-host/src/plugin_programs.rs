@@ -1,9 +1,9 @@
 //! The programs and hidden terminals of plugins (spec
 //! 2026-11-19-agent-plugins, issue 06): `otty-plugin-host` starts none
-//! itself, so the app gives it the same login shell programs and hidden
-//! terminals the in-core sources use. The host checks the permissions
-//! and gives the time and output limits; a program run once is run here
-//! and killed when it runs past them.
+//! itself, so the app gives it the same programs and hidden terminals the
+//! in-core sources use, started directly with the environment of the
+//! user's login shell. The host gives the time and output limits; a
+//! program run once is run here and killed when it runs past them.
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -12,28 +12,28 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use otty_agents::{AgentCommand, ProgramOutput};
-use otty_app_login_shell::{exec_script, login_shell_args};
+use otty_app_login_shell::LoginEnvironment;
 use otty_plugin_host::{
     LineOutput, ProgramCommand, RunOutput, RunningProgram, RunningTerminal,
     StartProgram, StartTerminal,
 };
 
-use crate::agent_program::{LoginShellPrograms, ShellProgram};
-use crate::hidden_terminal::LoginShellTerminals;
+use crate::agent_program::{DirectProgram, DirectPrograms};
+use crate::hidden_terminal::DirectTerminals;
 #[cfg(unix)]
 use crate::hidden_terminal::PtyTerminal;
 
 /// How often a program run once is asked whether it ended.
 const POLL: Duration = Duration::from_millis(20);
 
-impl StartProgram for LoginShellPrograms {
+impl StartProgram for DirectPrograms {
     fn run(
         &self,
         command: &ProgramCommand,
         until: Instant,
         max_output: usize,
     ) -> Result<RunOutput, otty_plugin_host::ProgramError> {
-        run_once(self.shell(), command, until, max_output)
+        run_once(self.login_env(), command, until, max_output)
     }
 
     fn start(
@@ -48,7 +48,7 @@ impl StartProgram for LoginShellPrograms {
     }
 }
 
-impl RunningProgram for ShellProgram {
+impl RunningProgram for DirectProgram {
     fn send_line(
         &mut self,
         line: &str,
@@ -70,7 +70,7 @@ impl RunningProgram for ShellProgram {
     }
 }
 
-impl StartTerminal for LoginShellTerminals {
+impl StartTerminal for DirectTerminals {
     fn working_folder(&self) -> PathBuf {
         otty_agents::StartTerminal::working_dir(self)
     }
@@ -204,27 +204,33 @@ impl Reading {
     }
 }
 
-/// Runs `command` once through the user's login shell at `shell`, which
-/// replaces itself with the program, with no input. A program still
-/// running at `until`, or one that writes more than `max_output` bytes in
-/// all, is killed. Only the program is ever logged, never what it wrote.
+/// Runs `command` once directly, with the environment `login_env` keeps
+/// for the home folder and no input. A program still running at `until`,
+/// or one that writes more than `max_output` bytes in all, is killed. Only
+/// the program is ever logged, never what it wrote.
 fn run_once(
-    shell: &str,
+    login_env: &LoginEnvironment,
     command: &ProgramCommand,
     until: Instant,
     max_output: usize,
 ) -> Result<RunOutput, otty_plugin_host::ProgramError> {
-    let script = exec_script(command.program(), command.args());
-    let mut child = Command::new(shell)
-        .args(login_shell_args(&script))
-        .envs(command.env().iter().map(|(name, value)| (name, value)))
+    let start = login_env.direct_start(
+        login_env.home(),
+        command.program(),
+        command.env(),
+    );
+
+    let mut child = Command::new(start.program())
+        .args(command.args())
+        .envs(start.env().iter().map(|(name, value)| (name, value)))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| {
             otty_plugin_host::ProgramError::NotStarted(format!(
-                "can not run the shell {shell}: {error}"
+                "can not run the program {}: {error}",
+                command.program()
             ))
         })?;
     let stdout = child
@@ -342,7 +348,7 @@ mod tests {
     use otty_plugin_host::{ProgramError, ScreenOutput};
 
     use super::*;
-    use crate::testing::{executable_script, fake_shell, is_running};
+    use crate::testing::{executable_script, is_running, login_env};
 
     const MIB: usize = 1024 * 1024;
 
@@ -375,7 +381,7 @@ mod tests {
     #[test]
     fn a_run_gives_both_outputs_the_status_and_gets_its_variables() {
         let folder = TempDir::new("plugin-run");
-        let programs = LoginShellPrograms::new(&fake_shell(&folder));
+        let programs = DirectPrograms::new(login_env(&folder));
         let command = with(
             &stand_in(
                 &folder,
@@ -402,7 +408,7 @@ mod tests {
     fn a_program_that_never_ends_is_killed_at_its_time() {
         let folder = TempDir::new("plugin-run-forever");
         let pid_file = folder.path().join("pid");
-        let programs = LoginShellPrograms::new(&fake_shell(&folder));
+        let programs = DirectPrograms::new(login_env(&folder));
         let command = stand_in(
             &folder,
             &format!("echo $$ > '{}'\nexec sleep 30", pid_file.display()),
@@ -424,7 +430,7 @@ mod tests {
     #[test]
     fn a_program_that_writes_too_much_is_killed() {
         let folder = TempDir::new("plugin-run-loud");
-        let programs = LoginShellPrograms::new(&fake_shell(&folder));
+        let programs = DirectPrograms::new(login_env(&folder));
         let command =
             stand_in(&folder, "while :; do echo 0123456789abcdef; done");
         let started = Instant::now();
@@ -435,15 +441,41 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(5));
     }
 
+    /// The arguments reach the program as they are, with no shell
+    /// between: quotes, backslashes, spaces and `$` stay.
     #[test]
-    fn a_shell_that_is_not_there_runs_nothing() {
-        let programs = LoginShellPrograms::new("/no/such/shell");
-        let command = ProgramCommand::new("stand-in", &[], &[]);
+    fn the_arguments_arrive_unchanged() {
+        let folder = TempDir::new("plugin-run-args");
+        let programs = DirectPrograms::new(login_env(&folder));
+        let command = with(
+            &stand_in(&folder, "printf '%s|' \"$@\""),
+            &[
+                r"a\' ; touch /tmp/p ; #",
+                r"back\slash",
+                "two words",
+                "$HOME",
+            ],
+            &[],
+        );
+
+        let output = programs.run(&command, soon(), MIB).expect("a run");
+
+        assert_eq!(
+            String::from_utf8_lossy(output.stdout()),
+            r"a\' ; touch /tmp/p ; #|back\slash|two words|$HOME|"
+        );
+    }
+
+    #[test]
+    fn a_program_that_is_not_found_runs_nothing() {
+        let folder = TempDir::new("plugin-run-missing");
+        let programs = DirectPrograms::new(login_env(&folder));
+        let command = ProgramCommand::new("otty-no-such-stand-in", &[], &[]);
 
         let output = programs.run(&command, soon(), MIB);
 
         assert!(
-            matches!(&output, Err(ProgramError::NotStarted(reason)) if reason.contains("/no/such/shell")),
+            matches!(&output, Err(ProgramError::NotStarted(reason)) if reason.contains("otty-no-such-stand-in")),
             "{output:?}"
         );
     }
@@ -451,7 +483,7 @@ mod tests {
     #[test]
     fn a_talk_goes_line_by_line() {
         let folder = TempDir::new("plugin-talk");
-        let programs = LoginShellPrograms::new(&fake_shell(&folder));
+        let programs = DirectPrograms::new(login_env(&folder));
         let command = stand_in(&folder, "read line\necho \"got: $line\"");
 
         let mut talk =
@@ -470,8 +502,8 @@ mod tests {
     #[test]
     fn a_hidden_terminal_shows_its_screen_and_takes_keys() {
         let folder = TempDir::new("plugin-terminal");
-        let terminals = LoginShellTerminals::new(
-            &fake_shell(&folder),
+        let terminals = DirectTerminals::new(
+            login_env(&folder),
             &folder.path().join("probe"),
         );
         let command = stand_in(

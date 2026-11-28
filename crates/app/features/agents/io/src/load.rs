@@ -1,6 +1,6 @@
 //! The reads of Agents mode: the profiles with their state, and the
-//! sessions of one profile. They read files and may start the user's shell,
-//! so each runs on a thread of its own.
+//! sessions of one profile. They read files and may ask the user's shell
+//! for its environment, so each runs on a thread of its own.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,11 +14,11 @@ use otty_app_agents::{
     AgentList, AgentsIntent, LoadedProfile, LoadedProfiles, LoadedSessions,
     SessionsRead,
 };
+use otty_app_login_shell::LoginEnvironment;
 
 use crate::background::{failed_because_stopped, on_own_thread};
 use crate::plugin_parts::ProviderList;
 use crate::profiles_file::read_saved;
-use crate::program_lookup::ProgramLookup;
 use crate::time_zone::user_time_zone;
 
 /// Read the profiles in the background: the saved ones in `agents.json` in
@@ -26,7 +26,8 @@ use crate::time_zone::user_time_zone;
 /// state, and the accounts each provider part of `providers` finds in the
 /// shown profiles of its own plugin and in the folders of its own logins
 /// in the folder of the installed plugins `plugins_folder`. A program is
-/// looked up through the user's shell at `shell`. The answer comes back as
+/// looked up on the `PATH` of the copy `login_env` keeps for the home
+/// folder, asked of the user's shell the first time. The answer comes back as
 /// [`AgentsIntent::ProfilesLoaded`], or as
 /// [`AgentsIntent::ProfilesReadStopped`] when the read stops before it
 /// answers, so the profiles shown stay.
@@ -39,16 +40,22 @@ use crate::time_zone::user_time_zone;
 ///
 /// use otty_agents::AgentEnv;
 /// use otty_app_agents::AgentList;
+/// use otty_app_login_shell::LoginEnvironment;
 ///
 /// let agents: AgentList = Arc::from(Vec::new());
 /// let providers: otty_app_agents_io::ProviderList = Arc::from(Vec::new());
+/// let login_env = Arc::new(LoginEnvironment::new(
+///     "/bin/zsh",
+///     Path::new("/usr/bin/otty"),
+///     Path::new("/home/user"),
+/// ));
 /// let read = otty_app_agents_io::load_profiles(
 ///     &agents,
 ///     &providers,
 ///     &AgentEnv::new(PathBuf::from("/home/user")),
 ///     Path::new("/home/user/.config/otty"),
 ///     Path::new("/home/user/.local/share/otty/plugins"),
-///     "/bin/zsh",
+///     &login_env,
 /// );
 ///
 /// assert_eq!(read.units(), 1);
@@ -59,14 +66,14 @@ pub fn load_profiles(
     env: &AgentEnv,
     config_dir: &Path,
     plugins_folder: &Path,
-    shell: &str,
+    login_env: &Arc<LoginEnvironment>,
 ) -> Task<AgentsIntent> {
     let agents = Arc::clone(agents);
     let providers = Arc::clone(providers);
     let env = env.clone();
     let config_dir = config_dir.to_path_buf();
     let plugins_folder = plugins_folder.to_path_buf();
-    let shell = shell.to_string();
+    let login_env = Arc::clone(login_env);
 
     on_own_thread(
         String::from("reading the agent profiles"),
@@ -77,7 +84,7 @@ pub fn load_profiles(
                 &env,
                 &config_dir,
                 &plugins_folder,
-                &shell,
+                &login_env,
             );
             AgentsIntent::ProfilesLoaded(loaded)
         },
@@ -110,24 +117,25 @@ pub fn load_sessions(
 /// parts of `providers` find in them (spec
 /// 2026-11-23-accounts-apart-from-profiles, Decision 5), the profiles the
 /// user hid, which are not checked and whose files are not read, and the
-/// user's time zone, which the dashboard writes its times in. The own
-/// program of each provider part is found as the agents' programs are,
-/// so its login starts from where it is.
+/// user's time zone, which the dashboard writes its times in. A program is
+/// found on the `PATH` of the copy `login_env` keeps for the home folder;
+/// the own program of each provider part is found as the agents' programs
+/// are, so its login starts from where it is.
 fn read_profiles(
     agents: &[Box<dyn Agent>],
     providers: &[PluginProvider],
     env: &AgentEnv,
     config_dir: &Path,
     plugins_folder: &Path,
-    shell: &str,
+    login_env: &LoginEnvironment,
 ) -> LoadedProfiles {
     let (saved, problem) = read_saved(config_dir);
-    let lookup = ProgramLookup::new(shell);
+    let is_found = |program: &str| {
+        login_env.find_program(login_env.home(), program).is_some()
+    };
     let content = problem.is_none().then(|| saved.clone());
 
-    let found = otty_agents::profiles(agents, env, &saved, |program| {
-        lookup.is_found(program)
-    });
+    let found = otty_agents::profiles(agents, env, &saved, is_found);
     let (hidden_profiles, shown): (Vec<Profile>, Vec<Profile>) = found
         .into_iter()
         .partition(|profile| saved.is_profile_hidden(profile));
@@ -135,10 +143,7 @@ fn read_profiles(
         .into_iter()
         .filter_map(|profile| {
             let agent = agent_of(agents, profile.agent())?;
-            let status =
-                otty_agents::profile_status(agent, &profile, |program| {
-                    lookup.is_found(program)
-                });
+            let status = otty_agents::profile_status(agent, &profile, is_found);
             let version = agent.version(&profile);
             Some(LoadedProfile {
                 profile,
@@ -152,7 +157,7 @@ fn read_profiles(
         .map(|loaded| loaded.profile.clone())
         .collect();
     for provider in providers {
-        let _ = provider.find_program(|program| lookup.is_found(program));
+        let _ = provider.find_program(is_found);
     }
     let accounts = otty_agents::find_accounts(
         agents,
@@ -246,7 +251,7 @@ mod tests {
     use super::*;
     use crate::background::read_stopped;
     use crate::testing::{
-        EXAMPLE_AGENT, agents_with_example, executable_script,
+        EXAMPLE_AGENT, agents_with_example, login_env_with,
         providers_with_example, run, write,
     };
 
@@ -256,14 +261,17 @@ mod tests {
     const LOGIN: &str =
         r#"{"api_key": "ex-made-up-key-0001", "email": "dev@example.com"}"#;
 
-    /// A made-up shell that answers "found" for every program, or for
-    /// none, without reading the user's start files.
-    fn shell(folder: &TempDir, finds: bool) -> String {
-        let code = if finds { 0 } else { 1 };
+    /// The environment of a made-up login shell in `folder` whose `PATH`
+    /// holds the program of the example agent, or no program, without
+    /// reading the user's start files.
+    fn login_env(folder: &TempDir, finds: bool) -> Arc<LoginEnvironment> {
+        let programs: &[(&str, &str)] = if finds {
+            &[("example-agent", "echo '2.1.0 (Example Agent)'")]
+        } else {
+            &[]
+        };
 
-        executable_script(folder.path(), "fake-shell", &format!("exit {code}"))
-            .display()
-            .to_string()
+        login_env_with(folder, programs)
     }
 
     /// A made-up session of the example agent in `folder`, kept in
@@ -316,7 +324,7 @@ mod tests {
             &env,
             home.path(),
             home.path(),
-            &shell(&home, true),
+            &login_env(&home, true),
         );
 
         let example = loaded
@@ -344,9 +352,9 @@ mod tests {
         let empty_home = TempDir::new("agents-read-empty-home");
         let env = AgentEnv::new(home.path().to_path_buf());
         let empty_env = AgentEnv::new(empty_home.path().to_path_buf());
-        let finds = shell(&home, true);
+        let finds = login_env(&home, true);
         let other = TempDir::new("agents-read-none");
-        let finds_nothing = shell(&other, false);
+        let finds_nothing = login_env(&other, false);
 
         let before = SystemTime::now();
 
@@ -408,13 +416,7 @@ mod tests {
         let work = home.path().join(".example-agent-work");
         write(&work.join("state.json"), r#"{"last_version": "1.4.2"}"#);
         let env = AgentEnv::new(home.path().to_path_buf());
-        let prints_a_version = executable_script(
-            home.path(),
-            "version-shell",
-            "echo '2.1.0 (Example Agent)'",
-        )
-        .display()
-        .to_string();
+        let prints_a_version = login_env(&home, true);
         let agents = agents_with_example(home.path());
 
         let before = read_profiles(
@@ -476,7 +478,7 @@ mod tests {
             ),
         );
         let env = AgentEnv::new(home.path().to_path_buf());
-        let finds = shell(&home, true);
+        let finds = login_env(&home, true);
 
         let loaded = read_profiles(
             &agents_with_example(home.path()),
@@ -535,7 +537,7 @@ mod tests {
             &format!(r#"{{"added_profiles":[{}]}}"#, profiles.join(",")),
         );
         let env = AgentEnv::new(home.path().to_path_buf());
-        let finds = shell(&home, true);
+        let finds = login_env(&home, true);
 
         let loaded = read_profiles(
             &agents_with_example(home.path()),
@@ -587,7 +589,7 @@ mod tests {
             ),
         );
         let env = AgentEnv::new(home.path().to_path_buf());
-        let finds = shell(&home, true);
+        let finds = login_env(&home, true);
 
         let loaded = read_profiles(
             &agents_with_example(home.path()),
@@ -624,7 +626,7 @@ mod tests {
             ),
         );
         let env = AgentEnv::new(home.path().to_path_buf());
-        let finds = shell(&home, true);
+        let finds = login_env(&home, true);
 
         let loaded = read_profiles(
             &agents_with_example(home.path()),
@@ -668,7 +670,7 @@ mod tests {
             ),
         );
         let env = AgentEnv::new(home.path().to_path_buf());
-        let finds = shell(&home, true);
+        let finds = login_env(&home, true);
 
         let loaded = read_profiles(
             &agents_with_example(home.path()),
@@ -719,7 +721,7 @@ mod tests {
             ),
         );
         let env = AgentEnv::new(home.path().to_path_buf());
-        let finds = shell(&home, true);
+        let finds = login_env(&home, true);
 
         let loaded = read_profiles(
             &agents_with_example(home.path()),
@@ -758,7 +760,7 @@ mod tests {
         std::fs::create_dir_all(home.path().join(".example-agent"))
             .expect("folder");
         let env = AgentEnv::new(home.path().to_path_buf());
-        let finds_nothing = shell(&home, false);
+        let finds_nothing = login_env(&home, false);
 
         let loaded = read_profiles(
             &agents_with_example(home.path()),
@@ -785,7 +787,7 @@ mod tests {
         let broken = TempDir::new("agents-read-content-broken");
         write(&broken.path().join("agents.json"), "{ not json");
         let env = AgentEnv::new(home.path().to_path_buf());
-        let finds = shell(&home, true);
+        let finds = login_env(&home, true);
 
         let loaded = read_profiles(
             &agents_with_example(home.path()),
@@ -864,7 +866,7 @@ mod tests {
         std::fs::create_dir_all(config_dir.join("sessions")).expect("folder");
         let env = AgentEnv::new(home.path().to_path_buf());
         let agents = agents_with_example(home.path());
-        let finds_nothing = shell(&home, false);
+        let finds_nothing = login_env(&home, false);
         let profile = Profile::default_for(
             AgentId::new(EXAMPLE_AGENT),
             "Example Agent",

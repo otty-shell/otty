@@ -1,18 +1,24 @@
-//! How a program runs through the user's login shell.
+//! The environment of the user's login shell, which OTTY starts programs
+//! with.
 //!
 //! A program installed by a version manager, such as one under `nvm`, is
-//! on `PATH` only after the user's shell has read its start files, so a
-//! program OTTY starts by name runs through the user's shell, started as a
-//! login and interactive shell: [`login_shell_args`] gives its arguments,
-//! [`exec_script`] the script that replaces the shell with the program,
-//! and [`quote_word`] quotes one word for it. [`is_executable_file`] tells
-//! whether a file can be run as a program, such as the shell itself, and
-//! [`wait_with_limit`] waits for a program with a time limit.
+//! on `PATH` only after the user's shell has read its start files. So
+//! OTTY asks the user's login shell once for its environment: the shell
+//! runs OTTY's own binary with [`PRINT_ENV_FLAG`], which prints it with
+//! [`print_env`]. [`LoginEnvironment`] keeps one copy for the home folder
+//! and one for each project folder, asks again only when a program or a
+//! variable is missing, and tells how a program starts directly with it,
+//! with no shell ([`DirectStart`]). [`is_executable_file`] tells whether a
+//! file can be run as a program, [`wait_with_limit`] waits for a program
+//! with a time limit and [`output_with_limit`] runs one once within one.
 
-mod login;
+mod ask;
+mod login_env;
+mod print_env;
 mod program_file;
 mod wait;
 
-pub use login::{exec_script, login_shell_args, quote_word};
+pub use login_env::{DirectStart, LoginEnvironment, this_binary};
+pub use print_env::{PRINT_ENV_FLAG, marked_env, print_env};
 pub use program_file::is_executable_file;
-pub use wait::wait_with_limit;
+pub use wait::{output_with_limit, wait_with_limit};

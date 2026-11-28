@@ -1,6 +1,6 @@
 //! An agent's program started in a terminal no one sees, for a source that
-//! reads its screen, such as a usage panel: through the
-//! user's login shell, the way the agent tab starts it, in a
+//! reads its screen, such as a usage panel: directly, with the environment
+//! of the user's login shell, the way the agent tab starts it, in a
 //! pseudo-terminal of `otty-pty`, with its output fed to OTTY's own
 //! terminal engine so the screen can be read as text.
 //!
@@ -10,15 +10,14 @@
 //! a second.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 #[cfg(unix)]
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]
 use otty_agents::ScreenOutput;
 use otty_agents::{AgentCommand, ProgramError, RunningTerminal, StartTerminal};
-use otty_app_login_shell::is_executable_file;
-#[cfg(unix)]
-use otty_app_login_shell::{exec_script, login_shell_args};
+use otty_app_login_shell::LoginEnvironment;
 #[cfg(unix)]
 use otty_libterm::surface::{Flags, SnapshotOwned, Surface, SurfaceConfig};
 #[cfg(unix)]
@@ -35,36 +34,35 @@ const SETTLE: Duration = Duration::from_millis(200);
 #[cfg(unix)]
 const POLL: Duration = Duration::from_millis(20);
 /// The variables that tell the program what terminal it runs in, the same
-/// as in a terminal tab.
+/// as in a terminal tab. They come over the login shell's own.
 #[cfg(unix)]
 const TERMINAL_VARIABLES: [(&str, &str); 2] =
     [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")];
 
-/// Starts agent programs in hidden terminals through the user's login
-/// shell, in a working folder of OTTY's own.
-pub(crate) struct LoginShellTerminals {
-    shell: String,
+/// Starts agent programs in hidden terminals directly, with the
+/// environment of the user's login shell taken in the home folder, in a
+/// working folder of OTTY's own.
+pub(crate) struct DirectTerminals {
+    login_env: Arc<LoginEnvironment>,
     working_dir: PathBuf,
 }
 
-impl LoginShellTerminals {
-    /// Terminals that run the user's shell at `shell`, such as `/bin/zsh`,
-    /// in `working_dir`, which is created when it is missing.
-    pub(crate) fn new(shell: &str, working_dir: &Path) -> Self {
+impl DirectTerminals {
+    /// Terminals whose programs start with the environment `login_env`
+    /// keeps, in `working_dir`, which is created when it is missing.
+    pub(crate) fn new(
+        login_env: Arc<LoginEnvironment>,
+        working_dir: &Path,
+    ) -> Self {
         Self {
-            shell: shell.to_string(),
+            login_env,
             working_dir: working_dir.to_path_buf(),
         }
     }
 
-    /// Checks what can be checked before anything starts: a shell that is
-    /// not there, and the working folder, created when it is missing.
+    /// Checks what can be checked before anything starts: the working
+    /// folder, created when it is missing.
     fn check_start(&self) -> Result<(), ProgramError> {
-        let shell = &self.shell;
-        if !is_executable_file(Path::new(shell)) {
-            return Err(ProgramError::ShellNotFound(shell.clone()));
-        }
-
         std::fs::create_dir_all(&self.working_dir).map_err(|err| {
             ProgramError::FolderNotCreated {
                 folder: self.working_dir.clone(),
@@ -73,9 +71,10 @@ impl LoginShellTerminals {
         })
     }
 
-    /// Starts `command` through the user's login shell, which replaces
-    /// itself with the program, in a pseudo-terminal of `columns` by
-    /// `rows`.
+    /// Starts `command` directly in a pseudo-terminal of `columns` by
+    /// `rows`: its program found on the `PATH` of the login shell, its
+    /// arguments as they are, the terminal's variables and its own on top
+    /// of the shell's.
     #[cfg(unix)]
     pub(crate) fn start_terminal(
         &self,
@@ -85,30 +84,36 @@ impl LoginShellTerminals {
     ) -> Result<PtyTerminal, ProgramError> {
         self.check_start()?;
 
-        let script = exec_script(command.program(), command.args());
+        let mut own_env: Vec<(String, String)> = TERMINAL_VARIABLES
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        own_env.extend_from_slice(command.env());
+        let login_env = &self.login_env;
+        let start = login_env.direct_start(
+            login_env.home(),
+            command.program(),
+            &own_env,
+        );
         let size = TerminalSize {
             cell_width: 1,
             cell_height: 1,
             cols: columns,
             rows,
         };
-        let mut session = pty::local(&self.shell)
-            .with_args(&login_shell_args(&script))
+        let mut session = pty::local(start.program())
+            .with_args(command.args())
             .with_cwd(&self.working_dir)
             .with_size(size.into())
             .set_controling_tty_enable();
-        for (name, value) in TERMINAL_VARIABLES {
-            session = session.with_env(name, value);
-        }
-        for (name, value) in command.env() {
+        for (name, value) in start.env() {
             session = session.with_env(name, value);
         }
 
-        let session =
-            session.spawn().map_err(|err| ProgramError::ShellNotRun {
-                shell: self.shell.clone(),
-                detail: err.to_string(),
-            })?;
+        let session = session.spawn().map_err(|err| ProgramError::NotRun {
+            program: command.program().to_string(),
+            detail: err.to_string(),
+        })?;
         let surface = Surface::new(SurfaceConfig::default(), &size);
         let (mut engine, handle, events) = TerminalEngine::new(
             session,
@@ -135,7 +140,7 @@ impl LoginShellTerminals {
     }
 }
 
-impl StartTerminal for LoginShellTerminals {
+impl StartTerminal for DirectTerminals {
     fn working_dir(&self) -> PathBuf {
         self.working_dir.clone()
     }
@@ -305,12 +310,10 @@ mod tests {
     use otty_app_testing::temp_dir::TempDir;
 
     use super::*;
-    use crate::testing::{agent, fake_shell, is_running};
+    use crate::testing::{agent, is_running, login_env};
 
-    fn terminals(folder: &TempDir) -> LoginShellTerminals {
-        let shell = fake_shell(folder);
-
-        LoginShellTerminals::new(&shell, &folder.path().join("probe"))
+    fn terminals(folder: &TempDir) -> DirectTerminals {
+        DirectTerminals::new(login_env(folder), &folder.path().join("probe"))
     }
 
     fn start(folder: &TempDir, command: &AgentCommand) -> PtyTerminal {
@@ -467,18 +470,20 @@ mod tests {
     }
 
     #[test]
-    fn a_shell_that_is_not_there_starts_nothing() {
-        let folder = TempDir::new("terminal-shell");
-        let terminals = LoginShellTerminals::new(
-            "/no/such/shell",
-            &folder.path().join("probe"),
-        );
+    fn a_program_that_is_not_found_starts_nothing() {
+        let folder = TempDir::new("terminal-missing");
+        let terminals = terminals(&folder);
 
-        let result = terminals.start(&AgentCommand::new("claude"), 80, 24);
+        let result =
+            terminals.start(&AgentCommand::new("otty-no-such-agent"), 80, 24);
 
-        assert_eq!(
-            result.err(),
-            Some(ProgramError::ShellNotFound(String::from("/no/such/shell")))
+        assert!(
+            matches!(
+                result.err(),
+                Some(ProgramError::NotRun { program, .. })
+                    if program == "otty-no-such-agent"
+            ),
+            "the program is not found"
         );
     }
 

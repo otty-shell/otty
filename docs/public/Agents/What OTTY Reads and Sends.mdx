@@ -81,7 +81,7 @@ A read of a ChatGPT login, for example:
 | What                     | How                                                                                                         |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | A key in an agent's file | The plugin reads the file and the key in it, as text, to send it to the provider it belongs to.             |
-| Keys you give for a need | Only the file path or the variable name is saved, in `~/.config/otty/agents.json`. OTTY reads the key there for each read and gives it to the plugin part that asked for it, as text. To read a variable, OTTY runs `printenv` in your login shell, so your shell's start files run then. |
+| Keys you give for a need | Only the file path or the variable name is saved, in `~/.config/otty/agents.json`. OTTY reads the key there for each read and gives it to the plugin part that asked for it, as text. A variable is read from the environment of your login shell, which OTTY asks for once (see below), so a key exported in `~/.zshrc` is found. |
 | The system keyring       | Read for a plugin only after you allow it in Agents mode, since a read may make the system ask you to unlock the keyring. |
 | Fingerprints             | A hash of a key, such as to know one key in two folders as one account. The id of such an account holds it, and `agents.json` keeps that id when you rename or hide the account. The key can not be read back from it. |
 
@@ -118,8 +118,14 @@ Every request a plugin makes:
 | The commands a part gives for a tab, such as a new session or `codex login` | When you press its button, in a terminal tab you see. |
 | The login command a provider part gives, such as `codex login` | When you pick **Log in with *agent*** or **Log in again**, in a terminal tab you see, pointed at the folder of OTTY's own login. |
 
-OTTY starts them through your login shell, so they find your agents as your terminal does, with the
-variables the part sets for them.
+OTTY starts them directly, with no shell in between, with the environment of your login shell and
+the variables the part sets for them on top, so they find your agents as your terminal does. To learn
+that environment, OTTY starts your login shell once and has it run `otty --print-env`, which prints
+it; your shell's start files run then. It asks once for your home folder and once for each project
+folder an agent starts in, so mise, asdf and direnv give a project its own tools. It asks again only
+when a program or a variable is missing, at most once a minute, so an agent you just installed is
+found without restarting OTTY. Copy command writes the command for your shell: fish quoting for
+fish, POSIX quoting for every other shell.
 
 ## What OTTY writes
 

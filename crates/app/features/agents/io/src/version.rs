@@ -1,37 +1,50 @@
-//! The version of an agent's program as it prints it for `--version`, run
-//! through the user's login shell the way the agent tab starts it. The
-//! feature asks for it only while Agents mode is on screen and once per
-//! agent in a run, for profiles whose session files name no version.
+//! The version of an agent's program as it prints it for `--version`,
+//! started directly with the environment of the user's login shell, the
+//! way the agent tab starts it. The feature asks for it only while Agents
+//! mode is on screen and once per agent in a run, for profiles whose
+//! session files name no version.
 
+use std::process::Command;
 use std::sync::Arc;
+use std::time::Duration;
 
 use iced::Task;
 use otty_agents::{AgentId, agent_of, version_in_output};
 use otty_app_agents::{AgentList, AgentsIntent, LoadedVersion};
-use otty_app_login_shell::quote_word;
+use otty_app_login_shell::{LoginEnvironment, output_with_limit};
 
 use crate::background::on_own_thread;
-use crate::login_shell::{SHELL_TIMEOUT, ask_login_shell};
 
-/// Ask the program of `agent` for its version in the background, through
-/// the user's shell at `shell`: by its name, or by the full path the last
-/// read of the profiles found it at (issue 32). The answer comes back as
-/// [`AgentsIntent::VersionLoaded`], with no version when the program
-/// fails, prints none, takes too long or the agent is not known.
+/// How long a program may take to print its version.
+const VERSION_LIMIT: Duration = Duration::from_secs(10);
+
+/// Ask the program of `agent` for its version in the background, found on
+/// the `PATH` of the copy `login_env` keeps for the home folder: by its
+/// name, or by the full path the last read of the profiles found it at
+/// (issue 32). The answer comes back as [`AgentsIntent::VersionLoaded`],
+/// with no version when the program fails, prints none, takes too long or
+/// the agent is not known.
 ///
 /// # Example
 ///
 /// ```
+/// use std::path::Path;
 /// use std::sync::Arc;
 ///
 /// use otty_agents::AgentId;
 /// use otty_app_agents::AgentList;
+/// use otty_app_login_shell::LoginEnvironment;
 ///
 /// let agents: AgentList = Arc::from(Vec::new());
+/// let login_env = Arc::new(LoginEnvironment::new(
+///     "/bin/zsh",
+///     Path::new("/usr/bin/otty"),
+///     Path::new("/home/user"),
+/// ));
 /// let read = otty_app_agents_io::load_version(
 ///     &agents,
 ///     AgentId::new("coder"),
-///     "/bin/zsh",
+///     &login_env,
 /// );
 ///
 /// assert_eq!(read.units(), 1);
@@ -39,11 +52,11 @@ use crate::login_shell::{SHELL_TIMEOUT, ask_login_shell};
 pub fn load_version(
     agents: &AgentList,
     agent: AgentId,
-    shell: &str,
+    login_env: &Arc<LoginEnvironment>,
 ) -> Task<AgentsIntent> {
     let agents = Arc::clone(agents);
     let asked = agent.clone();
-    let shell = shell.to_string();
+    let login_env = Arc::clone(login_env);
 
     // The program to start may be asked of the plugin process: never on
     // the UI thread.
@@ -51,7 +64,7 @@ pub fn load_version(
         format!("asking {} for its version", agent.as_str()),
         move || {
             let program = agent_of(&agents, &asked)?.program_to_start();
-            program_version(&shell, &program)
+            program_version(&login_env, &program)
         },
         || None,
         move |version| {
@@ -60,13 +73,20 @@ pub fn load_version(
     )
 }
 
-/// The version `program` prints for `--version`, run through the user's
-/// login shell at `shell`. It only prints and ends: it reads no login and
-/// starts no session.
-fn program_version(shell: &str, program: &str) -> Option<String> {
-    let script = format!("{} --version", quote_word(program));
+/// The version `program` prints for `--version`, started directly with
+/// the environment `login_env` keeps for the home folder. It only prints
+/// and ends: it reads no login and starts no session.
+fn program_version(
+    login_env: &LoginEnvironment,
+    program: &str,
+) -> Option<String> {
+    let start = login_env.direct_start(login_env.home(), program, &[]);
+    let mut command = Command::new(start.program());
+    command
+        .arg("--version")
+        .envs(start.env().iter().map(|(name, value)| (name, value)));
 
-    let output = ask_login_shell(shell, &script, SHELL_TIMEOUT)?;
+    let output = output_with_limit(&mut command, VERSION_LIMIT)?;
 
     version_in_output(&String::from_utf8_lossy(&output))
 }
@@ -76,57 +96,52 @@ mod tests {
     use otty_app_testing::temp_dir::TempDir;
 
     use super::*;
-    use crate::testing::{executable_script, fake_shell, run, starts};
+    use crate::testing::{executable_script, login_env_with, run};
 
     #[test]
     fn the_version_is_what_the_program_prints_for_version() {
         let folder = TempDir::new("version-prints");
-        let shell = fake_shell(&folder);
-        let program = executable_script(
-            folder.path(),
-            "made-up-agent",
-            "[ \"$1\" = --version ] && echo 'made-up-agent 1.2.3'",
+        let login_env = login_env_with(
+            &folder,
+            &[(
+                "made-up-agent",
+                "[ \"$1\" = --version ] && echo 'made-up-agent 1.2.3'",
+            )],
         );
 
-        let version = program_version(&shell, &program.display().to_string());
+        let version = program_version(&login_env, "made-up-agent");
 
         assert_eq!(version, Some(String::from("1.2.3")));
-        assert_eq!(starts(&folder), 1);
     }
 
     #[test]
-    fn a_program_that_fails_or_prints_no_version_has_none() {
+    fn a_program_that_fails_prints_no_version_or_is_missing_has_none() {
         let folder = TempDir::new("version-none");
-        let shell = fake_shell(&folder);
+        let login_env = login_env_with(&folder, &[]);
         let failing = executable_script(folder.path(), "failing", "exit 1");
         let silent = executable_script(folder.path(), "silent", "echo hello");
 
         assert_eq!(
-            program_version(&shell, &failing.display().to_string()),
+            program_version(&login_env, &failing.display().to_string()),
             None
         );
         assert_eq!(
-            program_version(&shell, &silent.display().to_string()),
+            program_version(&login_env, &silent.display().to_string()),
             None
         );
+        assert_eq!(program_version(&login_env, "otty-no-such-agent"), None);
     }
 
     #[test]
     fn the_answer_names_the_agent_asked() {
         let folder = TempDir::new("version-answer");
-        let shell = executable_script(
-            folder.path(),
-            "prints-a-version",
-            "echo 'codex-cli 0.169.0'",
-        );
+        let login_env =
+            login_env_with(&folder, &[("codex", "echo 'codex-cli 0.169.0'")]);
         let agents: AgentList =
             std::sync::Arc::from(vec![otty_agents::fixtures::codex_stand_in()]);
 
-        let intents = run(load_version(
-            &agents,
-            AgentId::new("codex"),
-            &shell.display().to_string(),
-        ));
+        let intents =
+            run(load_version(&agents, AgentId::new("codex"), &login_env));
 
         assert_eq!(
             intents,

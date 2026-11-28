@@ -5,9 +5,10 @@ use iced::{Point, Size};
 /// What the agents feature reads from outside while it reduces: where the
 /// pointer is and how big the main area is, so a menu opens at the pointer
 /// and stays inside the main area; whether Terminal mode has a pane to
-/// continue a session in a split; and the folder of that pane, where the
-/// New session dialog opens. The binary builds it from the frame and the
-/// terminal before every intent.
+/// continue a session in a split; the folder of that pane, where the New
+/// session dialog opens; and the user's shell, which a command shown or
+/// copied is written for. The binary builds it from the frame, the
+/// terminal and the shell session before every intent.
 ///
 /// # Example
 ///
@@ -20,6 +21,7 @@ use iced::{Point, Size};
 ///     screen_size: Size::new(1200.0, 800.0),
 ///     has_local_pane: false,
 ///     local_folder: None,
+///     shell: String::from("/bin/zsh"),
 /// };
 ///
 /// assert_eq!(ctx.cursor.x, 120.0);
@@ -38,4 +40,7 @@ pub struct AgentsCtx {
     /// runs on this computer and the folder is known: the folder Files
     /// follows.
     pub local_folder: Option<PathBuf>,
+    /// The path of the user's shell, such as `/usr/bin/fish`: a command
+    /// the mode shows or copies is quoted for it.
+    pub shell: String,
 }

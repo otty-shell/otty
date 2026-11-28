@@ -75,7 +75,8 @@ impl std::fmt::Debug for LoadedReaders {
 
 /// How the plugin process sets its one engine up: its compiled plugins
 /// are kept in `cache_dir`, and it starts their programs and hidden
-/// terminals through the user's login shell `shell`.
+/// terminals directly, with the environment of the user's login shell
+/// `shell`, which it asks for on its own.
 ///
 /// ```
 /// use std::path::Path;

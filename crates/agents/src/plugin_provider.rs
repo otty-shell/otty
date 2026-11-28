@@ -1366,7 +1366,7 @@ mod tests {
     }
 
     /// Issue 01: a provider part's own program is found as an agent's is:
-    /// by its name through the login shell, else at a place its manifest
+    /// by its name on the `PATH` of the login shell, else at a place its manifest
     /// names, and then started by that full path.
     #[cfg(unix)]
     #[test]

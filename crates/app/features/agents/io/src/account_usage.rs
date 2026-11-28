@@ -13,15 +13,16 @@ use std::time::SystemTime;
 use iced::Task;
 use otty_agents::{Account, ApiPrices, GivenKey, PluginProvider};
 use otty_app_agents::{AgentsIntent, LoadedAccountUsage};
+use otty_app_login_shell::LoginEnvironment;
 
 use crate::background::{on_own_thread, read_stopped};
 use crate::plugin_parts::ProviderList;
-use crate::shell_variable::shell_variable;
 
 /// Read the usage of `account` in the background by the provider part
 /// of `providers` that found it, with the keys the user gave for it
-/// (`given`), read from their files or variables, a variable as the
-/// user's login shell at `shell` sees it. The part reads with a handle to
+/// (`given`), read from their files or variables, a variable from the copy
+/// of the user's login shell environment `login_env` keeps for the home
+/// folder. The part reads with a handle to
 /// each key, any way it can, in the folders the account was found in; its
 /// programs start only when `starts_programs`, and it may price tokens at
 /// `prices`, such as what the agent's own sessions spent through a key
@@ -31,10 +32,17 @@ use crate::shell_variable::shell_variable;
 /// # Example
 ///
 /// ```
+/// use std::path::Path;
 /// use std::sync::Arc;
 ///
 /// use otty_agents::{Account, AccountKind, ProviderId};
+/// use otty_app_login_shell::LoginEnvironment;
 ///
+/// let login_env = Arc::new(LoginEnvironment::new(
+///     "/bin/zsh",
+///     Path::new("/usr/bin/otty"),
+///     Path::new("/home/user"),
+/// ));
 /// let account = Account::new(
 ///     "example",
 ///     ProviderId::new("example-cloud"),
@@ -50,7 +58,7 @@ use crate::shell_variable::shell_variable;
 ///     Vec::new(),
 ///     true,
 ///     &Arc::default(),
-///     "/bin/zsh",
+///     &login_env,
 /// );
 ///
 /// assert_eq!(read.units(), 1);
@@ -61,7 +69,7 @@ pub fn load_account_usage(
     given: Vec<GivenKey>,
     starts_programs: bool,
     prices: &Arc<ApiPrices>,
-    shell: &str,
+    login_env: &Arc<LoginEnvironment>,
 ) -> Task<AgentsIntent> {
     let task = format!(
         "reading the usage of a {} account",
@@ -70,7 +78,7 @@ pub fn load_account_usage(
     let providers = Arc::clone(providers);
     let prices = Arc::clone(prices);
     let fallback = account.clone();
-    let shell = shell.to_string();
+    let login_env = Arc::clone(login_env);
 
     on_own_thread(
         task,
@@ -81,7 +89,7 @@ pub fn load_account_usage(
                 &given,
                 starts_programs,
                 &prices,
-                |name| shell_variable(&shell, name),
+                |name| login_env.variable(login_env.home(), name),
             )
         },
         move || LoadedAccountUsage {
@@ -134,7 +142,7 @@ mod tests {
     use super::*;
     use crate::testing::{
         EXAMPLE_AGENT, EXAMPLE_CLOUD, agents_and_providers_with_shell,
-        executable_script, providers_with_example, run, write,
+        executable_script, login_env_with, providers_with_example, run, write,
     };
 
     /// The login the example plugin found in a made-up folder of the
@@ -158,8 +166,10 @@ mod tests {
         )
     }
 
-    /// A shell in `home` that only counts its starts, so no program ever
-    /// runs.
+    /// A shell in `home` that only counts its starts and gives no
+    /// environment: the plugin process asks it once a program is about to
+    /// start, and then starts none, since the made-up agent is on no
+    /// `PATH`.
     fn counting_shell(home: &TempDir) -> String {
         let starts = home.path().join("starts");
 
@@ -179,8 +189,9 @@ mod tests {
     /// Issue 29, the owner's case: no key in the login's files, so the
     /// provider part reads the usage with `example-agent usage` in a
     /// hidden terminal in the folder the account was found in. The shell
-    /// here only counts its starts, so the made-up agent never shows its
-    /// screen.
+    /// here is asked for its environment as the terminal is about to
+    /// start; it only counts its starts, so the made-up agent never shows
+    /// its screen.
     #[test]
     fn a_login_with_no_key_is_read_in_a_hidden_terminal_in_its_folder() {
         let home = TempDir::new("agents-usage-no-key");
@@ -198,7 +209,10 @@ mod tests {
             |_| None,
         );
 
-        assert!(started(&home), "`example-agent usage` was not started");
+        assert!(
+            started(&home),
+            "`example-agent usage` was not asked to start"
+        );
         assert_eq!(loaded.account, account);
     }
 
@@ -291,7 +305,7 @@ mod tests {
             Vec::new(),
             false,
             &Arc::default(),
-            "/no/such/shell",
+            &login_env_with(&folder, &[]),
         ));
 
         assert!(matches!(

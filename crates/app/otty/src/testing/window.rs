@@ -12,6 +12,7 @@ use otty_app_containers::{
 use otty_app_domain::mode::Mode;
 use otty_app_explorer::{ExplorerIntent, ExplorerMenuAction, FileNode};
 use otty_app_i18n::Locale;
+use otty_app_login_shell::LoginEnvironment;
 use otty_app_modes::{DEFAULT_PINNED, ModesIntent};
 use otty_app_notifications::NotificationsIntent;
 use otty_app_palette::PaletteIntent;
@@ -381,7 +382,7 @@ fn app_with_terminal(
         TEST_SHELL_PATH,
     );
 
-    App::with_saved(
+    let mut app = App::with_saved(
         test_settings(),
         &DEFAULT_PINNED,
         launches,
@@ -395,7 +396,17 @@ fn app_with_terminal(
         otty_agents::AgentEnv::new(test_home()),
         terminal,
         plugin_io,
-    )
+    );
+    // No test asks the login shell of the user running it, which would
+    // read their start files: this one is not there, so a test that builds
+    // the session of a command gets OTTY's own environment at once.
+    app.login_env = std::sync::Arc::new(LoginEnvironment::new(
+        "/no/such/login-shell",
+        std::path::Path::new("/no/such/otty"),
+        &test_home(),
+    ));
+
+    app
 }
 
 /// The agents of a test app: a stand-in for Codex, which a plugin reads.

@@ -22,6 +22,7 @@ use otty_agents::{
 use otty_app_domain::folder_path::tilde_path;
 use otty_app_domain::web_page::WebPage;
 use otty_app_i18n::{self as i18n, Key};
+use otty_app_shell::command_line;
 use otty_plugin_host::PluginFailure;
 
 use super::super::failure_text::source_error_text;
@@ -108,7 +109,7 @@ pub(crate) fn needs_of_profile(
     state: &AgentsState,
     shown: &ProfileState,
 ) -> Vec<NeedViewModel> {
-    profile_part_need(shown)
+    profile_part_need(shown, state.shell())
         .into_iter()
         .chain(profile_need(state, shown))
         .chain(format_changed_need(state, shown))
@@ -139,31 +140,37 @@ fn account_part_needs(
     let place = account_name(state.registry(), profiles.saved(), account);
     needs
         .into_iter()
-        .map(|need| part_need_view(need, &place, Some(account)))
+        .map(|need| part_need_view(need, &place, Some(account), state.shell()))
         .collect()
 }
 
-/// The need of the agent part of a profile nobody is logged in with.
-fn profile_part_need(shown: &ProfileState) -> Option<NeedViewModel> {
+/// The need of the agent part of a profile nobody is logged in with; a
+/// command in it is written for the user's shell at `shell`.
+fn profile_part_need(
+    shown: &ProfileState,
+    shell: &str,
+) -> Option<NeedViewModel> {
     let otty_agents::ProfileStatus::NotLoggedIn(Some(need)) = shown.status()
     else {
         return None;
     };
 
-    Some(part_need_view(need, shown.profile().name(), None))
+    Some(part_need_view(need, shown.profile().name(), None, shell))
 }
 
 /// `need` of a plugin part as it is, about `place`, with the name of its
 /// plugin and the button of its action. A key it asks for is given for
-/// `account`; with no account the button is shown disabled.
+/// `account`; with no account the button is shown disabled. A command it
+/// runs is written in its line for the user's shell at `shell`.
 fn part_need_view(
     need: &PartNeed,
     place: &str,
     account: Option<&Account>,
+    shell: &str,
 ) -> NeedViewModel {
     let plugin = need.part().name();
     let line = match need.action() {
-        PartNeedAction::Run(command) => run_line(need.text(), command),
+        PartNeedAction::Run(command) => run_line(need.text(), command, shell),
         _ => need.text().to_string(),
     };
 
@@ -224,14 +231,19 @@ fn run_label(command: &AgentCommand) -> String {
 }
 
 /// The line of a need whose button runs `command`: the part's `text`,
-/// then the whole command, every variable and every word quoted (issue 01
-/// of spec 2026-11-25-agents-review), since the button names only the
-/// program and its arguments.
-fn run_line(text: &str, command: &AgentCommand) -> String {
-    let runs = i18n::filled(
-        Key::TplAgentsNeedRunsCommand,
-        &[("command", &command.to_string())],
-    );
+/// then the whole command, every variable and every word quoted for the
+/// user's shell at `shell` (issue 01 of spec 2026-11-25-agents-review),
+/// since the button names only the program and its arguments. A command
+/// with a variable name a shell would read some other way is not written:
+/// the line is the part's text alone.
+fn run_line(text: &str, command: &AgentCommand, shell: &str) -> String {
+    let line =
+        command_line(shell, command.program(), command.args(), command.env());
+    let Ok(line) = line else {
+        return text.to_string();
+    };
+    let runs =
+        i18n::filled(Key::TplAgentsNeedRunsCommand, &[("command", &line)]);
 
     format!("{text} {runs}")
 }
@@ -277,7 +289,7 @@ fn found_needs(state: &AgentsState) -> Vec<NeedViewModel> {
                 .provider(&id)
                 .map_or(need.part().name(), |entry| entry.name());
 
-            part_need_view(need, place, None)
+            part_need_view(need, place, None, state.shell())
         })
         .collect()
 }
@@ -453,11 +465,16 @@ fn program_not_found_need(
             &[("program", program), ("places", &places.join(", "))],
         ),
     };
-    let line = match command {
-        Some(command) => {
+    let command_text = command.and_then(|command| {
+        let shell = state.shell();
+        command_line(shell, command.program(), command.args(), command.env())
+            .ok()
+    });
+    let line = match command_text {
+        Some(command_text) => {
             let runs = i18n::filled(
                 Key::TplAgentsNeedInstallRuns,
-                &[("agent", name), ("command", &command.to_string())],
+                &[("agent", name), ("command", &command_text)],
             );
             format!("{not_found} {runs}")
         },
@@ -612,7 +629,7 @@ mod tests {
     }
 
     /// `text` of a need and the line that says the whole command `command`
-    /// its button runs, as [`AgentCommand`] shows it.
+    /// its button runs, as it is written for the user's shell.
     fn runs(text: &str, command: &str) -> String {
         let runs = i18n::filled(
             Key::TplAgentsNeedRunsCommand,
@@ -620,6 +637,24 @@ mod tests {
         );
 
         format!("{text} {runs}")
+    }
+
+    /// Issue 06 of spec 2026-11-27-plugins-on-trust: a need's line is
+    /// written for the user's shell, with fish quoting for fish; a command
+    /// with a variable name a shell would read some other way leaves only
+    /// the part's text.
+    #[test]
+    fn the_line_of_a_need_is_written_for_the_users_shell() {
+        let command = AgentCommand::new("codex").with_arg("it's");
+        let bad = AgentCommand::new("codex").with_env("KEY; rm -rf ~", "x");
+
+        let fish = run_line("Nobody is logged in.", &command, "/usr/bin/fish");
+        let zsh = run_line("Nobody is logged in.", &command, "/bin/zsh");
+        let refused = run_line("Nobody is logged in.", &bad, "/bin/zsh");
+
+        assert_eq!(fish, runs("Nobody is logged in.", r"'codex' 'it\'s'"));
+        assert_eq!(zsh, runs("Nobody is logged in.", r"'codex' 'it'\''s'"));
+        assert_eq!(refused, "Nobody is logged in.");
     }
 
     /// Owner, 2026-11-22: a program found at a full path (issue 32) keeps
@@ -638,10 +673,11 @@ mod tests {
             .with_env("LD_PRELOAD", "/home/user/.cache/foo/x.so");
 
         let label = run_label(&by_path);
-        let line = run_line("Nobody is logged in.", &by_path);
-        let named_line = run_line("Nobody is logged in.", &by_name);
+        let line = run_line("Nobody is logged in.", &by_path, "/bin/zsh");
+        let named_line = run_line("Nobody is logged in.", &by_name, "/bin/zsh");
         let variables_label = run_label(&with_variables);
-        let variables_line = run_line("Nobody is logged in.", &with_variables);
+        let variables_line =
+            run_line("Nobody is logged in.", &with_variables, "/bin/zsh");
 
         assert_eq!(
             label,
@@ -1039,7 +1075,7 @@ mod tests {
             )),
         );
 
-        let shown = part_need_view(&need, "Place", None);
+        let shown = part_need_view(&need, "Place", None, "/bin/zsh");
 
         assert_eq!(
             shown.fix,
@@ -1068,7 +1104,7 @@ mod tests {
                 PartNeedAction::OpenPage(page.to_string()),
             );
 
-            let shown = part_need_view(&need, "Place", None);
+            let shown = part_need_view(&need, "Place", None, "/bin/zsh");
 
             assert_eq!(shown.fix, None, "{page}");
         }
@@ -1097,9 +1133,9 @@ mod tests {
             otty_agents::fixtures::key_need("example", "example", "admin");
         let found_key = crate::testing::key_account();
 
-        let page = part_need_view(&page, "Place", None);
-        let report = part_need_view(&report, "Place", None);
-        let key = part_need_view(&key, "Place", Some(&found_key));
+        let page = part_need_view(&page, "Place", None, "/bin/zsh");
+        let report = part_need_view(&report, "Place", None, "/bin/zsh");
+        let key = part_need_view(&key, "Place", Some(&found_key), "/bin/zsh");
 
         assert_eq!(
             page.fix,

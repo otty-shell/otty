@@ -69,6 +69,7 @@ pub(crate) struct AgentsState {
     pointer: MenuPlace,
     has_local_pane: bool,
     local_folder: Option<PathBuf>,
+    shell: String,
     menu: Option<OpenMenu>,
 }
 
@@ -219,6 +220,13 @@ impl AgentsState {
         self.local_folder.as_deref()
     }
 
+    /// The path of the user's shell, which a command shown or copied is
+    /// quoted for; empty before the frame told it, and then POSIX quoting
+    /// is used.
+    pub(crate) fn shell(&self) -> &str {
+        &self.shell
+    }
+
     /// Whether the Accounts section of the left panel shows its rows.
     pub(crate) fn is_accounts_open(&self) -> bool {
         self.is_accounts_open
@@ -310,6 +318,7 @@ impl AgentsState {
             pointer: MenuPlace::default(),
             has_local_pane: false,
             local_folder: None,
+            shell: String::new(),
             menu: None,
         }
     }
@@ -675,6 +684,12 @@ impl AgentsState {
     /// computer, as the frame told with the latest intent.
     pub(crate) fn set_local_folder(&mut self, folder: Option<PathBuf>) {
         self.local_folder = folder;
+    }
+
+    /// Take the path of the user's shell, as the frame told with the
+    /// latest intent.
+    pub(crate) fn set_shell(&mut self, shell: String) {
+        self.shell = shell;
     }
 
     /// Open `menu` at the pointer, in place of the menu that was open. The

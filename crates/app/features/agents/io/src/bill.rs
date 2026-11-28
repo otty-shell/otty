@@ -10,26 +10,34 @@ use std::time::SystemTime;
 use iced::Task;
 use otty_agents::{Account, GivenKey, PluginProvider};
 use otty_app_agents::{AgentsIntent, LoadedBill};
+use otty_app_login_shell::LoginEnvironment;
 
 use crate::background::{on_own_thread, read_stopped};
 use crate::plugin_parts::ProviderList;
-use crate::shell_variable::shell_variable;
 
 /// Read the bill of `organization` in the background, by the provider
 /// part of `providers` that found it, with the keys the user gave for it
 /// (`given`). Each given key is read from
-/// its file, or from its variable as the user's login shell at `shell`
-/// sees it, so a variable set in `~/.zshrc` is found when OTTY was started
-/// from the desktop. The keys are used for this read only and never
-/// logged. The answer comes back as [`AgentsIntent::BillLoaded`].
+/// its file, or from its variable in the copy of the user's login shell
+/// environment `login_env` keeps for the home folder, so a variable set in
+/// `~/.zshrc` is found when OTTY was started from the desktop. The keys
+/// are used for this read only and never logged. The answer comes back as
+/// [`AgentsIntent::BillLoaded`].
 ///
 /// # Example
 ///
 /// ```
+/// use std::path::Path;
 /// use std::sync::Arc;
 ///
 /// use otty_agents::{Account, AccountKind, ProviderId};
+/// use otty_app_login_shell::LoginEnvironment;
 ///
+/// let login_env = Arc::new(LoginEnvironment::new(
+///     "/bin/zsh",
+///     Path::new("/usr/bin/otty"),
+///     Path::new("/home/user"),
+/// ));
 /// let organization = Account::new(
 ///     "anthropic",
 ///     ProviderId::new("anthropic"),
@@ -43,7 +51,7 @@ use crate::shell_variable::shell_variable;
 ///     &providers,
 ///     organization,
 ///     Vec::new(),
-///     "/bin/zsh",
+///     &login_env,
 /// );
 ///
 /// assert_eq!(read.units(), 1);
@@ -52,7 +60,7 @@ pub fn load_bill(
     providers: &ProviderList,
     organization: Account,
     given: Vec<GivenKey>,
-    shell: &str,
+    login_env: &Arc<LoginEnvironment>,
 ) -> Task<AgentsIntent> {
     let task = format!(
         "reading the bill of a {} organization",
@@ -60,7 +68,7 @@ pub fn load_bill(
     );
     let providers = Arc::clone(providers);
     let fallback = (organization.clone(), given.clone());
-    let shell = shell.to_string();
+    let login_env = Arc::clone(login_env);
 
     on_own_thread(
         task,
@@ -70,7 +78,7 @@ pub fn load_bill(
                 organization,
                 given,
                 SystemTime::now(),
-                |name| shell_variable(&shell, name),
+                |name| login_env.variable(login_env.home(), name),
             )
         },
         move || LoadedBill {
@@ -115,7 +123,7 @@ mod tests {
 
     use super::*;
     use crate::testing::{
-        EXAMPLE_AGENT, fake_shell, providers_with_example, run,
+        EXAMPLE_AGENT, login_env_with, providers_with_example, run,
     };
 
     /// A made-up organization the provider part `provider` of the plugin
@@ -189,7 +197,7 @@ mod tests {
     #[test]
     fn the_read_runs_in_the_background_and_answers_with_an_intent() {
         let home = TempDir::new("agents-bill-task");
-        let shell = fake_shell(&home);
+        let login_env = login_env_with(&home, &[]);
         let organization =
             organization(home.path(), "example", "example-cloud");
         let providers = providers_with_example(home.path());
@@ -198,7 +206,7 @@ mod tests {
             &providers,
             organization.clone(),
             given(KeyRef::File(home.path().join("no-such-org-key"))),
-            &shell,
+            &login_env,
         ));
 
         assert!(matches!(

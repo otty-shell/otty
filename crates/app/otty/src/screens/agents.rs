@@ -415,6 +415,7 @@ mod tests {
             screen_size: iced::Size::new(1024.0, 700.0),
             has_local_pane: false,
             local_folder: None,
+            shell: String::new(),
         };
         let _ = app
             .agents
@@ -585,7 +586,8 @@ mod tests {
             },
         )));
         running.click_text(i18n::t(Key::AgentsStart));
-        // The command is asked off the UI thread; its answer opens the tab.
+        // The command is asked off the UI thread, and so is the session its
+        // answer asks for; the built session opens the tab.
         let answer = crate::testing::agents::launched_in_tab(
             running.app(),
             crate::testing::agents::codex_profile(),
@@ -594,9 +596,15 @@ mod tests {
             home.clone(),
         );
         running.deliver(answer);
+        let waits_for_session = running.app().tabs.is_empty();
+        running.deliver(crate::testing::agents::session_built_in_tab(
+            "Codex",
+            home.clone(),
+        ));
 
         let app = running.app();
         assert!(opened);
+        assert!(waits_for_session);
         assert_eq!(app.agents.top_overlay(), None);
         assert_eq!(app.tabs.len(), 1);
         assert_eq!(app.tabs.active_tab_title(), Some("Codex"));

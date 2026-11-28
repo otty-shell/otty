@@ -29,8 +29,8 @@ pub enum ScreenOutput {
 /// Starts an agent's program in a hidden terminal.
 ///
 /// It is a trait because it crosses into the programs of the computer: the
-/// app starts them through the user's login shell in a pseudo-terminal, and
-/// the tests answer with screens typed by hand.
+/// app starts them directly with the environment of the user's login shell,
+/// in a pseudo-terminal, and the tests answer with screens typed by hand.
 #[cfg_attr(test, mockall::automock)]
 pub trait StartTerminal: Send + Sync {
     /// The folder every program starts in: a folder of OTTY's own, so a

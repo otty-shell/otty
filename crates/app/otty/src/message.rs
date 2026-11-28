@@ -22,6 +22,7 @@ use otty_app_shell::ShellSession;
 use otty_app_tabs::TabsIntent;
 use otty_app_terminal::TerminalIntent;
 
+use crate::dispatch::AgentSession;
 use crate::frame::sidebar::SidebarIntent;
 use crate::frame::title_bar::TitleBarIntent;
 
@@ -87,6 +88,10 @@ pub(crate) enum AppEvent {
     /// This computer's host name; `None` when it could not be read. The
     /// tabs name this computer's machine group with it.
     HostNameRead(Option<String>),
+    /// The session of an agent's command, built off the UI thread with the
+    /// environment of the user's login shell: it opens where Agents mode
+    /// asked, in a tab or a split.
+    AgentSessionBuilt(Box<AgentSession>),
     /// A key press or release no widget captured.
     Keyboard(iced::keyboard::Event),
     /// An event of the window, such as a new size.

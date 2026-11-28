@@ -148,8 +148,8 @@ pub enum ProgramError {
 /// Starts the programs plugins run.
 ///
 /// It is a trait because it crosses into the programs of the computer:
-/// the app starts them through the user's login shell, the way the agent
-/// tab does, and the tests answer with mocks.
+/// the app starts them directly with the environment of the user's login
+/// shell, the way the agent tab does, and the tests answer with mocks.
 #[cfg_attr(test, mockall::automock)]
 pub trait StartProgram: Send + Sync {
     /// Runs `command` once with no input and gives what it wrote. A

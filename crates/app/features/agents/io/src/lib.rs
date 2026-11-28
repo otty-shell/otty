@@ -5,8 +5,8 @@
 //! its own and answers with an [`AgentsIntent`](otty_app_agents::AgentsIntent).
 //! [`load_profiles`] reads `agents.json` next to `modes.json`, finds the
 //! default profile of each agent and checks each profile: its program is
-//! looked up through the user's login shell, the way the agent tab starts
-//! it. With the profiles it asks each provider part for the accounts it
+//! looked up on the `PATH` of the user's login shell, the way the agent tab
+//! starts it. With the profiles it asks each provider part for the accounts it
 //! finds in the shown profiles of its own plugin and in the folders of its
 //! own logins. [`load_sessions`] reads
 //! the sessions of one profile and finds the project folders that no
@@ -14,8 +14,8 @@
 //! one profile spent from its session files, by the days of the user's
 //! time zone, which it asks from the system. [`load_bill`] reads the real
 //! bill of an organization through the part that found it, with the admin
-//! key the user gave, read from its file or from a variable as the user's
-//! login shell sees it, and dropped right after the request.
+//! key the user gave, read from its file or from a variable of the user's
+//! login shell, and dropped right after the request.
 //! [`load_account_usage`] reads the usage of one account through the
 //! part that found it, in the folders it found it in: the money left, a
 //! key limit or the limits of a subscription, which may ask the
@@ -61,16 +61,13 @@ mod clipboard;
 mod folder_lookup;
 mod launch;
 mod load;
-mod login_shell;
 mod own_login;
 mod plugin_language;
 mod plugin_parts;
 mod plugin_readers;
 mod prices;
 mod profiles_file;
-mod program_lookup;
 mod save;
-mod shell_variable;
 mod spend;
 mod stats;
 #[cfg(test)]

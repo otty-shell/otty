@@ -52,15 +52,21 @@ mod tabs;
 mod terminal;
 mod title_bar;
 
+use std::sync::Arc;
+
 use iced::Task;
 use iced::widget::operation;
 use otty_app_agents::AgentsIntent;
 use otty_app_containers::ContainersIntent;
 use otty_app_domain::mode::Mode;
+use otty_app_login_shell::{LoginEnvironment, this_binary};
 use otty_app_slots::focus;
 use otty_app_tabs::TabsIntent;
 use otty_app_terminal::TerminalIntent;
 
+#[cfg(test)]
+pub(crate) use self::agents::AgentPlace;
+pub(crate) use self::agents::AgentSession;
 pub(crate) use self::delivery::{Delivery, deliver};
 pub(crate) use self::plugins::{load_parts, loaded_plugins, open_plugins_mode};
 use crate::app::App;
@@ -90,9 +96,21 @@ pub(crate) fn dispatch(app: &mut App, event: AppEvent) -> Task<AppEvent> {
         },
         AppEvent::Command(command) => command::run(app, command),
         AppEvent::ShellIntegrated(shell_session) => {
+            // Another shell gives its programs another environment; the
+            // same shell keeps the copies asked so far.
+            if shell_session.program() != app.login_env.shell() {
+                app.login_env = Arc::new(LoginEnvironment::new(
+                    shell_session.program(),
+                    &this_binary(),
+                    app.login_env.home(),
+                ));
+            }
             app.shell_session = shell_session;
 
             Task::none()
+        },
+        AppEvent::AgentSessionBuilt(built) => {
+            agents::open_agent_session(app, *built)
         },
         AppEvent::HostNameRead(host_name) => {
             deliver(app, TabsIntent::HostNameRead(host_name))

@@ -2055,6 +2055,7 @@ mod tests {
             screen_size: iced::Size::new(1000.0, 700.0),
             has_local_pane: false,
             local_folder: None,
+            shell: String::new(),
         }
     }
 

@@ -1,8 +1,9 @@
-//! Made-up programs for the tests that start programs through the user's
-//! login shell: a `/bin/sh` script, a shell that runs a script as a login
-//! shell would without reading the user's start files, and whether a
-//! process still runs. Agents mode and the plugin process start programs
-//! this way. Unix only.
+//! Made-up programs for the tests that ask the user's login shell for its
+//! environment and start programs with it: a `/bin/sh` script, a shell
+//! that runs a script as a login shell would without reading the user's
+//! start files, an OTTY binary that prints a given environment, and
+//! whether a process still runs. Agents mode and the plugin process start
+//! programs this way. Unix only.
 
 #![cfg(unix)]
 #![allow(
@@ -59,6 +60,32 @@ pub fn fake_shell(folder: &TempDir) -> String {
     executable_script(folder.path(), "fake-shell", &body)
         .display()
         .to_string()
+}
+
+/// A made-up OTTY binary in `folder` for [`fake_shell`] to ask for the
+/// environment: started with `--print-env`, it prints `printed`, with each
+/// `@PWD@` in it replaced by the folder it runs in, so a test sees in
+/// which folder the environment was asked. `printed` is written to a file
+/// next to it, so any text, quotes and line ends too, is printed as is.
+pub fn fake_otty(folder: &TempDir, printed: &str) -> PathBuf {
+    let text = folder.path().join("printed-env");
+    let status = Command::new("/bin/sh")
+        .arg("-c")
+        .arg("printf '%s' \"$2\" > \"$1\"")
+        .arg("sh")
+        .arg(&text)
+        .arg(printed)
+        .status()
+        .expect("the printed text should be written");
+    assert!(status.success(), "the printed text should be written");
+
+    let body = format!(
+        "[ \"$1\" = --print-env ] || exit 2\n\
+         sed \"s|@PWD@|$(pwd)|g\" '{}'",
+        text.display()
+    );
+
+    executable_script(folder.path(), "fake-otty", &body)
 }
 
 /// How many times the [`fake_shell`] of `folder` was started.

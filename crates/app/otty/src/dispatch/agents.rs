@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use iced::Task;
 use iced::widget::{operation, pane_grid};
-use otty_agents::AgentCommand;
+use otty_agents::{AgentCommand, OwnLogin};
 use otty_app_agents::{Agents, AgentsCtx, AgentsIntent, AgentsOutcome};
 use otty_app_agents_io as agents_io;
 use otty_app_domain::exit_behavior::ExitBehavior;
@@ -13,13 +13,63 @@ use otty_app_modes::ModesIntent;
 use otty_app_notifications::NotificationsIntent;
 use otty_app_tabs::TabsIntent;
 use otty_app_terminal::TerminalIntent;
-use otty_ui_term::settings::Settings;
+use otty_ui_term::settings::{SessionKind, Settings};
 
 use super::{Delivery, deliver, terminal};
 use crate::app::App;
 use crate::frame::sidebar::SidebarIntent;
 use crate::message::AppEvent;
 use crate::terminal_settings;
+
+/// Where the session of an agent's command opens once it is built.
+#[derive(Debug, Clone)]
+pub(crate) enum AgentPlace {
+    /// A command tab titled `title`, such as a session of the agent.
+    Tab { title: String },
+    /// The tab of a need, such as the install of the agent's program: the
+    /// feature is told which tab it is, and reads the profiles again once
+    /// it closes (see `dispatch/tabs.rs`).
+    FixTab { title: String },
+    /// The login tab of OTTY's own login `login`: the feature is told which
+    /// tab it is, and asks for the accounts of the login once it closes.
+    LoginTab { title: String, login: OwnLogin },
+    /// A new pane on the right of the focused pane of the tab in front.
+    Split,
+}
+
+/// The session of an agent's command, built off the UI thread, and where
+/// it opens.
+#[derive(Clone)]
+pub(crate) struct AgentSession {
+    place: AgentPlace,
+    session: SessionKind,
+}
+
+#[cfg(test)]
+impl AgentSession {
+    /// `session`, built to open at `place`, as it comes back.
+    pub(crate) fn new(place: AgentPlace, session: SessionKind) -> Self {
+        Self { place, session }
+    }
+}
+
+impl std::fmt::Debug for AgentSession {
+    /// Names where it opens and the program, never a variable: the
+    /// session holds the environment of the user's login shell, which may
+    /// hold a secret, such as a key exported in `~/.zshrc`.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let program = match &self.session {
+            SessionKind::Local(options) => options.program().as_str(),
+            _ => "",
+        };
+
+        formatter
+            .debug_struct("AgentSession")
+            .field("place", &self.place)
+            .field("program", &program)
+            .finish()
+    }
+}
 
 /// The agents feature, behind Agents mode, reads what it reports.
 ///
@@ -32,14 +82,16 @@ impl Delivery for AgentsIntent {
 
     /// The feature reads where the pointer is and how big the main area
     /// is, where its menus open; whether the tab in front of Terminal mode
-    /// has a pane on this computer, which Continue in a split splits; and
-    /// the folder of that pane, where the New session dialog opens.
+    /// has a pane on this computer, which Continue in a split splits; the
+    /// folder of that pane, where the New session dialog opens; and the
+    /// user's shell, which the commands it shows are written for.
     fn parts(app: &mut App) -> (&mut Agents, AgentsCtx) {
         let ctx = AgentsCtx {
             cursor: app.sidebar.cursor(),
             screen_size: app.screen_size,
             has_local_pane: app.terminal.has_local_pane_in_front(),
             local_folder: app.terminal.focused_local_folder(),
+            shell: app.shell_session.program().to_string(),
         };
 
         (&mut app.agents, ctx)
@@ -53,7 +105,7 @@ impl Delivery for AgentsIntent {
                 app.agents.env(),
                 &app.config_dir,
                 &app.plugins_folder,
-                app.shell_session.program(),
+                &app.login_env,
             )
             .map(AppEvent::Agents),
             // OTTY's own logins live in the folder of their plugin,
@@ -96,30 +148,23 @@ impl Delivery for AgentsIntent {
                 login,
             )
             .map(AppEvent::Agents),
-            // The login tab opens like the tab of a need; the feature is
-            // told which tab it is, and asks for the accounts of the own
-            // login once it closes (see `dispatch/tabs.rs`).
+            // The login tab opens like the tab of a need, once its session
+            // is built (see `open_agent_session`).
             AgentsOutcome::OpenLoginTab {
                 login,
                 title,
                 folder,
                 command,
-            } => {
-                let intent = agent_tab_intent(app, title, &folder, &command);
-                let opened = deliver(app, intent);
-                let watched = match app.tabs.active_tab_id() {
-                    Some(tab_id) => deliver(
-                        app,
-                        AgentsIntent::LoginTabOpened { tab_id, login },
-                    ),
-                    None => Task::none(),
-                };
-                Task::batch([opened, watched])
-            },
+            } => build_agent_session(
+                app,
+                AgentPlace::LoginTab { title, login },
+                &folder,
+                &command,
+            ),
             AgentsOutcome::LoadVersion(agent) => agents_io::load_version(
                 app.agents.known_agents(),
                 agent,
-                app.shell_session.program(),
+                &app.login_env,
             )
             .map(AppEvent::Agents),
             // The plugins the user allowed may read the entries their parts
@@ -146,7 +191,7 @@ impl Delivery for AgentsIntent {
                 &app.plugin_providers,
                 organization,
                 given,
-                app.shell_session.program(),
+                &app.login_env,
             )
             .map(AppEvent::Agents),
             // The list prices the provider part prices the sessions of a
@@ -161,7 +206,7 @@ impl Delivery for AgentsIntent {
                 given,
                 may_start_programs,
                 app.agents.api_prices(),
-                app.shell_session.program(),
+                &app.login_env,
             )
             .map(AppEvent::Agents),
             AgentsOutcome::LoadPrices { fetch_again } => {
@@ -186,46 +231,30 @@ impl Delivery for AgentsIntent {
                 )
                 .map(AppEvent::Agents)
             },
+            // A session tab, the tab of a need and a split open once the
+            // session of their command is built (see `open_agent_session`).
             AgentsOutcome::OpenTab {
                 title,
                 folder,
                 command,
-            } => {
-                let intent = agent_tab_intent(app, title, &folder, &command);
-                deliver(app, intent)
-            },
-            // The tab of a need opens like a session tab; the feature is
-            // told which tab it is, and reads the profiles again once it
-            // closes (see `dispatch/tabs.rs`).
+            } => build_agent_session(
+                app,
+                AgentPlace::Tab { title },
+                &folder,
+                &command,
+            ),
             AgentsOutcome::OpenFixTab {
                 title,
                 folder,
                 command,
-            } => {
-                let intent = agent_tab_intent(app, title, &folder, &command);
-                let opened = deliver(app, intent);
-                let watched = match app.tabs.active_tab_id() {
-                    Some(tab_id) => {
-                        deliver(app, AgentsIntent::FixTabOpened(tab_id))
-                    },
-                    None => Task::none(),
-                };
-                Task::batch([opened, watched])
-            },
-            // Terminal mode shows first, so the panes take its grid size;
-            // then the new pane opens on the right of the focused one.
+            } => build_agent_session(
+                app,
+                AgentPlace::FixTab { title },
+                &folder,
+                &command,
+            ),
             AgentsOutcome::OpenSplit { folder, command } => {
-                let settings = agent_settings(app, &folder, &command);
-                Task::batch([
-                    deliver(app, ModesIntent::Select(Mode::Terminal)),
-                    deliver(
-                        app,
-                        TerminalIntent::SplitFocusedPaneWith {
-                            axis: pane_grid::Axis::Vertical,
-                            settings: Box::new(settings),
-                        },
-                    ),
-                ])
+                build_agent_session(app, AgentPlace::Split, &folder, &command)
             },
             // A shell tab like New terminal, whose shell starts in the
             // folder, as Open in terminal of Files does.
@@ -236,7 +265,8 @@ impl Delivery for AgentsIntent {
                 },
             ),
             AgentsOutcome::CopyCommand(command) => {
-                agents_io::copy_command(&command).map(AppEvent::Agents)
+                agents_io::copy_command(app.shell_session.program(), &command)
+                    .map(AppEvent::Agents)
             },
             // The agent's part runs in the plugin process: its command is
             // asked off the UI thread, and the answer opens the tab.
@@ -300,42 +330,93 @@ pub(super) fn new_session_in(
     Task::batch([shown, opened])
 }
 
-/// The command tab on this computer that runs the agent `command` in
-/// `folder` (the project folder, or the home folder for a login). The tab
-/// stays open when the agent fails, so its error can be read. The tabs show
-/// Terminal mode, as for every opened tab.
-fn agent_tab_intent(
+/// Build, off the UI thread, the session that runs the agent `command` in
+/// `folder` (the project folder, or the home folder for a login): the
+/// program starts directly with the copy of the login shell's environment
+/// for that folder, so an agent installed by a version manager is found
+/// when OTTY was started from the desktop (spec Decision 3). The session
+/// comes back as [`AppEvent::AgentSessionBuilt`] and opens at `place`.
+fn build_agent_session(
     app: &App,
-    title: String,
+    place: AgentPlace,
     folder: &Path,
     command: &AgentCommand,
-) -> TabsIntent {
-    let settings = agent_settings(app, folder, command);
-
-    TabsIntent::OpenCommandTab {
-        title,
-        settings: Box::new(settings),
-        exit_behavior: ExitBehavior::CloseOnSuccess,
-        machine: TabMachine::ThisComputer,
-    }
-}
-
-/// The terminal settings that run the agent `command` in `folder` through
-/// the user's login shell, so an agent installed by a version manager is
-/// found when OTTY was started from the desktop (spec Decision 3).
-fn agent_settings(
-    app: &App,
-    folder: &Path,
-    command: &AgentCommand,
-) -> Settings {
-    let session = app.shell_session.command_session(
+) -> Task<AppEvent> {
+    let session = otty_app_shell::command_session(
+        &app.login_env,
         folder,
         command.program(),
         command.args(),
         command.env(),
     );
 
-    terminal_settings::for_session(&terminal::base_settings(app), session)
+    session.map(move |session| {
+        AppEvent::AgentSessionBuilt(Box::new(AgentSession {
+            place: place.clone(),
+            session,
+        }))
+    })
+}
+
+/// Open the built session of an agent's command where Agents mode asked.
+/// A tab stays open when the agent fails, so its error can be read, and
+/// shows Terminal mode, as every opened tab does. For a split Terminal
+/// mode shows first, so the panes take its grid size; then the new pane
+/// opens on the right of the focused one.
+pub(crate) fn open_agent_session(
+    app: &mut App,
+    built: AgentSession,
+) -> Task<AppEvent> {
+    let settings = terminal_settings::for_session(
+        &terminal::base_settings(app),
+        built.session,
+    );
+
+    match built.place {
+        AgentPlace::Tab { title } => deliver(app, command_tab(title, settings)),
+        AgentPlace::FixTab { title } => {
+            let opened = deliver(app, command_tab(title, settings));
+            let watched = match app.tabs.active_tab_id() {
+                Some(tab_id) => {
+                    deliver(app, AgentsIntent::FixTabOpened(tab_id))
+                },
+                None => Task::none(),
+            };
+            Task::batch([opened, watched])
+        },
+        AgentPlace::LoginTab { title, login } => {
+            let opened = deliver(app, command_tab(title, settings));
+            let watched = match app.tabs.active_tab_id() {
+                Some(tab_id) => {
+                    deliver(app, AgentsIntent::LoginTabOpened { tab_id, login })
+                },
+                None => Task::none(),
+            };
+            Task::batch([opened, watched])
+        },
+        AgentPlace::Split => Task::batch([
+            deliver(app, ModesIntent::Select(Mode::Terminal)),
+            deliver(
+                app,
+                TerminalIntent::SplitFocusedPaneWith {
+                    axis: pane_grid::Axis::Vertical,
+                    settings: Box::new(settings),
+                },
+            ),
+        ]),
+    }
+}
+
+/// The command tab on this computer titled `title` whose terminal starts
+/// with `settings`. The tab stays open when its program fails, so the
+/// error can be read.
+fn command_tab(title: String, settings: Settings) -> TabsIntent {
+    TabsIntent::OpenCommandTab {
+        title,
+        settings: Box::new(settings),
+        exit_behavior: ExitBehavior::CloseOnSuccess,
+        machine: TabMachine::ThisComputer,
+    }
 }
 
 #[cfg(test)]
@@ -345,16 +426,15 @@ mod tests {
     use iced_test::simulator;
     use otty_app_domain::mode::Mode;
     use otty_app_modes::ModesIntent;
-    use otty_ui_term::settings::SessionKind;
+    use otty_ui_term::settings::LocalSessionOptions;
 
     use super::*;
     use crate::testing::agents::{
         PROJECT, SESSION_TITLE, show_codex_with_a_session,
     };
     use crate::testing::keyboard::enter_press;
-    use crate::testing::window::{
-        TEST_SHELL_PATH, app, app_with_scripted_terminals,
-    };
+    use crate::testing::task_outputs::collect_outputs;
+    use crate::testing::window::{app, app_with_scripted_terminals};
 
     fn codex_command() -> AgentCommand {
         AgentCommand::new("codex")
@@ -585,63 +665,53 @@ mod tests {
         assert_eq!(told, Some(PathBuf::from("/work/otty")));
     }
 
-    /// The agent runs through the user's shell started as a login shell,
-    /// in the project folder, with the variables of its profile.
-    #[test]
-    fn an_agent_tab_runs_the_agent_through_the_login_shell() {
-        let app = app();
+    /// The session of an agent's command, as it comes back built, that
+    /// opens at `place` and starts the made-up agent in `folder`.
+    fn built(place: AgentPlace, folder: &str) -> AgentSession {
+        let options = LocalSessionOptions::default()
+            .with_program("/usr/bin/codex")
+            .with_args(vec![String::from("resume"), String::from("a1")])
+            .with_working_directory(PathBuf::from(folder));
 
-        let intent = agent_tab_intent(
-            &app,
-            String::from("Fix the tabs"),
-            Path::new("/work/otty"),
-            &codex_command(),
-        );
-
-        let TabsIntent::OpenCommandTab {
-            title,
-            settings,
-            exit_behavior,
-            machine,
-        } = intent
-        else {
-            panic!("expected one command tab");
-        };
-        assert_eq!(title, "Fix the tabs");
-        assert_eq!(exit_behavior, ExitBehavior::CloseOnSuccess);
-        assert_eq!(machine, TabMachine::ThisComputer);
-        let SessionKind::Local(options) = &settings.engine.session else {
-            panic!("expected a local session");
-        };
-        assert_eq!(options.program(), TEST_SHELL_PATH);
-        assert_eq!(
-            options.args(),
-            ["-l", "-i", "-c", "exec 'codex' 'resume' 'a1'"]
-        );
-        assert_eq!(
-            options.working_directory(),
-            &Some(PathBuf::from("/work/otty"))
-        );
-        assert_eq!(
-            options.envs().get("CODEX_HOME").map(String::as_str),
-            Some("/home/user/.codex-work")
-        );
+        AgentSession::new(place, SessionKind::from_local_options(options))
     }
 
-    /// Continue opens one command tab and Terminal mode shows it. The
-    /// terminals of this app are mocks, so no shell and no agent starts.
+    /// Issue 06 of spec 2026-11-27-plugins-on-trust: the session of the
+    /// agent is built off the UI thread, since it may ask the user's shell
+    /// for its environment; no tab opens before it comes back.
     #[test]
-    fn opening_a_session_opens_one_tab_in_terminal_mode() {
+    fn an_agent_tab_waits_for_its_session_built_off_the_ui_thread() {
         let (mut app, _terminals) = app_with_scripted_terminals();
-        let _ = deliver(&mut app, ModesIntent::Select(Mode::Agents));
 
-        let _ = AgentsIntent::read(
+        let task = AgentsIntent::read(
             &mut app,
             AgentsOutcome::OpenTab {
                 title: String::from("Fix the tabs"),
                 folder: PathBuf::from("/work/otty"),
                 command: codex_command(),
             },
+        );
+
+        assert_eq!(task.units(), 1);
+        assert_eq!(app.tabs.len(), 0);
+    }
+
+    /// The built session opens as a command tab that stays open when the
+    /// agent fails, and Terminal mode shows it. The terminals are mocks,
+    /// so no agent starts.
+    #[test]
+    fn a_built_session_opens_one_tab_in_terminal_mode() {
+        let (mut app, _terminals) = app_with_scripted_terminals();
+        let _ = deliver(&mut app, ModesIntent::Select(Mode::Agents));
+
+        let _ = open_agent_session(
+            &mut app,
+            built(
+                AgentPlace::Tab {
+                    title: String::from("Fix the tabs"),
+                },
+                "/work/otty",
+            ),
         );
 
         assert_eq!(app.tabs.len(), 1);
@@ -659,15 +729,14 @@ mod tests {
         let (mut app, _terminals) = app_with_scripted_terminals();
         let _ = deliver(&mut app, ModesIntent::Select(Mode::Agents));
 
-        let _ = AgentsIntent::read(
+        let _ = open_agent_session(
             &mut app,
-            AgentsOutcome::OpenFixTab {
-                title: String::from("OpenCode"),
-                folder: PathBuf::from("/home/user"),
-                command: AgentCommand::new("sh")
-                    .with_arg("-c")
-                    .with_arg("echo installed"),
-            },
+            built(
+                AgentPlace::FixTab {
+                    title: String::from("OpenCode"),
+                },
+                "/home/user",
+            ),
         );
         let tab_id = app.tabs.active_tab_id().expect("the install tab");
         let watched = app.agents.is_watching_tab(tab_id);
@@ -693,16 +762,15 @@ mod tests {
             otty_agents::AgentId::new("codex"),
         );
 
-        let _ = AgentsIntent::read(
+        let _ = open_agent_session(
             &mut app,
-            AgentsOutcome::OpenLoginTab {
-                login,
-                title: String::from("Log in with Codex"),
-                folder: PathBuf::from("/home/user"),
-                command: AgentCommand::new("sh")
-                    .with_arg("-c")
-                    .with_arg("echo logged in"),
-            },
+            built(
+                AgentPlace::LoginTab {
+                    title: String::from("Log in with Codex"),
+                    login,
+                },
+                "/home/user",
+            ),
         );
         let tab_id = app.tabs.active_tab_id().expect("the login tab");
         let watched = app.agents.is_watching_tab(tab_id);
@@ -724,16 +792,21 @@ mod tests {
         let _ = deliver(&mut app, ModesIntent::Select(Mode::Agents));
         let told = AgentsIntent::parts(&mut app).1.has_local_pane;
 
-        let _ = AgentsIntent::read(
+        let asked = AgentsIntent::read(
             &mut app,
             AgentsOutcome::OpenSplit {
                 folder: PathBuf::from("/work/otty"),
                 command: codex_command(),
             },
         );
+        let _ = open_agent_session(
+            &mut app,
+            built(AgentPlace::Split, "/work/otty"),
+        );
 
         assert!(!before);
         assert!(told);
+        assert_eq!(asked.units(), 1);
         assert_eq!(app.tabs.len(), 1);
         assert_eq!(app.terminal.pane_count(), Some(2));
         assert_eq!(app.modes.active(), Mode::Terminal);
@@ -746,13 +819,14 @@ mod tests {
     fn a_continued_session_shows_its_project_folder_in_files() {
         let (mut app, _terminals) = app_with_scripted_terminals();
         let _ = deliver(&mut app, ModesIntent::Select(Mode::Agents));
-        let _ = AgentsIntent::read(
+        let _ = open_agent_session(
             &mut app,
-            AgentsOutcome::OpenTab {
-                title: String::from("Fix the tabs"),
-                folder: PathBuf::from("/work/otty"),
-                command: codex_command(),
-            },
+            built(
+                AgentPlace::Tab {
+                    title: String::from("Fix the tabs"),
+                },
+                "/work/otty",
+            ),
         );
         let agent_tab = app.tabs.active_tab_id().expect("the agent tab");
         let shell_tab = crate::testing::window::open_shell_tab(&mut app);
@@ -828,7 +902,8 @@ mod tests {
 
     /// Enter that no widget took continues the selected session of the
     /// sessions table in a command tab. The terminals are mocks: no agent
-    /// starts.
+    /// starts, and the login shell of the test app is not there, so its
+    /// session is built with OTTY's own environment.
     #[test]
     fn enter_continues_the_selected_session_in_a_tab() {
         let (mut app, _terminals) = app_with_scripted_terminals();
@@ -838,7 +913,8 @@ mod tests {
             &mut app,
             AppEvent::Keyboard(enter_press()),
         );
-        // The command is asked off the UI thread; its answer opens the tab.
+        // The command is asked off the UI thread; its answer asks for the
+        // session, built off the UI thread too, which opens the tab.
         let asked_only = app.tabs.is_empty();
         let answer = crate::testing::agents::launched_in_tab(
             &app,
@@ -847,9 +923,16 @@ mod tests {
             SESSION_TITLE,
             PathBuf::from(crate::testing::agents::PROJECT),
         );
-        let _ = crate::dispatch::dispatch(&mut app, answer);
+        let building = crate::dispatch::dispatch(&mut app, answer);
+        let waits_for_session = app.tabs.is_empty();
+        for event in collect_outputs(building) {
+            if matches!(event, AppEvent::AgentSessionBuilt(_)) {
+                let _ = crate::dispatch::dispatch(&mut app, event);
+            }
+        }
 
         assert!(asked_only);
+        assert!(waits_for_session);
         assert_eq!(app.tabs.len(), 1);
         assert_eq!(app.tabs.active_tab_title(), Some(SESSION_TITLE));
         assert_eq!(app.modes.active(), Mode::Terminal);

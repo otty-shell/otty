@@ -34,14 +34,12 @@ pub enum ProgramError {
     /// Agents mode is on screen.
     #[error("OTTY starts it only while Agents mode is on screen")]
     NotNow,
-    /// The user's shell, named here, is not a program that can run.
-    #[error("can not run the shell {0}")]
-    ShellNotFound(String),
-    /// The user's shell could not be run.
-    #[error("can not run the shell {shell}: {detail}")]
-    ShellNotRun {
-        /// The shell.
-        shell: String,
+    /// The program could not be run, such as one not found on the `PATH`
+    /// of the user's login shell.
+    #[error("can not run the program {program}: {detail}")]
+    NotRun {
+        /// The program.
+        program: String,
         /// The system's own reason.
         detail: String,
     },
@@ -79,8 +77,8 @@ pub enum ProgramError {
 /// Starts an agent's program for a source that talks to it.
 ///
 /// It is a trait because it crosses into the programs of the computer: the
-/// app starts them through the user's login shell, the way the agent tab
-/// does, and the tests answer with canned lines.
+/// app starts them directly with the environment of the user's login shell,
+/// the way the agent tab does, and the tests answer with canned lines.
 #[cfg_attr(test, mockall::automock)]
 pub trait StartProgram: Send + Sync {
     /// Starts `command` with its input and its output open to the caller.

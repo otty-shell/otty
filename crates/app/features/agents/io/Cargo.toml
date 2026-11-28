@@ -12,10 +12,11 @@ rust-version = { workspace = true }
 
 # The I/O crate of Agents mode: it depends on its feature (for the Intent)
 # and on what the I/O needs, never on another feature. `otty-agents` reads
-# the profiles and the sessions through the plugin process, and
-# `otty-app-login-shell` gives the arguments that run the user's login
-# shell, which finds a program the way the agent tab starts it and gives the
-# admin key variable. Its own clippy.toml has no I/O bans. The reads are
+# the profiles and the sessions through the plugin process,
+# `otty-app-login-shell` keeps the environment of the user's login shell,
+# whose `PATH` finds a program the way the agent tab starts it and which
+# gives the admin key variable, and `otty-app-shell` writes a command as a
+# line to copy. Its own clippy.toml has no I/O bans. The reads are
 # blocking, so they run on a thread of their own.
 [dependencies]
 iced = { workspace = true }
@@ -32,6 +33,7 @@ otty-app-browser = { path = "../../../browser", version = "0.1.0" }
 otty-app-domain = { path = "../../../domain", version = "0.1.0" }
 otty-app-i18n = { path = "../../../i18n", version = "0.1.0" }
 otty-app-login-shell = { path = "../../../login-shell", version = "0.1.0" }
+otty-app-shell = { path = "../../../shell", version = "0.1.0" }
 otty-plugin-host = { path = "../../../../plugins/host", version = "0.1.0" }
 # The plugin process the installed plugins are loaded in, and how its
 # engine is set up.

@@ -429,8 +429,9 @@ impl Component for Agents {
 
     /// Reduce an intent into state changes and outcomes. The pointer of
     /// `ctx` is kept as the place the next menu opens at, whether Terminal
-    /// mode has a pane to continue a session in a split, and the folder of
-    /// that pane, where the New session dialog opens.
+    /// mode has a pane to continue a session in a split, the folder of
+    /// that pane, where the New session dialog opens, and the user's shell,
+    /// which the commands shown are written for.
     fn reduce(
         &mut self,
         intent: AgentsIntent,
@@ -440,6 +441,7 @@ impl Component for Agents {
             .set_pointer(MenuPlace::new(ctx.cursor, ctx.screen_size));
         self.state.set_has_local_pane(ctx.has_local_pane);
         self.state.set_local_folder(ctx.local_folder);
+        self.state.set_shell(ctx.shell);
 
         reducer::reduce(&mut self.state, intent)
     }
@@ -1030,6 +1032,7 @@ mod tests {
             screen_size: iced::Size::new(1000.0, 700.0),
             has_local_pane: false,
             local_folder: None,
+            shell: String::new(),
         };
         let _ = feature.reduce(AgentsIntent::ToggleProjectSearch, ctx.clone());
 

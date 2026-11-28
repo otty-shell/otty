@@ -1,8 +1,13 @@
 //! Helpers that the tests of several files share: running a task to its
-//! end, writing files, made-up programs to run, and the agents and the
-//! providers of the example test plugin of `otty-plugin-host`.
+//! end, writing files, made-up programs to run and the environment of a
+//! made-up login shell to find them in, and the agents and the providers
+//! of the example test plugin of `otty-plugin-host`.
 
+#[cfg(unix)]
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::sync::Arc;
 
 use iced::Task;
 use iced::futures::StreamExt;
@@ -11,9 +16,13 @@ use iced_test::runtime::Action;
 use iced_test::runtime::task::into_stream;
 use otty_app_agents::{AgentList, AgentsIntent};
 #[cfg(unix)]
-pub(crate) use otty_app_testing::scripts::{
-    executable_script, fake_shell, starts,
-};
+use otty_app_login_shell::{LoginEnvironment, marked_env};
+#[cfg(unix)]
+pub(crate) use otty_app_testing::scripts::executable_script;
+#[cfg(unix)]
+use otty_app_testing::scripts::{fake_otty, fake_shell};
+#[cfg(unix)]
+use otty_app_testing::temp_dir::TempDir;
 use otty_plugin_host::PartRef;
 use otty_plugin_process::fixtures::in_thread_process_with;
 
@@ -119,6 +128,28 @@ fn readers_in(
         |_| None,
         &[],
     )
+}
+
+/// The environment of a made-up login shell in `folder`, which never reads
+/// the user's start files: its `PATH` is the folder `bin` of `folder`,
+/// holding a made-up program for each of `programs`, a name and the body
+/// of its `/bin/sh` script.
+#[cfg(unix)]
+pub(crate) fn login_env_with(
+    folder: &TempDir,
+    programs: &[(&str, &str)],
+) -> Arc<LoginEnvironment> {
+    let bin = folder.path().join("bin");
+    std::fs::create_dir_all(&bin).expect("the folder is made");
+    for (name, body) in programs {
+        let _ = executable_script(&bin, name, body);
+    }
+    let vars =
+        BTreeMap::from([(String::from("PATH"), bin.display().to_string())]);
+    let shell = fake_shell(folder);
+    let binary = fake_otty(folder, &marked_env(&vars));
+
+    Arc::new(LoginEnvironment::new(&shell, &binary, folder.path()))
 }
 
 /// Run `task` to its end and return the intents it answers with.

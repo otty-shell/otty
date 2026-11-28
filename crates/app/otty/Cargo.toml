@@ -21,6 +21,9 @@ otty-app-domain = { path = "../domain", version = "0.1.0" }
 otty-app-explorer = { path = "../features/explorer/core", version = "0.1.0" }
 otty-app-explorer-io = { path = "../features/explorer/io", version = "0.1.0" }
 otty-app-i18n = { path = "../i18n", version = "0.1.0" }
+# `otty --print-env`, and the environment of the user's login shell kept
+# for the whole run, which the agents' commands start with.
+otty-app-login-shell = { path = "../login-shell", version = "0.1.0" }
 otty-app-modes = { path = "../features/modes/core", version = "0.1.0" }
 otty-app-modes-io = { path = "../features/modes/io", version = "0.1.0" }
 otty-app-notifications = { path = "../features/notifications", version = "0.1.0" }

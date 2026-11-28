@@ -29,8 +29,8 @@ pub enum ScreenOutput {
 ///
 /// It is a trait because it crosses into the programs of the computer and
 /// into OTTY's terminal engine, which the host must not depend on: the app
-/// starts them through the user's login shell in a pseudo-terminal, and
-/// the tests answer with mocks.
+/// starts them directly with the environment of the user's login shell in
+/// a pseudo-terminal, and the tests answer with mocks.
 #[cfg_attr(test, mockall::automock)]
 pub trait StartTerminal: Send + Sync {
     /// The working folder of OTTY's own that every program starts in.

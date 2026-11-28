@@ -9,6 +9,7 @@ use otty_app_agents_io::{InstalledParts, LanguageReceivers, ProviderList};
 use otty_app_containers::{Containers, ContainersIntent};
 use otty_app_domain::mode::Mode;
 use otty_app_explorer::Explorer;
+use otty_app_login_shell::{LoginEnvironment, this_binary};
 use otty_app_modes::Modes;
 use otty_app_notifications::{Notifications, NotificationsIntent};
 use otty_app_palette::Palette;
@@ -40,6 +41,12 @@ pub(crate) struct App {
     pub(crate) theme_manager: ThemeManager,
     /// The session new terminal tabs start.
     pub(crate) shell_session: ShellSession,
+    /// The environment of the user's login shell, one copy for the home
+    /// folder and one for each project folder, asked off the UI thread the
+    /// first time a program needs it and kept for the run: the agents'
+    /// programs are found on its `PATH` and start with it. A new shell in
+    /// Settings starts a new one.
+    pub(crate) login_env: Arc<LoginEnvironment>,
     /// The user's home folder, read from `HOME` at start. Terminal tabs
     /// get it when they open and write folders inside it as `~`.
     pub(crate) home: Option<PathBuf>,
@@ -216,6 +223,11 @@ impl App {
         // this session before the first tab can open.
         let shell_session =
             ShellSession::without_integration(saved.terminal_shell());
+        let login_env = Arc::new(LoginEnvironment::new(
+            saved.terminal_shell(),
+            &this_binary(),
+            agent_env.home(),
+        ));
 
         // The window opens at its smallest size; its first resize event
         // brings the real one.
@@ -229,6 +241,7 @@ impl App {
         Self {
             theme_manager,
             shell_session,
+            login_env,
             home,
             config_dir,
             cache_dir,
@@ -343,9 +356,9 @@ pub(crate) struct PluginIo {
 impl PluginIo {
     /// The plugin process, this binary started with [`PLUGIN_HOST_FLAG`]
     /// when a plugin is first needed: its compiled plugins in `cache_dir`,
-    /// starting the programs of plugins through the user's login shell
-    /// `shell`; the installed plugins in `data_dir`, recorded in
-    /// `plugins.json` of `config_dir`.
+    /// starting the programs of plugins with the environment of the user's
+    /// login shell `shell`, which it asks for on its own; the installed
+    /// plugins in `data_dir`, recorded in `plugins.json` of `config_dir`.
     pub(crate) fn in_folders(
         config_dir: &Path,
         cache_dir: &Path,

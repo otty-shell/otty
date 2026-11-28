@@ -169,7 +169,7 @@ process apart from OTTY's window.
 
 A part never starts a program the user sees by itself: it returns a `Command` (from `launch`, the
 `Run` action of a need, or `log_in`), and OTTY starts it in a terminal tab as it is, by the full path
-OTTY found its program at when the login shell does not find it by its name.
+OTTY found its program at when it is not on the `PATH` of the user's login shell.
 
 ### Logins of a provider part
 
@@ -187,11 +187,12 @@ folders of the part's own logins. A part never gets a folder of another plugin.
 
 ### The agent's program
 
-OTTY starts the agent's `program` through the user's login shell, the way a terminal tab starts it,
-so a program found on that shell's `PATH` is found. Some installers put the program in a folder the
+OTTY starts the agent's `program` directly, with the environment of the user's login shell, so a
+program found on that shell's `PATH` is found, as in a terminal tab. The arguments reach the
+program as they are, with no shell in between. Some installers put the program in a folder the
 shell does not have on its `PATH`, such as `~/.opencode/bin/opencode`. List these places in
 `program_places`: each is one file, written from `~`, from a variable (`{XDG_DATA_HOME}/...`) or
-from `/`, with no `..` and no pattern. When the login shell does not find
+from `/`, with no `..` and no pattern. When the login shell's `PATH` does not have
 the program by its name, OTTY takes the first place that holds a program and starts the agent by
 that full path everywhere: session tabs, the commands of needs, the version check, and the programs
 and hidden terminals the plugin starts. The plugin still names the program by its name.

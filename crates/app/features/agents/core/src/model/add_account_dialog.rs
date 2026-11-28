@@ -7,6 +7,7 @@
 
 use otty_agents::ProviderEntry;
 use otty_app_i18n::{self as i18n, Key};
+use otty_app_shell::command_line;
 
 use super::super::add_account_dialog::can_continue;
 use super::super::state::AgentsState;
@@ -61,12 +62,24 @@ impl AddAccountDialogViewModel {
                     Key::TplAgentsLogInWith,
                     &[("agent", with.name())],
                 ),
-                text: dialog.ready().map(|ready| {
-                    i18n::filled(
-                        Key::TplAgentsLogInWithText,
-                        &[("command", &ready.command().to_string())],
-                    )
-                }),
+                text: dialog
+                    .ready()
+                    .and_then(|ready| {
+                        let command = ready.command();
+                        command_line(
+                            state.shell(),
+                            command.program(),
+                            command.args(),
+                            command.env(),
+                        )
+                        .ok()
+                    })
+                    .map(|line| {
+                        i18n::filled(
+                            Key::TplAgentsLogInWithText,
+                            &[("command", &line)],
+                        )
+                    }),
             }
         });
         let no_agent_login = picked

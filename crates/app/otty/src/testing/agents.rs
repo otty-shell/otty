@@ -13,9 +13,10 @@ use otty_app_agents::{
 use otty_app_domain::mode::Mode;
 use otty_app_modes::ModesIntent;
 use otty_app_slots::Component;
+use otty_ui_term::settings::{LocalSessionOptions, SessionKind};
 
 use crate::app::App;
-use crate::dispatch;
+use crate::dispatch::{self, AgentPlace};
 use crate::message::AppEvent;
 
 /// The project folder of the made-up sessions.
@@ -47,6 +48,22 @@ pub(crate) fn launched_in_tab(
             .launch(&ask.profile, ask.session.as_ref());
 
     AppEvent::Agents(AgentsIntent::Launched { ask, launched })
+}
+
+/// The session of an agent's command as it comes back built off the UI
+/// thread: a tab named `title` that starts the made-up agent in `folder`.
+pub(crate) fn session_built_in_tab(title: &str, folder: PathBuf) -> AppEvent {
+    let options = LocalSessionOptions::default()
+        .with_program("/usr/bin/codex")
+        .with_working_directory(folder);
+    let place = AgentPlace::Tab {
+        title: title.to_string(),
+    };
+
+    AppEvent::AgentSessionBuilt(Box::new(dispatch::AgentSession::new(
+        place,
+        SessionKind::from_local_options(options),
+    )))
 }
 
 /// The default Codex profile in a made-up home folder.

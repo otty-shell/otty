@@ -1,6 +1,6 @@
 # 06 Commands start directly with the login shell's environment
 
-Status: ready-for-agent
+Status: done
 Blocked by: 01
 
 Moved from issue 05 of the review `specs/2026-11-25-agents-review`.

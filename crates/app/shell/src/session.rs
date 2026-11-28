@@ -1,12 +1,20 @@
 //! The session new terminal tabs start: the user's shell, in the home
 //! folder or in a folder the tab asks for. Building it writes nothing; the
 //! OTTY shell integration is added by [`crate::integrated_shell_session`].
+//!
+//! A program OTTY starts by name, such as a coding agent, starts directly
+//! with the environment of the user's login shell instead
+//! ([`command_session`]), so a program installed by a version manager is
+//! found.
 
 use std::env;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use iced::Task;
+use iced::futures::channel::oneshot;
 use otty_app_domain::shell_session::shell_name;
-use otty_app_login_shell::{exec_script, login_shell_args};
+use otty_app_login_shell::LoginEnvironment;
 use otty_ui_term::settings::{LocalSessionOptions, SessionKind};
 
 /// The user's shell that new terminal tabs start: its name and its launch
@@ -44,32 +52,6 @@ impl ShellSession {
     /// Return the path of the user's shell, such as `/bin/zsh`.
     pub fn program(&self) -> &str {
         self.options.program()
-    }
-
-    /// Return the session that runs `program` with `args` and the
-    /// variables `env` in `folder`, through the user's login shell (see
-    /// [`login_shell_args`]).
-    ///
-    /// The shell starts without the OTTY shell integration: its files would
-    /// take the place of the user's own start files, where version managers
-    /// add their folders to `PATH`.
-    pub fn command_session(
-        &self,
-        folder: &Path,
-        program: &str,
-        args: &[String],
-        env: &[(String, String)],
-    ) -> SessionKind {
-        let script = exec_script(program, args);
-        let mut options = LocalSessionOptions::default()
-            .with_program(self.program())
-            .with_args(login_shell_args(&script))
-            .with_working_directory(folder.to_path_buf());
-        for (name, value) in env {
-            options = options.with_env(name, value);
-        }
-
-        SessionKind::from_local_options(options)
     }
 
     /// Return the session a new terminal tab starts: the shell in `folder`,
@@ -124,13 +106,137 @@ pub fn shell_session_options(shell_path: &str) -> LocalSessionOptions {
     options
 }
 
+/// Return, on a thread of its own, the session that runs `program` with
+/// `args` in `folder` directly, with no shell: the program found on the
+/// `PATH` of the copy of `login_env` for that folder, the arguments as they
+/// are, and the variables of that copy with the terminal's and `env`, the
+/// command's own, on top. Asking the user's shell for the copy may take seconds, so
+/// it never runs on the UI thread. The task gives nothing when the thread
+/// can not start or stops without an answer.
+///
+/// # Example
+///
+/// ```
+/// use std::path::Path;
+/// use std::sync::Arc;
+///
+/// use otty_app_login_shell::LoginEnvironment;
+///
+/// let login_env = Arc::new(LoginEnvironment::new(
+///     "/bin/zsh",
+///     Path::new("/usr/bin/otty"),
+///     Path::new("/home/user"),
+/// ));
+///
+/// let session = otty_app_shell::command_session(
+///     &login_env,
+///     Path::new("/home/user/otty"),
+///     "codex",
+///     &[String::from("resume")],
+///     &[],
+/// );
+///
+/// assert_eq!(session.units(), 1);
+/// ```
+pub fn command_session(
+    login_env: &Arc<LoginEnvironment>,
+    folder: &Path,
+    program: &str,
+    args: &[String],
+    env: &[(String, String)],
+) -> Task<SessionKind> {
+    let login_env = Arc::clone(login_env);
+    let folder = folder.to_path_buf();
+    let program = program.to_string();
+    let args = args.to_vec();
+    let env = env.to_vec();
+
+    let built = on_own_thread(move || {
+        direct_session(&login_env, &folder, &program, &args, &env)
+    });
+
+    Task::perform(built, |session| {
+        if session.is_none() {
+            log::warn!("the session of a command could not be built");
+        }
+        session
+    })
+    .and_then(Task::done)
+}
+
+/// The session that runs `program` with `args` and the variables `env` in
+/// `folder` directly, with the copy of `login_env` for that folder; it may
+/// ask the user's shell for it.
+fn direct_session(
+    login_env: &LoginEnvironment,
+    folder: &Path,
+    program: &str,
+    args: &[String],
+    env: &[(String, String)],
+) -> SessionKind {
+    let defaults = LocalSessionOptions::default();
+    let mut own_env: Vec<(String, String)> = defaults
+        .envs()
+        .iter()
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect();
+    own_env.extend_from_slice(env);
+
+    let start = login_env.direct_start(folder, program, &own_env);
+
+    let options = defaults
+        .with_program(start.program())
+        .with_args(args.to_vec())
+        .with_envs(start.env().iter().cloned().collect())
+        .with_working_directory(folder.to_path_buf());
+    SessionKind::from_local_options(options)
+}
+
+/// Run `work` on a thread of its own and wait for its answer without
+/// holding up the runtime. Not on the runtime's blocking pool: closing the
+/// runtime waits for that pool, so a shell stuck in its start files would
+/// keep the app from exiting.
+async fn on_own_thread<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (sender, receiver) = oneshot::channel();
+
+    let thread = std::thread::Builder::new()
+        .name(String::from("otty-command-session"))
+        .spawn(move || {
+            let _ = sender.send(work());
+        });
+    if let Err(err) = thread {
+        log::warn!("no thread to build the session of a command: {err}");
+        return None;
+    }
+
+    receiver.await.ok()
+}
+
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
 
+    #[cfg(unix)]
+    use iced::futures::StreamExt;
+    #[cfg(unix)]
+    use iced::futures::executor::block_on;
+    #[cfg(unix)]
+    use iced_test::runtime::Action;
+    #[cfg(unix)]
+    use iced_test::runtime::task::into_stream;
+    #[cfg(unix)]
+    use otty_app_login_shell::marked_env;
+    #[cfg(unix)]
+    use otty_app_testing::scripts::{executable_script, fake_otty, fake_shell};
+    #[cfg(unix)]
+    use otty_app_testing::temp_dir::TempDir;
     use otty_ui_term::settings::{LocalSessionOptions, SessionKind};
 
-    use super::ShellSession;
+    use super::*;
 
     #[test]
     fn given_shell_session_when_constructed_then_getters_return_values() {
@@ -210,48 +316,111 @@ mod tests {
         );
     }
 
-    /// A command runs through the user's shell started as a login shell, in
-    /// the folder and with the variables it asks for. The shell integration
-    /// of the shell's own session is left out.
+    /// A login environment of a made-up shell in `folder` whose start
+    /// files give `vars`; `@PWD@` in a value is the folder it was asked in.
+    #[cfg(unix)]
+    fn login_env_of(
+        folder: &TempDir,
+        vars: &[(&str, &str)],
+    ) -> LoginEnvironment {
+        let vars: BTreeMap<String, String> = vars
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        let shell = fake_shell(folder);
+        let binary = fake_otty(folder, &marked_env(&vars));
+
+        LoginEnvironment::new(&shell, &binary, folder.path())
+    }
+
+    /// A command starts directly, with no shell: its program found on the
+    /// kept `PATH`, its arguments as they are, in its folder, with the
+    /// kept variables, the terminal's and its own on top.
+    #[cfg(unix)]
     #[test]
-    fn a_command_runs_through_the_login_shell_in_its_folder() {
-        let options = LocalSessionOptions::default()
-            .with_program("/bin/zsh")
-            .with_args(vec![String::from("--rcfile"), String::from("/x")])
-            .with_env("ZDOTDIR", "/tmp/otty-integration")
-            .with_working_directory(PathBuf::from("/home/user"));
-        let shell = ShellSession::from_options("/bin/zsh", options);
-        let args = [String::from("resume"), String::from("a1")];
+    fn a_command_starts_directly_with_the_kept_environment() {
+        let folder = TempDir::new("shell-command-direct");
+        let bin = folder.path().join("bin");
+        std::fs::create_dir_all(&bin).expect("the folder is made");
+        let codex = executable_script(&bin, "codex", "exit 0");
+        let path = bin.display().to_string();
+        let login_env = login_env_of(
+            &folder,
+            &[("PATH", &path), ("TERM", "dumb"), ("EDITOR", "vi")],
+        );
+        let args = [String::from(r"it's a \ $HOME")];
         let env = [(
             String::from("CODEX_HOME"),
             String::from("/home/user/.codex-work"),
         )];
 
-        let session = shell.command_session(
-            Path::new("/home/user/otty"),
-            "codex",
-            &args,
-            &env,
-        );
+        let session =
+            direct_session(&login_env, folder.path(), "codex", &args, &env);
 
         let SessionKind::Local(options) = session else {
             panic!("expected local session kind");
         };
-        assert_eq!(shell.program(), "/bin/zsh");
-        assert_eq!(options.program(), "/bin/zsh");
-        assert_eq!(
-            options.args(),
-            ["-l", "-i", "-c", "exec 'codex' 'resume' 'a1'"]
-        );
+        let env = |name: &str| options.envs().get(name).map(String::as_str);
+        assert_eq!(options.program(), &codex.display().to_string());
+        assert_eq!(options.args(), [r"it's a \ $HOME"]);
         assert_eq!(
             options.working_directory(),
-            &Some(PathBuf::from("/home/user/otty"))
+            &Some(folder.path().to_path_buf())
         );
+        assert_eq!(env("CODEX_HOME"), Some("/home/user/.codex-work"));
+        assert_eq!(env("EDITOR"), Some("vi"));
+        assert_eq!(env("TERM"), Some("xterm-256color"));
+        assert_eq!(env("PATH"), Some(path.as_str()));
+        assert_eq!(env("ZDOTDIR"), None);
+    }
+
+    /// A tab in a project folder gets the copy taken in that folder, so
+    /// the tools a project sets with mise, asdf or direnv are used.
+    #[cfg(unix)]
+    #[test]
+    fn a_tab_in_a_project_gets_the_copy_of_that_folder() {
+        let folder = TempDir::new("shell-command-project");
+        let project = folder.path().join("project");
+        std::fs::create_dir_all(&project).expect("the folder is made");
+        let login_env =
+            login_env_of(&folder, &[("PATH", "/bin"), ("ASKED_IN", "@PWD@")]);
+
+        let session = direct_session(&login_env, &project, "sh", &[], &[]);
+
+        let SessionKind::Local(options) = session else {
+            panic!("expected local session kind");
+        };
+        let asked_in = options.envs().get("ASKED_IN").map(Path::new);
         assert_eq!(
-            options.envs().get("CODEX_HOME").map(String::as_str),
-            Some("/home/user/.codex-work")
+            asked_in.and_then(|folder| folder.canonicalize().ok()),
+            project.canonicalize().ok()
         );
-        assert!(options.envs().get("ZDOTDIR").is_none());
+    }
+
+    /// The session is built on a thread of its own, and the task answers
+    /// with it.
+    #[cfg(unix)]
+    #[test]
+    fn the_session_is_built_off_the_ui_thread() {
+        let folder = TempDir::new("shell-command-task");
+        let login_env = Arc::new(login_env_of(&folder, &[("PATH", "/bin")]));
+
+        let task = command_session(&login_env, folder.path(), "sh", &[], &[]);
+        let stream = into_stream(task).expect("a task");
+        let actions: Vec<Action<SessionKind>> = block_on(stream.collect());
+
+        let sessions: Vec<SessionKind> = actions
+            .into_iter()
+            .filter_map(|action| match action {
+                Action::Output(session) => Some(session),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            matches!(sessions.as_slice(), [SessionKind::Local(options)]
+                if options.program() == "/bin/sh"),
+            "{sessions:?}"
+        );
     }
 
     /// Without a folder the session starts where its options say, the home
