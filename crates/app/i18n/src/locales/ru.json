@@ -768,6 +768,7 @@
     "tpl_agents_server_answered": "сервер ответил {code}",
     "agents_answer_not_json_object": "ответ не является объектом JSON",
     "agents_price_file_no_prices": "в файле цен нет цен",
+    "agents_price_table_too_large": "таблица цен слишком большая",
     "tpl_agents_folder_not_created": "не удаётся создать папку {path}: {error}",
     "tpl_agents_folder_has_files": "в папке {path} уже есть файлы",
     "agents_save_stopped": "сохранение прервано",

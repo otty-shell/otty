@@ -768,6 +768,7 @@
     "tpl_agents_server_answered": "the server answered {code}",
     "agents_answer_not_json_object": "the answer is not a JSON object",
     "agents_price_file_no_prices": "the price file has no prices",
+    "agents_price_table_too_large": "the price table is too large",
     "tpl_agents_folder_not_created": "can not create the folder {path}: {error}",
     "tpl_agents_folder_has_files": "the folder {path} already has files in it",
     "agents_save_stopped": "the save stopped",

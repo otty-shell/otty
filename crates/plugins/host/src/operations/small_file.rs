@@ -1,17 +1,17 @@
 //! `files.read`: the bytes of a small file.
 
-use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
-use crate::operations::serve::io_error;
+use crate::operations::serve::{io_error, open_regular_file};
 use crate::operations::v0_1::otty::host::types::HostError;
 
 /// The most bytes `files.read` gives (spec "Host operations").
 pub(super) const READ_CAP: u32 = 4 * 1024 * 1024;
 
 /// The bytes of the file `path`, at most `max_bytes` and [`READ_CAP`],
-/// such as a config file or a JSON file that holds a key.
+/// such as a config file or a JSON file that holds a key. Anything but a
+/// regular file, such as a FIFO, fails without being opened.
 pub(super) fn read_small_file(
     path: &str,
     max_bytes: u32,
@@ -20,7 +20,7 @@ pub(super) fn read_small_file(
 
     let limit = max_bytes.min(READ_CAP);
     let mut bytes = Vec::new();
-    File::open(path)
+    open_regular_file(path)
         .and_then(|file| {
             file.take(u64::from(limit) + 1).read_to_end(&mut bytes)
         })
@@ -39,6 +39,8 @@ pub(super) fn read_small_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use crate::testing::make_fifo;
     use crate::testing::{TempDir, debug_err, write_file};
 
     fn read(
@@ -84,6 +86,40 @@ mod tests {
                 .is_err_and(|error| error.starts_with("HostError::NotFound(")),
             "{read:?}"
         );
+    }
+
+    /// Issue 07 of spec 2026-11-27-plugins-on-trust: a FIFO is refused
+    /// before it is opened, so the read never waits for a writer.
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_is_refused_without_opening_it() {
+        let home = TempDir::new();
+        let path = home.path().join("pipe");
+        make_fifo(&path);
+
+        let read = read(&home, "pipe", 1024);
+
+        assert_eq!(
+            read,
+            Err(format!(
+                "HostError::Failed({:?})",
+                format!("{}: it is not a regular file", path.display())
+            ))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_file_is_read_as_the_file() {
+        let home = TempDir::new();
+        write_file(&home.path().join(".alpha/state.json"), b"{}");
+        std::os::unix::fs::symlink(
+            home.path().join(".alpha/state.json"),
+            home.path().join("link.json"),
+        )
+        .expect("a link");
+
+        assert_eq!(read(&home, "link.json", 1024), Ok(b"{}".to_vec()));
     }
 
     #[test]

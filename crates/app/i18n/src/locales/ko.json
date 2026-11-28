@@ -768,6 +768,7 @@
     "tpl_agents_server_answered": "서버가 {code}(으)로 응답했습니다",
     "agents_answer_not_json_object": "응답이 JSON 객체가 아닙니다",
     "agents_price_file_no_prices": "가격 파일에 가격이 없습니다",
+    "agents_price_table_too_large": "가격표가 너무 큽니다",
     "tpl_agents_folder_not_created": "폴더 {path}을(를) 만들 수 없음: {error}",
     "tpl_agents_folder_has_files": "폴더 {path}에 이미 파일이 있습니다",
     "agents_save_stopped": "저장이 중지되었습니다",

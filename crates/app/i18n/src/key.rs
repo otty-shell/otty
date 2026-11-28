@@ -1626,6 +1626,8 @@ pub enum Key {
     AgentsAnswerNotJsonObject,
     /// What is unexpected in the price table: it has no price.
     AgentsPriceFileNoPrices,
+    /// What is unexpected in the price table: it is larger than OTTY downloads.
+    AgentsPriceTableTooLarge,
     /// Why a folder could not be created: the folder an agent's program runs in, or the config folder of a new profile. Placeholders: `{path}`, `{error}`.
     TplAgentsFolderNotCreated,
     /// Why the config folder of a new profile was not used: it already has files in it. Placeholder: `{path}`.
@@ -2021,7 +2023,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 938] = [
+    pub(super) const ALL: [Self; 939] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2775,6 +2777,7 @@ impl Key {
         Self::TplAgentsServerAnswered,
         Self::AgentsAnswerNotJsonObject,
         Self::AgentsPriceFileNoPrices,
+        Self::AgentsPriceTableTooLarge,
         Self::TplAgentsFolderNotCreated,
         Self::TplAgentsFolderHasFiles,
         Self::AgentsSaveStopped,

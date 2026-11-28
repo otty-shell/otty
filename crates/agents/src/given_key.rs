@@ -8,10 +8,15 @@
 //! request.
 
 use std::fmt;
-use std::io::ErrorKind;
-use std::path::PathBuf;
+use std::fs::File;
+use std::io::{ErrorKind, Read};
+use std::path::{Path, PathBuf};
 
 use crate::error::{SourceError, Unavailable};
+
+/// The most bytes read of a key file: a key is far smaller, so a larger
+/// file is not a key file.
+const MAX_KEY_FILE_BYTES: u64 = 64 * 1024;
 
 /// Where a key the user gave after a part asked for it is kept: a file or
 /// an environment variable. This is all OTTY saves; the key itself is
@@ -61,36 +66,29 @@ impl KeyRef {
     /// value of a variable: the crate reads no environment itself.
     ///
     /// A missing file, an unset variable and an empty key are "not
-    /// available", and a file that can not be read is "unreadable". A
-    /// variable whose name is not a variable name is "not available" too
-    /// and is never asked for. The error names the file or the variable,
+    /// available", and a file that can not be read is "unreadable", as is
+    /// anything but a regular file, such as a FIFO, and a file larger than
+    /// 64 KiB. A variable whose name is not a variable name is "not
+    /// available" too and is never asked for. The error names the file or
+    /// the variable,
     /// never the key, and a wrong name is not shown, since it may be the
     /// key typed in the wrong field.
     pub fn read(
         &self,
         env_var: impl Fn(&str) -> Option<String>,
     ) -> Result<KeySecret, SourceError> {
-        let text =
-            match self {
-                Self::File(path) => std::fs::read_to_string(path).map_err(
-                    |error| match error.kind() {
-                        ErrorKind::NotFound => self.missing(),
-                        _ => SourceError::Unreadable {
-                            path: path.clone(),
-                            detail: error.to_string(),
-                        },
-                    },
-                )?,
-                Self::EnvVar(name) => {
-                    if !Self::is_variable_name(name) {
-                        return Err(SourceError::NotAvailable(
-                            Unavailable::KeyVariableNotValid,
-                        ));
-                    }
+        let text = match self {
+            Self::File(path) => self.read_file(path)?,
+            Self::EnvVar(name) => {
+                if !Self::is_variable_name(name) {
+                    return Err(SourceError::NotAvailable(
+                        Unavailable::KeyVariableNotValid,
+                    ));
+                }
 
-                    env_var(name).ok_or_else(|| self.missing())?
-                },
-            };
+                env_var(name).ok_or_else(|| self.missing())?
+            },
+        };
 
         let secret = text.trim();
         if secret.is_empty() {
@@ -101,6 +99,40 @@ impl KeyRef {
 
         Ok(KeySecret {
             secret: secret.to_string(),
+        })
+    }
+
+    /// The text of the key file `path`. A link counts as the file it
+    /// points at. Anything but a regular file, such as a FIFO, whose open
+    /// would wait for a writer for ever, is refused before it is opened,
+    /// and only [`MAX_KEY_FILE_BYTES`] are read.
+    fn read_file(&self, path: &Path) -> Result<String, SourceError> {
+        let unreadable = |detail: String| SourceError::Unreadable {
+            path: path.to_path_buf(),
+            detail,
+        };
+        let failed = |error: std::io::Error| match error.kind() {
+            ErrorKind::NotFound => self.missing(),
+            _ => unreadable(error.to_string()),
+        };
+
+        let metadata = std::fs::metadata(path).map_err(failed)?;
+        if !metadata.is_file() {
+            return Err(unreadable(String::from("it is not a regular file")));
+        }
+
+        let mut bytes = Vec::new();
+        File::open(path)
+            .and_then(|file| {
+                file.take(MAX_KEY_FILE_BYTES + 1).read_to_end(&mut bytes)
+            })
+            .map_err(failed)?;
+        if bytes.len() as u64 > MAX_KEY_FILE_BYTES {
+            return Err(unreadable(String::from("it is larger than 64 KiB")));
+        }
+
+        String::from_utf8(bytes).map_err(|_| {
+            unreadable(String::from("stream did not contain valid UTF-8"))
         })
     }
 
@@ -229,6 +261,8 @@ pub(crate) fn read_given_keys(
 mod tests {
     use super::*;
     use crate::testing::TempDir;
+    #[cfg(unix)]
+    use crate::testing::make_fifo;
 
     /// A made-up key, never a real one.
     const MADE_UP_KEY: &str = "sk-made-up-for-tests-0001";
@@ -281,6 +315,61 @@ mod tests {
             ),
             "got {error:?}"
         );
+    }
+
+    /// Issue 07 of spec 2026-11-27-plugins-on-trust: a FIFO in place of
+    /// the key file is refused before it is opened, so the read never
+    /// waits for a writer.
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_in_place_of_the_key_file_is_refused_without_opening_it() {
+        let dir = TempDir::new();
+        let file = dir.path().join("example-key");
+        make_fifo(&file);
+
+        let error = KeyRef::File(file.clone())
+            .read(no_variables)
+            .expect_err("a FIFO holds no key");
+
+        assert_eq!(
+            error,
+            SourceError::Unreadable {
+                path: file,
+                detail: String::from("it is not a regular file"),
+            }
+        );
+    }
+
+    #[test]
+    fn a_key_file_larger_than_the_limit_is_too_large() {
+        let dir = TempDir::new();
+        let file = dir.path().join("example-key");
+        let text = "k".repeat(MAX_KEY_FILE_BYTES as usize + 1);
+        std::fs::write(&file, text).expect("the key file");
+
+        let error = KeyRef::File(file.clone())
+            .read(no_variables)
+            .expect_err("too large");
+
+        assert_eq!(
+            error,
+            SourceError::Unreadable {
+                path: file,
+                detail: String::from("it is larger than 64 KiB"),
+            }
+        );
+    }
+
+    #[test]
+    fn a_key_file_of_the_limit_is_read() {
+        let dir = TempDir::new();
+        let file = dir.path().join("example-key");
+        let text = "k".repeat(MAX_KEY_FILE_BYTES as usize);
+        std::fs::write(&file, &text).expect("the key file");
+
+        let key = KeyRef::File(file).read(no_variables).expect("a key");
+
+        assert_eq!(key.secret(), text);
     }
 
     #[test]

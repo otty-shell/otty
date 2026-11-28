@@ -768,6 +768,7 @@
     "tpl_agents_server_answered": "el servidor respondió {code}",
     "agents_answer_not_json_object": "la respuesta no es un objeto JSON",
     "agents_price_file_no_prices": "el archivo de precios no tiene precios",
+    "agents_price_table_too_large": "la tabla de precios es demasiado grande",
     "tpl_agents_folder_not_created": "no se puede crear la carpeta {path}: {error}",
     "tpl_agents_folder_has_files": "la carpeta {path} ya contiene archivos",
     "agents_save_stopped": "el guardado se detuvo",

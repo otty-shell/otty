@@ -1,6 +1,6 @@
 # 07 OTTY's own robustness
 
-Status: ready-for-agent
+Status: done
 Blocked by: 01
 
 What is left of issue 08 of the review `specs/2026-11-25-agents-review`.

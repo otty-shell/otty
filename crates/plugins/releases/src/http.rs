@@ -19,7 +19,8 @@ pub(crate) const REPORT_EVERY: u64 = 64 * 1024;
 /// How long one request may take, from the connection to the last byte.
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// How many redirects a download follows: GitHub sends release files from
-/// another host. No request carries a login, so following them is safe.
+/// another host. No request carries a login, so following them is safe;
+/// a redirect to `http` is refused.
 const MAX_REDIRECTS: u32 = 5;
 /// How many bytes one read of a body takes at most.
 const READ_CHUNK: usize = 16 * 1024;
@@ -131,11 +132,13 @@ pub struct UreqClient {
 }
 
 impl UreqClient {
-    /// A client for GitHub's API and release files.
+    /// A client for GitHub's API and release files. It sends only `https`
+    /// requests and refuses a redirect to `http`.
     pub fn new() -> Self {
         let config = ureq::Agent::config_builder()
             .timeout_global(Some(TIMEOUT))
             .http_status_as_error(false)
+            .https_only(true)
             .max_redirects(MAX_REDIRECTS)
             .user_agent(USER_AGENT)
             .build();

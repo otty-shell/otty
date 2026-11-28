@@ -6,6 +6,7 @@
 //! keyring and `files.remove` live in modules next to this one;
 //! `programs` and `terminal` are served in modules of their own.
 
+use std::fs::{self, File};
 use std::io;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -137,4 +138,16 @@ pub(super) fn io_error(error: &io::Error, path: &Path) -> HostError {
         },
         _ => HostError::Failed(format!("{}: {error}", path.display())),
     }
+}
+
+/// The file `path` opened to read. A link counts as the file it points
+/// at. Anything but a regular file, such as a FIFO, whose open would wait
+/// for a writer for ever, or a device, is refused before it is opened.
+pub(super) fn open_regular_file(path: &Path) -> io::Result<File> {
+    let metadata = fs::metadata(path)?;
+    if !metadata.is_file() {
+        return Err(io::Error::other("it is not a regular file"));
+    }
+
+    File::open(path)
 }

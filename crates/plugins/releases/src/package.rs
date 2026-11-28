@@ -293,19 +293,32 @@ pub(crate) fn download(
     })
 }
 
-/// The file `name` of `folder`, refused when larger than `limit`.
+/// The file `name` of `folder`, refused when larger than `limit`. A link
+/// counts as the file it points at. Anything but a regular file, such as
+/// a FIFO, whose open would wait for a writer while the installer lock is
+/// held, is refused before it is opened.
 pub(crate) fn read_limited(
     folder: &Path,
     name: &str,
     limit: u64,
 ) -> Result<Vec<u8>, InstallError> {
     let path = folder.join(name);
-    let file = fs::File::open(&path).map_err(|error| match error.kind() {
+    let not_read = |error: &std::io::Error| match error.kind() {
         std::io::ErrorKind::NotFound => {
             InstallError::MissingFile(name.to_string())
         },
-        _ => InstallError::disk(&format!("read {}", path.display()), &error),
-    })?;
+        _ => InstallError::disk(&format!("read {}", path.display()), error),
+    };
+
+    let metadata = fs::metadata(&path).map_err(|error| not_read(&error))?;
+    if !metadata.is_file() {
+        return Err(InstallError::Disk(format!(
+            "OTTY could not read {}: it is not a regular file",
+            path.display()
+        )));
+    }
+
+    let file = fs::File::open(&path).map_err(|error| not_read(&error))?;
 
     let mut bytes = Vec::new();
     file.take(limit + 1)
@@ -357,6 +370,8 @@ fn limit_of(manifest: &Manifest, name: &str) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use crate::testing::make_fifo;
     use crate::testing::{
         TempDir, agent_only_wasm, example_files, wasm_with_agent_0_2,
         write_folder,
@@ -448,6 +463,53 @@ mod tests {
             matches!(&error, InstallError::Compile(reason) if reason.contains("provider part `example-cloud`")),
             "{error}"
         );
+    }
+
+    /// Issue 07 of spec 2026-11-27-plugins-on-trust: a FIFO in place of a
+    /// file is refused before it is opened, since opening it would wait
+    /// for a writer for ever while the installer lock is held.
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_in_place_of_a_file_is_refused_without_opening_it() {
+        let folder = TempDir::new();
+        let mut files = example_files("0.1.0");
+        files.remove("example-cloud.svg");
+        write_folder(folder.path(), &files);
+        make_fifo(&folder.path().join("example-cloud.svg"));
+
+        let error =
+            Package::of_folder(folder.path(), &|_| {}).expect_err("refused");
+
+        assert!(
+            matches!(
+                &error,
+                InstallError::Disk(reason)
+                    if reason.contains("example-cloud.svg")
+                        && reason.ends_with("it is not a regular file")
+            ),
+            "{error}"
+        );
+    }
+
+    /// A link to a file counts as the file it points at.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_file_is_read_as_the_file() {
+        let folder = TempDir::new();
+        let mut files = example_files("0.1.0");
+        let icon = files.remove("example-cloud.svg").expect("an icon");
+        write_folder(folder.path(), &files);
+        std::fs::write(folder.path().join("real.svg"), &icon).expect("write");
+        std::os::unix::fs::symlink(
+            folder.path().join("real.svg"),
+            folder.path().join("example-cloud.svg"),
+        )
+        .expect("a link");
+
+        let read = read_limited(folder.path(), "example-cloud.svg", 1024)
+            .expect("read");
+
+        assert_eq!(read, icon);
     }
 
     #[test]

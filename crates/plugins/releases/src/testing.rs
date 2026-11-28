@@ -293,6 +293,18 @@ pub(crate) fn write_folder(folder: &Path, files: &BTreeMap<String, Vec<u8>>) {
     }
 }
 
+/// Makes a FIFO, a named pipe, at `path` with the system's `mkfifo`.
+/// Opening one to read waits for a writer, so a read that opens it hangs.
+#[cfg(unix)]
+pub(crate) fn make_fifo(path: &Path) {
+    let status = std::process::Command::new("mkfifo")
+        .arg(path)
+        .status()
+        .expect("mkfifo runs");
+
+    assert!(status.success(), "mkfifo made {}", path.display());
+}
+
 /// A compiler that accepts every plugin and removes any compiled copy.
 pub(crate) fn accepting_compiler() -> MockPluginCompiler {
     let mut compiler = MockPluginCompiler::new();

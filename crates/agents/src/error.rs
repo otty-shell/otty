@@ -42,7 +42,8 @@ pub enum SourceError {
     Unreadable {
         /// The folder or file.
         path: PathBuf,
-        /// The system's own reason.
+        /// The system's own reason, or for a key file OTTY's: it is not
+        /// a regular file, such as a FIFO, or it is too large.
         detail: String,
     },
     /// The agent changed the format of its files: the newest of them hold
@@ -144,6 +145,9 @@ pub enum Unexpected {
     /// The price table has no price.
     #[error("the price file has no prices")]
     NoPrices,
+    /// The price table is larger than OTTY downloads.
+    #[error("the price table is too large")]
+    PriceTableTooLarge,
 }
 
 /// The English text of a key that is not where `reference` says, such as

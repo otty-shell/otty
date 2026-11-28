@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use memchr::memmem::Finder;
 use ruzstd::decoding::{FrameDecoder, StreamingDecoder};
 
-use crate::operations::serve::io_error;
+use crate::operations::serve::{io_error, open_regular_file};
 use crate::operations::v0_1::otty::host::files::Batch;
 use crate::operations::v0_1::otty::host::types::HostError;
 
@@ -119,7 +119,8 @@ impl<'a> Markers<'a> {
 /// Complete lines of the file `path` from `offset`, about `max_bytes` of
 /// them (at most [`BATCH_CAP`] asked for), only those holding one of
 /// `markers`. The last line without a newline is handed out only at the
-/// end of the file.
+/// end of the file. Anything but a regular file, such as a FIFO, fails
+/// without being opened.
 pub(super) fn read_lines(
     cursor: &mut ZstdCursor,
     path: &str,
@@ -133,7 +134,7 @@ pub(super) fn read_lines(
     let markers = Markers::new(markers);
     let failed = |error: io::Error| io_error(&error, path);
 
-    let mut file = File::open(&real).map_err(failed)?;
+    let mut file = open_regular_file(&real).map_err(failed)?;
     let mut magic = [0; 4];
     let magic_read = read_up_to(&mut file, &mut magic).map_err(failed)?;
 
@@ -293,6 +294,8 @@ mod tests {
     use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
     use super::*;
+    #[cfg(unix)]
+    use crate::testing::make_fifo;
     use crate::testing::{TempDir, write_file};
 
     const USAGE: &[u8] = b"\"usage\"";
@@ -620,6 +623,25 @@ mod tests {
         assert_eq!(rest.next_offset, content.len() as u64);
         assert!(end.lines.is_empty());
         assert!(end.at_end);
+    }
+
+    /// Issue 07 of spec 2026-11-27-plugins-on-trust: a FIFO is refused
+    /// before it is opened, so the read never waits for a writer.
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_is_refused_without_opening_it() {
+        let home = Home::new();
+        make_fifo(Path::new(&home.path("pipe.jsonl")));
+
+        let read =
+            home.read(&mut ZstdCursor::default(), "pipe.jsonl", 0, 64, &[]);
+
+        let error = format!("{:?}", read.expect_err("refused"));
+        assert!(
+            error.starts_with("HostError::Failed(")
+                && error.contains("it is not a regular file"),
+            "{error}"
+        );
     }
 
     #[test]

@@ -401,6 +401,18 @@ pub(crate) fn write_file(path: &Path, content: &str) {
     std::fs::write(path, content).expect("write test file");
 }
 
+/// Makes a FIFO, a named pipe, at `path` with the system's `mkfifo`.
+/// Opening one to read waits for a writer, so a read that opens it hangs.
+#[cfg(unix)]
+pub(crate) fn make_fifo(path: &Path) {
+    let status = std::process::Command::new("mkfifo")
+        .arg(path)
+        .status()
+        .expect("mkfifo runs");
+
+    assert!(status.success(), "mkfifo made {}", path.display());
+}
+
 /// Writes a made-up program to `path` that only ends, which its owner
 /// may run, creating the folders on the way.
 #[cfg(unix)]

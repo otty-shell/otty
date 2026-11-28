@@ -4,10 +4,14 @@
 
 use std::hash::Hasher;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use sha2::{Digest, Sha256};
 use wasmtime::Engine;
 use wasmtime::component::Component;
+
+/// The number of the next temporary file of this process.
+static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
 
 /// The cache folder, such as `~/.cache/otty/plugins/`, with one file per
 /// plugin `.wasm` and engine: `<sha256 of the .wasm>-<engine hash>.cwasm`.
@@ -128,17 +132,27 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Writes `bytes` to a temporary file next to `path`, then renames it
-/// into place.
+/// Writes `bytes` to a temporary file of its own next to `path`, then
+/// renames it into place.
 fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
 
-    let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
+    let temporary = temporary_path(path);
     std::fs::write(&temporary, bytes)?;
 
     std::fs::rename(&temporary, path)
+}
+
+/// A temporary file next to `path` that no other write uses: named by
+/// the process id and a number counted up by each write of the process.
+/// All plugins load in the one plugin process, so two loads of the same
+/// `.wasm` at once would share a name made of the process id alone.
+fn temporary_path(path: &Path) -> PathBuf {
+    let number = NEXT_TEMPORARY.fetch_add(1, Ordering::Relaxed);
+
+    path.with_extension(format!("{}-{number}.tmp", std::process::id()))
 }
 
 #[cfg(test)]
@@ -205,6 +219,43 @@ mod tests {
 
         assert!(cache_files(folder.path()).is_empty());
         assert!(again.is_ok(), "a missing copy is not an error");
+    }
+
+    /// Issue 07 of spec 2026-11-27-plugins-on-trust: all plugins load in
+    /// one process, so the process id alone would give two writes of the
+    /// same cache file one temporary file.
+    #[test]
+    fn each_write_gets_a_temporary_file_of_its_own() {
+        let path = Path::new("/cache/abc-def.cwasm");
+
+        let first = temporary_path(path);
+        let second = temporary_path(path);
+
+        assert_ne!(first, second);
+        for temporary in [&first, &second] {
+            assert_eq!(temporary.parent(), path.parent());
+            let name = temporary.display().to_string();
+            assert!(name.starts_with("/cache/abc-def."), "{name}");
+            assert!(name.ends_with(".tmp"), "{name}");
+        }
+    }
+
+    #[test]
+    fn writes_of_the_same_file_at_once_all_land() {
+        let folder = TempDir::new();
+        let path = folder.path().join("abc-def.cwasm");
+        let bytes = vec![7_u8; 256 * 1024];
+
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    write_atomically(&path, &bytes).expect("written");
+                });
+            }
+        });
+
+        assert_eq!(cache_files(folder.path()), [path.as_path()]);
+        assert_eq!(std::fs::read(&path).expect("read"), bytes);
     }
 
     #[test]

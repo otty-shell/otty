@@ -170,6 +170,7 @@ fn unexpected_text(reason: &Unexpected) -> String {
         },
         Unexpected::NotJsonObject => Key::AgentsAnswerNotJsonObject,
         Unexpected::NoPrices => Key::AgentsPriceFileNoPrices,
+        Unexpected::PriceTableTooLarge => Key::AgentsPriceTableTooLarge,
     };
 
     i18n::t(key).to_string()
@@ -232,6 +233,7 @@ mod tests {
             unexpected(Unexpected::ServerStatus(502)),
             unexpected(Unexpected::NotJsonObject),
             unexpected(Unexpected::NoPrices),
+            unexpected(Unexpected::PriceTableTooLarge),
             plugin_failed(PluginFailureKind::Stopped),
             plugin_failed(PluginFailureKind::TooSlow),
             plugin_failed(PluginFailureKind::Paused),

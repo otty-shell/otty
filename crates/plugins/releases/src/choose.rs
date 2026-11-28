@@ -16,6 +16,9 @@ use crate::progress::InstallStep;
 
 /// The largest releases list OTTY reads.
 const MAX_RELEASES_LIST_BYTES: u64 = 8 * 1024 * 1024;
+/// How many releases that need a newer OTTY the search skips before it
+/// stops (issue 07 of spec 2026-11-27-plugins-on-trust).
+const MOST_SKIPPED_RELEASES: u32 = 3;
 
 /// A newer release this OTTY can not run, and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,7 +76,9 @@ pub(crate) fn list_releases(
 /// `include_prereleases`. With an `installed` plugin, only releases newer
 /// than it count, and reaching its own release ends the search; a release
 /// whose tag was installed before must still serve the same manifest.
-/// `report` hears each download and each check of a `.wasm`.
+/// After [`MOST_SKIPPED_RELEASES`] releases that need a newer OTTY the
+/// search ends with none picked, since each downloads its manifest and
+/// its `.wasm`. `report` hears each download and each check of a `.wasm`.
 pub(crate) fn pick_release(
     http: &dyn HttpClient,
     report: &dyn Fn(InstallStep),
@@ -83,6 +88,7 @@ pub(crate) fn pick_release(
     include_prereleases: bool,
 ) -> Result<Picked, InstallError> {
     let mut too_new = None;
+    let mut skipped = 0;
 
     for release in releases {
         if release.is_prerelease() && !include_prereleases {
@@ -126,6 +132,10 @@ pub(crate) fn pick_release(
                     tag: release.tag().to_string(),
                     reason,
                 });
+                skipped += 1;
+                if skipped == MOST_SKIPPED_RELEASES {
+                    break;
+                }
                 continue;
             },
             other => other?,
@@ -244,6 +254,50 @@ mod tests {
         assert_eq!(
             skipped.reason(),
             "Needs a newer OTTY (agents.agent contract 0.2)"
+        );
+    }
+
+    /// Issue 07 of spec 2026-11-27-plugins-on-trust: each skipped release
+    /// downloads its manifest and its `.wasm`, so the search stops after
+    /// three of them and still names the newest.
+    #[test]
+    fn the_search_stops_after_three_releases_that_need_a_newer_otty() {
+        let github = FakeGithub::new();
+        github.publish(
+            REPO,
+            vec![
+                needs_agent_0_2(FakeRelease::example("v0.5.0", "0.5.0")),
+                needs_agent_0_2(FakeRelease::example("v0.4.0", "0.4.0")),
+                needs_agent_0_2(FakeRelease::example("v0.3.0", "0.3.0")),
+                FakeRelease::example("v0.2.0", "0.2.0"),
+            ],
+        );
+
+        let picked = pick(&github, false).expect("no error");
+
+        assert_eq!(picked_tag(&picked), None);
+        let skipped = picked.too_new.expect("skipped");
+        assert_eq!(skipped.tag(), "v0.5.0");
+    }
+
+    #[test]
+    fn a_release_after_two_that_need_a_newer_otty_is_still_chosen() {
+        let github = FakeGithub::new();
+        github.publish(
+            REPO,
+            vec![
+                needs_agent_0_2(FakeRelease::example("v0.4.0", "0.4.0")),
+                needs_agent_0_2(FakeRelease::example("v0.3.0", "0.3.0")),
+                FakeRelease::example("v0.2.0", "0.2.0"),
+            ],
+        );
+
+        let picked = pick(&github, false).expect("picked");
+
+        assert_eq!(picked_tag(&picked), Some("v0.2.0"));
+        assert_eq!(
+            picked.too_new.as_ref().map(SkippedRelease::tag),
+            Some("v0.4.0")
         );
     }
 

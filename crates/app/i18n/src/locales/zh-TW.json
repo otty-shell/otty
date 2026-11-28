@@ -768,6 +768,7 @@
     "tpl_agents_server_answered": "伺服器回應 {code}",
     "agents_answer_not_json_object": "回應不是 JSON 物件",
     "agents_price_file_no_prices": "價格檔案中沒有價格",
+    "agents_price_table_too_large": "價格表太大",
     "tpl_agents_folder_not_created": "無法建立資料夾 {path}：{error}",
     "tpl_agents_folder_has_files": "資料夾 {path} 中已有檔案",
     "agents_save_stopped": "儲存已停止",

@@ -768,6 +768,7 @@
     "tpl_agents_server_answered": "サーバーが {code} を返しました",
     "agents_answer_not_json_object": "応答が JSON オブジェクトではありません",
     "agents_price_file_no_prices": "価格ファイルに価格がありません",
+    "agents_price_table_too_large": "価格表が大きすぎます",
     "tpl_agents_folder_not_created": "フォルダー {path} を作成できません: {error}",
     "tpl_agents_folder_has_files": "フォルダー {path} にはすでにファイルがあります",
     "agents_save_stopped": "保存が停止しました",

@@ -14,6 +14,10 @@ use crate::error::{SourceError, Unexpected};
 const USER_AGENT: &str = concat!("otty/", env!("CARGO_PKG_VERSION"));
 /// How long one request may take, from the connection to the last byte.
 const TIMEOUT: Duration = Duration::from_secs(30);
+/// The largest body read, in place of ureq's own 10 MB limit: the only
+/// request is the LiteLLM price table, about 5 MB in November 2026, so
+/// this leaves it room to grow.
+const MAX_BODY_BYTES: u64 = 32 * 1024 * 1024;
 
 /// One `GET` request: the address and the headers.
 ///
@@ -75,11 +79,16 @@ impl HttpsGet for UreqClient {
             call = call.header(*name, value);
         }
 
-        let network =
-            |error: ureq::Error| SourceError::Network(error.to_string());
-        let mut response = call.call().map_err(network)?;
+        let mut response = call
+            .call()
+            .map_err(|error| SourceError::Network(error.to_string()))?;
         let status = response.status().as_u16();
-        let body = response.body_mut().read_to_vec().map_err(network)?;
+        let body = response
+            .body_mut()
+            .with_config()
+            .limit(MAX_BODY_BYTES)
+            .read_to_vec()
+            .map_err(body_error)?;
 
         Ok(HttpsAnswer { status, body })
     }
@@ -103,6 +112,18 @@ pub(crate) fn ok_body(
     }
 }
 
+/// Why the body of an answer could not be read: past [`MAX_BODY_BYTES`]
+/// it is a price table that is too large, else the network library's own
+/// reason.
+fn body_error(error: ureq::Error) -> SourceError {
+    match error {
+        ureq::Error::BodyExceedsLimit(_) => {
+            SourceError::UnexpectedAnswer(Unexpected::PriceTableTooLarge)
+        },
+        _ => SourceError::Network(error.to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,6 +141,24 @@ mod tests {
         assert_eq!(
             ok_body(answer(403, "")),
             Err(SourceError::UnexpectedAnswer(Unexpected::ServerStatus(403)))
+        );
+    }
+
+    /// Issue 07 of spec 2026-11-27-plugins-on-trust: a body past OTTY's
+    /// own limit is a price table that is too large, not a network error.
+    #[test]
+    fn a_body_past_the_limit_is_a_price_table_too_large() {
+        let too_large =
+            body_error(ureq::Error::BodyExceedsLimit(MAX_BODY_BYTES));
+        let no_connection = body_error(ureq::Error::ConnectionFailed);
+
+        assert_eq!(
+            too_large,
+            SourceError::UnexpectedAnswer(Unexpected::PriceTableTooLarge)
+        );
+        assert!(
+            matches!(no_connection, SourceError::Network(_)),
+            "{no_connection:?}"
         );
     }
 
