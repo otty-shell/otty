@@ -1,6 +1,6 @@
 //! One part of a running plugin as OTTY calls it, whatever domain it
-//! serves (issue 21): each read of the part is one batch of calls with that
-//! part's permissions only, and a read that traps, misses its deadline or
+//! serves (issue 21): each read of the part is one batch of calls as that
+//! part, and a read that traps, misses its deadline or
 //! made the plugin process stop counts towards pausing the part; one that
 //! only ran while another plugin stopped the process does not. Every
 //! failure of a call is kept as the part's last one.

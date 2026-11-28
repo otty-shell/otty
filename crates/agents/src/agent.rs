@@ -1,7 +1,7 @@
 //! A coding agent OTTY knows, and how it is told apart from the others.
 
 use std::borrow::Cow;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use otty_plugin_host::PluginPart;
 
@@ -54,7 +54,6 @@ pub struct AgentEntry {
     provider_name: String,
     part: PluginPart,
     keyring_services: Vec<String>,
-    refused_default_folder: Option<PathBuf>,
 }
 
 impl AgentEntry {
@@ -103,18 +102,12 @@ impl AgentEntry {
         &self.part
     }
 
-    /// The services of the system keyring the agent's part may read (spec
-    /// 2026-11-19, Decision 8); empty when it reads none.
+    /// The services of the system keyring the agent keeps its keys in, as
+    /// its part names them (spec 2026-11-19, Decision 8): its plugin
+    /// reads the keyring only after the user allowed it; empty when it
+    /// reads none.
     pub fn keyring_services(&self) -> &[String] {
         &self.keyring_services
-    }
-
-    /// The folder the agent's part named as its default profile folder
-    /// that OTTY did not take, since the part's `read` masks do not hold
-    /// it (issue 09 of spec 2026-11-25-agents-review); the agent then has
-    /// no default profile.
-    pub fn refused_default_folder(&self) -> Option<&Path> {
-        self.refused_default_folder.as_deref()
     }
 
     /// An entry with no icon, read by `part`.
@@ -152,7 +145,6 @@ impl AgentEntry {
             provider_name: provider_name.into(),
             part,
             keyring_services: Vec::new(),
-            refused_default_folder: None,
         }
     }
 
@@ -162,8 +154,8 @@ impl AgentEntry {
         self
     }
 
-    /// The same entry whose part may read the services `services` of the
-    /// system keyring.
+    /// The same entry whose agent keeps its keys in the services
+    /// `services` of the system keyring.
     pub fn with_keyring_services(mut self, services: Vec<String>) -> Self {
         self.keyring_services = services;
         self
@@ -178,35 +170,6 @@ impl AgentEntry {
     /// The same entry whose program `install` installs.
     pub fn with_install(mut self, install: AgentInstall) -> Self {
         self.install = Some(install);
-        self
-    }
-
-    /// The same entry whose part named `folder` as its default profile
-    /// folder, outside its `read` masks, so OTTY did not take it.
-    ///
-    /// ```
-    /// use std::path::{Path, PathBuf};
-    ///
-    /// use otty_agents::{AgentEntry, AgentId};
-    /// use otty_plugin_host::PluginPart;
-    ///
-    /// let part = PluginPart::new("example", "Example", "0.1.0", "", "coder");
-    /// let entry = AgentEntry::new(
-    ///     AgentId::new("coder"),
-    ///     "Coder",
-    ///     "coder",
-    ///     "Example",
-    ///     part,
-    /// )
-    /// .with_refused_default_folder(PathBuf::from("/home/user/.ssh"));
-    ///
-    /// assert_eq!(
-    ///     entry.refused_default_folder(),
-    ///     Some(Path::new("/home/user/.ssh"))
-    /// );
-    /// ```
-    pub fn with_refused_default_folder(mut self, folder: PathBuf) -> Self {
-        self.refused_default_folder = Some(folder);
         self
     }
 }

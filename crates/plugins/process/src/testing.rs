@@ -26,9 +26,6 @@ wasm = "plugin.wasm"
 id = "test-agent"
 name = "Test agent"
 icon = "test.svg"
-
-[agents.agent.permissions]
-read = ["~/.test-agent/**"]
 "#;
 
 /// A folder removed when the test ends.

@@ -1,12 +1,9 @@
 //! What Agents mode shows of the installed plugins besides the registry
 //! (spec 2026-11-19-agent-plugins, "What the UI shows"): the parts that
 //! are off, for "Read by: … (off)" and the need "<Part> of the <Plugin>
-//! plugin is off [Turn on]", the updates that wait for the user's OK, and
-//! the parts of broken plugins, which get the broken plugin icon there.
+//! plugin is off [Turn on]", and the parts of broken plugins, which get the broken plugin icon there.
 
-use otty_app_domain::plugins::{
-    BrokenPart, OffPart, PartSide, PluginNotes, WaitingUpdate,
-};
+use otty_app_domain::plugins::{BrokenPart, OffPart, PartSide, PluginNotes};
 use otty_plugin_manifest::PartKind;
 
 use crate::model::broken_reason;
@@ -31,20 +28,6 @@ pub(crate) fn notes(state: &PluginsState) -> PluginNotes {
         }
     }
 
-    let waiting_updates = state
-        .plugins()
-        .iter()
-        .filter_map(|plugin| {
-            let update = state.waiting_update(plugin.id())?;
-            Some(WaitingUpdate {
-                plugin: plugin.id().to_string(),
-                name: plugin.installed.name().to_string(),
-                from: update.from().to_string(),
-                to: update.to().to_string(),
-            })
-        })
-        .collect();
-
     let broken_parts = state
         .plugins()
         .iter()
@@ -62,7 +45,6 @@ pub(crate) fn notes(state: &PluginsState) -> PluginNotes {
 
     PluginNotes {
         off_parts,
-        waiting_updates,
         broken_parts,
     }
 }
@@ -77,12 +59,9 @@ fn side_of(kind: PartKind) -> PartSide {
 
 #[cfg(test)]
 mod tests {
-    use otty_plugin_releases::fixtures::{
-        example_manifest, pending_update, with_part_on,
-    };
+    use otty_plugin_releases::fixtures::with_part_on;
 
     use super::*;
-    use crate::state::PluginNews;
     use crate::testing::{provider, released_example};
 
     #[test]
@@ -105,7 +84,6 @@ mod tests {
                 hosts: vec![String::from("example.com")],
             }]
         );
-        assert!(notes.waiting_updates.is_empty());
     }
 
     /// Issue 17 of spec 2026-11-23-accounts-apart-from-profiles: each part
@@ -136,30 +114,6 @@ mod tests {
                     part: String::from("example-cloud"),
                 },
             ]
-        );
-    }
-
-    #[test]
-    fn an_update_that_waits_is_noted_with_both_versions() {
-        let plugin = released_example();
-        let newer = example_manifest("0.2.0").replace(
-            "http = [\"api.example.com\"]",
-            "http = [\"api.example.com\", \"x.example.com\"]",
-        );
-        let update = pending_update(&plugin.installed, &newer);
-        let mut state = PluginsState::new(vec![plugin]);
-        state.set_news("example", PluginNews::Waiting(Box::new(update)));
-
-        let notes = notes(&state);
-
-        assert_eq!(
-            notes.waiting_updates,
-            [WaitingUpdate {
-                plugin: String::from("example"),
-                name: String::from("Example"),
-                from: String::from("0.1.0"),
-                to: String::from("0.2.0"),
-            }]
         );
     }
 }

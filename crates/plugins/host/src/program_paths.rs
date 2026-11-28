@@ -3,7 +3,7 @@
 //! program the user's login shell does not find by its name, but that is
 //! at one of the program places its part's manifest names, is started by
 //! that full path. The plugin asks for it by its name, or by that path in
-//! the command of a found profile, and the permissions of the name apply.
+//! the command of a found profile.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

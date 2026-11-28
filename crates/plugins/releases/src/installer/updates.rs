@@ -5,14 +5,13 @@
 use std::time::{Duration, SystemTime};
 
 use crate::choose::{SkippedRelease, list_releases, pick_release};
-use crate::diff::PermissionDiff;
 use crate::error::InstallError;
 use crate::github::RepositoryUrl;
 use crate::installer::{
     Installer, parts_of, remove_folder, version_folder, wasm_hash,
 };
 use crate::package::{Package, hashes_of};
-use crate::plan::{PendingUpdate, UpdateOutcome, UpdateReport};
+use crate::plan::{UpdateOutcome, UpdateReport};
 use crate::plugins_file::{FileHashes, InstalledPlugin, Source};
 
 /// How often the update check runs on its own.
@@ -50,38 +49,28 @@ impl Installer {
     }
 
     /// Checks the releases of the plugin `plugin_id` ("Check for
-    /// updates"). The newest release this OTTY can run installs on its own
-    /// when it asks for no new permission and no new part; otherwise it
-    /// waits for the user and the installed version keeps running.
+    /// updates"). The newest release this OTTY can run installs on its
+    /// own, with no question (ADR 0002): a plugin has full access, so an
+    /// update can do anything an install can, and the registry review is
+    /// what checks it.
     pub fn check_update(&mut self, plugin_id: &str) -> UpdateReport {
-        let (pending, too_new) = match self.find_update(plugin_id) {
+        let (package, too_new) = match self.find_update(plugin_id) {
             Ok(found) => found,
             Err(error) => {
                 return UpdateReport::new(plugin_id, Err(error), None);
             },
         };
 
-        let outcome = match pending {
+        let outcome = match package {
             None => Ok(UpdateOutcome::UpToDate),
-            Some(pending) => self.update_or_wait(pending),
+            Some(package) => self.update_to(plugin_id, &package),
         };
 
         UpdateReport::new(plugin_id, outcome, too_new)
     }
 
-    /// Installs a waiting update the user agreed to: next to the old
-    /// version, then switches to it and removes the old one. Parts keep
-    /// their on or off state, and a new part is on.
-    pub fn apply_update(
-        &mut self,
-        update: &PendingUpdate,
-    ) -> Result<(), InstallError> {
-        self.switch_to(update.package())
-    }
-
     /// Reload of a local plugin: copies and checks its folder again and
-    /// switches to the new copy, or waits for the user when it asks for
-    /// new permissions or parts.
+    /// switches to the new copy.
     pub fn reload_local(
         &mut self,
         plugin_id: &str,
@@ -94,17 +83,15 @@ impl Installer {
         };
 
         let package = Package::of_folder(folder, &self.report)?;
-        let pending = self.pending_update(installed, package)?;
 
-        self.update_or_wait(pending)
+        self.update_to(plugin_id, &package)
     }
 
     /// Reinstall of a broken plugin, whose installed manifest can not be
     /// read or which failed to load: the newest release of its repository
     /// this OTTY can run replaces the installed copy, even when it is the
-    /// same version, or waits for the user when it asks for new
-    /// permissions or parts. A local plugin reads its folder again, as
-    /// Reload does. Parts keep their on or off state.
+    /// same version. A local plugin reads its folder again, as Reload
+    /// does. Parts keep their on or off state.
     pub fn reinstall(
         &mut self,
         plugin_id: &str,
@@ -136,8 +123,8 @@ impl Installer {
                 None => InstallError::NoRelease,
             });
         };
-        let pending = self.pending_update(installed, package)?;
-        self.update_or_wait(pending)
+
+        self.update_to(plugin_id, &package)
     }
 
     /// The newest release of the plugin `plugin_id` newer than the
@@ -146,8 +133,7 @@ impl Installer {
     fn find_update(
         &self,
         plugin_id: &str,
-    ) -> Result<(Option<PendingUpdate>, Option<SkippedRelease>), InstallError>
-    {
+    ) -> Result<(Option<Package>, Option<SkippedRelease>), InstallError> {
         let Some(installed) = self.file.plugin(plugin_id) else {
             return Err(InstallError::NotInstalled(plugin_id.to_string()));
         };
@@ -167,51 +153,32 @@ impl Installer {
             false,
         )?;
 
-        let pending = match picked.package {
-            Some(package) => Some(self.pending_update(installed, package)?),
-            None => None,
-        };
-        Ok((pending, picked.too_new))
+        Ok((picked.package, picked.too_new))
     }
 
-    /// `package` as an update of `installed`, with the permission diff.
-    fn pending_update(
-        &self,
-        installed: &InstalledPlugin,
-        package: Package,
-    ) -> Result<PendingUpdate, InstallError> {
+    /// Installs `package` in place of the installed version of the plugin
+    /// `plugin_id`, which it must be a version of.
+    fn update_to(
+        &mut self,
+        plugin_id: &str,
+        package: &Package,
+    ) -> Result<UpdateOutcome, InstallError> {
+        let Some(installed) = self.file.plugin(plugin_id) else {
+            return Err(InstallError::NotInstalled(plugin_id.to_string()));
+        };
         if package.id() != installed.id() {
             return Err(InstallError::OtherPlugin {
                 expected: installed.id().to_string(),
                 found: package.id().to_string(),
             });
         }
+        let from = installed.version().clone();
 
-        let diff =
-            PermissionDiff::between(installed.parts(), package.manifest());
-
-        Ok(PendingUpdate::new(
-            installed.version().clone(),
-            package,
-            diff,
-        ))
-    }
-
-    /// Installs `pending` when it asks for nothing new, else leaves it
-    /// waiting.
-    fn update_or_wait(
-        &mut self,
-        pending: PendingUpdate,
-    ) -> Result<UpdateOutcome, InstallError> {
-        if pending.diff().asks_for_more() {
-            return Ok(UpdateOutcome::Waiting(Box::new(pending)));
-        }
-
-        self.switch_to(pending.package())?;
+        self.switch_to(package)?;
 
         Ok(UpdateOutcome::Updated {
-            from: pending.from().clone(),
-            to: pending.to().clone(),
+            from,
+            to: package.manifest().plugin().version().clone(),
         })
     }
 

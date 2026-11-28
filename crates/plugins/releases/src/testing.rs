@@ -9,14 +9,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use otty_plugin_manifest::Manifest;
 use serde_json::json;
 
 use crate::compiler::MockPluginCompiler;
 use crate::http::{HttpBody, HttpError, MockHttpClient, REPORT_EVERY};
-use crate::installer::{Installer, Places, parts_of};
+use crate::installer::{Installer, Places};
 use crate::package::MANIFEST_FILE;
-use crate::plugins_file::InstalledPart;
 use crate::progress::InstallStep;
 
 /// The built example test plugin of `otty-plugin-host`, as an installed
@@ -269,11 +267,6 @@ pub(crate) fn releases_json(releases: &[(&str, bool, &[&str])]) -> Vec<u8> {
 /// The manifest of the example plugin with the version `version`.
 pub(crate) fn template_manifest(version: &str) -> String {
     crate::fixtures::example_manifest(version)
-}
-
-/// The parts of `manifest` as installed, all on.
-pub(crate) fn template_parts(manifest: &Manifest) -> Vec<InstalledPart> {
-    parts_of(manifest)
 }
 
 /// The files of the example plugin with the version `version`.

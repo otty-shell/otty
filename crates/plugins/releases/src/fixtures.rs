@@ -1,6 +1,6 @@
 //! Made-up plugin records for the tests of other crates, such as the
-//! Plugins mode: an installed plugin, an install plan, a waiting update
-//! and the report of an update check, each from the text of a manifest,
+//! Plugins mode: an installed plugin, an install plan and the report of
+//! an update check, each from the text of a manifest,
 //! and a plugin folder as an install of it records it. Only with the
 //! `fixtures` feature, which only test builds turn on.
 
@@ -10,11 +10,10 @@ use std::path::Path;
 use otty_plugin_manifest::{Manifest, PartRef};
 
 use crate::choose::SkippedRelease;
-use crate::diff::PermissionDiff;
 use crate::error::InstallError;
 use crate::installer::parts_of;
 use crate::package::{MANIFEST_FILE, Package, hashes_of};
-use crate::plan::{InstallPlan, PendingUpdate, UpdateOutcome, UpdateReport};
+use crate::plan::{InstallPlan, UpdateOutcome, UpdateReport};
 use crate::plugins_file::{InstalledPlugin, Source};
 
 /// The manifest of the example test plugin of `otty-plugin-host`, a copy
@@ -119,18 +118,6 @@ pub fn with_part_on(
 /// The install plan of the plugin of `manifest` from `source`.
 pub fn install_plan(manifest: &str, source: Source) -> InstallPlan {
     InstallPlan::new(package(manifest, source))
-}
-
-/// The version of `manifest` as a waiting update of `installed`, with the
-/// permission diff.
-pub fn pending_update(
-    installed: &InstalledPlugin,
-    manifest: &str,
-) -> PendingUpdate {
-    let package = package(manifest, installed.source().clone());
-    let diff = PermissionDiff::between(installed.parts(), package.manifest());
-
-    PendingUpdate::new(installed.version().clone(), package, diff)
 }
 
 /// What a check of `plugin_id` did, with the newest release skipped for

@@ -22,7 +22,7 @@ use otty_plugin_host::{
 };
 use otty_plugin_process::{
     CalledPart, EngineSetup, LoadError, PluginProcess, ProcessCommand,
-    ProcessStop, RunningPlugin, StartCheckError,
+    ProcessStop, RunningPlugin,
 };
 
 /// A price list that prices every model at `input` for its input.
@@ -305,8 +305,8 @@ fn only_the_plugin_that_crashes_ends_paused() {
 }
 
 /// Three stops within five minutes that no plugin caused stop the
-/// restarts; meanwhile a command is not checked, and says why, and a
-/// program starts from the path OTTY last set. Restart plugins starts the
+/// restarts; meanwhile a command for a tab starts nothing, and a program
+/// starts from the path OTTY last set. Restart plugins starts the
 /// process again.
 #[test]
 fn three_stops_with_no_culprit_stop_the_restarts_until_restart_plugins() {
@@ -320,8 +320,7 @@ fn three_stops_with_no_culprit_stop_the_restarts_until_restart_plugins() {
     }
     let stopped = process.health().stop();
     let refused = detect(&plugin, "agent", "home");
-    let unchecked =
-        plugin.check_start(&PartRef::agent("agent"), "agent", &[], &[]);
+    let in_tab = plugin.program_for_tab("agent");
     plugin.set_program_path("agent", Some(PathBuf::from("/opt/agent")));
     let program = plugin.program_to_start("agent");
     process.restart();
@@ -330,7 +329,7 @@ fn three_stops_with_no_culprit_stop_the_restarts_until_restart_plugins() {
     assert_eq!(answers, vec![Ok(ProfileStatus::Found); 3]);
     assert_eq!(stopped, Some(ProcessStop::TooOften));
     assert!(matches!(refused, Err(CallError::ProcessStopped(_))));
-    assert!(matches!(unchecked, Err(StartCheckError::Unreachable(_))));
+    assert_eq!(in_tab, None, "nothing starts in a tab");
     assert_eq!(program, "/opt/agent", "the path OTTY last set");
     assert_eq!(process.health().stop(), None);
     assert_eq!(again, Ok(ProfileStatus::Found));

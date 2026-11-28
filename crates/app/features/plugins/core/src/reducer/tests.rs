@@ -1,13 +1,12 @@
 use iced::{Point, Size};
 use otty_app_domain::place::AppPlace;
-use otty_app_domain::plugins::{PluginNotes, WaitingUpdate};
 use otty_app_domain::web_page::{PageOpenError, WebPage, WebPageError};
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_host::fixtures::paused_health;
 use otty_plugin_host::{PartHealth, PluginLog};
 use otty_plugin_manifest::PluginVersion;
 use otty_plugin_releases::fixtures::{
-    example_manifest, install_plan, pending_update, report, with_part_on,
+    example_manifest, install_plan, report, with_part_on,
 };
 use otty_plugin_releases::{InstallPlan, InstallStep, Source};
 use otty_ui_kit::components::context_menu::MenuPlace;
@@ -89,17 +88,6 @@ fn fork_plan() -> InstallPlan {
             .replace("name = \"Example\"", "name = \"Example Fork\""),
         fork.installed.source().clone(),
     )
-}
-
-fn waiting_example() -> (ListedPlugin, otty_plugin_releases::PendingUpdate) {
-    let plugin = released_example();
-    let newer = example_manifest("0.2.0").replace(
-        "http = [\"api.example.com\"]",
-        "http = [\"api.example.com\", \"x.example.com\"]",
-    );
-    let update = pending_update(&plugin.installed, &newer);
-
-    (plugin, update)
 }
 
 fn version(text: &str) -> PluginVersion {
@@ -505,11 +493,11 @@ fn restart_plugins_starts_the_process_and_loads_the_parts_again() {
 }
 
 /// Issue 09, 35: an automatic update says so in a notification and a
-/// release for a newer OTTY stays on the page; one that waits shows on
-/// the page and in the notes.
+/// release for a newer OTTY stays on the page; an update never waits for
+/// the user (issue 02 of spec 2026-11-27-plugins-on-trust).
 #[test]
-fn the_checks_tell_updates_and_note_waiting_updates() {
-    let (plugin, update) = waiting_example();
+fn the_checks_tell_updates() {
+    let plugin = released_example();
     let mut state = open_state(vec![plugin.clone(), official_example()]);
     let updated = report(
         "example",
@@ -529,19 +517,6 @@ fn the_checks_tell_updates_and_note_waiting_updates() {
         },
     );
     let row = page(&state);
-    let waits = report(
-        "example",
-        Ok(UpdateOutcome::Waiting(Box::new(update))),
-        None,
-    );
-    let outcomes = reduce(
-        &mut state,
-        PluginsIntent::Checked {
-            reports: vec![waits],
-            plugins: vec![plugin],
-            asked: false,
-        },
-    );
 
     assert_eq!(
         told.last(),
@@ -555,53 +530,12 @@ fn the_checks_tell_updates_and_note_waiting_updates() {
         Some(i18n::filled(Key::TplPluginsTooNew, &[("version", "0.3.0")]))
     );
     assert_eq!(
-        outcomes,
-        [PluginsOutcome::Notes(PluginNotes {
-            off_parts: Vec::new(),
-            waiting_updates: vec![WaitingUpdate {
-                plugin: String::from("example"),
-                name: String::from("Example"),
-                from: String::from("0.1.0"),
-                to: String::from("0.2.0"),
-            }],
-            broken_parts: Vec::new(),
-        })]
+        told.iter()
+            .filter(|outcome| matches!(outcome, PluginsOutcome::Notes(_)))
+            .count(),
+        1
     );
-    assert!(page(&state).waiting.is_some());
-}
-
-/// Review of the need "Plugin update needs your OK" opens the update
-/// dialog; Update installs it and says so in a notification.
-#[test]
-fn review_opens_the_update_dialog_and_update_applies_it() {
-    let (plugin, update) = waiting_example();
-    let mut state = PluginsState::new(vec![plugin.clone()]);
-    state.set_news("example", PluginNews::Waiting(Box::new(update.clone())));
-
-    let opened = reduce(
-        &mut state,
-        PluginsIntent::Open(PluginsPlace::Review(String::from("example"))),
-    );
-    let applied = reduce(&mut state, PluginsIntent::ApplyUpdate);
-    let changed = reduce(&mut state, PluginsIntent::Changed(Ok(vec![plugin])));
-
-    assert!(opened.is_empty());
-    assert_eq!(state.selected(), Some("example"));
-    assert_eq!(
-        applied,
-        [PluginsOutcome::ApplyUpdate {
-            update: Box::new(update),
-        }]
-    );
-    assert_eq!(state.dialog(), None);
     assert_eq!(state.news_of("example"), None);
-    assert_eq!(
-        changed.last(),
-        Some(&done(
-            Key::TplPluginsUpdated,
-            &[("name", "Example"), ("version", "0.2.0")]
-        ))
-    );
 }
 
 /// Issue 35: Check for updates of a plugin that has nothing newer says
@@ -674,7 +608,6 @@ fn a_failed_check_is_an_error_notification() {
     ));
     let row = page(&state);
     assert_eq!(row.error, None);
-    assert_eq!(row.waiting, None);
 }
 
 /// Issue 35: Reload that keeps the version says "Plugin Example
@@ -740,26 +673,6 @@ fn a_failed_reload_is_an_error_notification() {
             &[("name", "Example"), ("reason", &reason)]
         )))
     );
-}
-
-/// Reload of a local plugin reloads it; a reload that asks for
-/// more waits for the user like an update, with no notification.
-#[test]
-fn reload_of_a_local_plugin_that_asks_for_more_waits() {
-    let mut state = open_state(vec![crate::testing::local_example()]);
-    let (_, update) = waiting_example();
-
-    let asked =
-        reduce(&mut state, PluginsIntent::Reload(String::from("example")));
-    let outcomes =
-        reloaded(&mut state, Ok(UpdateOutcome::Waiting(Box::new(update))));
-
-    assert_eq!(asked, [PluginsOutcome::Reload(String::from("example"))]);
-    assert!(state.waiting_update("example").is_some());
-    assert!(outcomes.iter().all(|outcome| !matches!(
-        outcome,
-        PluginsOutcome::Done(_) | PluginsOutcome::Failed(_)
-    )));
 }
 
 /// What Reinstall of `example` said, with the plugins after it.
@@ -1078,37 +991,6 @@ fn copy_report_of_a_part_copies_its_report() {
     assert_eq!(outcomes, [PluginsOutcome::CopyText(report)]);
 }
 
-/// Issue 36: Can access of a part opens what it can access in a dialog,
-/// titled with its name; Close closes it and keeps the page.
-#[test]
-fn can_access_of_a_part_opens_its_dialog() {
-    let mut state = open_state(vec![official_example()]);
-
-    let outcomes = reduce(
-        &mut state,
-        PluginsIntent::ShowCanAccess {
-            plugin: String::from("example"),
-            part: provider(),
-        },
-    );
-    let title = match DialogViewModel::from_state(&state) {
-        Some(DialogViewModel::CanAccess(dialog)) => dialog.title,
-        other => panic!("the Can access dialog: {other:?}"),
-    };
-    let _ = reduce(&mut state, PluginsIntent::Back);
-
-    assert!(outcomes.is_empty());
-    assert_eq!(
-        title,
-        i18n::filled(
-            Key::TplPluginsCanAccessTitle,
-            &[("part", "Example Cloud")]
-        )
-    );
-    assert_eq!(state.dialog(), None);
-    assert_eq!(state.selected(), Some("example"));
-}
-
 /// Issue 37: a right click on a plugin of the left panel opens its menu
 /// at the pointer, and what is selected stays.
 #[test]
@@ -1201,28 +1083,6 @@ fn remove_of_the_menu_asks_first() {
             own_logins: 0,
         })
     );
-    assert!(state.menu().is_none());
-}
-
-/// Issue 37: Review update… of the menu opens the update dialog, as
-/// Review of the page, which shows the page of the plugin too.
-#[test]
-fn review_update_of_the_menu_opens_the_update_dialog() {
-    let (plugin, update) = waiting_example();
-    let mut state = PluginsState::new(vec![plugin, fork()]);
-    state.set_news("example", PluginNews::Waiting(Box::new(update)));
-    let _ =
-        reduce(&mut state, PluginsIntent::OpenMenu(String::from("example")));
-
-    let _ = reduce(&mut state, PluginsIntent::Review(String::from("example")));
-
-    assert_eq!(
-        state.dialog(),
-        Some(&Dialog::Update {
-            plugin: String::from("example")
-        })
-    );
-    assert_eq!(state.selected(), Some("example"));
     assert!(state.menu().is_none());
 }
 

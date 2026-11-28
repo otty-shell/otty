@@ -1,21 +1,31 @@
-//! HTTPS requests to the hosts the called part declares in `http`.
+//! HTTPS requests.
 
+use crate::HostError;
 /// The answer to a request.
 pub use crate::bindings::host::otty::host::http::Response;
-use crate::{HostError, Key};
 
 /// One request, built with [`Request::get`] or [`Request::post`] and its
-/// headers. A key goes into a header only through
-/// [`header_with_key`](Self::header_with_key): the host fills it in.
+/// headers.
+///
+/// ```no_run
+/// use otty_plugin_sdk::http::{self, Request};
+///
+/// fn balance(token: &str) -> Option<Vec<u8>> {
+///     let request = Request::get("https://api.example.com/v1/balance")
+///         .header("authorization", &format!("Bearer {token}"));
+///
+///     http::request(&request).ok().map(|response| response.body)
+/// }
+/// ```
 #[derive(Debug)]
-pub struct Request<'key> {
+pub struct Request {
     method: String,
     url: String,
-    headers: Vec<Header<'key>>,
+    headers: Vec<Header>,
     body: Option<Vec<u8>>,
 }
 
-impl<'key> Request<'key> {
+impl Request {
     /// The method, such as `GET`.
     pub fn method(&self) -> &str {
         &self.method
@@ -27,7 +37,7 @@ impl<'key> Request<'key> {
     }
 
     /// The headers in the order they were added.
-    pub fn headers(&self) -> &[Header<'key>] {
+    pub fn headers(&self) -> &[Header] {
         &self.headers
     }
 
@@ -56,42 +66,12 @@ impl<'key> Request<'key> {
         }
     }
 
-    /// The same request with the header `name: value`.
+    /// The same request with the header `name: value`, such as
+    /// `authorization: Bearer <token>`.
     pub fn header(mut self, name: &str, value: &str) -> Self {
         self.headers.push(Header {
             name: name.to_string(),
             value: value.to_string(),
-            key: None,
-        });
-
-        self
-    }
-
-    /// The same request with the header `name: <prefix><key>`, such as
-    /// `authorization: Bearer <key>`. The plugin never sees the key: the
-    /// host fills it in right before sending.
-    ///
-    /// ```no_run
-    /// use otty_plugin_sdk::Key;
-    /// use otty_plugin_sdk::http::{self, Request};
-    ///
-    /// fn balance(key: &Key) -> Option<Vec<u8>> {
-    ///     let request = Request::get("https://api.example.com/v1/balance")
-    ///         .header_with_key("authorization", "Bearer ", key);
-    ///
-    ///     http::request(&request).ok().map(|response| response.body)
-    /// }
-    /// ```
-    pub fn header_with_key(
-        mut self,
-        name: &str,
-        prefix: &str,
-        key: &'key Key,
-    ) -> Self {
-        self.headers.push(Header {
-            name: name.to_string(),
-            value: prefix.to_string(),
-            key: Some(key),
         });
 
         self
@@ -100,32 +80,26 @@ impl<'key> Request<'key> {
 
 /// One header of a [`Request`].
 #[derive(Debug)]
-pub struct Header<'key> {
+pub struct Header {
     name: String,
     value: String,
-    key: Option<&'key Key>,
 }
 
-impl<'key> Header<'key> {
+impl Header {
     /// The header's name.
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// The header's value; with a key, the text before the key.
+    /// The header's value.
     pub fn value(&self) -> &str {
         &self.value
     }
-
-    /// The key the host puts after the value, if any.
-    pub fn key(&self) -> Option<&'key Key> {
-        self.key
-    }
 }
 
-/// Sends `request`: HTTPS only, to a host the part declares, with no
-/// redirects, within 30 s, at most 8 MiB of answer.
-pub fn request(request: &Request<'_>) -> Result<Response, HostError> {
+/// Sends `request`: HTTPS only, with no redirects, within 30 s, at most 8
+/// MiB of answer.
+pub fn request(request: &Request) -> Result<Response, HostError> {
     #[cfg(target_arch = "wasm32")]
     {
         use crate::bindings::host::otty::host::http as wit;
@@ -136,7 +110,6 @@ pub fn request(request: &Request<'_>) -> Result<Response, HostError> {
             .map(|header| wit::Header {
                 name: header.name.clone(),
                 value: header.value.clone(),
-                key: header.key.map(Key::wasm),
             })
             .collect();
         let request = wit::Request {

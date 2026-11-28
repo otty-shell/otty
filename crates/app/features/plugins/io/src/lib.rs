@@ -7,8 +7,7 @@
 //! files or compile a plugin, and answers with a
 //! [`PluginsIntent`](otty_app_plugins::PluginsIntent): [`find_release`]
 //! and [`find_local`] find a plugin for the install dialog; [`install`],
-//! [`set_part_on`], [`remove`] and [`apply_update`] change the installed
-//! plugins; [`check_update`] and [`check_updates_if_due`] check for newer
+//! [`set_part_on`] and [`remove`] change the installed plugins; [`check_update`] and [`check_updates_if_due`] check for newer
 //! versions; [`reload`] reads the folder of a local plugin again and
 //! [`reinstall`] installs the source of a broken plugin again. Before its
 //! answer, each sends the steps the installer reaches as
@@ -24,6 +23,6 @@ mod work;
 pub use browser::open_page;
 pub use installed::{SharedInstaller, places};
 pub use work::{
-    apply_update, check_update, check_updates_if_due, find_local, find_release,
-    install, reinstall, reload, remove, set_part_on,
+    check_update, check_updates_if_due, find_local, find_release, install,
+    reinstall, reload, remove, set_part_on,
 };

@@ -7,13 +7,9 @@ use std::time::UNIX_EPOCH;
 
 use globset::GlobBuilder;
 use memchr::memmem::Finder;
-use otty_plugin_manifest::{JsonPointer, Permissions};
-use serde_json::{Map, Value};
 
+use crate::HostError;
 use crate::files::{Batch, FileInfo};
-use crate::test_host::real_path::reachable_file;
-use crate::test_host::{HostState, not_allowed};
-use crate::{HostError, JsonWithKeys};
 
 /// The most files `list` gives (spec "Host operations").
 const MOST_FILES: usize = 100_000;
@@ -25,20 +21,18 @@ const READ_CAP: u32 = 4 * 1024 * 1024;
 /// decodes it.
 const ZSTD_MAGIC: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
 
-/// The files whose paths match `glob` and that the part may read, read
-/// with its keys replaced, or query. As OTTY does, the walk starts in the
-/// folder of the glob's plain names before its first pattern, so a
-/// variable the part lists may point outside the fixtures. A glob that is
-/// not absolute or holds `..` is refused.
-pub(super) fn list(
-    permissions: &Permissions,
-    glob: &str,
-) -> Result<Vec<FileInfo>, HostError> {
+/// The files whose paths match `glob`. As OTTY does, the walk starts in
+/// the folder of the glob's plain names before its first pattern, so a
+/// variable may point outside the fixtures. A glob that is not absolute
+/// or holds `..` is refused.
+pub(super) fn list(glob: &str) -> Result<Vec<FileInfo>, HostError> {
     let is_plain_absolute = glob
         .strip_prefix('/')
         .is_some_and(|relative| !relative.split('/').any(|part| part == ".."));
     if !is_plain_absolute {
-        return Err(not_allowed(Path::new(glob)));
+        return Err(HostError::Failed(format!(
+            "`{glob}` is not an absolute glob with no `..`"
+        )));
     }
 
     let matcher = GlobBuilder::new(glob)
@@ -63,11 +57,6 @@ pub(super) fn list(
     let found = paths
         .into_iter()
         .filter(|path| matcher.is_match(path))
-        .filter(|path| {
-            permissions.may_read(path)
-                || permissions.may_read_with_keys(path)
-                || permissions.may_query(path)
-        })
         .take(MOST_FILES)
         .filter_map(|path| file_info(&path))
         .collect();
@@ -76,15 +65,8 @@ pub(super) fn list(
 }
 
 /// The bytes of `path`, at most `max_bytes`.
-pub(super) fn read(
-    permissions: &Permissions,
-    path: &str,
-    max_bytes: u32,
-) -> Result<Vec<u8>, HostError> {
+pub(super) fn read(path: &str, max_bytes: u32) -> Result<Vec<u8>, HostError> {
     let path = PathBuf::from(path);
-    if !permissions.may_read(&path) {
-        return Err(not_allowed(&path));
-    }
 
     let limit = max_bytes.min(READ_CAP);
     let mut bytes = Vec::new();
@@ -105,16 +87,12 @@ pub(super) fn read(
 /// those holding one of `markers`. A zstd file is decoded; offsets then
 /// count decoded bytes.
 pub(super) fn read_lines(
-    permissions: &Permissions,
     path: &str,
     offset: u64,
     max_bytes: u32,
     markers: &[Vec<u8>],
 ) -> Result<Batch, HostError> {
     let path = PathBuf::from(path);
-    if !permissions.may_read(&path) {
-        return Err(not_allowed(&path));
-    }
 
     let bytes = fs::read(&path).map_err(|error| io_error(&error, &path))?;
     let bytes = decoded(bytes).map_err(|error| io_error(&error, &path))?;
@@ -155,40 +133,6 @@ pub(super) fn read_lines(
         skipped,
         at_end: position >= bytes.len(),
     })
-}
-
-/// The JSON key file `path` with the key fields the part declares
-/// replaced by `{"$key": n}`. The part must reach the file as written and
-/// where it really is, as in OTTY (issue 09 of spec
-/// 2026-11-25-agents-review).
-pub(super) fn read_json_with_keys(
-    state: &mut HostState,
-    permissions: &Permissions,
-    path: &str,
-) -> Result<JsonWithKeys, HostError> {
-    let path = PathBuf::from(path);
-    let real = reachable_file(
-        permissions,
-        &state.environment(),
-        &path,
-        Permissions::may_read_with_keys,
-    )?;
-
-    let text =
-        fs::read_to_string(&real).map_err(|error| io_error(&error, &path))?;
-    let mut document: Value = serde_json::from_str(&text).map_err(|_| {
-        HostError::Failed(format!("{} is not JSON", path.display()))
-    })?;
-
-    let fields = permissions.key_fields(&path);
-    let mut keys = Vec::new();
-    replace_keys(&mut document, "", &fields, &mut |value| {
-        keys.push(state.add_key(value));
-
-        keys.len() - 1
-    });
-
-    Ok(JsonWithKeys::new(document.to_string(), keys))
 }
 
 /// An I/O error of `path` in the words of a host error.
@@ -262,47 +206,4 @@ fn decoded(bytes: Vec<u8>) -> io::Result<Vec<u8>> {
     decoder.read_to_end(&mut plain)?;
 
     Ok(plain)
-}
-
-/// Replaces each text value of `value` at one of `fields` by `{"$key":
-/// n}`, where `n` is what `add_key` gives for the text.
-pub(super) fn replace_keys(
-    value: &mut Value,
-    pointer: &str,
-    fields: &[JsonPointer],
-    add_key: &mut impl FnMut(String) -> usize,
-) {
-    match value {
-        Value::String(text)
-            if fields.iter().any(|field| field.matches(pointer)) =>
-        {
-            let index = add_key(std::mem::take(text));
-            let mut handle = Map::new();
-            handle.insert("$key".to_string(), Value::from(index));
-
-            *value = Value::Object(handle);
-        },
-        Value::Object(members) => {
-            for (name, member) in members.iter_mut() {
-                let escaped = name.replace('~', "~0").replace('/', "~1");
-                replace_keys(
-                    member,
-                    &format!("{pointer}/{escaped}"),
-                    fields,
-                    add_key,
-                );
-            }
-        },
-        Value::Array(items) => {
-            for (index, item) in items.iter_mut().enumerate() {
-                replace_keys(
-                    item,
-                    &format!("{pointer}/{index}"),
-                    fields,
-                    add_key,
-                );
-            }
-        },
-        _ => {},
-    }
 }

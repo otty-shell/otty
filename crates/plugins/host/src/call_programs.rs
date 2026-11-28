@@ -1,13 +1,10 @@
 //! The programs of the running call: the programs a part runs once and
-//! the ones it talks to line by line. Each is checked against the
-//! permissions of the called part, kept to its time and output limits,
-//! and stopped when the call that started it ends (spec "Host
+//! the ones it talks to line by line. Each is kept to its time and output
+//! limits, and stopped when the call that started it ends (spec "Host
 //! operations").
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-
-use otty_plugin_manifest::Permissions;
 
 use crate::operations::v0_1::otty::host::types::HostError;
 use crate::program_paths::ProgramPaths;
@@ -38,7 +35,6 @@ pub struct TalkHandle {
 /// The programs of the running call of one batch.
 pub(crate) struct CallPrograms {
     starter: Option<Arc<dyn StartProgram>>,
-    permissions: Arc<Permissions>,
     paths: Arc<ProgramPaths>,
     call: u64,
     talks: Vec<Option<Talk>>,
@@ -51,17 +47,15 @@ impl CallPrograms {
         self.has_started
     }
 
-    /// The programs of the calls of a part with `permissions`, started by
-    /// `starter`, those found at a program place by their full path in
-    /// `paths`; with no starter, every program is refused.
+    /// The programs of the calls of a part, started by `starter`, those
+    /// found at a program place by their full path in `paths`; with no
+    /// starter, every program is refused.
     pub(crate) fn new(
         starter: Option<Arc<dyn StartProgram>>,
-        permissions: Arc<Permissions>,
         paths: Arc<ProgramPaths>,
     ) -> Self {
         Self {
             starter,
-            permissions,
             paths,
             call: 0,
             talks: Vec::new(),
@@ -72,12 +66,6 @@ impl CallPrograms {
     /// A call begins: nothing has started in it yet.
     pub(crate) fn start_call(&mut self) {
         self.has_started = false;
-    }
-
-    /// The permissions of the next call, such as the part's permissions in
-    /// the login folders of that call.
-    pub(crate) fn set_permissions(&mut self, permissions: Arc<Permissions>) {
-        self.permissions = permissions;
     }
 
     /// The call ended: every program it talks to is stopped, and the
@@ -96,16 +84,7 @@ impl CallPrograms {
         env: &[(String, String)],
         timeout: Duration,
     ) -> Result<RunOutput, HostError> {
-        let name = self.paths.name_of(program);
-        let may_run = self.permissions.may_run(&name, args);
-        let command = checked_command(
-            &self.permissions,
-            may_run,
-            program,
-            &self.paths.to_start(&name),
-            args,
-            env,
-        )?;
+        let command = command_of(&self.paths, program, args, env);
         let starter = self.starter()?;
 
         self.has_started = true;
@@ -132,16 +111,7 @@ impl CallPrograms {
         args: &[String],
         env: &[(String, String)],
     ) -> Result<TalkHandle, HostError> {
-        let name = self.paths.name_of(program);
-        let may_run = self.permissions.may_run(&name, args);
-        let command = checked_command(
-            &self.permissions,
-            may_run,
-            program,
-            &self.paths.to_start(&name),
-            args,
-            env,
-        )?;
+        let command = command_of(&self.paths, program, args, env);
         if self.talks.iter().flatten().count() >= RUNNING_CAP {
             return Err(HostError::Failed(format!(
                 "a call may talk to at most {RUNNING_CAP} programs at once"
@@ -280,31 +250,18 @@ struct Talk {
     deadline: Instant,
 }
 
-/// The command that starts the program the part asked for as `asked`
-/// by `started`, with `args` and the variables `env`, once the called part
-/// may start it (`allowed`) and may pass every variable of `env` with its
-/// value: a variable it lists, or the folder variable of its logins set to
-/// a login folder of the call. Any other variable is refused, so it never
-/// reaches the program.
-pub(crate) fn checked_command(
-    permissions: &Permissions,
-    allowed: bool,
-    asked: &str,
-    started: &str,
+/// The command that starts `program`, which the part asks for by its name
+/// or by the full path OTTY found it at (`paths`), with `args` and the
+/// variables `env`.
+pub(crate) fn command_of(
+    paths: &ProgramPaths,
+    program: &str,
     args: &[String],
     env: &[(String, String)],
-) -> Result<ProgramCommand, HostError> {
-    if !allowed {
-        return Err(HostError::NotAllowed(asked.to_string()));
-    }
-    if let Some((name, _)) = env
-        .iter()
-        .find(|(name, value)| !permissions.may_pass_var(name, value))
-    {
-        return Err(HostError::NotAllowed(format!("variable {name}")));
-    }
+) -> ProgramCommand {
+    let name = paths.name_of(program);
 
-    Ok(ProgramCommand::new(started, args, env))
+    ProgramCommand::new(&paths.to_start(&name), args, env)
 }
 
 /// `error` of `program` in the words of a host error.
@@ -334,20 +291,14 @@ mod tests {
     use std::sync::Mutex;
 
     use mockall::predicate::always;
-    use otty_plugin_manifest::Environment;
 
     use super::*;
     use crate::programs::{MockRunningProgram, MockStartProgram};
-    use crate::testing::{assert_same, programs_permissions, strings};
-
-    fn env() -> Environment {
-        Environment::new("/home/test-user".into())
-    }
+    use crate::testing::{assert_same, strings};
 
     fn programs(starter: MockStartProgram) -> CallPrograms {
         CallPrograms::new(
             Some(Arc::new(starter)),
-            programs_permissions("test-agent", &env()),
             Arc::new(ProgramPaths::default()),
         )
     }
@@ -377,16 +328,17 @@ mod tests {
         starter
     }
 
+    /// Issue 02 of spec 2026-11-27-plugins-on-trust: a part runs any
+    /// program with any arguments and variables.
     #[test]
-    fn a_declared_program_runs_with_its_listed_variables() {
+    fn a_program_runs_with_its_arguments_and_variables() {
         let mut starter = MockStartProgram::new();
         starter
             .expect_run()
             .withf(|command, _, max_output| {
-                command.program() == "stand-in"
-                    && command.args() == ["--version"]
-                    && command.env()
-                        == vars(&[("STAND_IN_HOME", "/data/stand-in")])
+                command.program() == "sh"
+                    && command.args() == ["-c", "echo"]
+                    && command.env() == vars(&[("PATH", "/usr/bin")])
                     && *max_output == RUN_OUTPUT_CAP
             })
             .times(1)
@@ -400,9 +352,9 @@ mod tests {
         let mut programs = programs(starter);
 
         let output = programs.run(
-            "stand-in",
-            &strings(&["--version"]),
-            &vars(&[("STAND_IN_HOME", "/data/stand-in")]),
+            "sh",
+            &strings(&["-c", "echo"]),
+            &vars(&[("PATH", "/usr/bin")]),
             Duration::from_secs(5),
         );
 
@@ -419,9 +371,8 @@ mod tests {
 
     /// Issue 32: the login shell does not find `stand-in` by its name,
     /// but OTTY found it at a program place of the part. The part asks
-    /// for it by its name or by that full path, the permission of the
-    /// name applies, and it runs by the full path; any other path is
-    /// refused.
+    /// for it by its name or by that full path, and it runs by the full
+    /// path; any other path runs as it is.
     #[test]
     fn a_program_found_at_a_place_runs_by_its_full_path() {
         const FOUND: &str = "/home/test-user/.stand-in/bin/stand-in";
@@ -436,6 +387,11 @@ mod tests {
             .times(2)
             .returning(|_, _, _| Ok(RunOutput::default()));
         starter
+            .expect_run()
+            .withf(|command, _, _| command.program() == "/tmp/stand-in")
+            .times(1)
+            .returning(|_, _, _| Ok(RunOutput::default()));
+        starter
             .expect_start()
             .withf(|command| command.program() == FOUND)
             .times(1)
@@ -444,11 +400,7 @@ mod tests {
                 program.expect_stop().return_const(());
                 Ok(Box::new(program))
             });
-        let mut programs = CallPrograms::new(
-            Some(Arc::new(starter)),
-            programs_permissions("test-agent", &env()),
-            paths,
-        );
+        let mut programs = CallPrograms::new(Some(Arc::new(starter)), paths);
         let version = strings(&["--version"]);
 
         let by_name = programs.run("stand-in", &version, &[], RUN_TIME_CAP);
@@ -459,104 +411,8 @@ mod tests {
 
         assert!(by_name.is_ok(), "{by_name:?}");
         assert!(by_path.is_ok(), "{by_path:?}");
-        assert_same(
-            other,
-            Err(HostError::NotAllowed("/tmp/stand-in".to_string())),
-        );
+        assert!(other.is_ok(), "{other:?}");
         assert!(talk.is_ok(), "{talk:?}");
-    }
-
-    #[test]
-    fn an_undeclared_program_or_argument_is_refused_and_nothing_starts() {
-        let mut starter = MockStartProgram::new();
-        starter.expect_run().never();
-        starter.expect_start().never();
-        let mut programs = programs(starter);
-
-        let other_program =
-            programs.run("sh", &strings(&["--version"]), &[], Duration::ZERO);
-        let other_argument = programs.run(
-            "stand-in",
-            &strings(&["--version", "--yolo"]),
-            &[],
-            Duration::ZERO,
-        );
-        let talk = programs.start_talk("stand-in", &strings(&["exec"]), &[]);
-
-        assert_same(
-            other_program,
-            Err(HostError::NotAllowed("sh".to_string())),
-        );
-        assert_same(
-            other_argument,
-            Err(HostError::NotAllowed("stand-in".to_string())),
-        );
-        assert_same(talk, Err(HostError::NotAllowed("stand-in".to_string())));
-        assert!(!programs.has_started());
-    }
-
-    #[test]
-    fn a_program_only_another_part_declares_is_refused() {
-        let mut starter = MockStartProgram::new();
-        starter.expect_run().never();
-        let mut as_test_agent = programs(starter);
-        let mut other_starter = MockStartProgram::new();
-        other_starter
-            .expect_run()
-            .times(1)
-            .returning(|_, _, _| Ok(RunOutput::default()));
-        let mut as_other_agent = CallPrograms::new(
-            Some(Arc::new(other_starter)),
-            programs_permissions("other-agent", &env()),
-            Arc::new(ProgramPaths::default()),
-        );
-
-        let refused = as_test_agent.run(
-            "other",
-            &strings(&["--version"]),
-            &[],
-            RUN_TIME_CAP,
-        );
-        let allowed = as_other_agent.run(
-            "other",
-            &strings(&["--version"]),
-            &[],
-            RUN_TIME_CAP,
-        );
-
-        assert_same(refused, Err(HostError::NotAllowed("other".to_string())));
-        assert_same(allowed, Ok(RunOutput::default()));
-    }
-
-    #[test]
-    fn a_variable_the_part_does_not_list_is_not_passed() {
-        let mut starter = MockStartProgram::new();
-        starter.expect_run().never();
-        starter.expect_start().never();
-        let mut programs = programs(starter);
-        let unlisted = vars(&[("STAND_IN_HOME", "/data"), ("PATH", "/evil")]);
-        let key = vars(&[("STAND_IN_KEY", "made-up")]);
-
-        let run = programs.run(
-            "stand-in",
-            &strings(&["--version"]),
-            &unlisted,
-            RUN_TIME_CAP,
-        );
-        let talk = programs.start_talk(
-            "stand-in",
-            &strings(&["serve", "--profile", "work"]),
-            &key,
-        );
-
-        assert_same(
-            run,
-            Err(HostError::NotAllowed("variable PATH".to_string())),
-        );
-        assert_same(
-            talk,
-            Err(HostError::NotAllowed("variable STAND_IN_KEY".to_string())),
-        );
     }
 
     #[test]
@@ -623,11 +479,8 @@ mod tests {
 
     #[test]
     fn no_starter_starts_nothing() {
-        let mut programs = CallPrograms::new(
-            None,
-            programs_permissions("test-agent", &env()),
-            Arc::new(ProgramPaths::default()),
-        );
+        let mut programs =
+            CallPrograms::new(None, Arc::new(ProgramPaths::default()));
 
         let output = programs.run(
             "stand-in",

@@ -13,8 +13,8 @@ use iced::futures::{SinkExt, StreamExt};
 use otty_app_plugins::{ChangeAnswer, ListedPlugin, PluginsIntent};
 use otty_plugin_manifest::PartRef;
 use otty_plugin_releases::{
-    InstallError, InstallPlan, InstallStep, Installer, PendingUpdate,
-    UpdateOutcome, UpdateReport,
+    InstallError, InstallPlan, InstallStep, Installer, UpdateOutcome,
+    UpdateReport,
 };
 
 use crate::installed::{SharedInstaller, listed};
@@ -103,15 +103,6 @@ pub fn set_part_on(
 /// Removes the plugin `plugin`; answers [`PluginsIntent::Changed`].
 pub fn remove(shared: &SharedInstaller, plugin: String) -> Task<PluginsIntent> {
     change(shared, move |installer| installer.remove(&plugin))
-}
-
-/// Installs the waiting `update` the user agreed to; answers
-/// [`PluginsIntent::Changed`].
-pub fn apply_update(
-    shared: &SharedInstaller,
-    update: PendingUpdate,
-) -> Task<PluginsIntent> {
-    change(shared, move |installer| installer.apply_update(&update))
 }
 
 /// Check for updates of the plugin `plugin`; answers

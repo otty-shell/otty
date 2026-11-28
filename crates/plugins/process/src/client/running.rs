@@ -276,7 +276,6 @@ pub(super) mod testing {
             env: PluginEnv {
                 home: std::path::PathBuf::from("/home/user"),
                 vars: Vec::new(),
-                otty_folders: Vec::new(),
             },
         }
     }

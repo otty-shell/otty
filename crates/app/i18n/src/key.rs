@@ -1518,16 +1518,6 @@ pub enum Key {
     TplAgentsNeedInstallRuns,
     /// Added to the line of a need whose button runs a command: what it runs; {command} is the whole command, every variable and every word quoted.
     TplAgentsNeedRunsCommand,
-    /// Title of the need of a command a plugin part asked to run that its manifest does not allow.
-    AgentsNeedCommandRefusedTitle,
-    /// Line of the need of a refused command: {plugin} is the plugin's name, {command} the whole command, every variable and every word quoted.
-    TplAgentsNeedCommandRefused,
-    /// Notification of a refused command: {plugin} is the plugin's name. Pressing it opens the page of the need.
-    TplAgentsCommandRefusedNotice,
-    /// Title of the need of an agent whose plugin part named a default profile folder outside its `read` masks, which OTTY does not use.
-    AgentsNeedDefaultFolderRefusedTitle,
-    /// Line of the need of a refused default folder: {plugin} is the plugin's name, {folder} the folder it named, such as `~/.ssh`.
-    TplAgentsNeedDefaultFolderRefused,
     /// The button of a missing program that runs its install in a terminal tab: {agent} is the agent's name, such as "OpenCode".
     TplAgentsInstallAgent,
     /// A line of the dialog of a key a plugin part asks for: what the key starts with, {prefix}.
@@ -1754,8 +1744,6 @@ pub enum Key {
     PluginsPickHint,
     /// Sign of a plugin whose parts are all off.
     PluginsSignOff,
-    /// Sign of a plugin whose update waits for the user's OK.
-    PluginsSignUpdate,
     /// Sign of a plugin with a paused part or a failed check.
     PluginsSignFailed,
     /// Key of the installed version on the page of a plugin.
@@ -1802,17 +1790,10 @@ pub enum Key {
     PluginsShowLog,
     /// Action and button that remove a plugin.
     PluginsRemove,
-    /// Button that opens the update dialog of a waiting update.
-    PluginsReview,
-    /// Item of the menu of a plugin that opens the update dialog of its
-    /// waiting update.
-    PluginsMenuReviewUpdate,
     /// Item of the menu of a plugin that asks before it is removed.
     PluginsMenuRemove,
     /// Line of a plugin whose newest release needs a newer OTTY: {version}.
     TplPluginsTooNew,
-    /// Line of a plugin whose update waits for the user's OK: {version}.
-    TplPluginsUpdateWaits,
     /// Notification after Reload with the same version: {name}.
     TplPluginsReloaded,
     /// Notification after an update: {name}, {version}.
@@ -1893,139 +1874,11 @@ pub enum Key {
     PluginsCommunityNote,
     /// Note of a local plugin: the install dialog, the tooltip of its tag.
     PluginsLocalNote,
-    /// Line of a part that asks for no permissions.
-    PluginsNoPermissions,
-    /// Title over the permissions of a part: what it can reach.
-    PluginsCanAccess,
-    /// Muted line under "Can access": everything else is refused.
-    PluginsCanAccessNote,
-    /// Title of the dialog of what a part can access: {part}.
-    TplPluginsCanAccessTitle,
-    /// Button on the card of a part: {count} places it can access.
-    TplPluginsCanAccessButton,
-    /// Group of permissions: files the part reads.
-    PluginsGroupFiles,
-    /// Group of permissions: files the part writes and deletes.
-    PluginsGroupChangesFiles,
-    /// Group of permissions: SQLite databases the part reads.
-    PluginsGroupDatabases,
-    /// Group of permissions: environment variables the part reads.
-    PluginsGroupVariables,
-    /// Group of permissions: commands the part may start in a terminal tab the user sees.
-    PluginsGroupStartsInTab,
-    /// Group of permissions: programs the part runs.
-    PluginsGroupPrograms,
-    /// Group of permissions: programs the part runs in a hidden terminal.
-    PluginsGroupHiddenTerminal,
-    /// Group of permissions: entries of the system keyring.
-    PluginsGroupKeyring,
-    /// Group of permissions: files, databases and variables with logins or keys.
-    PluginsGroupLogins,
-    /// Group of permissions: prefixes the part compares its keys with.
-    PluginsGroupKeyChecks,
-    /// Group of permissions: sites the part sends requests to.
-    PluginsGroupSites,
-    /// Muted line under Files: read only.
-    PluginsGroupFilesMeaning,
-    /// Muted line under Changes files: may write and delete.
-    PluginsGroupChangesFilesMeaning,
-    /// Muted line under Databases: SQLite, read only.
-    PluginsGroupDatabasesMeaning,
-    /// Muted line under Variables: reads them and may set them for the
-    /// programs it runs.
-    PluginsGroupVariablesMeaning,
-    /// Muted line under Starts in a tab: only these commands, in a tab the user sees.
-    PluginsGroupStartsInTabMeaning,
-    /// Muted line under Programs: runs them and talks to them, and a
-    /// program can do what the user can.
-    PluginsGroupProgramsMeaning,
-    /// Muted line under Hidden terminal: types into them and reads their
-    /// screen, and a program can do what the user can.
-    PluginsGroupHiddenTerminalMeaning,
-    /// Muted line under Keyring: entries given as handles, which the part
-    /// may send to its sites.
-    PluginsGroupKeyringMeaning,
-    /// Muted line under Logins: given as handles, which the part never
-    /// reads but may send to its sites.
-    PluginsGroupLoginsMeaning,
-    /// Muted line under Key checks: it learns only whether a key starts
-    /// with one of these, never the key.
-    PluginsGroupKeyChecksMeaning,
-    /// Muted line under Sites: sends requests only to these.
-    PluginsGroupSitesMeaning,
-    /// Muted words after a keyring entry.
-    PluginsPlaceKeyringNote,
-    /// A pattern `*` in a command a part may start: any one word, as in `claude --resume <any word>`.
-    PluginsAnyWord,
-    /// Muted words after a command a part may start in a tab: the variables it may set, {variables}, such as "CLAUDE_CONFIG_DIR, LD_PRELOAD".
-    TplPluginsPlaceSetsVariables,
-    /// Group of permissions: what a provider part reads in the profiles of
-    /// an agent part of its plugin, "Logins in {agent} profiles".
-    TplPluginsGroupProfileLogins,
-    /// Muted line under the logins in profiles: only inside the folder of
-    /// each profile OTTY gives the part.
-    PluginsGroupProfileLoginsMeaning,
-    /// Muted words after a file read in profiles: read only.
-    PluginsPlaceReadOnly,
-    /// Muted words after a file a provider part writes and deletes in
-    /// profiles: may write and delete.
-    PluginsPlaceMayChange,
-    /// Muted words after the command that installs an agent's program: it
-    /// runs when the user chooses Install.
-    PluginsPlaceOnInstall,
-    /// Muted words after a place of a part's program: OTTY runs that file
-    /// under the program's name, {program}, such as `claude`.
-    TplPluginsPlaceRunsAs,
-    /// Muted words after a host of a provider part: the part reads the
-    /// user's accounts of that site.
-    PluginsPlaceServesAccounts,
-    /// Muted words after a variable in the profiles of an agent: OTTY sets
-    /// it to the profile folder for the programs the part starts.
-    PluginsPlaceSetsProfileFolder,
-    /// Muted words after a file of logins: the fields {fields} are given as
-    /// handles, the rest of the file as text.
-    TplPluginsPlaceKeyFields,
-    /// Muted words after a database of logins: the column {column} of the
-    /// table {table} is given as a handle.
-    TplPluginsPlaceKeyColumn,
-    /// Muted words after a database of logins: the fields {fields} of the
-    /// column {column} in the table {table} are given as handles, the rest
-    /// as text.
-    TplPluginsPlaceKeyColumnFields,
-    /// Muted words after a keyring entry with key fields: once the keyring
-    /// is allowed, {fields} are given as handles, the rest as text.
-    TplPluginsPlaceKeyringFields,
-    /// Warning after a key place that a `read` mask of the part also
-    /// covers, {masks}: the part reads the key as plain bytes.
-    TplPluginsPlaceReadWhole,
-    /// Tag of a Full access part on its card.
-    PluginsAccessFull,
-    /// Tag of a Limited part on its card.
-    PluginsAccessLimited,
-    /// Note at the top of the permissions of a Full access part: it runs
-    /// programs, so it can do what the user can.
-    PluginsAccessFullNote,
-    /// Note at the top of the permissions of a Limited part: only what is
-    /// listed.
-    PluginsAccessLimitedNote,
-    /// Mark of a permission an update asks for.
-    PluginsMarkNew,
-    /// Mark of a permission an update no longer asks for.
-    PluginsMarkNoLonger,
+    /// Warning of the install dialog: a plugin gets full access to the
+    /// computer (ADR 0002).
+    PluginsFullAccessWarning,
     /// Button of the install dialog.
     PluginsInstall,
-    /// Title of the update dialog: {name}, {from}, {to}.
-    TplPluginsUpdateTitle,
-    /// Line of the update dialog.
-    PluginsUpdateAsks,
-    /// Mark of a new part in the update dialog.
-    PluginsNewPart,
-    /// Mark of a part the new version no longer has.
-    PluginsPartRemoved,
-    /// Button of the update dialog.
-    PluginsUpdate,
-    /// Button of the update dialog that keeps the installed version.
-    PluginsNotNow,
     /// Title of the log of a plugin: {name}.
     TplPluginsLogTitle,
     /// Text of the log of a plugin that wrote nothing.
@@ -2136,14 +1989,6 @@ pub enum Key {
     AgentsReadByNoPlugin,
     /// Read by: a part that is off; {plugin} is its plugin and version.
     TplAgentsReadByOff,
-    /// Place of the need of a plugin update.
-    AgentsPluginsPlace,
-    /// Title of the need of a plugin update that waits.
-    AgentsNeedPluginUpdateTitle,
-    /// Line of the need of a plugin update: {plugin}, {from}, {to}.
-    TplAgentsNeedPluginUpdateText,
-    /// Button of the need of a plugin update.
-    AgentsReview,
     /// Title of the need of a plugin that could not read: {plugin}, {version}, {what}.
     TplAgentsNeedPluginFailedTitle,
     /// Line of the need of a plugin that could not read: {reason}.
@@ -2176,7 +2021,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 1005] = [
+    pub(super) const ALL: [Self; 938] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2876,11 +2721,6 @@ impl Key {
         Self::TplAgentsNeedProgramNotFoundAtPlacesText,
         Self::TplAgentsNeedInstallRuns,
         Self::TplAgentsNeedRunsCommand,
-        Self::AgentsNeedCommandRefusedTitle,
-        Self::TplAgentsNeedCommandRefused,
-        Self::TplAgentsCommandRefusedNotice,
-        Self::AgentsNeedDefaultFolderRefusedTitle,
-        Self::TplAgentsNeedDefaultFolderRefused,
         Self::TplAgentsInstallAgent,
         Self::TplAgentsKeyStartsWith,
         Self::AgentsSevenDays,
@@ -2992,7 +2832,6 @@ impl Key {
         Self::PluginsNoneSelected,
         Self::PluginsPickHint,
         Self::PluginsSignOff,
-        Self::PluginsSignUpdate,
         Self::PluginsSignFailed,
         Self::PluginsFieldVersion,
         Self::PluginsFieldAuthors,
@@ -3015,11 +2854,8 @@ impl Key {
         Self::PluginsReinstall,
         Self::PluginsShowLog,
         Self::PluginsRemove,
-        Self::PluginsReview,
-        Self::PluginsMenuReviewUpdate,
         Self::PluginsMenuRemove,
         Self::TplPluginsTooNew,
-        Self::TplPluginsUpdateWaits,
         Self::TplPluginsReloaded,
         Self::TplPluginsUpdated,
         Self::TplPluginsUpToDate,
@@ -3056,62 +2892,8 @@ impl Key {
         Self::PluginsOfficialNote,
         Self::PluginsCommunityNote,
         Self::PluginsLocalNote,
-        Self::PluginsNoPermissions,
-        Self::PluginsCanAccess,
-        Self::PluginsCanAccessNote,
-        Self::TplPluginsCanAccessTitle,
-        Self::TplPluginsCanAccessButton,
-        Self::PluginsGroupFiles,
-        Self::PluginsGroupChangesFiles,
-        Self::PluginsGroupDatabases,
-        Self::PluginsGroupVariables,
-        Self::PluginsGroupStartsInTab,
-        Self::PluginsGroupPrograms,
-        Self::PluginsGroupHiddenTerminal,
-        Self::PluginsGroupKeyring,
-        Self::PluginsGroupLogins,
-        Self::PluginsGroupKeyChecks,
-        Self::PluginsGroupSites,
-        Self::PluginsGroupFilesMeaning,
-        Self::PluginsGroupChangesFilesMeaning,
-        Self::PluginsGroupDatabasesMeaning,
-        Self::PluginsGroupVariablesMeaning,
-        Self::PluginsGroupStartsInTabMeaning,
-        Self::PluginsGroupProgramsMeaning,
-        Self::PluginsGroupHiddenTerminalMeaning,
-        Self::PluginsGroupKeyringMeaning,
-        Self::PluginsGroupLoginsMeaning,
-        Self::PluginsGroupKeyChecksMeaning,
-        Self::PluginsGroupSitesMeaning,
-        Self::PluginsPlaceKeyringNote,
-        Self::PluginsAnyWord,
-        Self::TplPluginsPlaceSetsVariables,
-        Self::TplPluginsGroupProfileLogins,
-        Self::PluginsGroupProfileLoginsMeaning,
-        Self::PluginsPlaceReadOnly,
-        Self::PluginsPlaceMayChange,
-        Self::PluginsPlaceOnInstall,
-        Self::TplPluginsPlaceRunsAs,
-        Self::PluginsPlaceServesAccounts,
-        Self::PluginsPlaceSetsProfileFolder,
-        Self::TplPluginsPlaceKeyFields,
-        Self::TplPluginsPlaceKeyColumn,
-        Self::TplPluginsPlaceKeyColumnFields,
-        Self::TplPluginsPlaceKeyringFields,
-        Self::TplPluginsPlaceReadWhole,
-        Self::PluginsAccessFull,
-        Self::PluginsAccessLimited,
-        Self::PluginsAccessFullNote,
-        Self::PluginsAccessLimitedNote,
-        Self::PluginsMarkNew,
-        Self::PluginsMarkNoLonger,
+        Self::PluginsFullAccessWarning,
         Self::PluginsInstall,
-        Self::TplPluginsUpdateTitle,
-        Self::PluginsUpdateAsks,
-        Self::PluginsNewPart,
-        Self::PluginsPartRemoved,
-        Self::PluginsUpdate,
-        Self::PluginsNotNow,
         Self::TplPluginsLogTitle,
         Self::PluginsLogEmpty,
         Self::TplPluginsRemoveTitle,
@@ -3167,10 +2949,6 @@ impl Key {
         Self::AgentsOwnFolderUsedByProfile,
         Self::AgentsReadByNoPlugin,
         Self::TplAgentsReadByOff,
-        Self::AgentsPluginsPlace,
-        Self::AgentsNeedPluginUpdateTitle,
-        Self::TplAgentsNeedPluginUpdateText,
-        Self::AgentsReview,
         Self::TplAgentsNeedPluginFailedTitle,
         Self::TplAgentsNeedPluginFailedText,
         Self::AgentsPluginReadSessions,

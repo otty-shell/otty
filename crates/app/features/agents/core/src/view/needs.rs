@@ -355,7 +355,7 @@ mod tests {
     #[test]
     fn needs_follow_one_another_under_their_buttons() {
         let second = NeedViewModel {
-            title: String::from("asks for new permissions"),
+            title: String::from("has a login that expired"),
             ..need_of(PLUGIN)
         };
         let mut ui = needs_in(WIDE, vec![need_of(PLUGIN), second]);
@@ -364,7 +364,7 @@ mod tests {
             .find(BUTTON)
             .expect("the first button should show")
             .bounds();
-        let next = bounds(&mut ui, &heading_of("asks for new permissions"));
+        let next = bounds(&mut ui, &heading_of("has a login that expired"));
 
         assert!(
             next.y >= button.y + button.height + spacing::SPACE_4,

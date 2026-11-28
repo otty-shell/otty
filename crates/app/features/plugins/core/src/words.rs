@@ -1,8 +1,7 @@
 //! The words of Plugins mode in the user's language: each reason an
 //! install or an update did not happen, the kind of a part and how far a
 //! plugin is trusted. Text that came from outside, such as the system's
-//! reason a file could not be written, is put in as it came. The
-//! permissions of a part are places in groups (`model::permissions`).
+//! reason a file could not be written, is put in as it came.
 
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_manifest::{PartKind, PartRef};

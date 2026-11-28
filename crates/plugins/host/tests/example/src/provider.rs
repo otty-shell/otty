@@ -10,10 +10,9 @@ use otty_plugin_sdk::agents::{
     LoginFolder, Money, MonthSpend, Provider, ReadError,
 };
 use otty_plugin_sdk::http::{self, Request};
+use otty_plugin_sdk::keys::fingerprint;
 use otty_plugin_sdk::terminal::HiddenTerminal;
-use otty_plugin_sdk::{
-    Command, GivenKey, HostError, Key, Need, files, given_key,
-};
+use otty_plugin_sdk::{Command, GivenKey, HostError, Need, files, given_key};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
@@ -46,24 +45,20 @@ const ADMIN_PREFIX: &str = "ex-admin-";
 /// The page where the user makes an admin key.
 const BILL_KEYS_PAGE: &str = "https://example.com/keys/admin";
 
-/// `auth.json` of a profile of the example agent, its key replaced by a
-/// handle.
+/// The most bytes of `auth.json` the part reads.
+const AUTH_FILE_BYTES: u32 = 64 * 1024;
+
+/// `auth.json` of a profile of the example agent: its key, and the email
+/// it names.
 #[derive(Debug, Deserialize)]
 struct AuthFile {
-    api_key: Option<KeyMarker>,
+    api_key: Option<String>,
     email: Option<String>,
-}
-
-/// `{"$key": n}`: where the host put a key.
-#[derive(Debug, Deserialize)]
-struct KeyMarker {
-    #[serde(rename = "$key")]
-    index: usize,
 }
 
 /// The login of one folder: its key, and the email it names.
 struct FolderLogin {
-    key: Key,
+    key: String,
     email: Option<String>,
 }
 
@@ -104,9 +99,7 @@ impl Provider for Example {
             let Some(login) = folder_login(path) else {
                 continue;
             };
-            let Ok(fingerprint) = login.key.fingerprint() else {
-                continue;
-            };
+            let fingerprint = fingerprint(&login.key);
 
             let id = format!("key:{fingerprint}");
             if let Some(known) =
@@ -115,7 +108,7 @@ impl Provider for Example {
                 known.found_in.push(folder.clone());
                 continue;
             }
-            let is_admin = login.key.has_prefix(ADMIN_PREFIX).unwrap_or(false);
+            let is_admin = is_bill_key(&login.key);
             accounts.push(Account {
                 id,
                 name: login.email.unwrap_or_else(|| short_key(&fingerprint)),
@@ -174,14 +167,12 @@ impl Provider for Example {
         days: &DayRange,
     ) -> Result<Bill, ReadError> {
         let url = format!("{API}/bill?from={}&to={}", days.first, days.last);
-        let own = account_login(account).map(|login| login.key);
-        let is_bill_key = match &own {
-            Some(key) => is_bill_key(key)?,
-            None => false,
-        };
+        let own = account_login(account)
+            .map(|login| login.key)
+            .filter(|key| is_bill_key(key));
 
-        let answer: BillAnswer = match (own, is_bill_key) {
-            (Some(key), true) => get_json(&url, &key, refused_key_need)?,
+        let answer: BillAnswer = match own {
+            Some(key) => get_json(&url, &key, refused_key_need)?,
             _ => {
                 let bill_key = given_key(given, ADMIN_SLOT)
                     .ok_or_else(|| ReadError::NeedsUser(admin_key_need()))?;
@@ -253,9 +244,7 @@ fn session_spend(account: &Account) -> Option<Money> {
 /// first folder whose `auth.json` names no key, such as a login the agent
 /// keeps elsewhere, `example-agent usage` runs in a hidden terminal
 /// pointed at that folder, and its screen is the plan. OTTY starts the
-/// terminal only for a read the user sees, and only when the manifest
-/// lists the program under `[[agents.provider.permissions.terminal]]`,
-/// which the tests that need it add. With no such folder, or no
+/// terminal only for a read the user sees. With no such folder, or no
 /// terminal, the part answers nothing and sends nothing.
 fn usage_numbers(account: &Account) -> AccountNumbers {
     let Some(folder) = account
@@ -278,13 +267,13 @@ fn usage_numbers(account: &Account) -> AccountNumbers {
 
 /// Whether `auth.json` of `folder` is there and names no key.
 fn is_keyless(folder: &str) -> bool {
-    let Ok(document) = files::json_with_keys(&format!("{folder}/auth.json"))
+    let Ok(bytes) = files::read(&format!("{folder}/auth.json"), AUTH_FILE_BYTES)
     else {
         return false;
     };
 
-    serde_json::from_str::<AuthFile>(document.json())
-        .is_ok_and(|auth| auth.api_key.is_none())
+    serde_json::from_slice::<AuthFile>(&bytes)
+        .is_ok_and(|auth| auth.api_key.is_none_or(|key| key.trim().is_empty()))
 }
 
 /// The screen of `example-agent usage` in a hidden terminal pointed at
@@ -318,38 +307,32 @@ fn agent_folder(folder: &LoginFolder) -> Option<&str> {
     }
 }
 
-/// The key of `auth.json` in the profile folder `folder`, as a handle,
-/// with the email the file names; `None` when the file is not there, not
-/// in the shape the part reads, or holds no key.
+/// The key of `auth.json` in the profile folder `folder`, with the email
+/// the file names; `None` when the file is not there, not in the shape
+/// the part reads, or holds no key.
 fn folder_login(folder: &str) -> Option<FolderLogin> {
-    let document =
-        files::json_with_keys(&format!("{folder}/auth.json")).ok()?;
-    let (json, keys) = document.into_parts();
-    let auth = serde_json::from_str::<AuthFile>(&json).ok()?;
+    let bytes = files::read(&format!("{folder}/auth.json"), AUTH_FILE_BYTES)
+        .ok()?;
+    let auth = serde_json::from_slice::<AuthFile>(&bytes).ok()?;
 
-    let key = keys.into_iter().nth(auth.api_key?.index)?;
+    let key = auth.api_key.filter(|key| !key.trim().is_empty())?;
     Some(FolderLogin {
-        key,
+        key: key.trim().to_string(),
         email: auth.email,
     })
 }
 
-/// A key shown by the end of its fingerprint, such as `key ••••a1f3`:
-/// the key itself is never read.
+/// A key shown by the end of its fingerprint, such as `key ••••a1f3`: the
+/// key itself is never shown.
 fn short_key(fingerprint: &str) -> String {
     let start = fingerprint.len().saturating_sub(4);
 
     format!("key ••••{}", &fingerprint[start..])
 }
 
-/// Whether `key` reads bills: an admin key. A key that is not at its
-/// place is not one; the part then asks for an admin key.
-fn is_bill_key(key: &Key) -> Result<bool, ReadError> {
-    match key.has_prefix(ADMIN_PREFIX) {
-        Ok(is_bill_key) => Ok(is_bill_key),
-        Err(HostError::NotFound(_)) => Ok(false),
-        Err(error) => Err(ReadError::Host(error)),
-    }
+/// Whether `key` reads bills: an admin key.
+fn is_bill_key(key: &str) -> bool {
+    key.starts_with(ADMIN_PREFIX)
 }
 
 /// Numbers with nothing in them: what the part answers when it has no way
@@ -383,12 +366,12 @@ fn refused_key_need() -> Need {
 /// need `refused` gives. The error never holds what the answer said.
 fn get_json<T: DeserializeOwned>(
     url: &str,
-    key: &Key,
+    key: &str,
     refused: impl FnOnce() -> Need,
 ) -> Result<T, ReadError> {
     let request = Request::get(url)
         .header("accept", "application/json")
-        .header_with_key("authorization", "Bearer ", key);
+        .header("authorization", &format!("Bearer {key}"));
 
     let response = http::request(&request).map_err(ReadError::Host)?;
 

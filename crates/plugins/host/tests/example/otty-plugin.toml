@@ -1,8 +1,7 @@
 # The manifest of the example test plugin of otty-plugin-host, the one of
 # the plugin template: one agent part and one provider part of the
-# `agents` domain, each with its own permissions. Both are made up. The
-# hidden terminal of the provider part's `/usage` read is left out, so the
-# tests that need it declare it themselves.
+# `agents` domain. Both are made up. A plugin declares no permissions: it
+# has full access.
 [plugin]
 id = "example"
 name = "Example"
@@ -25,40 +24,15 @@ program = "example-agent"
 # name, and then starts it by that full path.
 program_places = ["~/.example/bin/example-agent"]
 tested_version = "1.4.2"
+# The variable that moves the agent's config folder: OTTY sets it to the
+# folder of a profile that is not the default one.
+folder_env = "EXAMPLE_AGENT_HOME"
 
 # How to install the agent's program, offered when OTTY finds it nowhere:
 # a command OTTY runs in a terminal tab the user sees, a page, or both.
 [agents.agent.install]
 command = ["sh", "-c", "curl -fsSL https://example.com/install.sh | sh"]
 page = "https://example.com/docs/install"
-
-# The commands the part may return, which OTTY starts in a terminal tab
-# the user sees: a new session, `--resume <session>` to continue one, and
-# the login a need runs. Each may set `EXAMPLE_AGENT_HOME` to the folder
-# of a profile that is not the default one. A rule with no `program`
-# starts the part's own; `*` is any one word. OTTY refuses any other
-# command the part returns.
-[[agents.agent.starts]]
-args = []
-env = ["EXAMPLE_AGENT_HOME"]
-
-[[agents.agent.starts]]
-args = ["--resume", "*"]
-env = ["EXAMPLE_AGENT_HOME"]
-
-[[agents.agent.starts]]
-args = ["login"]
-env = ["EXAMPLE_AGENT_HOME"]
-
-# Apply only while a function of this part runs.
-[agents.agent.permissions]
-read = ["~/.example-agent*/**", "{EXAMPLE_AGENT_HOME}/**"]
-env = ["EXAMPLE_AGENT_HOME"]
-
-# Where the keys are: readable only with the keys replaced by handles.
-[[agents.agent.permissions.keys]]
-files = ["~/.example-agent*/auth.json", "{EXAMPLE_AGENT_HOME}/auth.json"]
-fields = ["/api_key"]
 
 [[agents.provider]]
 id = "example-cloud"
@@ -72,27 +46,11 @@ usage_page = "https://example.com/usage"
 # gives that name, such as `priced_as = "gemini"` for the id `google`.
 # priced_as = "example_cloud"
 
-[agents.provider.permissions]
-# The prefixes the part compares its keys with, without reading them: an
-# admin key starts with `ex-admin-`. OTTY refuses any other prefix.
-key_prefixes = ["ex-admin-"]
-http = ["api.example.com"]
-
-# The login Add account → "Log in with Example Agent" runs in a tab:
-# `example-agent login` pointed at OTTY's own login folder. The rule names
-# the program, since this part has none of its own.
-[[agents.provider.starts]]
-program = "example-agent"
-args = ["login"]
-env = ["EXAMPLE_AGENT_HOME"]
-
 # The profiles of the agent parts of this plugin whose logins the part
 # reads to find its accounts. OTTY gives the part the folders of those
 # profiles, wherever they are, when it asks for the accounts, and the
-# folders of an account when it reads it; for that call only the part
-# reads there what this entry lists: `read` as plain files, `keys` with
-# the keys replaced by handles. A program it starts may get `folder_env`
-# set only to one of those folders.
+# folders of an account when it reads it. `folder_env` is the variable
+# that points the agent at one of those folders.
 #
 # `log_in = true` offers Add account → "Log in with Example Agent": OTTY
 # makes a folder of its own, runs the command the part's `log_in` gives
@@ -103,8 +61,3 @@ env = ["EXAMPLE_AGENT_HOME"]
 agent = "example-agent"
 folder_env = "EXAMPLE_AGENT_HOME"
 log_in = true
-read = ["sessions/*.jsonl"]
-
-[[agents.provider.logins.keys]]
-files = ["auth.json"]
-fields = ["/api_key"]

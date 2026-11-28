@@ -1,154 +1,21 @@
-//! Keys and login tokens: a plugin holds a handle and never the key.
+//! Keys and login tokens: a plugin reads them as text, as it reads any
+//! file, keyring entry or variable (ADR 0002). Here are the parts of key
+//! work that every plugin shares: the keys the user gave in OTTY, the
+//! fingerprint an account of a key is known by, and the claims of a JWT.
 
 use std::fmt;
 
-#[cfg(target_arch = "wasm32")]
-use crate::bindings::host::otty::host::keys as wit;
-use crate::{HostError, KeyPlace};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD_INDIFFERENT;
+use sha2::{Digest, Sha256};
 
-/// A key or a login token the plugin may use but never read (spec
-/// Decision 5). It goes into a request with
-/// [`Request::header_with_key`](crate::http::Request::header_with_key).
-pub struct Key {
-    #[cfg(target_arch = "wasm32")]
-    handle: wit::Key,
-    #[cfg(not(target_arch = "wasm32"))]
-    id: usize,
-}
-
-impl Key {
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn wasm(&self) -> &wit::Key {
-        &self.handle
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn id(&self) -> usize {
-        self.id
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn from_wasm(handle: wit::Key) -> Self {
-        Self { handle }
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn from_test_host(id: usize) -> Self {
-        Self { id }
-    }
-
-    /// SHA-256 of the key, lowercase hex: the same key found in two places
-    /// gives the same fingerprint.
-    pub fn fingerprint(&self) -> Result<String, HostError> {
-        #[cfg(target_arch = "wasm32")]
-        {
-            self.handle.fingerprint()
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            crate::test_host::key_fingerprint(self.id)
-        }
-    }
-
-    /// Whether the key starts with `text`, such as `sk-ant-admin`. The
-    /// part must list `text` in `key_prefixes` of its permissions; any
-    /// other text is [`HostError::NotAllowed`].
-    pub fn has_prefix(&self, text: &str) -> Result<bool, HostError> {
-        #[cfg(target_arch = "wasm32")]
-        {
-            self.handle.has_prefix(text)
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            crate::test_host::key_has_prefix(self.id, text)
-        }
-    }
-
-    /// The claims of a JWT, the decoded middle part, as JSON text; `None`
-    /// when the key is not a JWT. Never the signature or the token.
-    pub fn jwt_claims(&self) -> Result<Option<String>, HostError> {
-        #[cfg(target_arch = "wasm32")]
-        {
-            self.handle.jwt_claims()
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            crate::test_host::key_jwt_claims(self.id)
-        }
-    }
-
-    /// Whether the user gave the key in OTTY: one given for an
-    /// [`NeedAction::AskKey`](crate::NeedAction) slot. `false` for a key
-    /// read from a place of an agent: a file field, a variable, a keyring
-    /// entry or a database. A refused key given in OTTY is asked for again
-    /// under its slot; one of an agent is replaced where the agent keeps
-    /// it.
-    pub fn is_given_in_otty(&self) -> Result<bool, HostError> {
-        #[cfg(target_arch = "wasm32")]
-        {
-            self.handle.given_in_otty()
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            crate::test_host::key_is_given_in_otty(self.id)
-        }
-    }
-}
-
-impl fmt::Debug for Key {
-    /// Only the handle number: a key is never shown.
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        #[cfg(target_arch = "wasm32")]
-        let number = self.handle.handle() as usize;
-        #[cfg(not(target_arch = "wasm32"))]
-        let number = self.id;
-
-        write!(formatter, "Key(#{number})")
-    }
-}
-
-/// A JSON document whose key fields are replaced by `{"$key": n}`, where
-/// `n` is the index of the key in [`key`](Self::key).
-#[derive(Debug)]
-pub struct JsonWithKeys {
-    json: String,
-    keys: Vec<Key>,
-}
-
-impl JsonWithKeys {
-    /// The JSON text, with `{"$key": n}` in place of each key.
-    pub fn json(&self) -> &str {
-        &self.json
-    }
-
-    /// The key that `{"$key": index}` stands for.
-    pub fn key(&self, index: usize) -> Option<&Key> {
-        self.keys.get(index)
-    }
-
-    pub(crate) fn new(json: String, keys: Vec<Key>) -> Self {
-        Self { json, keys }
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn from_wasm(document: wit::JsonWithKeys) -> Self {
-        let keys = document.keys.into_iter().map(Key::from_wasm).collect();
-
-        Self::new(document.json, keys)
-    }
-
-    /// The JSON text and its keys.
-    pub fn into_parts(self) -> (String, Vec<Key>) {
-        (self.json, self.keys)
-    }
-}
-
-/// A key the user gave, under the `slot` a need of the part asked for it
-/// with [`NeedAction::AskKey`](crate::NeedAction), such as the admin key
-/// of an account.
+/// A key the user gave in OTTY, under the `slot` a need of the part asked
+/// for it with [`NeedAction::AskKey`](crate::NeedAction), such as the
+/// admin key of an account. Printing it shows the slot, never the key.
+#[derive(Clone, PartialEq, Eq)]
 pub struct GivenKey {
     slot: String,
-    key: Key,
+    key: String,
 }
 
 impl GivenKey {
@@ -157,87 +24,155 @@ impl GivenKey {
         &self.slot
     }
 
-    /// The handle to the key.
-    pub fn key(&self) -> &Key {
+    /// The key itself.
+    pub fn key(&self) -> &str {
         &self.key
     }
 
-    /// The key a call is given under `slot`.
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn of_call(slot: String, key: Key) -> Self {
-        Self { slot, key }
-    }
-
-    /// The key `key` given under `slot`, for the tests of a plugin; the
-    /// handle comes from [`TestHost::key`](crate::test_host::TestHost::key).
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn new(slot: &str, key: Key) -> Self {
+    /// The key `key` given under `slot`, as OTTY gives it to a call, or as
+    /// a plugin's test makes one.
+    ///
+    /// ```
+    /// use otty_plugin_sdk::GivenKey;
+    ///
+    /// let given = GivenKey::new("admin", "ex-made-up-key");
+    ///
+    /// assert_eq!(given.key(), "ex-made-up-key");
+    /// assert!(!format!("{given:?}").contains("ex-made-up-key"));
+    /// ```
+    pub fn new(slot: &str, key: &str) -> Self {
         Self {
             slot: slot.to_string(),
-            key,
+            key: key.to_string(),
         }
     }
 }
 
-/// A handle to the key at `place`, which must be a key place the called
-/// part declares in `keys`.
-pub fn open(place: &KeyPlace) -> Result<Key, HostError> {
-    #[cfg(target_arch = "wasm32")]
-    {
-        wit::open(place).map(Key::from_wasm)
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        crate::test_host::open_key(place)
+impl fmt::Debug for GivenKey {
+    /// The slot only: a key is never shown.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("GivenKey")
+            .field("slot", &self.slot)
+            .field("key", &"hidden")
+            .finish()
     }
 }
 
 /// The key of `given` under `slot`, when the user gave one, such as the
 /// admin key a part asked for under `admin`.
-pub fn given_key<'a>(given: &'a [GivenKey], slot: &str) -> Option<&'a Key> {
+///
+/// ```
+/// use otty_plugin_sdk::{GivenKey, given_key};
+///
+/// let given = [GivenKey::new("admin", "ex-made-up-key")];
+///
+/// assert_eq!(given_key(&given, "admin"), Some("ex-made-up-key"));
+/// assert_eq!(given_key(&given, "other"), None);
+/// ```
+pub fn given_key<'a>(given: &'a [GivenKey], slot: &str) -> Option<&'a str> {
     given
         .iter()
         .find(|given| given.slot() == slot)
         .map(GivenKey::key)
 }
 
+/// SHA-256 of `key` without the spaces around it, lowercase hex: the same
+/// key found in two places gives the same fingerprint, so an account of a
+/// key can be known by it without keeping the key.
+///
+/// ```
+/// use otty_plugin_sdk::keys::fingerprint;
+///
+/// assert_eq!(
+///     fingerprint(" a\n"),
+///     "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+/// );
+/// ```
+pub fn fingerprint(key: &str) -> String {
+    Sha256::digest(key.trim().as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// The claims of the JWT `token`, its middle part decoded, as text; `None`
+/// when the token is not a JWT. The signature is left out.
+///
+/// ```
+/// use otty_plugin_sdk::keys::jwt_claims;
+///
+/// let token = "eyJhbGciOiJub25lIn0.eyJleHAiOjF9.made-up-signature";
+///
+/// assert_eq!(jwt_claims(token).as_deref(), Some(r#"{"exp":1}"#));
+/// assert_eq!(jwt_claims("sk-made-up-key"), None);
+/// ```
+pub fn jwt_claims(token: &str) -> Option<String> {
+    let mut parts = token.trim().split('.');
+    let (Some(_), Some(payload), Some(_), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return None;
+    };
+
+    let bytes = URL_SAFE_NO_PAD_INDIFFERENT.decode(payload).ok()?;
+    let claims = String::from_utf8(bytes).ok()?;
+
+    claims.trim_start().starts_with('{').then_some(claims)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_host::TestHost;
-    use crate::testing::MadeUpPlugin;
+
+    /// A made-up JWT: `{"alg":"none"}`, the claims below, a made-up
+    /// signature.
+    const JWT: &str = "eyJhbGciOiJub25lIn0.eyJlbWFpbCI6ImRldkBleGFtcGxlLmNvbSIsImV4cCI6MTkwMDAwMDAwMH0.made-up-signature";
+
+    /// The fingerprints OTTY joined accounts by before: SHA-256 of the key
+    /// without the spaces around it.
+    #[test]
+    fn the_fingerprint_is_sha_256_of_the_trimmed_key() {
+        assert_eq!(
+            fingerprint("ex-made-up-key"),
+            "27c8d30ec451e808415d2307396308459e728ccef0adc5a41908fccae8a2e1ae"
+        );
+        assert_eq!(
+            fingerprint("  ex-made-up-key\n"),
+            fingerprint("ex-made-up-key")
+        );
+    }
+
+    #[test]
+    fn the_claims_of_a_jwt_are_its_middle_part_only() {
+        let claims = jwt_claims(JWT).expect("a JWT");
+
+        assert_eq!(claims, r#"{"email":"dev@example.com","exp":1900000000}"#);
+        assert!(!claims.contains("made-up-signature"));
+    }
+
+    #[test]
+    fn a_key_that_is_not_a_jwt_has_no_claims() {
+        assert_eq!(jwt_claims("sk-made-up-key"), None);
+        assert_eq!(jwt_claims("a.b.c"), None);
+        assert_eq!(jwt_claims("a.eyJ4IjoxfQ.c.d"), None);
+        // A middle part that is JSON but not an object.
+        assert_eq!(jwt_claims("a.WzFd.c"), None);
+    }
 
     #[test]
     fn a_given_key_is_found_by_its_slot_only() {
-        let plugin = MadeUpPlugin::new();
-        let host = TestHost::new(plugin.folder());
-        let given = [GivenKey::new("admin", host.key("made-up-given-key"))];
+        let given = [GivenKey::new("admin", "made-up-given-key")];
 
-        assert!(given_key(&given, "admin").is_some());
-        assert!(given_key(&given, "other").is_none());
-        assert!(given_key(&[], "admin").is_none());
+        assert_eq!(given_key(&given, "admin"), Some("made-up-given-key"));
+        assert_eq!(given_key(&given, "other"), None);
+        assert_eq!(given_key(&[], "admin"), None);
     }
 
-    /// Issue 26: a part learns only where a key came from, OTTY or an
-    /// agent's place, so it knows which need replaces a refused key.
     #[test]
-    fn a_key_tells_whether_the_user_gave_it_in_otty() {
-        let plugin = MadeUpPlugin::new();
-        let host = TestHost::new(plugin.folder());
-        let found = host.key("made-up-found-key");
-        let given = host.given_key("made-up-given-key");
+    fn a_given_key_is_hidden_in_debug_output() {
+        let given = GivenKey::new("admin", "made-up-given-key");
 
-        let (is_found_given, is_given, given_prefix) =
-            host.as_provider("made-up-cloud", || {
-                (
-                    found.is_given_in_otty(),
-                    given.is_given_in_otty(),
-                    given.has_prefix("made-up-given"),
-                )
-            });
-
-        assert_eq!(is_found_given, Ok(false));
-        assert_eq!(is_given, Ok(true));
-        assert_eq!(given_prefix, Ok(true));
+        assert!(!format!("{given:?}").contains("made-up-given-key"));
     }
 }

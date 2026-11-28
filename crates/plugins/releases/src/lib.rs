@@ -15,10 +15,9 @@
 //! and records it in `plugins.json`.
 //!
 //! [`Installer::check_updates`] runs once a day and
-//! [`Installer::check_update`] on demand: a newer release that asks for no
-//! new permission and no new part installs on its own; one that does
-//! waits as a [`PendingUpdate`] with its [`PermissionDiff`] until the user
-//! agrees. The network is behind [`HttpClient`] and the compiler behind
+//! [`Installer::check_update`] on demand: a newer release installs on its
+//! own, with no question, since a plugin has full access and an update
+//! can do anything an install can (ADR 0002). The network is behind [`HttpClient`] and the compiler behind
 //! [`PluginCompiler`], so the rules are tested without either.
 //!
 //! Inside [`Installer::with_steps`] each work reports every
@@ -32,7 +31,6 @@
 
 mod choose;
 mod compiler;
-mod diff;
 mod error;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
@@ -50,7 +48,6 @@ mod testing;
 
 pub use crate::choose::SkippedRelease;
 pub use crate::compiler::PluginCompiler;
-pub use crate::diff::{PartChange, PermissionDiff};
 pub use crate::error::InstallError;
 pub use crate::github::{OFFICIAL_ORGANIZATION, RepositoryUrl};
 pub use crate::http::{
@@ -61,9 +58,7 @@ pub use crate::installed_files::{InstalledFiles, InstalledFilesError};
 pub use crate::installer::updates::UPDATE_CHECK_EVERY;
 pub use crate::installer::{Installer, Places};
 pub use crate::package::{MANIFEST_FILE, MAX_WASM_BYTES};
-pub use crate::plan::{
-    InstallPlan, PendingUpdate, UpdateOutcome, UpdateReport,
-};
+pub use crate::plan::{InstallPlan, UpdateOutcome, UpdateReport};
 pub use crate::plugins_file::{
     FileHashes, InstalledPart, InstalledPlugin, Source, Trust,
 };

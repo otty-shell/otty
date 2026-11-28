@@ -24,7 +24,7 @@ pub enum Mode {
     /// Coding agents, read by the parts of plugins: their profiles, the
     /// projects they worked in and the sessions to continue.
     Agents,
-    /// The installed plugins: their parts, permissions and health, and
+    /// The installed plugins: their parts and health, and
     /// the ways to add, update and remove them.
     Plugins,
 }

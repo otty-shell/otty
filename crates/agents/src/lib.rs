@@ -79,9 +79,8 @@
 //!
 //! Every command a part returns for a terminal tab the user sees, the
 //! [`Agent::launch`] of a session, the login of an [`OwnLogin`] and the
-//! command of a need, is checked against the `starts` rules of the part
-//! that returned it (issue 01 of spec 2026-11-25-agents-review): one that
-//! does not match runs nothing and comes as a [`CommandRefused`]. An
+//! command of a need, runs as the part gave it, its program started from
+//! where OTTY found it: a plugin has full access (ADR 0002). An
 //! [`AgentCommand`] shows whole, every variable and every word quoted.
 //!
 //! [`read_bill`], [`read_session_stats`] and [`read_project_stats`] find
@@ -118,7 +117,6 @@ mod api_prices;
 mod balance;
 mod bill;
 mod command;
-mod command_refused;
 mod config_dir;
 mod dollars;
 mod env;
@@ -183,7 +181,6 @@ pub use crate::api_prices::ApiPrices;
 pub use crate::balance::{Amount, Balance, KeyLimit};
 pub use crate::bill::{Bill, DayCost, read_bill};
 pub use crate::command::AgentCommand;
-pub use crate::command_refused::CommandRefused;
 pub use crate::config_dir::{
     CreateConfigDirError, create_config_dir, proposed_config_dir,
 };

@@ -4,9 +4,8 @@
 //! The host does not start terminals itself: the app gives a
 //! [`StartTerminal`] that starts the program in a pseudo-terminal, in a
 //! working folder of OTTY's own, and keeps its screen with OTTY's own
-//! terminal engine. The host checks the permissions of the called part
-//! first and keeps the time limit; the tests give a mock, so no test
-//! starts a real agent.
+//! terminal engine. The host keeps the time limit; the tests give a mock,
+//! so no test starts a real agent.
 
 use std::path::PathBuf;
 use std::time::Instant;

@@ -168,24 +168,9 @@ impl Server {
                     plugin.program_to_start(&program)
                 });
             },
-            Request::CheckStart {
-                part,
-                program,
-                args,
-                vars,
-                ..
-            } => self.for_plugin(id, slot, move |plugin| {
-                let vars: Vec<&str> = vars.iter().map(String::as_str).collect();
-                plugin.check_start(&part, &program, &args, &vars)
-            }),
-            Request::ReadsWholeFolder { part, folder, .. } => {
+            Request::ListFiles { glob, .. } => {
                 self.for_plugin(id, slot, move |plugin| {
-                    plugin.reads_whole_folder(&part, &folder)
-                });
-            },
-            Request::ListFiles { part, glob, .. } => {
-                self.for_plugin(id, slot, move |plugin| {
-                    plugin.list_files(&part, &glob)
+                    plugin.list_files(&glob)
                 });
             },
             Request::LanguageChanged { tag, .. } => {

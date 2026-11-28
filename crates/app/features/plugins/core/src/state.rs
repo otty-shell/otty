@@ -1,9 +1,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use otty_plugin_manifest::PartRef;
 use otty_plugin_process::ProcessHealth;
-use otty_plugin_releases::{InstallPlan, InstallStep, PendingUpdate};
+use otty_plugin_releases::{InstallPlan, InstallStep};
 use otty_ui_kit::components::context_menu::MenuPlace;
 
 use crate::types::{
@@ -28,18 +27,6 @@ pub(crate) enum Dialog {
         /// What was found.
         plan: Box<InstallPlan>,
     },
-    /// The update dialog of the plugin with this id.
-    Update {
-        /// The plugin id.
-        plugin: String,
-    },
-    /// What one part of an installed plugin can access.
-    CanAccess {
-        /// The plugin id.
-        plugin: String,
-        /// The part.
-        part: PartRef,
-    },
     /// The log of the plugin with this id.
     Log(String),
     /// The dialog that asks before a plugin is removed.
@@ -56,8 +43,6 @@ pub(crate) enum Dialog {
 /// notification instead (issue 35).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PluginNews {
-    /// A newer version waits for the user's OK: Review on its page.
-    Waiting(Box<PendingUpdate>),
     /// Why the check or the reload failed, in plain words: its row in the
     /// left panel is signed failed.
     Failed(String),
@@ -154,14 +139,6 @@ impl PluginsState {
     /// The newer version of the plugin `id` that needs a newer OTTY.
     pub(crate) fn too_new_of(&self, id: &str) -> Option<&str> {
         self.too_new.get(id).map(String::as_str)
-    }
-
-    /// The waiting update of the plugin `id`.
-    pub(crate) fn waiting_update(&self, id: &str) -> Option<&PendingUpdate> {
-        match self.news.get(id)? {
-            PluginNews::Waiting(update) => Some(update),
-            _ => None,
-        }
     }
 
     /// The plugin whose page the main area shows; never one that is not

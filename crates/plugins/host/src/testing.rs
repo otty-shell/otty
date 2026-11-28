@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use otty_plugin_manifest::{Environment, Manifest, PartRef, Permissions};
+use otty_plugin_manifest::{Environment, Manifest, PartRef};
 
 use crate::agents::agent::ReadError;
 use crate::agents::prices::{MockPriceList, PriceList};
@@ -33,17 +33,12 @@ wasm = "plugin.wasm"
 id = "test-agent"
 name = "Test agent"
 icon = "test.svg"
-
-[agents.agent.permissions]
-read = ["~/.test-agent/**"]
 "#;
 
-/// The manifest of a test plugin whose agent part declares keys in every
-/// kind of place and the prefixes it compares them with, and two provider
-/// parts, each with its own host and no prefix. The
-/// example test plugin's `.wasm` loads with it: it exports both contracts
-/// and the language receiver.
-pub(crate) const KEYS_PLUGIN_MANIFEST: &str = r#"
+/// The manifest of a test plugin with one agent part and two provider
+/// parts, each with its own host. The example test plugin's `.wasm` loads
+/// with it: it exports both contracts and the language receiver.
+pub(crate) const CLOUDS_MANIFEST: &str = r#"
 [plugin]
 id = "test-plugin"
 name = "Test plugin"
@@ -55,55 +50,17 @@ id = "test-agent"
 name = "Test agent"
 icon = "test.svg"
 
-[agents.agent.permissions]
-read = ["~/.test-agent/**"]
-sqlite = ["~/.test-agent/*.db"]
-key_prefixes = ["eyJ", "sk-", "ex-made-"]
-
-[[agents.agent.permissions.keys]]
-files = ["~/.test-agent/auth.json"]
-fields = ["/*/key", "/token"]
-
-[[agents.agent.permissions.keys]]
-sqlite = ["~/.test-agent/*.db"]
-table = "credential"
-column = "value"
-fields = ["/key"]
-
-[[agents.agent.permissions.keys]]
-sqlite = ["~/.test-agent/*.db"]
-table = "api_key"
-column = "secret"
-
-[[agents.agent.permissions.keys]]
-env = ["TEST_AGENT_KEY"]
-
-[[agents.agent.permissions.keyring]]
-service = "test-agent"
-user = "work"
-fields = ["/key"]
-
-[[agents.agent.permissions.keyring]]
-service = "test-agent"
-user = "plain"
-
 [[agents.provider]]
 id = "test-cloud"
 name = "Test cloud"
 icon = "cloud.svg"
 hosts = ["example.com"]
 
-[agents.provider.permissions]
-http = ["api.example.com"]
-
 [[agents.provider]]
 id = "other-cloud"
 name = "Other cloud"
 icon = "other.svg"
 hosts = ["example.org"]
-
-[agents.provider.permissions]
-http = ["api.example.org"]
 "#;
 
 static NEXT_DIR: AtomicUsize = AtomicUsize::new(0);
@@ -133,73 +90,6 @@ impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.path);
     }
-}
-
-/// `text` with the first `from` replaced by `to`; `from` must be there.
-pub(crate) fn edited(text: &str, from: &str, to: &str) -> String {
-    assert!(text.contains(from), "the text holds {from:?}");
-
-    text.replacen(from, to, 1)
-}
-
-/// The manifest of the host operation tests on files and databases: two
-/// agent parts, `alpha` and `beta`, each with its own folder in the home
-/// folder and its own variables. `alpha` keeps keys in the column
-/// `credential.value` and in the field `/key` of the JSON column
-/// `login.data`.
-pub(crate) const FILES_MANIFEST: &str = r#"
-[plugin]
-id = "files-test"
-name = "Files test"
-version = "1.0.0"
-wasm = "plugin.wasm"
-
-[[agents.agent]]
-id = "alpha"
-name = "Alpha"
-icon = "alpha.svg"
-
-[agents.agent.permissions]
-read = ["~/.alpha/**", "{ALPHA_HOME}/**"]
-sqlite = ["~/.alpha/*.db"]
-env = ["ALPHA_HOME", "ALPHA_TOKEN"]
-
-[[agents.agent.permissions.keys]]
-files = ["~/.alpha/auth.json"]
-fields = ["/key"]
-
-[[agents.agent.permissions.keys]]
-sqlite = ["~/.alpha/*.db"]
-table = "credential"
-column = "value"
-
-[[agents.agent.permissions.keys]]
-sqlite = ["~/.alpha/*.db"]
-table = "login"
-column = "data"
-fields = ["/key"]
-
-[[agents.agent.permissions.keys]]
-env = ["ALPHA_TOKEN"]
-
-[[agents.agent]]
-id = "beta"
-name = "Beta"
-icon = "beta.svg"
-
-[agents.agent.permissions]
-read = ["~/.beta/**"]
-env = ["BETA_HOME"]
-"#;
-
-/// The permissions of the part `id` of [`FILES_MANIFEST`] in `env`.
-pub(crate) fn files_permissions(id: &str, env: &Environment) -> Permissions {
-    let manifest = Manifest::parse(FILES_MANIFEST).expect("valid");
-    let declared = manifest
-        .permissions_of(&PartRef::agent(id))
-        .expect("a listed part");
-
-    Permissions::new(declared, env)
 }
 
 /// `result` with its host error in debug form, to compare: the host
@@ -310,13 +200,13 @@ pub(crate) fn engine_with(
         .expect("engine")
 }
 
-/// The example test plugin's `.wasm` loaded with [`KEYS_PLUGIN_MANIFEST`] by
+/// The example test plugin's `.wasm` loaded with [`CLOUDS_MANIFEST`] by
 /// `engine` for `env`.
-pub(crate) fn load_keys_plugin(
+pub(crate) fn load_clouds_plugin(
     engine: &PluginEngine,
     env: &Environment,
 ) -> LoadedPlugin {
-    let manifest = Manifest::parse(KEYS_PLUGIN_MANIFEST).expect("valid");
+    let manifest = Manifest::parse(CLOUDS_MANIFEST).expect("valid");
 
     engine
         .load(manifest, &example_wasm(), env)
@@ -337,13 +227,10 @@ pub(crate) fn in_call<T>(
         .expect("the call")
 }
 
-/// The manifest of the `programs` test plugin: the agent part
-/// `test-agent` runs, talks to and starts in a hidden terminal the
-/// stand-in program `stand-in`, passes `STAND_IN_HOME`, and removes files
-/// in `~/.test-agent/probe/`; the agent part `other-agent` runs only
-/// `other --version`. The provider parts `test-provider` and
-/// `other-provider` declare the same programs, and read the numbers of an
-/// account by running them (issue 29).
+/// The manifest of the `programs` test plugin: the agent parts
+/// `test-agent` and `other-agent`, and the provider parts `test-provider`
+/// and `other-provider`, which read the numbers of an account by running
+/// a program (issue 29).
 pub(crate) const PROGRAMS_MANIFEST: &str = r#"
 [plugin]
 id = "test-plugin"
@@ -356,33 +243,10 @@ id = "test-agent"
 name = "Test agent"
 icon = "test.svg"
 
-[agents.agent.permissions]
-write = ["~/.test-agent/probe/**"]
-env = ["STAND_IN_HOME", "STAND_IN_KEY"]
-
-[[agents.agent.permissions.run]]
-program = "stand-in"
-args = ["--version"]
-
-[[agents.agent.permissions.run]]
-program = "stand-in"
-args = ["serve", "--profile", "*"]
-
-[[agents.agent.permissions.terminal]]
-program = "stand-in"
-args = ["tui"]
-
-[[agents.agent.permissions.keys]]
-env = ["STAND_IN_KEY"]
-
 [[agents.agent]]
 id = "other-agent"
 name = "Other agent"
 icon = "other.svg"
-
-[[agents.agent.permissions.run]]
-program = "other"
-args = ["--version"]
 
 [[agents.provider]]
 id = "test-provider"
@@ -390,44 +254,12 @@ name = "Test provider"
 icon = "test.svg"
 hosts = ["test.example.com"]
 
-[agents.provider.permissions]
-env = ["STAND_IN_HOME"]
-
-[[agents.provider.permissions.run]]
-program = "stand-in"
-args = ["--version"]
-
-[[agents.provider.permissions.run]]
-program = "stand-in"
-args = ["serve", "--profile", "*"]
-
-[[agents.provider.permissions.terminal]]
-program = "stand-in"
-args = ["tui"]
-
 [[agents.provider]]
 id = "other-provider"
 name = "Other provider"
 icon = "other.svg"
 hosts = ["other.example.com"]
-
-[[agents.provider.permissions.run]]
-program = "other"
-args = ["--version"]
 "#;
-
-/// The permissions of `part` of [`PROGRAMS_MANIFEST`] for `env`.
-pub(crate) fn programs_permissions(
-    part: &str,
-    env: &Environment,
-) -> Arc<Permissions> {
-    let manifest = Manifest::parse(PROGRAMS_MANIFEST).expect("valid");
-    let declared = manifest
-        .permissions_of(&PartRef::agent(part))
-        .expect("a listed part");
-
-    Arc::new(Permissions::new(declared, env))
-}
 
 /// `texts` as owned strings, such as the arguments of a program.
 pub(crate) fn strings(texts: &[&str]) -> Vec<String> {
@@ -517,19 +349,6 @@ pub(crate) fn plan_of(
 /// `engine`.
 pub(crate) fn load_programs_plugin(engine: &PluginEngine) -> LoadedPlugin {
     load_programs_plugin_with(engine, PROGRAMS_MANIFEST)
-}
-
-/// [`PROGRAMS_MANIFEST`] whose provider part `test-provider` does not list
-/// `STAND_IN_HOME` in `env`: it names it only as the `folder_env` of the
-/// logins it reads in the profiles of `test-agent`.
-pub(crate) fn programs_logins_manifest() -> String {
-    edited(
-        PROGRAMS_MANIFEST,
-        "[agents.provider.permissions]\nenv = [\"STAND_IN_HOME\"]\n",
-        "[[agents.provider.logins]]\n\
-         agent = \"test-agent\"\n\
-         folder_env = \"STAND_IN_HOME\"\n\n",
-    )
 }
 
 /// The `programs` test plugin loaded with the manifest `text` by

@@ -73,9 +73,7 @@ Anthropic and OpenAI, each from its own repository. See
 
 **Profiles.** OTTY shows the default profile of each agent whose plugin part is on: the folder the
 agent uses with no variable set, or the one its variable names, such as `~/.codex` or the folder of
-`CODEX_HOME`. OTTY takes that folder only when the plugin's permissions let it read all of it: a
-plugin that names another folder, such as `~/.ssh`, leaves the agent with no default profile, and
-**Needs you** says which folder the plugin named. Other folders you add with **Add profile**. OTTY does not look through your home
+`CODEX_HOME`. Other folders you add with **Add profile**. OTTY does not look through your home
 folder for more, such as `~/.codex-work`. A profile shows "folder not found" only when its folder is
 not there. A new folder that is still empty is there: its agent says what it needs, such as **Run
 codex login** in it, or nothing, as OpenCode, and its page says it has no sessions yet.
@@ -150,7 +148,7 @@ model**. The block shows the tokens and their money side by side, with no switch
 A need is a task only you can do, with one button. It shows in **Needs from you** on the page of
 the account or profile, and in the **Needs you** list. Two kinds of needs come from two places:
 
-- **OTTY asks** about plugins and about its own permissions, since a plugin can not tell these
+- **OTTY asks** about plugins and about the system keyring, since a plugin can not tell these
   about itself. These needs carry no plugin name.
 - **A plugin asks** for everything about its agent or provider: a login, a key, a key of another
   kind to read a bill. OTTY shows the need as the plugin wrote it, with a small label naming the
@@ -167,7 +165,6 @@ button stays whole: a label that still does not fit ends with "…" and shows wh
 
 | Need                                   | When                                                                  | Button                  |
 | -------------------------------------- | --------------------------------------------------------------------- | ----------------------- |
-| Plugin update needs your OK            | A newer version of a plugin asks for new permissions.                 | Review                  |
 | *Plugin* could not read                | A plugin part failed, ran out of time or was paused. The last good numbers stay. | Copy report  |
 | *Agent version* changed its session files | The plugin no longer understands most records ([below](#format-changed)). | Copy report, Open plugin repository |
 | [System keyring](#the-system-keyring)  | A plugin part reads keys from the system keyring.                     | Allow keyring           |
@@ -179,7 +176,7 @@ The title and the text are the plugin's. The button does one of four things:
 | Button             | Does                                                                                         |
 | ------------------ | -------------------------------------------------------------------------------------------- |
 | Run *command*      | Runs the command in a new terminal tab, such as `codex login` in the profile's folder, or the agent itself so it renews its login. When the tab closes, OTTY reads the profiles, the accounts and their numbers again. |
-| *Name of the key*… | Opens a field for a key the plugin needs, such as **Admin key…**, with the plugin's hint and a link to the page where the key is made. You type the path of a file that holds the key, or the name of an environment variable. OTTY saves only that path or name, never the key, and the plugin gets the key only as a handle. |
+| *Name of the key*… | Opens a field for a key the plugin needs, such as **Admin key…**, with the plugin's hint and a link to the page where the key is made. You type the path of a file that holds the key, or the name of an environment variable. OTTY saves only that path or name, never the key, and gives the key to the plugin for each read. |
 | Open *site*        | Opens an `https` page in your browser, such as the page where you make a new key.           |
 | Copy report        | Copies a text the plugin wrote, such as a report for its author.                             |
 

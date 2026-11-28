@@ -1,11 +1,12 @@
-//! What the app read from the environment, for the paths of permissions.
+//! What the app read from the environment: the home folder and the
+//! variables the parts of a plugin see.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// The home folder and the environment variables that permission globs
-/// such as `{XDG_DATA_HOME}/opencode/**` may start with, and OTTY's own
-/// folders, which no glob reaches.
+/// The home folder and the environment variables the parts of a plugin
+/// see, such as `XDG_DATA_HOME`, which a program place such as
+/// `{XDG_DATA_HOME}/opencode/bin/opencode` may start with.
 ///
 /// The crate reads no environment itself: the app reads it once and
 /// passes it in, so tests never see the real home folder.
@@ -13,7 +14,6 @@ use std::path::{Path, PathBuf};
 pub struct Environment {
     home: PathBuf,
     vars: BTreeMap<String, String>,
-    otty_folders: Vec<PathBuf>,
 }
 
 impl Environment {
@@ -54,29 +54,6 @@ impl Environment {
             .map(|(name, value)| (name.as_str(), value.as_str()))
     }
 
-    /// OTTY's own folders: its config, data and cache folders, which hold
-    /// the installed plugins, `plugins.json`, `agents.json`, the settings
-    /// and the compiled plugins. No part reaches a path inside them,
-    /// whatever its globs say (issue 23 of spec
-    /// 2026-11-25-agents-review).
-    ///
-    /// ```
-    /// use std::path::PathBuf;
-    ///
-    /// use otty_plugin_manifest::Environment;
-    ///
-    /// let env = Environment::new(PathBuf::from("/home/user"))
-    ///     .with_otty_folder("/home/user/.config/otty");
-    ///
-    /// assert_eq!(
-    ///     env.otty_folders(),
-    ///     [PathBuf::from("/home/user/.config/otty")]
-    /// );
-    /// ```
-    pub fn otty_folders(&self) -> &[PathBuf] {
-        &self.otty_folders
-    }
-
     /// The environment with the home folder `home` and no variable set.
     ///
     /// ```
@@ -95,7 +72,6 @@ impl Environment {
         Self {
             home,
             vars: BTreeMap::new(),
-            otty_folders: Vec::new(),
         }
     }
 
@@ -105,11 +81,15 @@ impl Environment {
 
         self
     }
+}
 
-    /// The same environment with `folder` among OTTY's own folders.
-    pub fn with_otty_folder(mut self, folder: impl Into<PathBuf>) -> Self {
-        self.otty_folders.push(folder.into());
+/// Whether `name` can be an environment variable of a manifest: ASCII
+/// letters, digits and `_`, not starting with a digit.
+pub(crate) fn is_variable_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    let first_ok = bytes
+        .next()
+        .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_');
 
-        self
-    }
+    first_ok && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }

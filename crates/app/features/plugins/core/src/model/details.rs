@@ -1,10 +1,8 @@
 //! The main area of Plugins mode (issue 30): the page of the selected
 //! plugin, with what it is (its name, version, authors and source), a tag
 //! of who reviewed it (issue 36), its parts as cards with a switch each,
-//! their kind, description, health, last failed call and how many places
-//! they can access (issues 35, 36) and their level (issue 10 of spec
-//! 2026-11-25-agents-review), an update that waits and its actions,
-//! why it is broken with Reload or Reinstall (issue 17 of spec
+//! their kind, description, health and last failed call (issues 35, 36),
+//! a newer version that needs a newer OTTY, its actions, why it is broken with Reload or Reinstall (issue 17 of spec
 //! 2026-11-23-accounts-apart-from-profiles);
 //! or a short line that says what to do when nothing is selected or
 //! nothing is installed. What Reload and Check for updates did is a
@@ -17,9 +15,7 @@ use otty_plugin_host::{LastFailure, PluginFailureKind};
 use otty_plugin_manifest::PartRef;
 use otty_plugin_releases::{Source, Trust};
 
-use super::access::{AccessViewModel, part_access};
 use super::broken_reason;
-use super::permissions::granted_groups;
 use super::progress::{ProgressViewModel, page_progress};
 use crate::state::{PluginNews, PluginsState};
 use crate::types::{ListedPlugin, part_description};
@@ -81,8 +77,6 @@ pub(crate) struct PluginPageViewModel {
     pub(crate) source: SourceViewModel,
     /// Its parts, each with its switch.
     pub(crate) parts: Vec<PartRowViewModel>,
-    /// The line of an update that waits for the user's OK, with Review.
-    pub(crate) waiting: Option<String>,
     /// "0.6.0 needs a newer OTTY".
     pub(crate) too_new: Option<String>,
     /// Why it is broken, in the error colour with Reload or Reinstall,
@@ -139,13 +133,6 @@ pub(crate) struct PartRowViewModel {
     pub(crate) health: &'static str,
     /// Whether it is paused after three failures in a row: Try again.
     pub(crate) is_paused: bool,
-    /// How many places the user let it access: Can access (5) opens
-    /// them; none, and it asks for no permissions.
-    pub(crate) places: usize,
-    /// The level the granted permissions give it, a tag after its kind
-    /// (issue 10 of spec 2026-11-25-agents-review); none when it asks for
-    /// nothing.
-    pub(crate) access: Option<AccessViewModel>,
     /// The last call of the part that failed or that the host refused,
     /// for plugin authors (issue 19).
     pub(crate) last_failure: Option<LastFailureViewModel>,
@@ -186,18 +173,12 @@ fn page(
             let reference = part.part();
             let is_paused = is_paused(state, id, &reference);
             let name = plugin.part_name(&reference);
-            let places = granted_groups(part.granted())
-                .iter()
-                .map(|group| group.places.len())
-                .sum();
             PartRowViewModel {
                 kind: kind_text(&reference),
                 description: part_description(manifest, &reference),
                 is_on: part.is_on(),
                 health: health_text(part.is_on(), is_paused, broken.is_some()),
                 is_paused,
-                places,
-                access: part_access(part.granted()),
                 name,
                 last_failure: last_failure(state, id, &reference)
                     .map(|last| last_failure_line(&last, now)),
@@ -207,12 +188,6 @@ fn page(
         .collect();
     let too_new = state.too_new_of(id).map(|version| {
         i18n::filled(Key::TplPluginsTooNew, &[("version", version)])
-    });
-    let waiting = state.waiting_update(id).map(|update| {
-        i18n::filled(
-            Key::TplPluginsUpdateWaits,
-            &[("version", &update.to().to_string())],
-        )
     });
     let authors = manifest
         .map(|manifest| manifest.plugin().authors().join(", "))
@@ -240,7 +215,6 @@ fn page(
         authors,
         source: source_of(installed.source()),
         parts,
-        waiting,
         too_new,
         broken,
         is_local: installed.trust() == Trust::Local,
@@ -463,8 +437,7 @@ mod tests {
     }
 
     /// Issue 09, 35, 36: the page lists the parts with their kind,
-    /// description, switch, health and how many places the user let them
-    /// access.
+    /// description, switch and health.
     #[test]
     fn each_part_shows_its_kind_description_and_health() {
         let state = selected(vec![official_example()]);
@@ -496,17 +469,6 @@ mod tests {
         assert_eq!(
             page.parts[1].description.as_deref(),
             Some("Reads the limits of Example Cloud accounts.")
-        );
-        // Two folders, a variable, three commands it starts in a tab, its
-        // install, the place of its program and two login files; the
-        // login it starts in a tab, a login file, the sessions and the
-        // folder variable in the example agent's profiles, a key prefix, a
-        // site and the host whose accounts it reads.
-        assert_eq!(page.parts[0].places, 10);
-        assert_eq!(page.parts[1].places, 7);
-        assert_eq!(
-            page.parts[0].access.map(|access| access.label),
-            Some(i18n::t(Key::PluginsAccessFull))
         );
     }
 
@@ -646,7 +608,6 @@ mod tests {
             page.too_new,
             Some(i18n::filled(Key::TplPluginsTooNew, &[("version", "0.6.0")]))
         );
-        assert_eq!(page.waiting, None);
     }
 
     /// Issue 17 of spec 2026-11-23-accounts-apart-from-profiles: a local

@@ -118,7 +118,6 @@ mod tests {
             &installed,
             home.path().to_path_buf(),
             &[],
-            |_| None,
         );
         let readers = parts.into_readers();
         let profile = nobody(&home);
@@ -160,7 +159,6 @@ mod tests {
             &installed,
             home.path().to_path_buf(),
             &[],
-            |_| None,
         );
         let readers = parts.into_readers();
 

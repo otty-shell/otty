@@ -27,7 +27,7 @@ and the OpenAI part shows no profile.
 | -------------- | ------------------------------------------------------------------------------------------------------ |
 | Profiles       | The default one only: `CODEX_HOME`, or `~/.codex`. Other folders, such as `~/.codex-work`, you add with **Add profile**. |
 | Reads          | The session files `sessions/**` and `archived_sessions/**`, plain or compressed (sessions, the tokens of each answer with its session, project and who served it, the agent's version), `session_index.jsonl` (session names). |
-| Logins, as handles | `auth.json`: `OPENAI_API_KEY`, `tokens.access_token`, `tokens.id_token`, `tokens.refresh_token`. The part reads only whether a login is there and, through the handle, when its access token expires, never a token and never whose login it is. |
+| Logins         | `auth.json`: `OPENAI_API_KEY`, `tokens.access_token`, `tokens.id_token`, `tokens.refresh_token`. The part reads only whether a login is there and when its access token expires, never whose login it is. |
 | Variables      | `CODEX_HOME`.                                                                                          |
 | Runs           | `codex --version`. OTTY runs it only for a profile whose session files name no version.               |
 | Writes         | Nothing.                                                                                               |
@@ -55,8 +55,7 @@ gives up after 10 seconds.
 ## OpenAI (provider)
 
 The part finds its accounts itself, in the folders OTTY gives it: the folders of your Codex profiles
-and of OTTY's own Codex logins. It reads there only what its manifest lists, and only during that
-call.
+and of OTTY's own Codex logins, and reads there only the files below.
 
 | Login in `auth.json`                | Account                                                                  |
 | ----------------------------------- | ------------------------------------------------------------------------ |
@@ -76,7 +75,7 @@ both places under Source.
 
 | What           | Where                                                                                                  |
 | -------------- | ------------------------------------------------------------------------------------------------------ |
-| Logins in Codex profiles | Inside each folder of a call: `auth.json` with its keys as handles, `config.toml` (who a login is sent to), and the session files `sessions/**` and `archived_sessions/**` of a profile, where Codex writes the limits it was last told and the tokens of each answer, for [your spend this month](#your-spend-this-month). |
+| Logins in Codex profiles | Inside each folder of a call: `auth.json` (the login and its tokens), `config.toml` (who a login is sent to), and the session files `sessions/**` and `archived_sessions/**` of a profile, where Codex writes the limits it was last told and the tokens of each answer, for [your spend this month](#your-spend-this-month). |
 | Runs           | [`codex -s read-only -a never app-server`](#codex-app-server), with `CODEX_HOME` set to one of the folders of the call. |
 
 - The limits of a ChatGPT login come from `chatgpt.com` with the login's token. In OTTY's own login
@@ -91,8 +90,6 @@ both places under Source.
   OTTY's own folder.
 - An API key has no numbers OpenAI tells: nothing is sent for it. It shows
   [your spend this month](#your-spend-this-month).
-- While it runs, the files of the Codex part are refused to it, but for what it lists inside the
-  folders of the call.
 
 ### Your spend this month
 

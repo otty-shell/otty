@@ -177,7 +177,6 @@ interface agent {
 /// What a component with agent parts imports and exports.
 world agent-part {
   import otty:host/types@0.1.0;
-  import otty:host/keys@0.1.0;
   import otty:host/files@0.1.0;
   import otty:host/sqlite@0.1.0;
   import otty:host/http@0.1.0;

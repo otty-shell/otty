@@ -29,18 +29,10 @@ const PROGRAM: &str = "example-agent";
 /// The most bytes of a small file the part reads at once.
 const SMALL_FILE: u32 = 64 * 1024;
 
-/// `auth.json`, its key replaced by a handle: the part only tells whether
-/// a key is there.
+/// `auth.json`: the part only tells whether a key is there.
 #[derive(Debug, Deserialize)]
 struct AuthFile {
-    api_key: Option<KeyMarker>,
-}
-
-/// `{"$key": n}`: where the host put a key.
-#[derive(Debug, Deserialize)]
-struct KeyMarker {
-    #[serde(rename = "$key")]
-    _index: usize,
+    api_key: Option<String>,
 }
 
 /// `state.json`.
@@ -70,7 +62,9 @@ impl Agent for Example {
     /// would say found there.
     fn detect(profile: &Profile) -> ProfileStatus {
         match read_auth(profile) {
-            Ok(AuthFile { api_key: Some(_) }) => ProfileStatus::Found,
+            Ok(AuthFile { api_key: Some(key) }) if !key.trim().is_empty() => {
+                ProfileStatus::Found
+            },
             _ => ProfileStatus::NotLoggedIn(needs::not_logged_in(login_run(
                 profile,
             ))),
@@ -165,11 +159,11 @@ fn login_run(profile: &Profile) -> Command {
     }
 }
 
-/// `auth.json` of the profile, its key replaced by a handle.
+/// `auth.json` of the profile.
 fn read_auth(profile: &Profile) -> Result<AuthFile, HostError> {
-    let document = files::json_with_keys(&auth_path(profile))?;
+    let bytes = files::read(&auth_path(profile), SMALL_FILE)?;
 
-    serde_json::from_str(document.json()).map_err(|_| {
+    serde_json::from_slice(&bytes).map_err(|_| {
         HostError::Failed("auth.json is not an auth file".to_string())
     })
 }

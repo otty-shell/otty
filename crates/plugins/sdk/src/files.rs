@@ -1,12 +1,11 @@
-//! Files the called part declares in `read`, `write` and `keys`. Paths
-//! are absolute: build them from [`env::home`](crate::env::home) and the
-//! variables the part lists.
+//! Files. Paths are absolute: build them from
+//! [`env::home`](crate::env::home) and the variables the part reads.
 
+use crate::HostError;
 /// Complete lines of a file, from one read.
 pub use crate::bindings::host::otty::host::files::Batch;
 /// One file a listing found.
 pub use crate::bindings::host::otty::host::files::FileInfo;
-use crate::{HostError, JsonWithKeys};
 
 /// How many bytes of lines one read of [`lines`] asks for.
 pub const BATCH_BYTES: u32 = 1024 * 1024;
@@ -82,8 +81,8 @@ pub fn list(glob: &str) -> Result<Vec<FileInfo>, HostError> {
     }
 }
 
-/// The bytes of a small file, at most `max_bytes` (and 4 MiB). A key file
-/// is refused: read it with [`json_with_keys`].
+/// The bytes of a small file, at most `max_bytes` (and 4 MiB), such as a
+/// config file or a JSON file that holds a key.
 pub fn read(path: &str, max_bytes: u32) -> Result<Vec<u8>, HostError> {
     #[cfg(target_arch = "wasm32")]
     {
@@ -127,21 +126,7 @@ pub fn read_lines(
     }
 }
 
-/// A JSON key file the part declares in `keys`, its key fields replaced
-/// by `{"$key": n}`.
-pub fn json_with_keys(path: &str) -> Result<JsonWithKeys, HostError> {
-    #[cfg(target_arch = "wasm32")]
-    {
-        crate::bindings::host::otty::host::files::read_json_with_keys(path)
-            .map(JsonWithKeys::from_wasm)
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        crate::test_host::read_json_with_keys(path)
-    }
-}
-
-/// Deletes one file, or one empty folder, the part declares in `write`.
+/// Deletes one file, or one empty folder.
 pub fn remove(path: &str) -> Result<(), HostError> {
     #[cfg(target_arch = "wasm32")]
     {

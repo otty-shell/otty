@@ -26,7 +26,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// binary that was updated meanwhile is another build, and exits. It has
 /// no time in it, so a build can be reproduced.
 pub const BUILD_ID: &str = concat!(
-    "protocol-2/",
+    "protocol-3/",
     env!("CARGO_PKG_VERSION"),
     "/",
     env!("OTTY_PLUGIN_BUILD_COMMIT")
@@ -55,8 +55,7 @@ pub enum Request {
         /// OTTY's build.
         build: String,
     },
-    /// The plugins, by id, that may read the keyring entries they
-    /// declare.
+    /// The plugins, by id, that may read the system keyring.
     SetKeyringPlugins(Vec<String>),
     /// The language of OTTY's interface, such as `ru`.
     SetLanguage(String),
@@ -106,34 +105,10 @@ pub enum Request {
         /// The program's name.
         program: String,
     },
-    /// Checks a command a part returned against its `starts` rules.
-    CheckStart {
-        /// The plugin.
-        plugin: u64,
-        /// The part that returned it.
-        part: PartRef,
-        /// The program, by its name or full path.
-        program: String,
-        /// Its arguments.
-        args: Vec<String>,
-        /// The names of the variables it sets.
-        vars: Vec<String>,
-    },
-    /// Whether a `read` mask of the part holds the whole folder.
-    ReadsWholeFolder {
-        /// The plugin.
-        plugin: u64,
-        /// The part.
-        part: PartRef,
-        /// The folder.
-        folder: PathBuf,
-    },
-    /// The files of a glob the part may read, as `files.list` gives them.
+    /// The files of a glob, as `files.list` gives them to a part.
     ListFiles {
         /// The plugin.
         plugin: u64,
-        /// The part.
-        part: PartRef,
         /// The glob.
         glob: String,
     },
@@ -188,8 +163,6 @@ impl Request {
             | Request::Unload { plugin }
             | Request::SetProgramPath { plugin, .. }
             | Request::ProgramToStart { plugin, .. }
-            | Request::CheckStart { plugin, .. }
-            | Request::ReadsWholeFolder { plugin, .. }
             | Request::ListFiles { plugin, .. }
             | Request::LanguageChanged { plugin, .. } => Some(*plugin),
             Request::Call { batch, .. } => Some(batch.plugin),
@@ -325,8 +298,7 @@ pub enum ProviderCall {
 }
 
 /// A key the user gave in OTTY, with the slot of the need that asked for
-/// it. The key goes to the plugin process, which gives the part only a
-/// handle to it.
+/// it. The key goes to the part as text; printing it shows the slot only.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GivenKey {
     /// The slot.
@@ -345,30 +317,24 @@ impl std::fmt::Debug for GivenKey {
     }
 }
 
-/// The home folder, the variables and OTTY's own folders the parts of a
-/// plugin see, as [`Environment`] holds them.
+/// The home folder and the variables the parts of a plugin see, as
+/// [`Environment`] holds them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginEnv {
     /// The home folder.
     pub home: PathBuf,
     /// The variables that are set, by name.
     pub vars: Vec<(String, String)>,
-    /// OTTY's own folders, which no part reaches.
-    pub otty_folders: Vec<PathBuf>,
 }
 
 impl PluginEnv {
     /// The environment these values make.
     pub fn to_environment(&self) -> Environment {
-        let env =
-            self.vars.iter().fold(
-                Environment::new(self.home.clone()),
-                |env, (name, value)| env.with_var(name, value),
-            );
-
-        self.otty_folders
+        self.vars
             .iter()
-            .fold(env, |env, folder| env.with_otty_folder(folder.clone()))
+            .fold(Environment::new(self.home.clone()), |env, (name, value)| {
+                env.with_var(name, value)
+            })
     }
 
     /// The values of `env`.
@@ -379,7 +345,6 @@ impl PluginEnv {
                 .vars()
                 .map(|(name, value)| (name.to_string(), value.to_string()))
                 .collect(),
-            otty_folders: env.otty_folders().to_vec(),
         }
     }
 }
@@ -552,8 +517,7 @@ mod tests {
     #[test]
     fn the_environment_of_the_parts_crosses_whole() {
         let env = Environment::new(PathBuf::from("/home/user"))
-            .with_var("CODEX_HOME", "/data/codex")
-            .with_otty_folder("/home/user/.config/otty");
+            .with_var("CODEX_HOME", "/data/codex");
 
         let crossed = PluginEnv::of(&env).to_environment();
 

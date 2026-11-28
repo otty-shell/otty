@@ -17,8 +17,8 @@ log = { workspace = true }
 # Checks the `.wasm` of a plugin against its manifest and compiles it into
 # the cache, and removes the compiled copy of a removed plugin.
 otty-plugin-host = { path = "../host", version = "0.1.0" }
-# The manifest, its contract versions, the permissions of each part in
-# plain words, and the plugin version (semver) release tags are read as.
+# The manifest, its contract versions and the plugin version (semver)
+# release tags are read as.
 otty-plugin-manifest = { path = "../manifest", version = "0.1.0" }
 serde = { workspace = true }
 # The GitHub releases list and `plugins.json`.

@@ -19,8 +19,8 @@
 //! ([`MonthSpend`], issue 22).
 //!
 //! The host operations and the values every domain shares, such as a
-//! [`Need`](crate::Need) and a [`Key`](crate::Key), are at the crate
-//! root.
+//! [`Need`](crate::Need) and a [`GivenKey`](crate::GivenKey), are at
+//! the crate root.
 
 mod agent;
 mod month_spend;

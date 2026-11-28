@@ -1,10 +1,8 @@
 //! Canned programs and hidden terminals, and what the plugin started and
-//! sent to them. No program ever runs: a declared program answers with
-//! what the test gave for it.
+//! sent to them. No program ever runs: a program answers with what the
+//! test gave for it.
 
 use std::collections::VecDeque;
-
-use otty_plugin_manifest::Permissions;
 
 use crate::HostError;
 use crate::programs::Output;
@@ -67,41 +65,25 @@ impl Programs {
             .push((Invocation::new(program, args), to_strings(screens)));
     }
 
-    /// The canned output of `program` with `args`, after the checks OTTY
-    /// makes.
+    /// The canned output of `program` with `args`.
     pub(super) fn run(
         &mut self,
-        permissions: &Permissions,
         program: &str,
         args: &[String],
         env: &[(String, String)],
     ) -> Result<Output, HostError> {
-        check(
-            permissions,
-            permissions.may_run(program, args),
-            program,
-            env,
-        )?;
         self.note_start(program, args, env);
 
         canned(&self.runs, program, args).cloned()
     }
 
-    /// Starts the canned talk of `program` with `args`, after the checks
-    /// OTTY makes; its id.
+    /// Starts the canned talk of `program` with `args`; its id.
     pub(super) fn start_talk(
         &mut self,
-        permissions: &Permissions,
         program: &str,
         args: &[String],
         env: &[(String, String)],
     ) -> Result<usize, HostError> {
-        check(
-            permissions,
-            permissions.may_run(program, args),
-            program,
-            env,
-        )?;
         self.note_start(program, args, env);
 
         let lines = canned(&self.talks, program, args)?.clone();
@@ -138,17 +120,13 @@ impl Programs {
         Ok(lines.pop_front())
     }
 
-    /// Starts the canned hidden terminal of `program` with `args`, after
-    /// the checks OTTY makes; its id.
+    /// Starts the canned hidden terminal of `program` with `args`; its id.
     pub(super) fn start_terminal(
         &mut self,
-        permissions: &Permissions,
         program: &str,
         args: &[String],
         env: &[(String, String)],
     ) -> Result<usize, HostError> {
-        let may_start = permissions.may_start_terminal(program, args);
-        check(permissions, may_start, program, env)?;
         self.note_start(program, args, env);
 
         let screens = canned(&self.terminals, program, args)?.clone();
@@ -269,29 +247,6 @@ impl Invocation {
 struct Screens {
     next: VecDeque<String>,
     shown: String,
-}
-
-/// Whether the part may start `program` (`allowed`) with the variables
-/// `env`: a variable it does not list, or the folder variable of its
-/// logins set to anything but a login folder of the call, is refused, as
-/// OTTY refuses it.
-fn check(
-    permissions: &Permissions,
-    allowed: bool,
-    program: &str,
-    env: &[(String, String)],
-) -> Result<(), HostError> {
-    if !allowed {
-        return Err(HostError::NotAllowed(program.to_string()));
-    }
-    if let Some((name, _)) = env
-        .iter()
-        .find(|(name, value)| !permissions.may_pass_var(name, value))
-    {
-        return Err(HostError::NotAllowed(format!("variable {name}")));
-    }
-
-    Ok(())
 }
 
 /// The canned answer for `program` with `args` among `answers`.

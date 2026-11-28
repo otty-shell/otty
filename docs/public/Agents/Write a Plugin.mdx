@@ -1,6 +1,6 @@
 ---
 title: Write a Plugin
-description: Write an OTTY plugin in Rust for a coding agent or a model provider - the template, the manifest and its permissions, the SDK traits, the test host, trying a build and releasing it.
+description: Write an OTTY plugin in Rust for a coding agent or a model provider - the template, the manifest, the SDK traits, the test host, trying a build and releasing it.
 sidebar:
   order: 18
 ---
@@ -65,7 +65,7 @@ agent and a made-up provider:
 
 | File                             | Holds                                                                    |
 | -------------------------------- | ------------------------------------------------------------------------ |
-| `otty-plugin.toml`               | The manifest: the plugin, its parts and their permissions.               |
+| `otty-plugin.toml`               | The manifest: the plugin and its parts.                                  |
 | `src/lib.rs`                     | The plugin type and the `export!` line.                                  |
 | `src/agent.rs`, `src/provider.rs` | One `impl Agent` and one `impl Provider`, with their tests.             |
 | `src/session_file.rs`            | How one session file is read: its answers, their tokens and their money. |
@@ -105,22 +105,12 @@ icon = "example-agent.svg"
 program = "example-agent"       # looked up on PATH
 program_places = ["~/.example/bin/example-agent"]  # where its installer puts it, when PATH has not
 tested_version = "1.4.2"        # newest agent version this release was checked with
+folder_env = "EXAMPLE_AGENT_HOME"  # the variable that moves its config folder
+# keyring = ["Example Agent"]   # the keyring services it keeps keys in, named when OTTY asks to allow the keyring
 
 [agents.agent.install]          # optional: offered when OTTY finds the program nowhere
 command = ["sh", "-c", "curl -fsSL https://example.com/install.sh | sh"]  # runs in a tab the user sees
 page = "https://example.com/docs/install"
-
-[[agents.agent.starts]]         # a command the part may return, started in a tab the user sees
-args = ["--resume", "*"]        # `*` is any one word; no `program` starts the part's own
-env = ["EXAMPLE_AGENT_HOME"]    # the variables the command may set
-
-[agents.agent.permissions]
-read = ["~/.example-agent*/**", "{EXAMPLE_AGENT_HOME}/**"]
-env = ["EXAMPLE_AGENT_HOME"]
-
-[[agents.agent.permissions.keys]]      # readable only with the keys replaced by handles
-files = ["~/.example-agent*/auth.json", "{EXAMPLE_AGENT_HOME}/auth.json"]
-fields = ["/api_key"]
 
 [[agents.provider]]
 id = "example-cloud"
@@ -132,162 +122,79 @@ usage_page = "https://example.com/usage"
 # plan_usage_page = "https://example.com/plan"  # the usage page of a subscription, when it has another
 # priced_as = "example_cloud"   # its name in the LiteLLM price table, when not the id
 
-[agents.provider.permissions]
-http = ["api.example.com"]
-key_prefixes = ["ex-admin-"]    # the only texts `has_prefix` compares its keys with
-
 [[agents.provider.logins]]      # the profiles of an agent part of this plugin whose logins it reads
 agent = "example-agent"
-folder_env = "EXAMPLE_AGENT_HOME"  # a program it starts may get this variable set to one of the folders
+folder_env = "EXAMPLE_AGENT_HOME"  # the variable that points the agent at one of the folders
 log_in = true                   # offers Add account → "Log in with Example Agent"
-read = ["sessions/*.jsonl"]     # globs inside each folder, read as plain files
-# write = ["cache/*.tmp"]       # globs inside each folder it may write and delete
-
-[[agents.provider.logins.keys]]  # key files inside each folder, their keys as handles
-files = ["auth.json"]
-fields = ["/api_key"]
 ```
 
-Each part belongs to a **domain** of OTTY, the place of the window it fills, and is written under the
+Each part belongs to a domain of OTTY, the place of the window it fills, and is written under the
 domain's name: the agents and providers of Agents mode are the `agents` domain, so each
-`[[agents.agent]]` and `[[agents.provider]]` is a **part** with its own id, icon and permissions. The
+`[[agents.agent]]` and `[[agents.provider]]` is a **part** with its own id and icon. The
 manifest names no contract version: the version of the SDK you build with decides them, and OTTY reads
 them from the built `.wasm` ([below](#the-code)). The `description` of the plugin
 and of each part is optional, one short sentence with commas, not semicolons: Plugins mode shows the
-plugin's under its name and a part's on its card, next to **Can access**. A part at the top level, such as
+plugin's under its name and a part's on its card. A part at the top level, such as
 `[[agent]]`, is refused as an unknown field. A plugin may have any number of parts; a new part is a
-new release. The permissions of a part apply only while
-OTTY calls that part: above, the provider part may not read `~/.example-agent` but for what its
-`logins` give it in the folders of a call, and the agent part may not call `api.example.com`.
+new release.
 
-| Permission                       | Of     | Allows                                                                  |
-| -------------------------------- | ------ | ----------------------------------------------------------------------- |
-| `read`                           | both   | Listing and reading files that match the globs.                         |
-| `write`                          | both   | Writing and deleting files that match the globs.                        |
-| `sqlite`                         | agent  | Read-only queries of the databases that match.                          |
-| `env`                            | both   | Reading these environment variables, using them in globs as `{NAME}`, and setting them for the programs the part runs. |
-| `[[agents.<kind>.permissions.run]]`      | both   | Running `program` with arguments that match `args`, once or line by line. |
-| `[[agents.<kind>.permissions.terminal]]` | both   | Running `program` with `args` in a hidden terminal.                     |
-| `[[agents.agent.permissions.keyring]]`  | agent  | Reading the keyring entry `service` / `user` once the user allows your plugin to read the keyring; `fields` are its key fields. |
-| `[[agents.agent.permissions.keys]]`     | agent  | Where keys are: JSON `fields` of `files`, a `column` of a `table` in `sqlite` databases (with `fields` for a JSON column), or `env` variables. |
-| `[[agents.provider.permissions.keys]]`  | provider | JSON `fields` of `files` outside every profile folder, such as `~/.claude.json` next to `~/.claude`. Only files. |
-| `key_prefixes`                   | both   | Comparing its keys with exactly these texts with `has_prefix`, such as `sk-ant-admin`. One list for every key the part gets ([below](#key-prefixes)). |
-| `http`                           | provider | HTTPS requests to exactly these hosts, each a name such as `api.example.com`. |
-| `[[agents.provider.logins]]`     | provider | What it reads, writes and deletes inside the folders of the profiles of one agent part of the same plugin ([below](#logins-of-a-provider-part)). |
-| `[[agents.<kind>.starts]]`       | both   | The commands the part may return for OTTY to start in a terminal tab the user sees ([below](#commands-started-in-a-tab)). |
+Ids use lowercase letters, digits and dashes. The `hosts` of a provider part are names in
+lowercase letters, such as `example.com`: an account known by a host, such as the server a key is
+sent to, is the provider's when its host is one of them or ends with `.` and one of them. Each part
+needs an icon: an SVG of at most 16 KiB with no scripts, links or embedded images, drawn in one
+color with `currentColor`. Unknown fields are refused, so a misspelt field is never dropped
+silently, and so is an `[api]` table: the contracts are not named in the manifest.
 
-Paths start with `~` or with a listed variable (`{XDG_DATA_HOME}/...`) and may not contain `..`.
-The paths of `logins` are the exception: they are written from inside the folder, with no `~`,
-no leading `/`, no variable and no `..`. A path that leads through a symbolic link counts where it
-really leads: OTTY reads, queries, opens a key file or a key database, or deletes through a link
-only when the real place matches the part's globs too, written from the home folder or from the
-folder of a listed variable it lies in. A link inside `~/.example-agent` that points to
-`~/.ssh` gives nothing, and a link is deleted itself, never what it points to. So a key file that
-is a link into a dotfiles folder is refused unless the part declares that real place too. Ids use lowercase letters, digits and dashes. The hosts of
-`hosts` and `http` are names in lowercase letters: an IP address, in any spelling a browser reads
-as one (`127.0.0.1`, `127.1`, `0x7f000001`, `::1`), `localhost` and the names under it are refused,
-as no plugin sends requests to this computer or to an address with no name. Each part needs an icon: an SVG of at most 16 KiB with no scripts, links
-or embedded images, drawn in one color with `currentColor`. Unknown fields are refused, so a
-misspelt permission is never dropped silently, and so is an `[api]` table: the contracts are not
-named in the manifest.
+### Full access
 
-The words the install, update and Can access dialogs show are OTTY's, built from these fields; a
-plugin writes no permission words. They say the most a part may do, not what it does.
+A plugin has **full access** to the user's computer, as an extension of VS Code or Zed has. The
+manifest declares no permissions: there is no list of files, sites, programs or variables, and
+OTTY checks none of them. Every part may list and read any file, query any SQLite database, read
+any variable, send HTTPS requests to any site, run any program, start any hidden terminal and
+delete files. Keys are text: a part reads them from their files, the keyring or variables as it
+reads anything else, and the keys the user gives in OTTY come to it as text too.
 
-### Limited and Full access
+So the user trusts the author, not a list. The install dialog says, for every plugin: "This plugin
+gets full access to your computer. Install only plugins from authors you trust." An update
+installs on its own, with no question. Write your plugin so that it earns that trust ([Advice
+from the official plugins](#advice-from-the-official-plugins)).
 
-OTTY gives each part one of two levels from its manifest; you declare nothing for it, and the
-dialogs and the part's card show it:
-
-- **Full access** when the part has any `run` rule, any `terminal` rule, any `starts` rule, or a
-  `write` glob. A program can do anything the user can, so OTTY says so at the top of the part's
-  permissions: "Full access: this part runs programs on your computer, so it can do what you can.
-  Install it only if you trust its author." The `write` of `logins` stays inside the folders OTTY
-  gives the part, so it does not count.
-- **Limited** otherwise: the part reads what it lists, gets keys only as handles, and sends
-  requests only to its sites. OTTY says "Limited: only what is listed below".
-
-A part that only reads files and databases, and asks the provider's site for its numbers, stays
-Limited. An update that turns a part from Limited into Full access always has a new permission, so
-it waits for the user's OK, and the dialog marks the Full access note **new**.
-
-Within what it declares a part may do everything, by any way its permissions open, and the dialogs
-say that bound:
-
-| Permission | What the dialog says |
-| ---------- | -------------------- |
-| `terminal` | "Types into them and reads their screen: a program can do what you can". A part that types into a hidden `claude` can ask it to run any command. |
-| `run`      | "Runs them and talks to them: a program can do what you can". A part that talks to `codex app-server` can start a turn. |
-| `env`      | "Reads these variables and may set them for the programs it runs". |
-| `keys`, `logins.keys` | "Given as handles: the part never reads the keys, but may send them to the sites listed below". A handle goes into a header of a request to any host of `http`. |
-| a key file with `fields` | "reads this file: the fields … are given as handles, the rest as text". Declare every field that holds a token, or the rest comes back as text. |
-| a key database under `read` | "This file is also read whole (Files: *mask*), so the key is open to the part". |
-
-OTTY decides the last line by comparing the part's SQLite key databases, with their `-wal`, `-shm`
-and `-journal` files, and the login files of `logins.keys` (which may lie in a folder anywhere) with
-its `read` globs; when it can not tell for sure that a glob misses them, it shows the line. A
-declared key file is refused as plain bytes whatever `read` says, so it gets no such line. To keep
-"handles only" for a database, narrow `read` so that it misses the database, such as
-`~/.local/share/opencode/storage/**` in place of `~/.local/share/opencode/**`.
+A plugin still reaches the computer only through the host operations of the SDK, never through the
+files or the network of WASI: OTTY refuses a `.wasm` that imports anything but `wasi:cli`,
+`wasi:io` and `otty:*`. So OTTY sees what a plugin does: its log, how long its calls take and what
+it waits for. Every call has its time limit and its memory limit, and all plugins run in one plugin
+process apart from OTTY's window.
 
 ### Commands started in a tab
 
 A part never starts a program the user sees by itself: it returns a `Command` (from `launch`, the
-`Run` action of a need, or `log_in`), and OTTY starts it in a terminal tab only when it matches one
-of the part's `[[agents.<kind>.starts]]` rules. Any other command runs nothing: OTTY logs it and
-says so where the user asked for it.
-
-| Field     | Says                                                                                      |
-| --------- | ----------------------------------------------------------------------------------------- |
-| `program` | The program, a name the login shell finds or a path. With no `program`, the part's own `program`. |
-| `args`    | One pattern per argument, in order: the text itself, or `*` for any one word, such as `["--resume", "*"]`. `[]` is the program with no arguments. |
-| `env`     | The variables the command may set, such as `CODEX_HOME` for a profile outside the default folder. The values are the part's. |
-
-Plugins mode lists each rule under **Starts in a tab**, a `*` as `<any word>`, with the
-variables after it. A `starts` rule makes the part Full access: a rule such as `sh` with `["-c",
-"*"]` runs any script.
-
-### Key prefixes
-
-`key_prefixes` lists the only texts the part may compare its keys with through `Key::has_prefix`,
-such as `sk-ant-admin`, which tells an admin key from another. One list holds for every key the
-part gets, from files, the keyring, variables or the user. `has_prefix` with any other text, also
-a shorter or a longer one, is `NotAllowed`, so a plugin can not spell a key out by guessing it
-letter by letter. Plugins mode shows each prefix under **Key checks**: "Only whether a key starts
-with this, never the key".
+`Run` action of a need, or `log_in`), and OTTY starts it in a terminal tab as it is, by the full path
+OTTY found its program at when the login shell does not find it by its name.
 
 ### Logins of a provider part
 
 A provider part finds its accounts in the logins of the profiles of its own plugin's agents. Each
-`[[agents.provider.logins]]` names one agent part of the same manifest with `agent`, and says what
-the part may touch inside each folder of that agent's profiles:
+`[[agents.provider.logins]]` names one agent part of the same manifest with `agent`:
 
 | Field          | Says                                                                                   |
 | -------------- | -------------------------------------------------------------------------------------- |
 | `agent`        | The agent part whose profiles hold the logins, an agent part of this plugin.            |
-| `read`         | Globs of files inside the folder it reads as plain files, such as `config.toml`.        |
-| `write`        | Globs of files inside the folder it may write and delete, such as the leftovers of a program it ran there. Never a key file. |
-| `keys`         | `[[agents.provider.logins.keys]]`: `files` inside the folder and their JSON `fields` that hold keys, given as handles. |
-| `folder_env`   | The variable that points the agent at a folder, such as `CODEX_HOME`. A program or hidden terminal the part starts may get it set only to one of the folders of the call. |
+| `folder_env`   | The variable that points the agent at a folder, such as `CODEX_HOME`.                   |
 | `log_in`       | `true` offers Add account → "Log in with *agent*" ([below](#ottys-own-login)). At most one entry of a part offers it. |
 
-These rules apply only while OTTY calls the part with folders, and only inside those folders, so a
-profile the user added in any folder works with no wider glob. OTTY passes the folders of the shown
-profiles of that agent part, wherever they are, and the folders of the part's own logins. A part
-never gets a folder of another plugin. Plugins mode shows each entry as a group of its own, "Logins
-in *Agent* profiles".
+OTTY passes the folders of the shown profiles of that agent part, wherever they are, and the
+folders of the part's own logins. A part never gets a folder of another plugin.
 
 ### The agent's program
 
 OTTY starts the agent's `program` through the user's login shell, the way a terminal tab starts it,
 so a program found on that shell's `PATH` is found. Some installers put the program in a folder the
 shell does not have on its `PATH`, such as `~/.opencode/bin/opencode`. List these places in
-`program_places`: each is one file, written from `~`, from a variable the part lists in `env`
-(`{XDG_DATA_HOME}/...`) or from `/`, with no `..` and no pattern. When the login shell does not find
+`program_places`: each is one file, written from `~`, from a variable (`{XDG_DATA_HOME}/...`) or
+from `/`, with no `..` and no pattern. When the login shell does not find
 the program by its name, OTTY takes the first place that holds a program and starts the agent by
 that full path everywhere: session tabs, the commands of needs, the version check, and the programs
-and hidden terminals the plugin starts. The plugin still names the program by its name, and the
-permissions of that name apply.
+and hidden terminals the plugin starts. The plugin still names the program by its name.
 
 When OTTY finds the program nowhere, the profile says "program not found", names the program and
 where OTTY looked. `[agents.agent.install]` says how to install it: `command` is a program and its
@@ -345,12 +252,12 @@ of part may be exported without a part, except `language`, which belongs to the 
 
 OTTY calls `accounts` with a list of `LoginFolder`: `LoginFolder::Profile((agent, folder))` for a
 profile of an agent part your `logins` name, and `LoginFolder::OwnLogin((id, folder))` for OTTY's
-own login of the part. Read the logins there with your own permissions, the keys as handles, and
-give an `Account` for each account you find:
+own login of the part. Read the logins there, the keys as text as any file, and give an
+`Account` for each account you find:
 
 | Field      | Holds                                                                                     |
 | ---------- | ----------------------------------------------------------------------------------------- |
-| `id`       | What OTTY keeps the user's name and Hide by. Unique within the plugin, and the same in every read, also after the agent renews the login's tokens: the account or organization id the login names, or the key's fingerprint for a key, such as `chatgpt:<account id>` or `key:<fingerprint>`. |
+| `id`       | What OTTY keeps the user's name and Hide by. Unique within the plugin, and the same in every read, also after the agent renews the login's tokens: the account or organization id the login names, or the key's fingerprint for a key (`keys::fingerprint`, its SHA-256), such as `chatgpt:<account id>` or `key:<fingerprint>`. Never the key itself. |
 | `name`     | What the user knows it by, such as `you@example.com` or `key ••••a1f3`.                    |
 | `kind`     | `AccountKind::Subscription`, `Key` or `Organization`. An organization may have a bill.    |
 | `plan`     | The plan of a subscription, when the login tells.                                          |
@@ -367,14 +274,12 @@ is no account of yours.
 The provider part reads an account's numbers, however it can get them, only in the folders of
 `account.found_in`: from the provider's server with the login there, or by asking the agent itself
 there, such as `claude /usage` in a hidden terminal or the limits Codex writes in its session files.
-Start the agent with `folder_env` set to that folder, under the provider part's own `run` or
-`terminal` permissions. While Agents mode is not on screen no program starts, and the next read on
+Start the agent with `folder_env` set to that folder. While Agents mode is not on screen no program starts, and the next read on
 screen asks again. A reading that started a program runs at most once in about 5 minutes per
 account, and OTTY gives its last answer in between.
 
 A key that is not at its place is a normal case, such as a Claude Code profile whose
-`.credentials.json` is `{}` while Claude Code still works: using the handle fails with
-`HostError::NotFound`. Try your other ways then. When no way works, answer numbers with nothing in
+`.credentials.json` is `{}` while Claude Code still works. Try your other ways then. When no way works, answer numbers with nothing in
 them, not an error, and OTTY shows no limits.
 
 When the provider tells nothing of what a key or an organization spent, the part may count it from
@@ -458,8 +363,8 @@ give that name in the part's manifest: `priced_as = "gemini"` for a part whose i
 
 Everything the user must do for your agent or provider, your part says itself, as a `Need`. OTTY
 shows it as it is, with a small label naming your plugin, and its button does the need's action.
-OTTY writes only the needs about plugins and its own permissions (an update waiting for an OK, a
-plugin that failed, a changed format, the keyring), never one about your agent.
+OTTY writes only the needs about plugins and its own consent (a plugin that failed, a changed
+format, the keyring), never one about your agent.
 
 ```rust
 use otty_plugin_sdk::env::in_language;
@@ -504,7 +409,7 @@ A part gives a need in three places:
 ### Login needs
 
 Whether a login is missing or expired is your plugin's call, by whatever means it has: the expiry
-written in the files, or a request to the provider with your own permissions. OTTY does not work it
+written in the files, or a request to the provider. OTTY does not work it
 out, and does not copy a need from an account to a profile or back. Each part says it for its own
 page:
 
@@ -525,7 +430,7 @@ again" with your `log_in` command for that folder.
 A provider part that needs a key the account does not have, such as an admin key for an
 organization's bill, answers `ReadError::NeedsUser` with an `AskKey` need. The user gives the key
 once. OTTY keeps only where the user keeps it (a file or a variable) and from then on passes it to
-`numbers` and `read_bill` in `given`, as a handle with its slot. `given_key(given, slot)` finds it:
+`numbers` and `read_bill` in `given`, as text with its slot. `given_key(given, slot)` finds it:
 
 ```rust
 use otty_plugin_sdk::agents::{Account, Bill, DayRange, ReadError};
@@ -546,11 +451,9 @@ the same slot, so the user replaces it.
 
 A key the part found in a login folder sits where the agent keeps it, and OTTY can not write
 there. When the provider refuses it, answer with an `OpenPage` need for the page of new keys, and
-say to put the new key where the agent keeps it. `key.is_given_in_otty()` tells a key the user gave
-in OTTY for one of your `AskKey` needs from one read from an agent's place: a given key that is
-refused is asked for again under its slot. In tests, `TestHost::given_key` makes a key given in
-OTTY, `TestHost::key_at` a handle to the key at a place, read at each use as OTTY reads it, which
-may be not there, and `TestHost::key` one read from an agent's place.
+say to put the new key where the agent keeps it. A key of `given` is one the user gave in OTTY for
+one of your `AskKey` needs: when it is refused, ask for it again under its slot. In tests,
+`GivenKey::new(slot, key)` makes up a key the user gave.
 
 ### The language
 
@@ -577,35 +480,38 @@ impl otty_plugin_sdk::Language for Example {
 
 When the user changes the language, OTTY calls `language_changed` on every plugin that exports it.
 When one answers `true`, OTTY reads Agents mode again at once, so its needs show in the new language
-without a restart. The call has no permissions: it may only answer. A plugin without it is never
+without a restart. The call starts no program: it only answers. A plugin without it is never
 called, and its texts change at its next read.
 
 ### Host operations
 
-The plugin reads and sends only through the SDK's functions. Each call is checked against the
-permissions of the called part; a refused call returns `HostError::NotAllowed`.
+The plugin reads and sends only through the SDK's functions. A plugin has full access, so none of
+them checks what it reaches; each has its own limits of size and time.
 
-| Function                                             | Does                                                     | Needs              |
-| ---------------------------------------------------- | -------------------------------------------------------- | ------------------ |
-| `files::list`, `files::read`                         | Paths, sizes and times; the bytes of a file up to 4 MiB. | `read`             |
-| `files::lines(path, markers)`                        | Batches of complete lines holding a marker; zstd files decoded. | `read`      |
-| `files::json_with_keys`                              | A key file as JSON, each key as `{"$key": n}`.           | `keys`             |
-| `files::remove`                                      | Deletes one file, or an empty folder; a link itself, never what it points to. | `write`            |
-| `sqlite::query`                                      | One read-only `SELECT`, at most 50,000 rows.             | `sqlite`           |
-| `http::request`                                      | An HTTPS request; `Request::header_with_key` puts a key in. | `http`          |
-| `programs::run`, `Talk::start`                       | Runs a program once, or talks to it line by line.        | `run`              |
-| `terminal::HiddenTerminal::start`                    | Starts a program unseen, sends keys, reads the screen.   | `terminal`         |
-| `keyring::read`                                      | One keyring entry, its keys as handles.                  | `keyring`          |
-| `keys::open`                                         | A handle for a declared key place.                       | `keys`             |
-| `env::var`, `env::home`                              | A variable; the home folder.                             | `env`              |
-| `env::language`, `env::in_language`                  | The language OTTY shows now; one of your translations.   | none               |
-| `agents::price_of`                                   | The API price of a model from OTTY's price list, while an agent part reads answers or a provider part reads numbers. | none |
-| `clock::now_ms`, `clock::local_offset_minutes`, `log::info` and the other levels | The time; how far the user's clock is from UTC at a time; a line in the plugin's log. | none |
+| Function                                             | Does                                                     |
+| ---------------------------------------------------- | -------------------------------------------------------- |
+| `files::list`, `files::read`                         | Paths, sizes and times; the bytes of a file up to 4 MiB, such as a JSON file that holds a key. |
+| `files::lines(path, markers)`                        | Batches of complete lines holding a marker; zstd files decoded. |
+| `files::remove`                                      | Deletes one file, or an empty folder; a link itself, never what it points to. |
+| `sqlite::query`                                      | One read-only `SELECT`, at most 50,000 rows.             |
+| `http::request`                                      | An HTTPS request, its headers as you build them, such as `authorization` with `Bearer ` and a token. |
+| `programs::run`, `Talk::start`                       | Runs a program once, or talks to it line by line.        |
+| `terminal::HiddenTerminal::start`                    | Starts a program unseen, sends keys, reads the screen.   |
+| `keyring::read`                                      | The text of one keyring entry, once the user allowed your plugin to read the keyring. |
+| `env::var`, `env::home`                              | A variable of OTTY's environment; the home folder.       |
+| `env::language`, `env::in_language`                  | The language OTTY shows now; one of your translations.   |
+| `agents::price_of`                                   | The API price of a model from OTTY's price list, while an agent part reads answers or a provider part reads numbers. |
+| `clock::now_ms`, `clock::local_offset_minutes`, `log::info` and the other levels | The time; how far the user's clock is from UTC at a time; a line in the plugin's log. |
 
-A `Key` has `fingerprint()`, `has_prefix(text)`, `jwt_claims()` and `is_given_in_otty()` (whether
-the user gave it in OTTY, [above](#a-refused-key)); the plugin never reads the key. `has_prefix`
-answers only for a `text` the part lists in `key_prefixes`; any other text is `NotAllowed`, so a
-plugin can not spell a key out by guessing it.
+`keys` holds the key work every plugin shares: `keys::fingerprint(key)` is the SHA-256 of a key,
+which an account of a key is known by, and `keys::jwt_claims(token)` the claims of a JWT, its
+middle part decoded, such as the expiry of a login token. Tell one kind of key from another with
+plain string code, such as `key.starts_with("sk-ant-admin")`.
+
+A keyring read may make the system ask the user to unlock the keyring, so OTTY asks the user once
+to allow your plugin to read it; until then `keyring::read` is `HostError::NotAllowed`. Name the
+services your agent keeps keys in with `keyring` on its agent part, and OTTY names them when it
+asks.
 
 <Aside type="caution" title="Do not use HashMap or HashSet">
 `std::collections::HashMap` and `HashSet` take a random seed, which makes the `.wasm` import
@@ -624,9 +530,8 @@ the part.
 ## Test
 
 `cargo test` runs natively, with no WebAssembly. The SDK's test host serves `fixtures/` as the home
-folder, answers requests from canned answers, and checks every call against the permissions of the
-part being tested, as OTTY does. `as_provider_in` runs a provider call with its login folders, as
-OTTY gives them:
+folder and answers requests from canned answers, with no checks, as OTTY has none. `as_agent` and
+`as_provider` run a call as one part:
 
 ```rust
 use otty_plugin_sdk::agents::{LoginFolder, Provider};
@@ -646,12 +551,12 @@ fn numbers_read_with_the_key_of_the_accounts_folder() {
     let path = host.home().join(".example-agent").display().to_string();
     let folders = [LoginFolder::Profile(("example-agent".to_string(), path))];
 
-    let mut found = host.as_provider_in("example-cloud", &folders, || {
+    let mut found = host.as_provider("example-cloud", || {
         Example::accounts("example-cloud", &folders)
     });
     let account = found.accounts.pop().expect("an account");
     let numbers = host
-        .as_provider_in("example-cloud", &account.found_in, || {
+        .as_provider("example-cloud", || {
             Example::numbers("example-cloud", &account, &[])
         })
         .expect("the numbers");
@@ -665,10 +570,10 @@ fn numbers_read_with_the_key_of_the_accounts_folder() {
 ```
 
 `place_items(part, &places)` lists the files of your places as OTTY does, to call
-`read_sessions` and `read_answers` with. `answer_run`, `answer_talk` and `answer_terminal` give the output of a declared program,
+`read_sessions` and `read_answers` with. `answer_run`, `answer_talk` and `answer_terminal` give the output of a program,
 `with_var` sets a variable, and `with_keyring_entry` with `with_keyring_allowed` makes up a keyring
 entry. `with_language` starts the host in another language, and `set_language` switches it between
-two calls. `GivenKey::new(slot, host.key(...))` makes up a key the user gave. `requests()`, `removed()`, `started()` and `log()` show what the plugin did. Keep only
+two calls. `GivenKey::new(slot, key)` makes up a key the user gave. `requests()`, `removed()`, `started()` and `log()` show what the plugin did. Keep only
 made-up keys and made-up session text in `fixtures/`.
 
 ## Build
@@ -713,8 +618,8 @@ shows what it wrote with `log::*` and to stderr.
 
 </Steps>
 
-- A release that asks for no new permission and has no new part installs on its own; one that does
-  waits for each user's OK.
+- A new release installs on its own, with no question, also when it has a new part: users trust
+  you with every release.
 - Never change the files of a published release: OTTY refuses a release whose files differ from what
   it installed. Ship a new version instead.
 - OTTY runs a plugin only when it knows every contract version its `.wasm` exports, and installs the
@@ -735,7 +640,8 @@ The OTTY team reviews its own plugins against these rules; they are good rules f
   fallback.
 - Never ask an agent's program for anything that changes its files. The OpenAI plugin never sends
   `thread/list` to `codex app-server`, because Codex then rewrites its own index of sessions.
-- Ask only for the permissions you use, and write nothing but your own leftovers.
+- Read only what you need, send keys only to the provider they belong to, and write nothing but
+  your own leftovers.
 - Read tolerantly and count what you did not understand, so a format change shows as "format
   changed".
 

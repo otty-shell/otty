@@ -20,7 +20,6 @@ use super::profile_state::ProfileState;
 use super::profiles::Profiles;
 use super::project_search::ProjectSearch;
 use super::real_failures::ToldProblems;
-use super::refused_commands::RefusedCommands;
 use super::rename_dialog::RenameDialog;
 use super::sessions_table::{self, SessionsTable, TableSession};
 use super::stats_dialog::StatsDialog;
@@ -41,7 +40,6 @@ pub(crate) struct AgentsState {
     plugins_folder: Option<PathBuf>,
     is_active: bool,
     told: ToldProblems,
-    refused: RefusedCommands,
     are_plugins_loading: bool,
     profiles: Profiles,
     selection: Option<Selection>,
@@ -119,12 +117,6 @@ impl AgentsState {
     /// The profiles and what was read of them.
     pub(crate) fn profiles(&self) -> &Profiles {
         &self.profiles
-    }
-
-    /// The commands of plugin parts refused at a press, kept as needs on
-    /// the pages of their profiles and accounts.
-    pub(crate) fn refused(&self) -> &RefusedCommands {
-        &self.refused
     }
 
     /// The open profile dialog.
@@ -289,7 +281,6 @@ impl AgentsState {
             plugins_folder: None,
             is_active: false,
             told: ToldProblems::default(),
-            refused: RefusedCommands::default(),
             are_plugins_loading: false,
             profiles,
             selection: None,
@@ -334,8 +325,7 @@ impl AgentsState {
     }
 
     /// Read with `readers` from now on, as when the installed plugins
-    /// change. What was read stays until it is read again; the commands
-    /// the old parts asked for that were refused go.
+    /// change. What was read stays until it is read again.
     pub(crate) fn replace_readers(&mut self, readers: AgentReaders) {
         self.are_plugins_loading = false;
         self.profiles.set_readers(Arc::clone(&readers.registry));
@@ -343,12 +333,6 @@ impl AgentsState {
         self.agents = readers.agents;
         self.registry = readers.registry;
         self.env = readers.env;
-        self.refused = RefusedCommands::default();
-    }
-
-    /// The commands of plugin parts refused at a press, kept as needs.
-    pub(crate) fn refused_mut(&mut self) -> &mut RefusedCommands {
-        &mut self.refused
     }
 
     /// Open the page of `place` a notification leads to: the profile or

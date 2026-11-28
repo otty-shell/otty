@@ -337,8 +337,8 @@ mod tests {
         calls
             .expect_read_numbers()
             .withf(|_, given, _, _| {
-                matches!(given, [(slot, key)]
-                    if slot == "admin" && key.as_str() == "sk-made-up-org")
+                matches!(given, [otty_plugin_process::GivenKey { slot, key }]
+                    if slot == "admin" && key == "sk-made-up-org")
             })
             .times(1)
             .returning(|_, _, _, _| Ok(four_dollars_twenty()));

@@ -4,10 +4,9 @@
 //! window, Add plugin… with the plugins OTTY recommends.
 
 pub(crate) mod add_menu;
-mod can_access;
 pub(crate) mod details;
 mod forms;
-mod permissions;
+mod install;
 pub(crate) mod plugin_menu;
 mod progress;
 mod recommended;
@@ -37,13 +36,7 @@ pub(crate) fn dialog<'a>(
             error,
             progress,
         } => forms::add_folder(folder, error, progress, palette),
-        DialogViewModel::Install(dialog) => {
-            permissions::install(dialog, palette)
-        },
-        DialogViewModel::Update(dialog) => permissions::update(dialog, palette),
-        DialogViewModel::CanAccess(dialog) => {
-            can_access::dialog(dialog, palette)
-        },
+        DialogViewModel::Install(dialog) => install::install(dialog, palette),
         DialogViewModel::Log { title, text } => {
             forms::log(title, text, palette)
         },

@@ -14,7 +14,7 @@ use otty_plugin_host::agents::prices::PriceList;
 use otty_plugin_host::agents::provider::{
     Account, AccountNumbers, Bill, DayRange, Found, LoginFolder,
 };
-use otty_plugin_host::{CallError, KeyText, PartKind, PartRef};
+use otty_plugin_host::{CallError, PartKind, PartRef};
 use serde::de::DeserializeOwned;
 
 use crate::message::{
@@ -221,8 +221,7 @@ impl AgentCalls<'_, '_> {
 
 /// The calls of the provider contract into one provider part, within one
 /// [`CallBatch`]. Each call gives the part its login folders; the keys the
-/// user gave for an account go with their slots, and the process gives
-/// the part only a handle to each.
+/// user gave for an account go with their slots, as text.
 pub struct ProviderCalls<'batch, 'plugin> {
     batch: &'batch mut CallBatch<'plugin>,
 }
@@ -248,12 +247,12 @@ impl ProviderCalls<'_, '_> {
     pub fn numbers(
         &mut self,
         account: &Account,
-        given: &[(String, KeyText)],
+        given: &[GivenKey],
         prices: &Arc<dyn PriceList>,
     ) -> Result<Result<AccountNumbers, ReadError>, CallError> {
         let call = ProviderCall::Numbers {
             account: account.clone(),
-            given: given_keys(given),
+            given: given.to_vec(),
         };
 
         self.call(call, Some(prices))
@@ -264,12 +263,12 @@ impl ProviderCalls<'_, '_> {
     pub fn read_bill(
         &mut self,
         account: &Account,
-        given: &[(String, KeyText)],
+        given: &[GivenKey],
         days: &DayRange,
     ) -> Result<Result<Bill, ReadError>, CallError> {
         let call = ProviderCall::ReadBill {
             account: account.clone(),
-            given: given_keys(given),
+            given: given.to_vec(),
             days: days.clone(),
         };
 
@@ -296,15 +295,4 @@ impl ProviderCalls<'_, '_> {
     ) -> Result<T, CallError> {
         self.batch.call(PartCall::Provider(call), prices)
     }
-}
-
-/// The keys of `given` as they cross to the process.
-fn given_keys(given: &[(String, KeyText)]) -> Vec<GivenKey> {
-    given
-        .iter()
-        .map(|(slot, key)| GivenKey {
-            slot: slot.clone(),
-            key: key.as_str().to_string(),
-        })
-        .collect()
 }

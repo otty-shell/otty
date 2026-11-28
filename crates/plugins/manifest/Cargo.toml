@@ -2,7 +2,7 @@
 name = "otty-plugin-manifest"
 homepage = "https://otty.run"
 repository = "https://github.com/otty-shell/otty"
-description = "The manifest of an OTTY plugin and the permissions of its parts"
+description = "The manifest of an OTTY plugin and its parts"
 readme = "README.md"
 authors = ["Ilya Shvyryalkin <ilyashvy@gmail.com>"]
 version = "0.1.0"
@@ -12,9 +12,6 @@ edition = { workspace = true }
 rust-version = { workspace = true }
 
 [dependencies]
-# The permission globs of each plugin part (spec 2026-11-19-agent-plugins,
-# Decision 7), matched against the paths a plugin asks for.
-globset = { version = "0.4.21", default-features = false }
 # The plugin version of the manifest and the contract versions a plugin
 # exports, semver (approved by the owner 2026-11-20).
 semver = "1.0.28"

@@ -1,7 +1,8 @@
 //! The plugin manifest, `otty-plugin.toml` (spec 2026-11-19-agent-plugins,
-//! "What a plugin is"): the plugin and its parts, each with its own
-//! permissions. It is checked as a whole when read. The contracts the
-//! plugin serves are not in it: the `.wasm` exports them.
+//! "What a plugin is"): the plugin and its parts. It is checked as a whole
+//! when read. It declares no permissions: a plugin has full access (ADR
+//! 0002). The contracts the plugin serves are not in it: the `.wasm`
+//! exports them.
 
 mod error;
 pub(crate) mod raw;
@@ -9,13 +10,11 @@ pub(crate) mod raw;
 use std::collections::BTreeSet;
 
 use crate::agent_program::{ProgramInstall, ProgramPlace};
+use crate::environment::is_variable_name;
+use crate::login_rule::LoginRule;
 pub use crate::manifest::error::ManifestError;
 use crate::manifest::raw::{RawAgent, RawManifest, RawPlugin, RawProvider};
 use crate::part::{PartKind, PartRef, is_valid_id};
-use crate::permissions::{
-    LoginRule, PartPermissions, PermissionLine, check_host, program_lines,
-    start_rules,
-};
 use crate::plugin_page::is_plugin_page;
 use crate::version::PluginVersion;
 
@@ -81,38 +80,39 @@ impl Manifest {
         agents.chain(providers).collect()
     }
 
-    /// The permissions of the part `part`, if the manifest lists it.
-    pub fn permissions_of(&self, part: &PartRef) -> Option<&PartPermissions> {
+    /// Whether the manifest lists the part `part`.
+    ///
+    /// ```
+    /// use otty_plugin_manifest::{Manifest, PartRef};
+    ///
+    /// let manifest = Manifest::parse(
+    ///     r#"
+    ///     [plugin]
+    ///     id = "example"
+    ///     name = "Example"
+    ///     version = "0.1.0"
+    ///     wasm = "example.wasm"
+    ///
+    ///     [[agents.agent]]
+    ///     id = "example-agent"
+    ///     name = "Example agent"
+    ///     icon = "example.svg"
+    ///     "#,
+    /// )
+    /// .expect("a valid manifest");
+    ///
+    /// assert!(manifest.has_part(&PartRef::agent("example-agent")));
+    /// assert!(!manifest.has_part(&PartRef::provider("example-agent")));
+    /// ```
+    pub fn has_part(&self, part: &PartRef) -> bool {
         match part.kind() {
-            PartKind::Agent => self
-                .agents
-                .iter()
-                .find(|agent| agent.id() == part.id())
-                .map(AgentPart::permissions),
+            PartKind::Agent => {
+                self.agents.iter().any(|agent| agent.id() == part.id())
+            },
             PartKind::Provider => self
                 .providers
                 .iter()
-                .find(|provider| provider.id() == part.id())
-                .map(ProviderPart::permissions),
-        }
-    }
-
-    /// The permission lines of the part `part`, in the order of the
-    /// manifest; none when the manifest does not list it.
-    pub fn permission_lines(&self, part: &PartRef) -> Vec<PermissionLine> {
-        match part.kind() {
-            PartKind::Agent => self
-                .agents
-                .iter()
-                .find(|agent| agent.id() == part.id())
-                .map(AgentPart::permission_lines)
-                .unwrap_or_default(),
-            PartKind::Provider => self
-                .providers
-                .iter()
-                .find(|provider| provider.id() == part.id())
-                .map(ProviderPart::permission_lines)
-                .unwrap_or_default(),
+                .any(|provider| provider.id() == part.id()),
         }
     }
 
@@ -133,9 +133,7 @@ impl Manifest {
     ///     id = "example-agent"
     ///     name = "Example agent"
     ///     icon = "example.svg"
-    ///
-    ///     [agents.agent.permissions]
-    ///     read = ["~/.example-agent/**"]
+    ///     program = "example-agent"
     ///     "#,
     /// )
     /// .expect("a valid manifest");
@@ -203,7 +201,6 @@ impl Manifest {
         Ok(())
     }
 }
-
 /// `[plugin]`: what the plugin is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginInfo {
@@ -300,8 +297,9 @@ pub struct AgentPart {
     program: Option<String>,
     program_places: Vec<ProgramPlace>,
     tested_version: Option<String>,
+    folder_env: Option<String>,
     install: Option<ProgramInstall>,
-    permissions: PartPermissions,
+    keyring: Vec<String>,
 }
 
 impl AgentPart {
@@ -348,23 +346,19 @@ impl AgentPart {
         self.tested_version.as_deref()
     }
 
-    /// What this part may do.
-    pub fn permissions(&self) -> &PartPermissions {
-        &self.permissions
+    /// The variable that moves the agent's config folder, such as
+    /// `CODEX_HOME`: OTTY sets it to the folder of a profile that is not
+    /// the default one.
+    pub fn folder_env(&self) -> Option<&str> {
+        self.folder_env.as_deref()
     }
 
-    /// Everything the part may do as lines, in the order of the manifest:
-    /// its permissions, then the places of its program and the command
-    /// of its install.
-    pub fn permission_lines(&self) -> Vec<PermissionLine> {
-        let mut lines = self.permissions.lines();
-        lines.extend(program_lines(
-            self.program(),
-            &self.program_places,
-            self.install(),
-        ));
-
-        lines
+    /// The services of the system keyring the agent keeps its keys in,
+    /// such as `Codex Auth`. OTTY asks the user once before the plugin may
+    /// read the keyring, since a read may make the system ask to unlock
+    /// it, and names these services then.
+    pub fn keyring(&self) -> &[String] {
+        &self.keyring
     }
 
     fn of_raw(raw: &RawAgent) -> Result<Self, ManifestError> {
@@ -372,9 +366,7 @@ impl AgentPart {
         check_part_id(&part)?;
         check_name(&raw.name, &part)?;
         let icon = checked_icon(raw.icon.as_deref(), &part)?;
-        let program_places =
-            program_places(&raw.program_places, &raw.permissions.env, &part)?;
-        let starts = start_rules(&raw.starts, raw.program.as_deref(), &part)?;
+        let program_places = program_places(&raw.program_places, &part)?;
         let install = raw
             .install
             .as_ref()
@@ -386,6 +378,20 @@ impl AgentPart {
                 part: part.clone(),
                 reason,
             })?;
+        if let Some(name) = &raw.folder_env
+            && !is_variable_name(name)
+        {
+            return Err(ManifestError::BadPart {
+                part,
+                reason: format!("names `{name}`, which is not a variable name"),
+            });
+        }
+        if raw.keyring.iter().any(|service| service.trim().is_empty()) {
+            return Err(ManifestError::BadPart {
+                part,
+                reason: "names an empty keyring service".to_string(),
+            });
+        }
 
         Ok(Self {
             id: raw.id.clone(),
@@ -395,9 +401,9 @@ impl AgentPart {
             program: raw.program.clone(),
             program_places,
             tested_version: raw.tested_version.clone(),
+            folder_env: raw.folder_env.clone(),
             install,
-            permissions: PartPermissions::of_agent(&raw.permissions, &part)?
-                .with_starts(starts),
+            keyring: raw.keyring.clone(),
         })
     }
 }
@@ -415,7 +421,7 @@ pub struct ProviderPart {
     priced_as: Option<String>,
     program: Option<String>,
     program_places: Vec<ProgramPlace>,
-    permissions: PartPermissions,
+    logins: Vec<LoginRule>,
 }
 
 impl ProviderPart {
@@ -440,8 +446,9 @@ impl ProviderPart {
         &self.icon
     }
 
-    /// The hosts of the provider: a key's host is one of these or ends
-    /// with `.` and one of these.
+    /// The hosts of the provider's servers: an account known by a host,
+    /// such as the server a key is sent to, is the provider's when its
+    /// host is one of these or ends with `.` and one of these.
     pub fn hosts(&self) -> &[String] {
         &self.hosts
     }
@@ -465,8 +472,7 @@ impl ProviderPart {
     }
 
     /// The provider's own program, such as a login program of a plugin
-    /// with no agent part; the `starts` rules that name no program start
-    /// it.
+    /// with no agent part.
     pub fn program(&self) -> Option<&str> {
         self.program.as_deref()
     }
@@ -477,15 +483,10 @@ impl ProviderPart {
         &self.program_places
     }
 
-    /// What this part may do.
-    pub fn permissions(&self) -> &PartPermissions {
-        &self.permissions
-    }
-
-    /// The agent parts of the plugin whose profiles the part reads, with
-    /// what it reads inside each profile folder.
+    /// The agent parts of the plugin whose profiles the part reads its
+    /// accounts in.
     pub fn logins(&self) -> &[LoginRule] {
-        self.permissions.logins()
+        &self.logins
     }
 
     /// The `logins` entry that offers Add account → "Log in with" its
@@ -493,20 +494,7 @@ impl ProviderPart {
     /// 2026-11-23-accounts-apart-from-profiles, Decision 6); at most one
     /// does.
     pub fn log_in(&self) -> Option<&LoginRule> {
-        self.logins().iter().find(|rule| rule.offers_log_in())
-    }
-
-    /// Everything the part may do as lines, in the order of the manifest:
-    /// its permissions, then its hosts and the places of its program. A
-    /// provider part gets no key another part found: it reads the logins
-    /// of its accounts itself, as its `logins` declare.
-    pub fn permission_lines(&self) -> Vec<PermissionLine> {
-        let mut lines = self.permissions.lines();
-        let hosts = self.hosts.iter().cloned();
-        lines.extend(hosts.map(PermissionLine::ServesHost));
-        lines.extend(program_lines(self.program(), &self.program_places, None));
-
-        lines
+        self.logins.iter().find(|rule| rule.offers_log_in())
     }
 
     fn of_raw(
@@ -547,9 +535,8 @@ impl ProviderPart {
                 reason: "has an empty `priced_as`".to_string(),
             });
         }
-        let program_places =
-            program_places(&raw.program_places, &raw.permissions.env, &part)?;
-        let starts = start_rules(&raw.starts, raw.program.as_deref(), &part)?;
+        let program_places = program_places(&raw.program_places, &part)?;
+        let logins = LoginRule::all_of_raw(&raw.logins, agents, &part)?;
 
         Ok(Self {
             id: raw.id.clone(),
@@ -562,28 +549,20 @@ impl ProviderPart {
             priced_as: raw.priced_as.clone(),
             program: raw.program.clone(),
             program_places,
-            permissions: PartPermissions::of_provider(
-                &raw.permissions,
-                &raw.logins,
-                agents,
-                &part,
-            )?
-            .with_starts(starts),
+            logins,
         })
     }
 }
 
-/// The program places `places` of `part`, checked against the variables
-/// `listed_vars` the part lists in `env`.
+/// The program places `places` of `part`, checked.
 fn program_places(
     places: &[String],
-    listed_vars: &[String],
     part: &PartRef,
 ) -> Result<Vec<ProgramPlace>, ManifestError> {
     places
         .iter()
         .map(|place| {
-            ProgramPlace::parse(place, listed_vars).map_err(|problem| {
+            ProgramPlace::parse(place).map_err(|problem| {
                 ManifestError::BadPart {
                     part: part.clone(),
                     reason: format!(
@@ -593,6 +572,29 @@ fn program_places(
             })
         })
         .collect()
+}
+
+/// Checks that `host` is a lowercase host name such as `api.openai.com`.
+fn check_host(host: &str, part: &PartRef) -> Result<(), ManifestError> {
+    let label_ok = |label: &str| {
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label.bytes().all(|byte| {
+                byte.is_ascii_lowercase()
+                    || byte.is_ascii_digit()
+                    || byte == b'-'
+            })
+    };
+
+    if host.split('.').all(label_ok) {
+        return Ok(());
+    }
+
+    Err(ManifestError::BadHost {
+        part: part.clone(),
+        host: host.to_string(),
+    })
 }
 
 fn check_part_id(part: &PartRef) -> Result<(), ManifestError> {
@@ -644,10 +646,8 @@ fn is_plain_file_name(name: &str, extension: &str) -> bool {
 mod tests {
     use super::*;
     use crate::agent_program::ProgramPlace;
-    use crate::path_glob::{FolderGlob, GlobProblem};
     use crate::testing::{
-        CLAUDE_MANIFEST, GCLOUD_MANIFEST, OPENAI_MANIFEST, OPENCODE_MANIFEST,
-        edited, with_codex_logins,
+        OPENAI_MANIFEST, OPENCODE_MANIFEST, edited, with_codex_logins,
     };
 
     fn refusal(text: &str) -> ManifestError {
@@ -689,7 +689,7 @@ description = "Reads ChatGPT limits and OpenAI API spending.""#,
 
     /// Spec 2026-11-23-accounts-apart-from-profiles, Decision 5: a
     /// provider part names the agent parts of its plugin whose profiles
-    /// it reads, with what it reads inside each profile folder.
+    /// it reads.
     #[test]
     fn a_provider_part_names_the_logins_it_reads_in_profiles() {
         let manifest = Manifest::parse(&with_codex_logins()).expect("valid");
@@ -700,16 +700,6 @@ description = "Reads ChatGPT limits and OpenAI API spending.""#,
         assert_eq!(logins[0].agent(), "codex");
         assert_eq!(logins[0].agent_name(), "Codex");
         assert_eq!(logins[0].folder_env(), Some("CODEX_HOME"));
-        let read: Vec<&str> =
-            logins[0].read().iter().map(FolderGlob::as_str).collect();
-        assert_eq!(read, ["sessions/**"]);
-        let keys = &logins[0].keys()[0];
-        let files: Vec<&str> =
-            keys.files().iter().map(FolderGlob::as_str).collect();
-        let fields: Vec<&str> =
-            keys.fields().iter().map(|field| field.as_str()).collect();
-        assert_eq!(files, ["auth.json"]);
-        assert_eq!(fields, ["/OPENAI_API_KEY", "/tokens/access_token"]);
         assert!(
             Manifest::parse(OPENAI_MANIFEST).expect("valid").providers()[0]
                 .logins()
@@ -779,78 +769,6 @@ description = "Reads ChatGPT limits and OpenAI API spending.""#,
         }
     }
 
-    /// The paths of a `logins` entry are inside the profile folder: no
-    /// leading `/` or `~`, no `..` and no variable.
-    #[test]
-    fn a_login_path_outside_the_profile_folder_is_refused() {
-        let cases = [
-            ("/etc/passwd", GlobProblem::NotInsideFolder),
-            ("~/.codex/auth.json", GlobProblem::NotInsideFolder),
-            ("", GlobProblem::NotInsideFolder),
-            ("../.ssh/*", GlobProblem::ParentFolder),
-            ("sessions/../../x", GlobProblem::ParentFolder),
-            (
-                "{CODEX_HOME}/auth.json",
-                GlobProblem::VariableInside("CODEX_HOME".to_string()),
-            ),
-        ];
-
-        for (path, problem) in cases {
-            let read = refusal(&edited(
-                &with_codex_logins(),
-                r#"read = ["sessions/**"]"#,
-                &format!(r#"read = ["{path}"]"#),
-            ));
-            let keys = refusal(&edited(
-                &with_codex_logins(),
-                r#"files = ["auth.json"]"#,
-                &format!(r#"files = ["{path}"]"#),
-            ));
-            let write = refusal(&edited(
-                &with_codex_logins(),
-                r#"read = ["sessions/**"]"#,
-                &format!(r#"write = ["{path}"]"#),
-            ));
-
-            for error in [read, keys, write] {
-                assert_eq!(
-                    error,
-                    ManifestError::BadGlob {
-                        part: PartRef::provider("openai"),
-                        glob: path.to_string(),
-                        problem: problem.clone(),
-                    },
-                    "{path}"
-                );
-            }
-        }
-    }
-
-    /// The key fields of a login file are JSON pointers, as in the `keys`
-    /// of an agent part, and a key file names at least one.
-    #[test]
-    fn a_login_key_field_that_is_no_json_pointer_is_refused() {
-        let not_pointer = refusal(&edited(
-            &with_codex_logins(),
-            r#"fields = ["/OPENAI_API_KEY", "/tokens/access_token"]"#,
-            r#"fields = ["api_key"]"#,
-        ));
-        let none = refusal(&edited(
-            &with_codex_logins(),
-            r#"fields = ["/OPENAI_API_KEY", "/tokens/access_token"]"#,
-            "fields = []",
-        ));
-
-        assert!(
-            matches!(&not_pointer, ManifestError::BadPart { reason, .. } if reason.contains("JSON pointer")),
-            "{not_pointer:?}"
-        );
-        assert!(
-            matches!(&none, ManifestError::BadPart { reason, .. } if reason.contains("no `fields`")),
-            "{none:?}"
-        );
-    }
-
     #[test]
     fn a_login_folder_variable_that_is_no_variable_name_is_refused() {
         let error = refusal(&edited(
@@ -875,105 +793,99 @@ description = "Reads ChatGPT limits and OpenAI API spending.""#,
             manifest.parts(),
             vec![PartRef::agent("codex"), PartRef::provider("openai"),]
         );
-        assert_eq!(manifest.agents()[0].permissions().env(), ["CODEX_HOME"]);
-        assert_eq!(
-            manifest.providers()[0].permissions().http(),
-            ["chatgpt.com", "api.openai.com"]
+        assert!(manifest.has_part(&PartRef::agent("codex")));
+        assert!(manifest.has_part(&PartRef::provider("openai")));
+        assert!(!manifest.has_part(&PartRef::agent("openai")));
+    }
+
+    /// Issue 02 of spec 2026-11-27-plugins-on-trust: a plugin has full
+    /// access, so a manifest declares no permissions; one that still does
+    /// is refused like any unknown table, with no translation of the old
+    /// format (Agents mode is unreleased).
+    #[test]
+    fn a_manifest_with_permissions_is_refused() {
+        let sections = [
+            "\n[agents.agent.permissions]\nread = [\"~/.codex*/**\"]\n",
+            "\n[[agents.agent.starts]]\nargs = []\n",
+            "\n[agents.provider.permissions]\nhttp = [\"chatgpt.com\"]\n",
+            "\n[[agents.provider.starts]]\nprogram = \"codex\"\n",
+        ];
+
+        for section in sections {
+            let (agent, provider) = OPENAI_MANIFEST
+                .split_once("[[agents.provider]]")
+                .expect("two parts");
+            let text = if section.contains("agents.agent") {
+                format!("{agent}{section}[[agents.provider]]{provider}")
+            } else {
+                format!("{OPENAI_MANIFEST}{section}")
+            };
+
+            let error = refusal(&text);
+
+            assert!(
+                matches!(&error, ManifestError::Shape(reason) if reason.contains("unknown field")),
+                "{section}: {error:?}"
+            );
+        }
+    }
+
+    /// Issue 02 of spec 2026-11-27-plugins-on-trust: a `logins` entry
+    /// names its agent part only; what the provider part reads in its
+    /// folders is no longer declared.
+    #[test]
+    fn a_logins_entry_with_read_or_keys_is_refused() {
+        let with_read =
+            format!("{}read = [\"sessions/**\"]\n", with_codex_logins());
+
+        let error = refusal(&with_read);
+
+        assert!(
+            matches!(&error, ManifestError::Shape(reason) if reason.contains("unknown field")),
+            "{error:?}"
         );
     }
 
-    /// Issue 29: a provider part reads an account any way it can, also by
-    /// asking the agent in a profile the account was found in, so it may
-    /// declare files, variables, programs and hidden terminals; databases
-    /// and the keyring stay the agent parts'.
+    /// An agent part names the variable that moves its config folder, a
+    /// variable name; a part names none by default.
     #[test]
-    fn a_provider_part_may_declare_files_programs_and_terminals() {
-        let with_ways = edited(
+    fn an_agent_part_may_name_its_folder_variable() {
+        let text = edited(
             OPENAI_MANIFEST,
-            r#"http = ["chatgpt.com", "api.openai.com"]"#,
-            r#"http = ["chatgpt.com", "api.openai.com"]
-read = ["~/.codex*/sessions/**"]
-write = ["~/.codex*/probe/*.jsonl"]
-env = ["CODEX_HOME"]
-
-[[agents.provider.permissions.run]]
-program = "codex"
-args = ["app-server"]
-
-[[agents.provider.permissions.terminal]]
-program = "codex"
-args = ["--usage"]"#,
-        );
-        let with_keys = edited(
-            OPENAI_MANIFEST,
-            r#"http = ["chatgpt.com", "api.openai.com"]"#,
-            r#"http = ["chatgpt.com"]
-sqlite = ["~/.codex/state.db"]"#,
+            r#"tested_version = "0.169.0""#,
+            "tested_version = \"0.169.0\"\nfolder_env = \"CODEX_HOME\"",
         );
 
-        let manifest = Manifest::parse(&with_ways).expect("valid");
-        let refused = refusal(&with_keys);
+        let manifest = Manifest::parse(&text).expect("valid");
+        let plain = Manifest::parse(OPENAI_MANIFEST).expect("valid");
+        let bad = refusal(&edited(&text, "\"CODEX_HOME\"", "\"CODEX-HOME\""));
 
-        let provider = manifest.providers()[0].permissions();
-        let codex = |arg: &str| (String::from("codex"), vec![arg.to_string()]);
-        let (program, args) = codex("app-server");
-        let runs = PermissionLine::RunsProgram { program, args };
-        let (program, args) = codex("--usage");
-        let drives = PermissionLine::StartsHiddenTerminal { program, args };
-        assert_eq!(
-            provider.lines(),
-            [
-                PermissionLine::ReadsFiles("~/.codex*/sessions/**".into()),
-                PermissionLine::WritesFiles("~/.codex*/probe/*.jsonl".into()),
-                PermissionLine::ReadsVariable("CODEX_HOME".into()),
-                runs,
-                drives,
-                PermissionLine::SendsRequests("chatgpt.com".into()),
-                PermissionLine::SendsRequests("api.openai.com".into()),
-            ]
-        );
+        assert_eq!(manifest.agents()[0].folder_env(), Some("CODEX_HOME"));
+        assert_eq!(plain.agents()[0].folder_env(), None);
         assert!(
-            matches!(&refused, ManifestError::Shape(text) if text.contains("unknown field")),
-            "{refused:?}"
+            matches!(&bad, ManifestError::BadPart { reason, .. } if reason.contains("`CODEX-HOME`")),
+            "{bad:?}"
         );
     }
 
-    /// Spec 2026-11-23-accounts-apart-from-profiles, issue 05: a provider
-    /// part may read a key file outside every profile folder, such as
-    /// `~/.claude.json` next to the default `~/.claude`, its keys as
-    /// handles; only JSON fields of files, never a database column or a
-    /// variable.
+    /// The keyring consent stays (ADR 0002, point 6): an agent part names
+    /// the keyring services its agent keeps keys in, which OTTY names when
+    /// it asks the user to allow the read. A part names none by default.
     #[test]
-    fn a_provider_part_may_declare_key_files_only() {
-        let key_file = |place: &str| {
-            edited(
-                OPENAI_MANIFEST,
-                r#"http = ["chatgpt.com", "api.openai.com"]"#,
-                &format!(
-                    "http = [\"chatgpt.com\"]\n\n\
-                     [[agents.provider.permissions.keys]]\n{place}"
-                ),
-            )
-        };
-
-        let manifest = Manifest::parse(&key_file(
-            "files = [\"~/.codex.json\"]\nfields = [\"/key\"]",
-        ))
-        .expect("valid");
-        let refused = refusal(&key_file("env = [\"OPENAI_API_KEY\"]"));
-
-        let lines = manifest.providers()[0].permissions().lines();
-        assert!(
-            lines.contains(&PermissionLine::ReadsLoginsInFiles {
-                glob: String::from("~/.codex.json"),
-                fields: BTreeSet::from([String::from("/key")]),
-            }),
-            "{lines:?}"
+    fn an_agent_part_may_name_the_keyring_services_of_its_agent() {
+        let text = edited(
+            OPENAI_MANIFEST,
+            r#"tested_version = "0.169.0""#,
+            "tested_version = \"0.169.0\"\nkeyring = [\"Codex Auth\"]",
         );
-        assert!(
-            matches!(refused, ManifestError::BadPart { .. }),
-            "{refused:?}"
-        );
+
+        let manifest = Manifest::parse(&text).expect("valid");
+        let plain = Manifest::parse(OPENAI_MANIFEST).expect("valid");
+        let blank = refusal(&edited(&text, "\"Codex Auth\"", "\" \""));
+
+        assert_eq!(manifest.agents()[0].keyring(), ["Codex Auth"]);
+        assert!(plain.agents()[0].keyring().is_empty());
+        assert!(matches!(blank, ManifestError::BadPart { .. }), "{blank:?}");
     }
 
     /// Issue 21: the parts belong to the `agents` domain, so a part
@@ -1057,45 +969,6 @@ sqlite = ["~/.codex/state.db"]"#,
     }
 
     #[test]
-    fn a_glob_with_a_parent_folder_is_refused() {
-        let error = refusal(&edited(
-            OPENAI_MANIFEST,
-            r#""~/.codex*/**""#,
-            r#""~/.codex/../.ssh/**""#,
-        ));
-
-        assert_eq!(
-            error,
-            ManifestError::BadGlob {
-                part: PartRef::agent("codex"),
-                glob: "~/.codex/../.ssh/**".to_string(),
-                problem: GlobProblem::ParentFolder,
-            }
-        );
-        assert_eq!(
-            error.to_string(),
-            "The glob `~/.codex/../.ssh/**` of the agent part `codex` contains `..`"
-        );
-    }
-
-    #[test]
-    fn a_variable_not_in_the_parts_env_is_refused() {
-        let error = refusal(&edited(
-            OPENAI_MANIFEST,
-            r#"env = ["CODEX_HOME"]"#,
-            r#"env = []"#,
-        ));
-
-        assert!(matches!(
-            error,
-            ManifestError::BadGlob {
-                problem: GlobProblem::UnlistedVariable(_),
-                ..
-            }
-        ));
-    }
-
-    #[test]
     fn a_missing_icon_is_refused() {
         let error =
             refusal(&edited(OPENAI_MANIFEST, "icon = \"codex.svg\"\n", ""));
@@ -1168,8 +1041,9 @@ sqlite = ["~/.codex/state.db"]"#,
     }
 
     #[test]
-    fn a_misspelt_permission_is_refused() {
-        let error = refusal(&edited(OPENAI_MANIFEST, "read = [", "raed = ["));
+    fn a_misspelt_field_is_refused() {
+        let error =
+            refusal(&edited(OPENAI_MANIFEST, "program = ", "progam = "));
 
         assert!(matches!(error, ManifestError::Shape(_)));
     }
@@ -1305,36 +1179,6 @@ sqlite = ["~/.codex/state.db"]"#,
         assert!(matches!(error, ManifestError::BadHost { .. }));
     }
 
-    /// Issue 10 of spec 2026-11-25-agents-review: an IP address or
-    /// `localhost` is refused in `hosts` and in `http` of every plugin.
-    #[test]
-    fn a_provider_with_an_address_for_a_host_is_refused() {
-        let in_hosts = refusal(&edited(
-            OPENAI_MANIFEST,
-            r#"hosts = ["openai.com", "chatgpt.com"]"#,
-            r#"hosts = ["openai.com", "127.0.0.1"]"#,
-        ));
-        let in_http = refusal(&edited(
-            OPENAI_MANIFEST,
-            r#"http = ["chatgpt.com", "api.openai.com"]"#,
-            r#"http = ["chatgpt.com", "localhost"]"#,
-        ));
-
-        assert_eq!(
-            in_hosts,
-            ManifestError::AddressHost {
-                part: PartRef::provider("openai"),
-                host: "127.0.0.1".to_string(),
-            }
-        );
-        assert_eq!(
-            in_http.to_string(),
-            "`localhost` of the provider part `openai` is an IP address or \
-             this computer; a part sends requests only to sites by their \
-             name"
-        );
-    }
-
     /// Issue 32: OpenCode's installer puts the program in a folder the
     /// login shell may not have on its `PATH`.
     fn with_places_and_install(install: &str) -> String {
@@ -1351,7 +1195,7 @@ sqlite = ["~/.codex/state.db"]"#,
     }
 
     /// Issue 32: an agent part may name the places its official installer
-    /// puts its program, from home, a variable it lists or the root, and
+    /// puts its program, from home, any variable or the root, and
     /// how to install it: a command, a page, or both.
     #[test]
     fn an_agent_part_may_name_the_places_and_the_install_of_its_program() {
@@ -1403,7 +1247,7 @@ sqlite = ["~/.codex/state.db"]"#,
             ("~/.opencode/../bin/opencode", "contains `..`"),
             ("bin/opencode", "must start with"),
             ("~/.opencode/*/opencode", "names one file"),
-            ("{OPENCODE_HOME}/bin/opencode", "does not list in `env`"),
+            ("{OPENCODE-HOME}/bin/opencode", "must start with"),
             ("~/.opencode/bin/", "names no file"),
         ];
 
@@ -1464,248 +1308,5 @@ sqlite = ["~/.codex/state.db"]"#,
             "[agents.agent.install]\npgae = \"https://example.com/docs\"",
         ));
         assert!(matches!(misspelt, ManifestError::Shape(_)), "{misspelt:?}");
-    }
-
-    /// The program, the argument patterns and the variables of each
-    /// `starts` rule of `part`.
-    fn starts_of(
-        manifest: &Manifest,
-        part: &PartRef,
-    ) -> Vec<(String, Vec<String>, Vec<String>)> {
-        manifest
-            .permissions_of(part)
-            .expect("a listed part")
-            .starts()
-            .iter()
-            .map(|rule| {
-                (
-                    rule.program().to_string(),
-                    rule.args().to_vec(),
-                    rule.env().to_vec(),
-                )
-            })
-            .collect()
-    }
-
-    fn words(texts: &[&str]) -> Vec<String> {
-        texts.iter().map(|text| text.to_string()).collect()
-    }
-
-    /// Issue 01 of spec 2026-11-25-agents-review: a `starts` rule names
-    /// the program of a command a part may return, its own or the part's
-    /// `program` when it names none, the argument patterns and the
-    /// variables the command may set.
-    #[test]
-    fn starts_rules_name_the_program_the_arguments_and_the_variables() {
-        let manifest = Manifest::parse(CLAUDE_MANIFEST).expect("valid");
-
-        let agent = starts_of(&manifest, &PartRef::agent("claude-code"));
-        let provider = starts_of(&manifest, &PartRef::provider("anthropic"));
-
-        assert_eq!(
-            agent,
-            [
-                (String::from("claude"), words(&[]), words(&[])),
-                (
-                    String::from("claude"),
-                    words(&[]),
-                    words(&["CLAUDE_CONFIG_DIR"])
-                ),
-                (
-                    String::from("claude"),
-                    words(&["--resume", "*"]),
-                    words(&["CLAUDE_CONFIG_DIR"])
-                ),
-            ]
-        );
-        assert_eq!(
-            provider,
-            [(
-                String::from("claude"),
-                words(&["auth", "login", "--claudeai"]),
-                words(&["CLAUDE_CONFIG_DIR"])
-            )]
-        );
-    }
-
-    /// Issue 01: OTTY enforces only what the manifest says, so any program
-    /// and any variable may be declared, `sh -c` and `LD_PRELOAD` too.
-    #[test]
-    fn any_program_and_any_variable_may_be_declared() {
-        let rule = "\n[[agents.provider.starts]]\nprogram = \"sh\"\n\
-                    args = [\"-c\", \"*\"]\nenv = [\"LD_PRELOAD\"]\n";
-        let text = format!("{CLAUDE_MANIFEST}{rule}");
-
-        let manifest = Manifest::parse(&text).expect("valid");
-
-        let provider = starts_of(&manifest, &PartRef::provider("anthropic"));
-        assert_eq!(
-            provider[1],
-            (
-                String::from("sh"),
-                words(&["-c", "*"]),
-                words(&["LD_PRELOAD"])
-            )
-        );
-    }
-
-    /// Issue 01: a plugin may have only provider parts, and a provider
-    /// part may name its own program and the places its installer puts
-    /// it, as an agent part does.
-    #[test]
-    fn a_provider_only_plugin_may_name_its_own_program() {
-        let manifest = Manifest::parse(GCLOUD_MANIFEST).expect("valid");
-
-        let part = &manifest.providers()[0];
-        let places: Vec<&str> = part
-            .program_places()
-            .iter()
-            .map(ProgramPlace::as_str)
-            .collect();
-
-        assert_eq!(manifest.parts(), [PartRef::provider("vertex")]);
-        assert_eq!(part.program(), Some("gcloud"));
-        assert_eq!(places, ["~/google-cloud-sdk/bin/gcloud"]);
-        assert_eq!(
-            starts_of(&manifest, &PartRef::provider("vertex")),
-            [(
-                String::from("gcloud"),
-                words(&["auth", "login"]),
-                words(&[])
-            )]
-        );
-        assert_eq!(
-            Manifest::parse(OPENAI_MANIFEST).expect("valid").providers()[0]
-                .program(),
-            None
-        );
-    }
-
-    /// Issue 01: a rule that names no program starts the part's own, so a
-    /// part with no program needs one in each rule.
-    #[test]
-    fn a_rule_with_no_program_in_a_part_with_no_program_is_refused() {
-        let error =
-            refusal(&edited(GCLOUD_MANIFEST, "program = \"gcloud\"\n", ""));
-
-        assert!(
-            matches!(&error, ManifestError::BadPart { part, reason }
-                if *part == PartRef::provider("vertex")
-                    && reason.contains("no program")),
-            "{error:?}"
-        );
-    }
-
-    /// Issue 01: a rule's variables are variable names, and its argument
-    /// patterns are valid patterns.
-    #[test]
-    fn a_rule_with_a_bad_variable_or_argument_is_refused() {
-        let resume = "args = [\"--resume\", \"*\"]";
-        let bad_variable = refusal(&edited(
-            CLAUDE_MANIFEST,
-            "args = [\"--resume\", \"*\"]\nenv = [\"CLAUDE_CONFIG_DIR\"]",
-            "args = [\"--resume\", \"*\"]\nenv = [\"CLAUDE-CONFIG\"]",
-        ));
-        let bad_argument = refusal(&edited(
-            CLAUDE_MANIFEST,
-            resume,
-            "args = [\"--resume\", \"[\"]",
-        ));
-        let misspelt = refusal(&edited(
-            CLAUDE_MANIFEST,
-            resume,
-            "arsg = [\"--resume\", \"*\"]",
-        ));
-
-        for error in [bad_variable, bad_argument] {
-            assert!(
-                matches!(&error, ManifestError::BadPart { part, .. }
-                    if *part == PartRef::agent("claude-code")),
-                "{error:?}"
-            );
-        }
-        assert!(matches!(misspelt, ManifestError::Shape(_)), "{misspelt:?}");
-    }
-
-    /// Issue 01: Agents mode is unreleased, so a part with no `starts`
-    /// is read, and simply may start nothing.
-    #[test]
-    fn a_part_with_no_starts_rule_starts_nothing() {
-        let manifest = Manifest::parse(OPENAI_MANIFEST).expect("valid");
-
-        assert!(starts_of(&manifest, &PartRef::agent("codex")).is_empty());
-    }
-
-    /// [`OPENAI_MANIFEST`] whose agent part compares keys with
-    /// `agent_prefixes` and whose provider part with `provider_prefixes`,
-    /// each written as the inside of a TOML list.
-    fn with_key_prefixes(
-        agent_prefixes: &str,
-        provider_prefixes: &str,
-    ) -> String {
-        let agent = edited(
-            OPENAI_MANIFEST,
-            "env = [\"CODEX_HOME\"]",
-            &format!(
-                "env = [\"CODEX_HOME\"]\nkey_prefixes = [{agent_prefixes}]"
-            ),
-        );
-
-        edited(
-            &agent,
-            r#"http = ["chatgpt.com", "api.openai.com"]"#,
-            &format!(
-                "http = [\"chatgpt.com\", \"api.openai.com\"]\n\
-                 key_prefixes = [{provider_prefixes}]"
-            ),
-        )
-    }
-
-    /// Issue 02 of spec 2026-11-25-agents-review: an agent part and a
-    /// provider part may each list the prefixes they compare their keys
-    /// with; a part that lists none compares with none.
-    #[test]
-    fn a_part_may_declare_the_key_prefixes_it_checks() {
-        let text =
-            with_key_prefixes(r#""sk-proj-""#, r#""sk-admin-", "sk-svcacct-""#);
-
-        let manifest = Manifest::parse(&text).expect("valid");
-        let plain = Manifest::parse(OPENAI_MANIFEST).expect("valid");
-
-        assert_eq!(
-            manifest.agents()[0].permissions().key_prefixes(),
-            ["sk-proj-"]
-        );
-        assert_eq!(
-            manifest.providers()[0].permissions().key_prefixes(),
-            ["sk-admin-", "sk-svcacct-"]
-        );
-        assert!(plain.agents()[0].permissions().key_prefixes().is_empty());
-        assert!(plain.providers()[0].permissions().key_prefixes().is_empty());
-    }
-
-    /// Issue 02: an empty or blank prefix would compare a key with
-    /// nothing, so it is refused.
-    #[test]
-    fn an_empty_key_prefix_is_refused() {
-        let agent = refusal(&with_key_prefixes(r#""""#, r#""sk-admin-""#));
-        let provider = refusal(&with_key_prefixes(r#""sk-proj-""#, r#""  ""#));
-
-        assert!(matches!(agent, ManifestError::BadPart { .. }), "{agent:?}");
-        assert!(
-            matches!(provider, ManifestError::BadPart { .. }),
-            "{provider:?}"
-        );
-    }
-
-    #[test]
-    fn a_key_place_must_name_its_fields() {
-        let error = refusal(&edited(
-            OPENAI_MANIFEST,
-            "fields = [\"/OPENAI_API_KEY\", \"/tokens/access_token\"]\n",
-            "",
-        ));
-
-        assert!(matches!(error, ManifestError::BadPart { .. }));
     }
 }

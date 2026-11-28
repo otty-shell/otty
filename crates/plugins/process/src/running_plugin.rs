@@ -2,12 +2,12 @@
 //! and environment are OTTY's own copy, its log is told by the process,
 //! and everything else is a request to the process.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use otty_plugin_host::agents::agent::HostError;
 use otty_plugin_host::{
     CallError, Environment, FileInfo, LoadKind, Manifest, PartHealth, PartRef,
-    PluginLog, StartRefusal,
+    PluginLog,
 };
 
 use crate::call_batch::CallBatch;
@@ -98,34 +98,22 @@ impl RunningPlugin {
         })
     }
 
-    /// How OTTY starts the command `program` with `args` and the
-    /// variables named `vars` that the part `part` returned: the program
-    /// to start, when one of the part's `starts` rules declares the
-    /// command. A process that can not be reached starts nothing, and
-    /// says so.
-    pub fn check_start(
-        &self,
-        part: &PartRef,
-        program: &str,
-        args: &[String],
-        vars: &[&str],
-    ) -> Result<String, StartCheckError> {
-        let request = Request::CheckStart {
+    /// How OTTY starts the program `program` of a command a part returned
+    /// for a terminal tab the user sees, such as a new session or a login:
+    /// as [`Self::program_to_start`] gives it, but `None` while the process
+    /// can not be reached, so nothing starts then (issue 01 of spec
+    /// 2026-11-27-plugins-on-trust).
+    pub fn program_for_tab(&self, program: &str) -> Option<String> {
+        let request = Request::ProgramToStart {
             plugin: self.handle,
-            part: part.clone(),
             program: program.to_string(),
-            args: args.to_vec(),
-            vars: vars.iter().map(|name| name.to_string()).collect(),
         };
 
-        match self
-            .process
-            .ask::<Result<String, StartRefusal>>(request, None)
-        {
-            Ok(checked) => checked.map_err(StartCheckError::Refused),
+        match self.process.ask(request, None) {
+            Ok(program) => Some(program),
             Err(error) => {
-                self.warn("check-start", &error);
-                Err(StartCheckError::Unreachable(error.to_string()))
+                self.warn("program-to-start", &error);
+                None
             },
         }
     }
@@ -138,37 +126,17 @@ impl RunningPlugin {
         self.process.set_program_path(self.handle, program, path);
     }
 
-    /// The files whose paths match `glob` that the part `part` may read,
-    /// as `files.list` gives them to the part.
-    pub fn list_files(
-        &self,
-        part: &PartRef,
-        glob: &str,
-    ) -> Result<Vec<FileInfo>, HostError> {
+    /// The files whose paths match `glob`, as `files.list` gives them to a
+    /// part.
+    pub fn list_files(&self, glob: &str) -> Result<Vec<FileInfo>, HostError> {
         let request = Request::ListFiles {
             plugin: self.handle,
-            part: part.clone(),
             glob: glob.to_string(),
         };
 
         self.process
             .ask(request, None)
             .unwrap_or_else(|error| Err(HostError::Failed(error.to_string())))
-    }
-
-    /// Whether a `read` mask of the part `part` holds everything inside
-    /// `folder`; false when the process does not answer.
-    pub fn reads_whole_folder(&self, part: &PartRef, folder: &Path) -> bool {
-        let request = Request::ReadsWholeFolder {
-            plugin: self.handle,
-            part: part.clone(),
-            folder: folder.to_path_buf(),
-        };
-
-        self.process.ask(request, None).unwrap_or_else(|error| {
-            self.warn("reads-whole-folder", &error);
-            false
-        })
     }
 
     /// Tells the plugin that OTTY's interface shows the language `tag`
@@ -194,7 +162,7 @@ impl RunningPlugin {
         &self,
         part: &PartRef,
     ) -> Result<CallBatch<'_>, CallError> {
-        if self.manifest.permissions_of(part).is_none() {
+        if !self.manifest.has_part(part) {
             return Err(CallError::UnknownPart(part.clone()));
         }
 
@@ -219,15 +187,4 @@ impl Drop for RunningPlugin {
     fn drop(&mut self) {
         self.process.forget(self.handle);
     }
-}
-
-/// Why a command a part returned is not started.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum StartCheckError {
-    /// No `starts` rule of the part declares it.
-    #[error("{0}")]
-    Refused(StartRefusal),
-    /// The plugin process could not be reached to check it, with why.
-    #[error("the plugin process could not be reached: {0}")]
-    Unreachable(String),
 }

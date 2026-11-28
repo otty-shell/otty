@@ -469,7 +469,7 @@ mod tests {
             name: String::from("Example Org"),
             needs: vec![
                 need_of("the real bill needs an admin key", &["Admin key…"]),
-                need_of("asks for new permissions", &["Review", "Later"]),
+                need_of("the login expired", &["Log in again", "Later"]),
             ],
             numbers: Some(AccountNumbersViewModel::Money(MoneyViewModel {
                 updated: Some(String::from("Updated 2 min ago")),
@@ -497,17 +497,14 @@ mod tests {
         let next = at(&mut ui, i18n::t(Key::AgentsNumberMoney));
         let heading = i18n::filled(
             Key::TplAgentsNeedHeading,
-            &[
-                ("place", "Example Org"),
-                ("title", "asks for new permissions"),
-            ],
+            &[("place", "Example Org"), ("title", "the login expired")],
         );
 
         for part in [
             heading.as_str(),
             "Anthropic plugin",
             "Admin key…",
-            "Review",
+            "Log in again",
             "Later",
         ] {
             let bounds = at(&mut ui, part);

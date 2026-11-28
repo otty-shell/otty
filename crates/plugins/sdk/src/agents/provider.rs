@@ -14,8 +14,8 @@ use crate::{Command, GivenKey};
 /// A provider part owns its accounts (spec
 /// 2026-11-23-accounts-apart-from-profiles, Decisions 5 and 8): OTTY
 /// gives it the profile folders of the agent parts its manifest names in
-/// `logins`, and the part reads the logins there itself, with the keys
-/// replaced by handles. It gives each account a stable id, which OTTY
+/// `logins`, and the part reads the logins there itself, keys as text. It
+/// gives each account a stable id, which OTTY
 /// keeps the user's name and Hide by, so the same account must have the
 /// same id after its tokens are renewed. Whether two logins are one
 /// account is the part's call.
@@ -30,8 +30,7 @@ use crate::{Command, GivenKey};
 /// account was found in ([`Account::found_in`]): from the provider's
 /// server with the login there through
 /// [`http::request`](crate::http::request), or by asking the agent
-/// there, such as with a program or a hidden terminal its manifest
-/// declares. `given` holds the keys the user gave for the account after
+/// there, such as with a program or a hidden terminal. `given` holds the keys the user gave for the account after
 /// a need of the part asked for them; a part that needs a key it has not
 /// got answers [`ReadError::NeedsUser`] with an
 /// [`AskKey`](crate::NeedAction::AskKey) need. When no way works, the part
@@ -88,9 +87,10 @@ mod wasm {
         Account, AccountNumbers, Bill, DayRange, Found, LoginFolder,
         ReadError,
     };
-    use crate::bindings::agents_provider::exports::otty::agents_provider::provider::Guest;
-    use crate::bindings::host::otty::host::keys::GivenKey as WitGivenKey;
-    use crate::{Command, GivenKey, Key};
+    use crate::bindings::agents_provider::exports::otty::agents_provider::provider::{
+        GivenKey as WitGivenKey, Guest,
+    };
+    use crate::{Command, GivenKey};
 
     impl<T: Provider> Guest for ProviderExport<T> {
         fn accounts(provider: String, folders: Vec<LoginFolder>) -> Found {
@@ -123,9 +123,7 @@ mod wasm {
     fn given_keys(given: Vec<WitGivenKey>) -> Vec<GivenKey> {
         given
             .into_iter()
-            .map(|given| {
-                GivenKey::of_call(given.slot, Key::from_wasm(given.key))
-            })
+            .map(|given| GivenKey::new(&given.slot, &given.key))
             .collect()
     }
 }

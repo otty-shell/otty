@@ -4,10 +4,6 @@
 //! `plugins.json` for the installed tag. Agents mode loads the plugin from
 //! the bytes read here and Plugins mode lists the manifest read here, so
 //! nothing reads a file again after its check.
-//!
-//! The permissions the user granted are recorded at the same moment as the
-//! hashes, from the same manifest: a manifest that matches its hash asks
-//! for exactly what was granted, so they need no comparison of their own.
 
 use std::path::Path;
 
@@ -213,8 +209,8 @@ mod tests {
         assert_eq!(wasm, example_wasm());
     }
 
-    /// Issue 23: a manifest changed after the install, as by a program
-    /// that widens its permissions, is refused: the plugin is not loaded.
+    /// Issue 23: a manifest changed after the install, as by another
+    /// program, is refused: the plugin is not loaded.
     #[test]
     fn a_changed_manifest_is_refused() {
         let data = TempDir::new();

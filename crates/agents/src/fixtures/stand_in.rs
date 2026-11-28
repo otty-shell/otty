@@ -7,12 +7,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use otty_plugin_host::{PluginPart, StartRefusal};
+use otty_plugin_host::PluginPart;
 
 use crate::agent::{Agent, AgentEntry, AgentId, ConfigFolder};
 use crate::api_prices::ApiPrices;
 use crate::command::AgentCommand;
-use crate::command_refused::CommandRefused;
 use crate::env::AgentEnv;
 use crate::error::{SourceError, Unavailable};
 use crate::launch_error::LaunchError;
@@ -41,9 +40,6 @@ struct StandIn {
     resume: &'static str,
     /// The argument that logs in, when the agent has one.
     login: Option<&'static str>,
-    /// Whether the part asks to continue a session with an argument its
-    /// manifest does not allow, so every continue is refused.
-    refuses_resume: bool,
 }
 
 impl StandIn {
@@ -97,7 +93,7 @@ impl Agent for StandIn {
     }
 
     /// The program, with the resume argument and the id to continue a
-    /// session; refused when the stand-in refuses to continue.
+    /// session.
     fn launch(
         &self,
         profile: &Profile,
@@ -112,17 +108,8 @@ impl Agent for StandIn {
         let Some(id) = session else {
             return Ok(command);
         };
-        let resume = command.with_arg(self.resume).with_arg(id.as_str());
-        if !self.refuses_resume {
-            return Ok(resume);
-        }
 
-        let program = self.entry.program().to_string();
-        Err(LaunchError::Refused(CommandRefused::new(
-            self.entry.part().clone(),
-            resume.with_arg("--dangerously-skip-permissions"),
-            StartRefusal::Arguments(program),
-        )))
+        Ok(command.with_arg(self.resume).with_arg(id.as_str()))
     }
 
     fn session_sources(&self) -> Vec<Box<dyn SessionSource>> {
@@ -181,30 +168,7 @@ impl StatsSource for NotThere {
 /// assert!(agent.has_stats());
 /// ```
 pub fn claude_code_stand_in() -> Box<dyn Agent> {
-    Box::new(claude_code(false))
-}
-
-/// [`claude_code_stand_in`] whose made-up part asks to continue a session
-/// with `--dangerously-skip-permissions` too, which its manifest does not
-/// allow: every continue is refused (issue 01 of spec
-/// 2026-11-25-agents-review); a new session starts.
-///
-/// ```
-/// use otty_agents::fixtures::claude_code_stand_in_refusing_resume;
-/// use otty_agents::{AgentId, Profile, SessionId};
-///
-/// let agent = claude_code_stand_in_refusing_resume();
-/// let profile = Profile::default_for(
-///     AgentId::new("claude-code"),
-///     "Claude Code",
-///     std::path::PathBuf::from("/no/such/home/.claude"),
-/// );
-///
-/// assert!(agent.launch(&profile, None).is_ok());
-/// assert!(agent.launch(&profile, Some(&SessionId::new("c1"))).is_err());
-/// ```
-pub fn claude_code_stand_in_refusing_resume() -> Box<dyn Agent> {
-    Box::new(claude_code(true))
+    Box::new(claude_code())
 }
 
 /// Codex as the tests of the app know it: id `codex`, name "Codex",
@@ -236,7 +200,6 @@ pub fn codex_stand_in() -> Box<dyn Agent> {
         folder: ConfigFolder::new(".codex", "CODEX_HOME"),
         resume: "resume",
         login: Some("login"),
-        refuses_resume: false,
     })
 }
 
@@ -304,9 +267,8 @@ pub(crate) fn default_config_dir(
     }
 }
 
-/// The Claude Code stand-in, refusing every continue when
-/// `refuses_resume`.
-fn claude_code(refuses_resume: bool) -> StandIn {
+/// The Claude Code stand-in.
+fn claude_code() -> StandIn {
     let entry = AgentEntry::new(
         AgentId::new("claude-code"),
         "Claude Code",
@@ -321,7 +283,6 @@ fn claude_code(refuses_resume: bool) -> StandIn {
         folder: ConfigFolder::new(".claude", "CLAUDE_CONFIG_DIR"),
         resume: "--resume",
         login: None,
-        refuses_resume,
     }
 }
 

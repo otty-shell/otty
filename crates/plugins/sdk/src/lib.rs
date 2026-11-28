@@ -12,11 +12,11 @@
 //!
 //! The plugin reads what it needs through the host operations of the
 //! modules at the root ([`files`], [`sqlite`], [`http`], [`programs`],
-//! [`terminal`], [`keyring`], [`env`], [`clock`], [`log`] and [`keys`]),
-//! which no domain owns; each call is checked against the permissions of
-//! the part being called. A key is never read: the plugin holds a [`Key`]
-//! handle. What only the user can do is a [`Need`], the same for every
-//! domain.
+//! [`terminal`], [`keyring`], [`env`], [`clock`] and [`log`]), which no
+//! domain owns. A plugin has full access (ADR 0002): it declares no
+//! permissions, and it reads keys as text; [`keys`] has the key work every
+//! plugin shares, such as the keys the user gave in OTTY ([`GivenKey`]).
+//! What only the user can do is a [`Need`], the same for every domain.
 //!
 //! The plugin ends with one line that names its type and the extension
 //! points it exports, one per kind of part its manifest declares. The
@@ -59,17 +59,13 @@ pub mod test_host;
 #[cfg(test)]
 mod testing;
 
-/// Where a key sits, as a part names it.
-pub use crate::bindings::host::otty::host::keys::{
-    JsonField, KeyPlace, KeyringEntry, SqliteField,
-};
 /// The values the host operations and the contracts of every domain
 /// share, among them the needs a part gives: one thing only the user can
 /// do, with one button, in the language of [`env::language`].
 pub use crate::bindings::host::otty::host::types::{
     Command, HostError, KeyAsk, Need, NeedAction,
 };
-pub use crate::keys::{GivenKey, JsonWithKeys, Key, given_key};
+pub use crate::keys::{GivenKey, given_key};
 pub use crate::language::Language;
 #[doc(hidden)]
 pub use crate::language::LanguageExport;

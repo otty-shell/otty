@@ -114,7 +114,8 @@ impl PluginEngine {
     }
 
     /// The plugin of `manifest` whose component is the file `wasm`, its
-    /// permissions made concrete for `env`. The component comes from the
+    /// parts seeing the home folder and the variables of `env`. The
+    /// component comes from the
     /// cache when it was compiled before; it is refused when it imports
     /// what OTTY does not give, or when the contracts it exports do not
     /// fit the manifest's parts or need a newer OTTY.

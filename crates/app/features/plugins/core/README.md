@@ -2,11 +2,11 @@
 
 Plugins mode of the OTTY app without I/O: the installed plugins in the
 left panel with a search by name, and in the main area the page of the
-selected plugin with a switch for each part, its permissions and health.
-It adds plugins by a GitHub link, from the short list it recommends or
-from a local folder, shows the install dialog with the permissions of
-each part and the update dialog with what changed, and runs the daily
-update check. Settings and the links and needs of Agents mode open it.
+selected plugin with a switch for each part and its health. It adds
+plugins by a GitHub link, from the short list it recommends or from a
+local folder, shows the install dialog with each part and the warning
+that a plugin gets full access to the computer, and runs the daily
+update check, whose updates install on their own. Settings and the links and needs of Agents mode open it.
 
 It fills the left panel, the main area and the mode overlays. It must not
 touch the network or the disk itself: `otty-app-plugins-io` installs,

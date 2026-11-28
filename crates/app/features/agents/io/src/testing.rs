@@ -62,49 +62,20 @@ pub(crate) fn providers_with_example(
 
 /// The agent part and the provider part of the example plugin, loaded as
 /// the app loads them, whose programs and hidden terminals start through
-/// the shell `shell`. Its provider part may also run `example-agent usage`
-/// in a hidden terminal: the copy of the plugin in `home` declares it. The
-/// plugin sees `home` as the home folder and no variable.
+/// the shell `shell`, such as `example-agent usage` in a hidden terminal.
+/// The plugin sees `home` as the home folder and no variable.
 #[cfg(unix)]
 pub(crate) fn agents_and_providers_with_shell(
     home: &Path,
     shell: &str,
 ) -> (AgentList, crate::plugin_parts::ProviderList) {
-    let copy = example_copy_with_usage(&home.join("example-with-usage"));
     let parts = [
         PartRef::agent(EXAMPLE_AGENT),
         PartRef::provider(EXAMPLE_CLOUD),
     ];
 
-    let loaded = readers_in(&copy, home, &parts, shell);
+    let loaded = readers_in(&example_copy(), home, &parts, shell);
     (loaded.readers.agents, loaded.providers)
-}
-
-/// A copy of the built example plugin in `folder` whose manifest also
-/// lets the provider part run `example-agent usage` in a hidden terminal,
-/// as a plugin that reads a login with no key that way declares it.
-#[cfg(unix)]
-fn example_copy_with_usage(folder: &Path) -> PathBuf {
-    let built = example_copy();
-    std::fs::create_dir_all(folder).expect("the folder of the copy");
-    for name in ["example.wasm", "example-agent.svg", "example-cloud.svg"] {
-        std::fs::copy(built.join(name), folder.join(name))
-            .expect("a file of the plugin");
-    }
-
-    let manifest = std::fs::read_to_string(built.join("otty-plugin.toml"))
-        .expect("the manifest");
-    let sites = "http = [\"api.example.com\"]\n";
-    let usage = "\n[[agents.provider.permissions.terminal]]\n\
-                 program = \"example-agent\"\nargs = [\"usage\"]\n";
-    assert!(manifest.contains(sites), "the provider part's sites");
-    std::fs::write(
-        folder.join("otty-plugin.toml"),
-        manifest.replacen(sites, &format!("{sites}{usage}"), 1),
-    )
-    .expect("the manifest of the copy");
-
-    folder.to_path_buf()
 }
 
 /// The readers of the parts `on` of the example plugin. The plugin starts

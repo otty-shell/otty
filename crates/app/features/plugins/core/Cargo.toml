@@ -14,9 +14,9 @@ rust-version = { workspace = true }
 # feature, no binary, no io crate and no tokio. The bans of
 # crates/app/features/clippy.toml apply: otty-app-plugins-io installs,
 # updates and removes plugins through `otty-plugin-releases`, whose data
-# types (the installed plugins, the install plan, the waiting update and
-# its permission diff) the mode shows. `otty-plugin-manifest` names the
-# parts and their permissions; `otty-plugin-host` gives the log of a
+# types (the installed plugins, the install plan and the report of an
+# update check) the mode shows. `otty-plugin-manifest` names the parts;
+# `otty-plugin-host` gives the log of a
 # running plugin and the health of a running part, which the mode reads
 # and Try again starts again. It must not depend on `otty-agents`: the
 # mode lists the parts of any domain (a crate dependency limit in

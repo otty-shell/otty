@@ -4,10 +4,10 @@
 //! plugin… by a GitHub link or from the plugins OTTY recommends (issue 28
 //! of spec 2026-11-23-accounts-apart-from-profiles) and, in the menu
 //! under its chevron, Add plugin from folder…; the page of the
-//! selected plugin in the main area with a switch for each of its parts,
-//! their permissions and health; the install dialog with the permissions
-//! of each part, the update dialog with the permission changes, and the
-//! daily update check. Settings and the links and needs of Agents mode
+//! selected plugin in the main area with a switch for each of its parts
+//! and their health; the install dialog with each part and the warning
+//! that a plugin gets full access to the computer (ADR 0002), and the
+//! daily update check, whose updates install on their own. Settings and the links and needs of Agents mode
 //! open the mode at a [`PluginsPlace`]. Two plugins may serve one id:
 //! every part that is on reads, and nothing is asked (issue 29). A right
 //! click on a plugin in the left panel opens its menu with the actions of
@@ -18,8 +18,8 @@
 //! [`PluginsIntent`]. When the installed plugins change, the mode reports
 //! [`PluginsOutcome::LoadParts`] and the binary loads the parts that are
 //! on into Agents mode, and [`PluginsOutcome::Notes`] with what Agents
-//! mode shows of the plugins: the parts that are off and the updates that
-//! wait.
+//! mode shows of the plugins: the parts that are off and the parts of
+//! broken plugins.
 //!
 //! [`PluginsPlace`]: otty_app_domain::plugins::PluginsPlace
 //!

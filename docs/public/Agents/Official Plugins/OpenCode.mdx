@@ -28,7 +28,7 @@ What OpenCode shows well are its sessions, its tokens and their money.
 | -------------- | ------------------------------------------------------------------------------------------------------ |
 | Profile        | The data folder `~/.local/share/opencode`, or `opencode` in `XDG_DATA_HOME`.                          |
 | Reads          | The database `opencode.db` in it, or the one `OPENCODE_DB` names, read-only, with its write-ahead log: sessions, every answer of the history (provider, model, tokens, cost, session, folder), the agent's version. Never the tables with the text of a conversation. |
-| Logins         | Never read. `auth.json` and the `credential` table of the database are still declared as keys, so OTTY never gives them to the part as text. |
+| Logins         | Never read: the part reads neither `auth.json` nor the `credential` table of the database. |
 | Variables      | `XDG_DATA_HOME`, `OPENCODE_DB`.                                                                        |
 | Runs           | Nothing. OTTY runs `opencode --version` itself only when the database names no version.                 |
 | Writes         | Nothing. The database is opened read-only, so the plugin never locks it or changes it.                |

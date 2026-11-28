@@ -193,8 +193,8 @@ mod tests {
             .expect_read_bill()
             .withf(|account, given, days| {
                 account.id == "org:made-up-org"
-                    && matches!(given, [(slot, key)]
-                        if slot == "admin" && key.as_str() == "made-up-key")
+                    && matches!(given, [otty_plugin_process::GivenKey { slot, key }]
+                        if slot == "admin" && key == "made-up-key")
                     && days.last == "2026-11-16"
             })
             .times(times)

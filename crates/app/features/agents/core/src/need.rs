@@ -5,7 +5,6 @@
 //! thing its part asked (spec 2026-11-19-agent-plugins, issue 20).
 
 use otty_agents::{Account, AgentCommand, KeyAsk};
-use otty_app_domain::plugins::PluginsPlace;
 use otty_app_domain::web_page::WebPage;
 
 use super::event::AgentsOutcome;
@@ -43,9 +42,6 @@ pub enum NeedAction {
     /// Ask the user to allow OTTY to read the system keyring, in the
     /// keyring dialog (spec 2026-11-19, Decision 8).
     AllowKeyring,
-    /// Open the update dialog of the plugin with this id, whose update
-    /// waits for the user's OK.
-    ReviewPluginUpdate(String),
     /// Open this page in the user's browser, such as the repository of the
     /// plugin that saw a changed format, or the page a part's need names.
     OpenPage(WebPage),
@@ -71,9 +67,6 @@ pub(crate) fn act(
         NeedAction::AllowKeyring => {
             keyring::open_dialog(state);
             Vec::new()
-        },
-        NeedAction::ReviewPluginUpdate(plugin) => {
-            vec![AgentsOutcome::OpenPlugins(PluginsPlace::Review(plugin))]
         },
         NeedAction::OpenPage(page) => vec![AgentsOutcome::OpenPage(page)],
     }
@@ -280,28 +273,6 @@ mod tests {
         );
 
         assert_eq!(outcomes, vec![AgentsOutcome::CopyText(report)]);
-    }
-
-    /// Spec 2026-11-19-agent-plugins, "What the UI shows": Review of a
-    /// plugin update that waits opens its update dialog.
-    #[test]
-    fn review_of_a_plugin_need_opens_the_update_dialog() {
-        let mut state =
-            with_saved_profiles(&[(claude(), connected())], report_shown());
-
-        let review = reduce(
-            &mut state,
-            AgentsIntent::FixNeed(NeedAction::ReviewPluginUpdate(
-                String::from("openai"),
-            )),
-        );
-
-        assert_eq!(
-            review,
-            [AgentsOutcome::OpenPlugins(PluginsPlace::Review(
-                String::from("openai")
-            ))]
-        );
     }
 
     /// The report never opens or closes from a page: closing it saves

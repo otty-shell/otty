@@ -1,12 +1,10 @@
-use std::collections::BTreeSet;
 use std::time::{Duration, SystemTime};
 
 use otty_plugin_host::PluginEngine;
-use otty_plugin_manifest::{PartRef, PermissionLine, PluginVersion};
+use otty_plugin_manifest::{PartRef, PluginVersion};
 
 use super::*;
 use crate::compiler::MockPluginCompiler;
-use crate::diff::PartChange;
 use crate::github::OFFICIAL_ORGANIZATION;
 use crate::package::{MANIFEST_FILE, sha256_hex};
 use crate::plan::{UpdateOutcome, UpdateReport};
@@ -111,15 +109,6 @@ fn a_release_installs_into_its_version_folder_and_plugins_json() {
     assert_eq!(plugin.tag(), "v0.1.0");
     assert_eq!(*plugin.source(), Source::Release { url: url(REPO) });
     assert!(plugin.parts().iter().all(InstalledPart::is_on));
-    assert!(
-        plugin
-            .part(&provider())
-            .expect("provider")
-            .granted()
-            .contains(&PermissionLine::SendsRequests(
-                "api.example.com".to_string()
-            ))
-    );
     let files = installer.folder_of(plugin);
     assert_eq!(files, folder.path().join("data/plugins/example/0.1.0"));
     let wasm = std::fs::read(files.join("example.wasm")).expect("the wasm");
@@ -414,19 +403,21 @@ fn an_update_that_adds_a_part_another_plugin_serves_turns_it_on() {
         ],
     );
     let report = installer.check_update("example");
-    let Ok(UpdateOutcome::Waiting(pending)) = report.outcome() else {
-        panic!("waiting: {report:?}");
-    };
 
-    installer.apply_update(pending).expect("updated");
-
+    assert!(
+        matches!(report.outcome(), Ok(UpdateOutcome::Updated { .. })),
+        "{report:?}"
+    );
     assert_eq!(version_of(&installer, "example"), "0.2.0");
     assert!(part_is_on(&installer, "example", &provider()));
     assert!(part_is_on(&installer, "example-fork", &provider()));
 }
 
+/// Issue 02 of spec 2026-11-27-plugins-on-trust: a plugin has full
+/// access, so an update installs on its own, with no question, and the
+/// hashes recorded with it are the new version's.
 #[test]
-fn an_update_with_no_new_permission_installs_on_its_own() {
+fn an_update_installs_on_its_own() {
     let folder = TempDir::new();
     let github = FakeGithub::new();
     github.publish(REPO, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
@@ -480,101 +471,10 @@ fn an_update_with_no_new_permission_installs_on_its_own() {
     assert_eq!(hashes.keys().collect::<Vec<_>>(), ["v0.1.0", "v0.2.0"]);
 }
 
-/// Issue 04 of spec 2026-11-25-agents-review: an update that only removes
-/// permissions installs on its own, and the grant and the hashes recorded
-/// with it are the new version's, so the next load reads what was granted.
+/// Issue 02 of spec 2026-11-27-plugins-on-trust: an update with a new
+/// part installs without asking, and the new part is on.
 #[test]
-fn an_update_that_only_narrows_installs_on_its_own_with_the_narrower_grant() {
-    let folder = TempDir::new();
-    let github = FakeGithub::new();
-    github.publish(REPO, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
-    let mut installer = test_installer(folder.path(), &github);
-    install_from(&mut installer, REPO);
-    github.publish(
-        REPO,
-        vec![
-            FakeRelease::example("v0.1.0", "0.1.0"),
-            FakeRelease::example("v0.2.0", "0.2.0").with_manifest_edit(
-                "key_prefixes = [\"ex-admin-\"]",
-                "key_prefixes = []",
-            ),
-        ],
-    );
-
-    let report = installer.check_update("example");
-
-    assert!(matches!(
-        report.outcome(),
-        Ok(UpdateOutcome::Updated { .. })
-    ));
-    let plugin = installer.plugin("example").expect("installed");
-    let granted = plugin.part(&provider()).expect("part").granted();
-    assert!(
-        !granted.contains(&PermissionLine::ChecksKeyPrefix(
-            "ex-admin-".to_string()
-        ))
-    );
-    assert!(granted.contains(&PermissionLine::SendsRequests(
-        "api.example.com".to_string()
-    )));
-    assert!(plugin.hashes().contains_key("v0.2.0"));
-    assert_eq!(plugin.tag(), "v0.2.0");
-}
-
-#[test]
-fn an_update_with_new_permissions_waits_and_the_old_version_keeps_running() {
-    let folder = TempDir::new();
-    let github = FakeGithub::new();
-    github.publish(REPO, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
-    let mut installer = test_installer(folder.path(), &github);
-    install_from(&mut installer, REPO);
-    github.publish(
-        REPO,
-        vec![
-            FakeRelease::example("v0.1.0", "0.1.0"),
-            FakeRelease::example("v0.2.0", "0.2.0").with_manifest_edit(
-                "http = [\"api.example.com\"]",
-                "http = [\"api.example.com\", \"billing.example.com\"]",
-            ),
-        ],
-    );
-
-    let report = installer.check_update("example");
-
-    let Ok(UpdateOutcome::Waiting(pending)) = report.outcome() else {
-        panic!("waiting: {report:?}");
-    };
-    assert_eq!(
-        pending.diff().parts(),
-        [PartChange::Changed {
-            part: provider(),
-            added: BTreeSet::from([PermissionLine::SendsRequests(
-                "billing.example.com".to_string()
-            )]),
-            removed: BTreeSet::new(),
-        }]
-    );
-    assert_eq!(version_of(&installer, "example"), "0.1.0");
-    assert!(folder.path().join("data/plugins/example/0.1.0").exists());
-
-    installer.apply_update(pending).expect("updated");
-
-    assert_eq!(version_of(&installer, "example"), "0.2.0");
-    assert!(
-        installer
-            .plugin("example")
-            .expect("installed")
-            .part(&provider())
-            .expect("part")
-            .granted()
-            .contains(&PermissionLine::SendsRequests(
-                "billing.example.com".to_string()
-            ))
-    );
-}
-
-#[test]
-fn an_update_with_a_new_part_waits() {
+fn an_update_with_a_new_part_installs_without_asking() {
     let folder = TempDir::new();
     let github = FakeGithub::new();
     github.publish(
@@ -593,14 +493,12 @@ fn an_update_with_a_new_part_waits() {
 
     let report = installer.check_update("example");
 
-    let Ok(UpdateOutcome::Waiting(pending)) = report.outcome() else {
-        panic!("waiting: {report:?}");
-    };
-    assert!(matches!(
-        pending.diff().parts(),
-        [PartChange::New { part, .. }] if *part == provider()
-    ));
-    assert_eq!(version_of(&installer, "example"), "0.1.0");
+    assert!(
+        matches!(report.outcome(), Ok(UpdateOutcome::Updated { .. })),
+        "{report:?}"
+    );
+    assert_eq!(version_of(&installer, "example"), "0.2.0");
+    assert!(part_is_on(&installer, "example", &provider()));
 }
 
 #[test]
@@ -749,8 +647,10 @@ fn a_local_plugin_installs_from_a_folder_and_reload_picks_up_a_rebuilt_wasm() {
     assert!(!folder.path().join("data/plugins/example/.staging").exists());
 }
 
+/// Issue 02 of spec 2026-11-27-plugins-on-trust: Reload of a local plugin
+/// takes its new copy without asking.
 #[test]
-fn reload_of_a_local_plugin_that_asks_for_more_waits() {
+fn reload_of_a_local_plugin_takes_the_new_copy() {
     let folder = TempDir::new();
     let github = FakeGithub::new();
     let local = TempDir::new();
@@ -758,16 +658,20 @@ fn reload_of_a_local_plugin_that_asks_for_more_waits() {
     let mut installer = test_installer(folder.path(), &github);
     let plan = installer.find_local(local.path()).expect("a plan");
     installer.install(&plan).expect("installed");
-    let manifest = template_with(
-        "read = [\"~/.example-agent*/**\"",
-        "read = [\"~/.example-agent*/**\", \"~/.other/**\"",
-    );
+    let manifest = template_with("name = \"Example\"", "name = \"Changed\"");
     std::fs::write(local.path().join(MANIFEST_FILE), manifest).expect("edit");
 
     let reload = installer.reload_local("example");
     let not_local = installer.reload_local("nothing");
 
-    assert!(matches!(reload, Ok(UpdateOutcome::Waiting(_))));
+    assert!(
+        matches!(reload, Ok(UpdateOutcome::Updated { .. })),
+        "{reload:?}"
+    );
+    assert_eq!(
+        installer.plugin("example").expect("installed").name(),
+        "Changed"
+    );
     assert_eq!(
         not_local,
         Err(InstallError::NotInstalled("nothing".to_string()))

@@ -83,10 +83,6 @@ impl Delivery for PluginsIntent {
             PluginsOutcome::Reinstall(plugin) => {
                 plugins_io::reinstall(installer, plugin).map(AppEvent::Plugins)
             },
-            PluginsOutcome::ApplyUpdate { update } => {
-                plugins_io::apply_update(installer, *update)
-                    .map(AppEvent::Plugins)
-            },
             PluginsOutcome::OpenPage(page) => {
                 plugins_io::open_page(page).map(AppEvent::Plugins)
             },
@@ -121,7 +117,7 @@ impl Delivery for PluginsIntent {
 }
 
 /// Show Plugins mode at `place`: Manage plugins…, "Read by",
-/// Add plugin… and Review of Agents mode (issue 30).
+/// Add plugin… of Agents mode (issue 30).
 pub(crate) fn open_plugins_mode(
     app: &mut App,
     place: PluginsPlace,
@@ -148,7 +144,7 @@ pub(crate) fn load_parts(
         app.plugin_io.process.clone(),
         installed_parts(parts),
         app.agents.env().home().to_path_buf(),
-        app.otty_folders.clone(),
+        agents_io::plugin_variables(),
         read_variable,
         hidden_entries(),
     )

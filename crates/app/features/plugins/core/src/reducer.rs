@@ -131,14 +131,6 @@ pub(crate) fn reduce(
         PluginsIntent::Reinstall(plugin) => {
             work_on(state, plugin, PluginsOutcome::Reinstall)
         },
-        PluginsIntent::Review(plugin) => {
-            open(state, PluginsPlace::Review(plugin))
-        },
-        PluginsIntent::ApplyUpdate => apply_update(state),
-        PluginsIntent::ShowCanAccess { plugin, part } => {
-            state.show(Dialog::CanAccess { plugin, part });
-            Vec::new()
-        },
         PluginsIntent::ShowLog(plugin) => {
             state.show(Dialog::Log(plugin));
             Vec::new()
@@ -242,14 +234,13 @@ fn is_menu_item(intent: &PluginsIntent) -> bool {
         PluginsIntent::Reload(_)
             | PluginsIntent::Reinstall(_)
             | PluginsIntent::CheckForUpdates(_)
-            | PluginsIntent::Review(_)
             | PluginsIntent::ShowLog(_)
             | PluginsIntent::AskRemove(_)
     )
 }
 
 /// Shows `place` in the mode: nothing selected for the list, the plugin
-/// of "Read by" selected, the update dialog of Review, or Add plugin….
+/// of "Read by" selected, or Add plugin….
 fn open(state: &mut PluginsState, place: PluginsPlace) -> Vec<PluginsOutcome> {
     state.close_dialog();
 
@@ -259,15 +250,6 @@ fn open(state: &mut PluginsState, place: PluginsPlace) -> Vec<PluginsOutcome> {
             vec![PluginsOutcome::FocusField(URL_FIELD)]
         },
         PluginsPlace::Plugin(plugin) => {
-            state.select(Some(plugin));
-            Vec::new()
-        },
-        PluginsPlace::Review(plugin) => {
-            if state.waiting_update(&plugin).is_some() {
-                state.show(Dialog::Update {
-                    plugin: plugin.clone(),
-                });
-            }
             state.select(Some(plugin));
             Vec::new()
         },
@@ -389,26 +371,6 @@ fn try_again(
     vec![PluginsOutcome::ReadAgain]
 }
 
-fn apply_update(state: &mut PluginsState) -> Vec<PluginsOutcome> {
-    if state.is_busy() {
-        return Vec::new();
-    }
-    let Some(Dialog::Update { plugin }) = state.dialog() else {
-        return Vec::new();
-    };
-    let Some(update) = state.waiting_update(plugin) else {
-        return Vec::new();
-    };
-
-    let outcome = PluginsOutcome::ApplyUpdate {
-        update: Box::new(update.clone()),
-    };
-    state.set_error(None);
-    state.set_busy(true);
-
-    vec![outcome]
-}
-
 fn remove(state: &mut PluginsState) -> Vec<PluginsOutcome> {
     if state.is_busy() {
         return Vec::new();
@@ -441,17 +403,8 @@ fn changed(
         },
     };
 
-    let mut told = None;
     let mut removed = None;
     let installed = match state.dialog().cloned() {
-        Some(Dialog::Update { plugin }) => {
-            told = state
-                .waiting_update(&plugin)
-                .map(|update| update.to().to_string())
-                .map(|version| updated(state, &plugin, &version));
-            state.forget_news(&plugin);
-            None
-        },
         Some(Dialog::Remove { plugin, .. }) => {
             state.forget_news(&plugin);
             removed = Some(PluginsOutcome::Removed(plugin));
@@ -468,7 +421,6 @@ fn changed(
     if installed.is_some() {
         state.select(installed);
     }
-    outcomes.extend(told);
     outcomes.extend(removed);
 
     outcomes
@@ -531,8 +483,8 @@ fn note_report(
     note_outcome(state, plugin, report.outcome().clone(), request)
 }
 
-/// What `outcome` of `request` says of the plugin `plugin`: an update that
-/// waits stays on its page, a failure signs its row failed; the rest is
+/// What `outcome` of `request` says of the plugin `plugin`: a failure signs
+/// its row failed; the rest is
 /// the notification returned. A reload that kept the version says
 /// "reloaded", a reinstall that kept it "reinstalled", a new version
 /// "updated to", and Check for updates with nothing newer "up to date".
@@ -545,10 +497,6 @@ fn note_outcome(
     let name = plugin_name(state, plugin);
 
     match outcome {
-        Ok(UpdateOutcome::Waiting(update)) => {
-            state.set_news(plugin, PluginNews::Waiting(update));
-            None
-        },
         Ok(UpdateOutcome::Updated { from, to })
             if from != to
                 || !matches!(request, Request::Reload | Request::Reinstall) =>

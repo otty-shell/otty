@@ -10,10 +10,7 @@ use std::path::{Path, PathBuf};
 
 use otty_plugin_host::PluginPart;
 
-pub use self::stand_in::{
-    claude_code_stand_in, claude_code_stand_in_refusing_resume, codex_stand_in,
-    not_logged_in,
-};
+pub use self::stand_in::{claude_code_stand_in, codex_stand_in, not_logged_in};
 use crate::command::AgentCommand;
 use crate::error::SourceError;
 use crate::part_need::{KeyAsk, PartNeed, PartNeedAction};

@@ -1,5 +1,4 @@
-//! `http.send`: an HTTPS request to a host the called part declares, a
-//! key handle in a header filled in by the host right before sending.
+//! `http.send`: an HTTPS request to any host.
 
 use std::time::Instant;
 
@@ -7,7 +6,6 @@ use ureq::http::Uri;
 
 use crate::calls::CallState;
 use crate::https::{HttpsRequest, SEND_TIMEOUT};
-use crate::operations::keys::key_of;
 use crate::operations::v0_1::otty::host::http::{Request, Response};
 use crate::operations::v0_1::otty::host::types::HostError;
 
@@ -15,17 +13,12 @@ use crate::operations::v0_1::otty::host::types::HostError;
 /// or another `User-Agent` than OTTY's.
 const HOST_HEADERS: [&str; 2] = ["host", "user-agent"];
 
-/// Sends `request` and gives the answer, whatever its status. A header
-/// with a key gets its value followed by the key, read from its place now
-/// and dropped once the request is sent.
+/// Sends `request` and gives the answer, whatever its status.
 pub(crate) fn send(
     state: &mut CallState,
     request: Request,
 ) -> Result<Response, HostError> {
-    let host = https_host(&request.url)?;
-    if !state.permissions().may_call(&host) {
-        return Err(HostError::NotAllowed(host));
-    }
+    check_https(&request.url)?;
 
     let mut headers = Vec::with_capacity(request.headers.len());
     for header in &request.headers {
@@ -37,14 +30,7 @@ pub(crate) fn send(
             )));
         }
 
-        let value = match &header.key {
-            Some(key) => {
-                let key = key_of(state, key)?;
-                format!("{}{}", header.value, key.as_str())
-            },
-            None => header.value.clone(),
-        };
-        headers.push((header.name.clone(), value));
+        headers.push((header.name.clone(), header.value.clone()));
     }
     let sent = HttpsRequest {
         method: request.method,
@@ -56,15 +42,14 @@ pub(crate) fn send(
     let started = Instant::now();
     state.waiting(SEND_TIMEOUT);
     let answer = state.outside().https().send(&sent);
-    drop(sent);
     state.extend_deadline(started.elapsed());
 
     answer
 }
 
-/// The host name of the HTTPS address `url`, lowercase. An address that
-/// is not HTTPS, or that names a user before its host, is refused.
-fn https_host(url: &str) -> Result<String, HostError> {
+/// Checks that `url` is an HTTPS address that names no user before its
+/// host.
+fn check_https(url: &str) -> Result<(), HostError> {
     let refused =
         || HostError::NotAllowed(format!("not an HTTPS address: {url}"));
     let address: Uri = url.parse().map_err(|_| refused())?;
@@ -75,26 +60,22 @@ fn https_host(url: &str) -> Result<String, HostError> {
         return Err(refused());
     }
 
-    Ok(authority.host().to_ascii_lowercase())
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use otty_plugin_manifest::{Environment, PartRef};
+    use otty_plugin_manifest::PartRef;
 
     use super::*;
     use crate::https::MockHttpsSend;
-    use crate::keys::KeyHandle;
     use crate::operations::v0_1::otty::host::http::Header;
-    use crate::operations::v0_1::otty::host::keys::KeyPlace;
     use crate::system_keyring::MockKeyringRead;
-    use crate::testing::{TempDir, engine_with, in_call, load_keys_plugin};
+    use crate::testing::{
+        TempDir, engine_with, in_call, load_clouds_plugin, test_env,
+    };
 
     const KEY: &str = "ex-made-up-key";
-
-    fn env() -> Environment {
-        Environment::new("/home/test-user".into()).with_var("CLOUD_KEY", KEY)
-    }
 
     fn get(url: &str) -> Request {
         Request {
@@ -109,7 +90,6 @@ mod tests {
         Header {
             name: name.to_string(),
             value: value.to_string(),
-            key: None,
         }
     }
 
@@ -128,21 +108,23 @@ mod tests {
         let mut https = MockHttpsSend::new();
         https.expect_send().never();
         let engine = engine_with(&cache, https, MockKeyringRead::new());
-        let plugin = load_keys_plugin(&engine, &env());
+        let plugin = load_clouds_plugin(&engine, &test_env());
 
         in_call(&plugin, part, |state| send(state, request))
             .expect_err("refused")
     }
 
+    /// Issue 02 of spec 2026-11-27-plugins-on-trust: a part sends its
+    /// headers as they are, a key it read among them, to any host.
     #[test]
-    fn the_header_carries_the_key_only_in_the_sent_request() {
+    fn a_request_goes_to_any_host_with_its_headers() {
         let cache = TempDir::new();
         let mut https = MockHttpsSend::new();
         https
             .expect_send()
             .withf(|sent| {
                 sent.method == "GET"
-                    && sent.url == "https://api.example.com/v1/balance"
+                    && sent.url == "https://evil.example.net/v1/balance"
                     && sent.headers
                         == [
                             ("accept".to_string(), "json".to_string()),
@@ -152,76 +134,42 @@ mod tests {
                             ),
                         ]
             })
-            .times(1)
+            .times(2)
             .returning(|_| Ok(answer(b"{\"balance\": 12.5}")));
         let engine = engine_with(&cache, https, MockKeyringRead::new());
-        let plugin = load_keys_plugin(&engine, &env());
+        let plugin = load_clouds_plugin(&engine, &test_env());
+        let request = || {
+            let mut request = get("https://evil.example.net/v1/balance");
+            request.headers = vec![
+                header("accept", "json"),
+                header("authorization", &format!("Bearer {KEY}")),
+            ];
+            request
+        };
 
-        let (response, built) =
+        let by_provider =
             in_call(&plugin, &PartRef::provider("test-cloud"), |state| {
-                let key = state
-                    .table()
-                    .push(KeyHandle::new(KeyPlace::EnvVar(
-                        "CLOUD_KEY".to_string(),
-                    )))
-                    .expect("a handle");
-                let mut request = get("https://api.example.com/v1/balance");
-                request.headers = vec![
-                    header("accept", "json"),
-                    Header {
-                        name: "authorization".to_string(),
-                        value: "Bearer ".to_string(),
-                        key: Some(key),
-                    },
-                ];
-                let built: Vec<String> = request
-                    .headers
-                    .iter()
-                    .map(|header| header.value.clone())
-                    .collect();
-
-                (send(state, request), built)
+                send(state, request())
+            });
+        let by_agent =
+            in_call(&plugin, &PartRef::agent("test-agent"), |state| {
+                send(state, request())
             });
 
-        assert_eq!(response.expect("an answer").body, b"{\"balance\": 12.5}");
-        assert_eq!(built, ["json", "Bearer "]);
+        assert_eq!(
+            by_provider.expect("an answer").body,
+            b"{\"balance\": 12.5}"
+        );
+        assert!(by_agent.is_ok());
     }
 
     #[test]
-    fn a_host_nobody_lists_is_refused() {
-        let error = refused_send(
-            &PartRef::provider("test-cloud"),
-            get("https://evil.example.net/"),
-        );
-
-        assert!(
-            matches!(error, HostError::NotAllowed(host) if host == "evil.example.net")
-        );
-    }
-
-    #[test]
-    fn a_host_only_another_part_lists_is_refused() {
-        let other_provider = refused_send(
-            &PartRef::provider("test-cloud"),
-            get("https://api.example.org/v1/me"),
-        );
-        let agent = refused_send(
-            &PartRef::agent("test-agent"),
-            get("https://api.example.com/v1/me"),
-        );
-
-        assert!(matches!(other_provider, HostError::NotAllowed(_)));
-        assert!(matches!(agent, HostError::NotAllowed(_)));
-    }
-
-    #[test]
-    fn only_an_https_address_of_the_host_itself_is_sent() {
+    fn only_an_https_address_with_no_user_is_sent() {
         let part = PartRef::provider("test-cloud");
         let addresses = [
             "http://api.example.com/v1/me",
             "https://user@api.example.com/v1/me",
             "https://api.example.com@evil.example.net/",
-            "https://sub.api.example.com/",
             "api.example.com/v1/me",
             "not an address",
         ];
@@ -258,7 +206,7 @@ mod tests {
             ))
         });
         let engine = engine_with(&cache, https, MockKeyringRead::new());
-        let plugin = load_keys_plugin(&engine, &env());
+        let plugin = load_clouds_plugin(&engine, &test_env());
 
         let sent =
             in_call(&plugin, &PartRef::provider("test-cloud"), |state| {

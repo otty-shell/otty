@@ -31,6 +31,17 @@ const PROBE_FOLDER: &str = "agent-probe";
 /// `std::env::var_os`, a test a made-up one.
 pub type ReadVariable = fn(&str) -> Option<OsString>;
 
+/// The variables of OTTY's own environment, as the parts of the plugins
+/// see them: a plugin has full access (ADR 0002). A variable whose name
+/// or value is not UTF-8 is left out.
+pub fn plugin_variables() -> Vec<(String, String)> {
+    std::env::vars_os()
+        .filter_map(|(name, value)| {
+            Some((name.into_string().ok()?, value.into_string().ok()?))
+        })
+        .collect()
+}
+
 /// What Agents mode reads with: the agents and the registry, the provider
 /// parts that read the numbers of the accounts, the plugins that run
 /// with their logs and the health of their parts, and the plugins that did
@@ -84,9 +95,9 @@ pub fn engine_setup(cache_dir: &Path, shell: &str) -> EngineSetup {
 }
 
 /// The readers of Agents mode now: the parts that are on of `plugins`,
-/// loaded in the plugin process `process`. The agents look at `home` and the variables
-/// `variable` gives; no part reaches OTTY's own folders `otty_folders`,
-/// its config, data and cache folders. The agents and providers whose ids
+/// loaded in the plugin process `process`. The parts see `home` and the
+/// variables `vars`; the agents look at `home` and the variables
+/// `variable` gives. The agents and providers whose ids
 /// `hidden` lists are left out, as the owner asks with
 /// `OTTY_HIDE_ENTRIES` in a debug build to see one no plugin serves. It
 /// may compile a plugin, so it is for the start; [`load_readers`] reads on
@@ -95,17 +106,11 @@ pub fn readers_now(
     process: &PluginProcess,
     plugins: &[InstalledParts],
     home: PathBuf,
-    otty_folders: &[PathBuf],
+    vars: &[(String, String)],
     variable: ReadVariable,
     hidden: &[String],
 ) -> LoadedReaders {
-    let parts = PluginParts::load(
-        process,
-        plugins,
-        home.clone(),
-        otty_folders,
-        |name| variable(name).and_then(|value| value.into_string().ok()),
-    );
+    let parts = PluginParts::load(process, plugins, home.clone(), vars);
 
     readers_of(parts, home, variable, hidden)
 }
@@ -116,15 +121,14 @@ pub fn load_readers(
     process: PluginProcess,
     plugins: Vec<InstalledParts>,
     home: PathBuf,
-    otty_folders: Vec<PathBuf>,
+    vars: Vec<(String, String)>,
     variable: ReadVariable,
     hidden: Vec<String>,
 ) -> Task<LoadedReaders> {
     let fallback_home = home.clone();
     let fallback_hidden = hidden.clone();
-    let work = move || {
-        readers_now(&process, &plugins, home, &otty_folders, variable, &hidden)
-    };
+    let work =
+        move || readers_now(&process, &plugins, home, &vars, variable, &hidden);
 
     Task::perform(wait_for_thread(work), move |loaded| {
         loaded.unwrap_or_else(|| {
@@ -316,12 +320,6 @@ mod tests {
         assert!(
             registry
                 .agents()
-                .iter()
-                .all(|entry| entry.keyring_services().is_empty())
-        );
-        assert!(
-            registry
-                .providers()
                 .iter()
                 .all(|entry| entry.keyring_services().is_empty())
         );

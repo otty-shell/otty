@@ -12,10 +12,8 @@ use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use memchr::memmem::Finder;
-use otty_plugin_manifest::{Environment, Permissions};
 use ruzstd::decoding::{FrameDecoder, StreamingDecoder};
 
-use crate::operations::real_path::reachable_file;
 use crate::operations::serve::io_error;
 use crate::operations::v0_1::otty::host::files::Batch;
 use crate::operations::v0_1::otty::host::types::HostError;
@@ -123,8 +121,6 @@ impl<'a> Markers<'a> {
 /// `markers`. The last line without a newline is handed out only at the
 /// end of the file.
 pub(super) fn read_lines(
-    permissions: &Permissions,
-    env: &Environment,
     cursor: &mut ZstdCursor,
     path: &str,
     offset: u64,
@@ -132,7 +128,7 @@ pub(super) fn read_lines(
     markers: &[Vec<u8>],
 ) -> Result<Batch, HostError> {
     let path = Path::new(path);
-    let real = reachable_file(permissions, env, path, Permissions::may_read)?;
+    let real = path.to_path_buf();
     let max_bytes = max_bytes.clamp(1, BATCH_CAP) as usize;
     let markers = Markers::new(markers);
     let failed = |error: io::Error| io_error(&error, path);
@@ -297,14 +293,12 @@ mod tests {
     use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 
     use super::*;
-    use crate::operations::real_path::not_allowed;
-    use crate::testing::{TempDir, debug_err, files_permissions, write_file};
+    use crate::testing::{TempDir, write_file};
 
     const USAGE: &[u8] = b"\"usage\"";
 
     struct Home {
         dir: TempDir,
-        env: Environment,
     }
 
     impl Home {
@@ -313,10 +307,9 @@ mod tests {
         }
 
         fn new() -> Self {
-            let dir = TempDir::new();
-            let env = Environment::new(dir.path().to_path_buf());
-
-            Self { dir, env }
+            Self {
+                dir: TempDir::new(),
+            }
         }
 
         fn write(&self, relative: &str, bytes: &[u8]) {
@@ -331,13 +324,10 @@ mod tests {
             max_bytes: u32,
             markers: &[&[u8]],
         ) -> Result<Batch, HostError> {
-            let permissions = files_permissions("alpha", &self.env);
             let markers: Vec<Vec<u8>> =
                 markers.iter().map(|marker| marker.to_vec()).collect();
 
             read_lines(
-                &permissions,
-                &self.env,
                 cursor,
                 &self.path(relative),
                 offset,
@@ -644,22 +634,5 @@ mod tests {
         assert!(batch.lines.is_empty());
         assert!(batch.at_end);
         assert_eq!(batch.next_offset, 100);
-    }
-
-    #[test]
-    fn files_outside_the_globs_and_key_files_are_refused() {
-        let home = Home::new();
-        home.write(".beta/a.jsonl", b"one\n");
-        home.write(".alpha/auth.json", b"{}\n");
-        let mut cursor = ZstdCursor::default();
-
-        for relative in [".beta/a.jsonl", ".alpha/auth.json"] {
-            let refused = home.read(&mut cursor, relative, 0, 64, &[]);
-
-            assert_eq!(
-                debug_err(refused).map(|batch| batch.lines),
-                debug_err(Err(not_allowed(Path::new(&home.path(relative)))))
-            );
-        }
     }
 }

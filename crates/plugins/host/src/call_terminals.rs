@@ -1,16 +1,11 @@
 //! The hidden terminals of the running call: programs a part starts in a
-//! terminal nobody sees to read their screen. Each is checked against the
-//! permissions of the called part, kept to 60 s, and stopped when the
-//! call that started it ends (spec "Host operations").
+//! terminal nobody sees to read their screen. Each is kept to 60 s, and
+//! stopped when the call that started it ends (spec "Host operations").
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use otty_plugin_manifest::Permissions;
-
-use crate::call_programs::{
-    RUNNING_CAP, checked_command, free_slot, host_error,
-};
+use crate::call_programs::{RUNNING_CAP, command_of, free_slot, host_error};
 use crate::operations::v0_1::otty::host::types::HostError;
 use crate::program_paths::ProgramPaths;
 use crate::programs::ProgramError;
@@ -34,7 +29,6 @@ pub struct TerminalHandle {
 /// The hidden terminals of the running call of one batch.
 pub(crate) struct CallTerminals {
     starter: Option<Arc<dyn StartTerminal>>,
-    permissions: Arc<Permissions>,
     paths: Arc<ProgramPaths>,
     call: u64,
     terminals: Vec<Option<Terminal>>,
@@ -47,18 +41,15 @@ impl CallTerminals {
         self.has_started
     }
 
-    /// The hidden terminals of the calls of a part with `permissions`,
-    /// started by `starter`, the programs found at a program place by
-    /// their full path in `paths`; with no starter, every terminal is
-    /// refused.
+    /// The hidden terminals of the calls of a part, started by `starter`,
+    /// the programs found at a program place by their full path in
+    /// `paths`; with no starter, every terminal is refused.
     pub(crate) fn new(
         starter: Option<Arc<dyn StartTerminal>>,
-        permissions: Arc<Permissions>,
         paths: Arc<ProgramPaths>,
     ) -> Self {
         Self {
             starter,
-            permissions,
             paths,
             call: 0,
             terminals: Vec::new(),
@@ -69,12 +60,6 @@ impl CallTerminals {
     /// A call begins: nothing has started in it yet.
     pub(crate) fn start_call(&mut self) {
         self.has_started = false;
-    }
-
-    /// The permissions of the next call, such as the part's permissions in
-    /// the login folders of that call.
-    pub(crate) fn set_permissions(&mut self, permissions: Arc<Permissions>) {
-        self.permissions = permissions;
     }
 
     /// The call ended: every terminal it started is stopped, and the
@@ -94,16 +79,7 @@ impl CallTerminals {
         cols: u16,
         rows: u16,
     ) -> Result<TerminalHandle, HostError> {
-        let name = self.paths.name_of(program);
-        let may_start = self.permissions.may_start_terminal(&name, args);
-        let command = checked_command(
-            &self.permissions,
-            may_start,
-            program,
-            &self.paths.to_start(&name),
-            args,
-            env,
-        )?;
+        let command = command_of(&self.paths, program, args, env);
         if !(1..=MAX_COLS).contains(&cols) || !(1..=MAX_ROWS).contains(&rows) {
             return Err(HostError::TooBig(format!(
                 "a hidden terminal is 1 to {MAX_COLS} columns by 1 to \
@@ -140,13 +116,8 @@ impl CallTerminals {
 
     /// The working folder every hidden terminal starts in: as the app
     /// names it and, when links lead elsewhere, as the system resolves
-    /// it. Refused to a part that declares no terminal.
+    /// it.
     pub(crate) fn working_folders(&self) -> Result<Vec<String>, HostError> {
-        if !self.permissions.has_terminals() {
-            return Err(HostError::NotAllowed(
-                "the working folder of hidden terminals".to_string(),
-            ));
-        }
         let starter = self.starter.as_ref().ok_or_else(no_starter)?;
 
         let folder = starter.working_folder();
@@ -298,27 +269,20 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::Mutex;
 
-    use otty_plugin_manifest::Environment;
-
     use super::*;
     use crate::terminal::{MockRunningTerminal, MockStartTerminal};
-    use crate::testing::{TempDir, assert_same, programs_permissions, strings};
-
-    fn env() -> Environment {
-        Environment::new("/home/test-user".into())
-    }
+    use crate::testing::{TempDir, assert_same, strings};
 
     fn terminals(starter: MockStartTerminal) -> CallTerminals {
         CallTerminals::new(
             Some(Arc::new(starter)),
-            programs_permissions("test-agent", &env()),
             Arc::new(ProgramPaths::default()),
         )
     }
 
     /// Issue 32: a provider part starts the agent with the command of the
     /// profile it was told of, which names the full path OTTY found the
-    /// agent's program at; the permission of its name applies.
+    /// agent's program at.
     #[test]
     fn a_program_found_at_a_place_starts_by_its_full_path() {
         const FOUND: &str = "/home/test-user/.stand-in/bin/stand-in";
@@ -332,21 +296,11 @@ mod tests {
             .withf(|command, _, _| command.program() == FOUND)
             .times(1)
             .return_once(move |_, _, _| Ok(Box::new(terminal)));
-        let mut terminals = CallTerminals::new(
-            Some(Arc::new(starter)),
-            programs_permissions("test-agent", &env()),
-            paths,
-        );
+        let mut terminals = CallTerminals::new(Some(Arc::new(starter)), paths);
 
         let by_path = terminals.start(FOUND, &strings(&["tui"]), &[], 100, 40);
-        let other =
-            terminals.start("/tmp/stand-in", &strings(&["tui"]), &[], 100, 40);
 
         assert!(by_path.is_ok(), "{by_path:?}");
-        assert_same(
-            other,
-            Err(HostError::NotAllowed("/tmp/stand-in".to_string())),
-        );
     }
 
     /// A starter of one terminal that shows `screens` one after the other
@@ -399,40 +353,6 @@ mod tests {
         assert_same(loading, Ok("Loading".to_string()));
         assert_same(usage, Ok("Usage 29%".to_string()));
         assert!(terminals.has_started());
-    }
-
-    #[test]
-    fn an_undeclared_terminal_is_refused_and_nothing_starts() {
-        let mut starter = MockStartTerminal::new();
-        starter.expect_start().never();
-        let mut terminals = terminals(starter);
-
-        let other_args =
-            terminals.start("stand-in", &strings(&["--yolo"]), &[], 100, 40);
-        // `stand-in --version` is declared to run, not in a terminal.
-        let run_only =
-            terminals.start("stand-in", &strings(&["--version"]), &[], 100, 40);
-        let unlisted_variable = terminals.start(
-            "stand-in",
-            &strings(&["tui"]),
-            &[("HOME".to_string(), "/tmp".to_string())],
-            100,
-            40,
-        );
-
-        assert_same(
-            other_args,
-            Err(HostError::NotAllowed("stand-in".to_string())),
-        );
-        assert_same(
-            run_only,
-            Err(HostError::NotAllowed("stand-in".to_string())),
-        );
-        assert_same(
-            unlisted_variable,
-            Err(HostError::NotAllowed("variable HOME".to_string())),
-        );
-        assert!(!terminals.has_started());
     }
 
     #[test]
@@ -547,7 +467,7 @@ mod tests {
     /// so the part learns that folder, also as the system resolves it.
     #[cfg(unix)]
     #[test]
-    fn the_working_folder_reaches_a_part_with_terminals() {
+    fn the_working_folder_reaches_the_part() {
         let temp = TempDir::new();
         let real = temp.path().join("real-probe");
         std::fs::create_dir_all(&real).expect("the folder");
@@ -574,32 +494,9 @@ mod tests {
     }
 
     #[test]
-    fn a_part_with_no_terminal_does_not_learn_the_working_folder() {
-        let mut starter = MockStartTerminal::new();
-        starter.expect_working_folder().never();
-        let terminals = CallTerminals::new(
-            Some(Arc::new(starter)),
-            programs_permissions("other-agent", &env()),
-            Arc::new(ProgramPaths::default()),
-        );
-
-        let folders = terminals.working_folders();
-
-        assert_same(
-            folders,
-            Err(HostError::NotAllowed(
-                "the working folder of hidden terminals".to_string(),
-            )),
-        );
-    }
-
-    #[test]
     fn no_starter_starts_no_terminal() {
-        let mut terminals = CallTerminals::new(
-            None,
-            programs_permissions("test-agent", &env()),
-            Arc::new(ProgramPaths::default()),
-        );
+        let mut terminals =
+            CallTerminals::new(None, Arc::new(ProgramPaths::default()));
 
         let terminal =
             terminals.start("stand-in", &strings(&["tui"]), &[], 100, 40);

@@ -9,23 +9,22 @@
 //! expired is said by each part for its own page: the agent part on the
 //! profile, the provider part on the account it found there (spec
 //! 2026-11-23-accounts-apart-from-profiles, Decision 9). OTTY writes only
-//! the needs about plugins and its own permissions: a plugin update, a
-//! plugin that failed, a changed format and the system keyring, and a
-//! profile whose program or folder is missing.
+//! the needs about plugins and its own consent: a plugin that failed, a
+//! changed format and the system keyring, and a profile whose program or
+//! folder is missing.
 
 use std::path::Path;
 
 use otty_agents::{
-    Account, AgentCommand, AgentEntry, AgentInstall, CommandRefused,
-    FormatChange, PartNeed, PartNeedAction, ProfileStatus, ProviderId,
-    SourceError, SourceFailure,
+    Account, AgentCommand, AgentEntry, AgentInstall, FormatChange, PartNeed,
+    PartNeedAction, ProfileStatus, ProviderId, SourceError, SourceFailure,
 };
 use otty_app_domain::folder_path::tilde_path;
 use otty_app_domain::web_page::WebPage;
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_host::PluginFailure;
 
-use super::super::failure_text::{refused_text, source_error_text};
+use super::super::failure_text::source_error_text;
 use super::super::keyring::parts_to_allow;
 use super::super::need::NeedAction;
 use super::super::profile_state::ProfileState;
@@ -76,99 +75,44 @@ pub(crate) fn account_needs(state: &AgentsState) -> Vec<NeedViewModel> {
         .flat_map(|account| needs_of_account(state, account))
         .chain(found_needs(state))
         .chain(keyring_need(state))
-        .chain(plugin_update_needs(state))
         .collect()
 }
 
-/// What `account` needs from the user: a command of its part OTTY refused
-/// at a press, what its provider part asks, each once, then the need of
-/// a plugin that failed.
+/// What `account` needs from the user: what its provider part asks,
+/// each once, then the need of a plugin that failed.
 pub(crate) fn needs_of_account(
     state: &AgentsState,
     account: &Account,
 ) -> Vec<NeedViewModel> {
-    let place =
-        account_name(state.registry(), state.profiles().saved(), account);
-    let refused = state
-        .refused()
-        .of_account(account)
+    account_part_needs(state, account)
         .into_iter()
-        .map(|refused| refused_need_view(refused, &place));
-
-    refused
-        .chain(account_part_needs(state, account))
         .chain(account_plugin_failed_need(state, account))
         .collect()
 }
 
 /// What the profiles need from the user, in the order of the profiles,
-/// each as [`needs_of_profile`] lists them, then the needs of the agents
-/// whose default folder OTTY refused.
+/// each as [`needs_of_profile`] lists them.
 pub(crate) fn profile_needs(state: &AgentsState) -> Vec<NeedViewModel> {
     state
         .profiles()
         .shown()
         .iter()
         .flat_map(|shown| needs_of_profile(state, shown))
-        .chain(refused_default_folder_needs(state))
         .collect()
 }
 
-/// What the profile `shown` needs from the user: a command of its agent
-/// part OTTY refused at a press, the login its agent part asks for, the
-/// program or the folder it misses, and a report to copy when its agent
-/// changed the format of its session files.
+/// What the profile `shown` needs from the user: the login its agent part
+/// asks for, the program or the folder it misses, and a report to copy
+/// when its agent changed the format of its session files.
 pub(crate) fn needs_of_profile(
     state: &AgentsState,
     shown: &ProfileState,
 ) -> Vec<NeedViewModel> {
-    let place = shown.profile().name();
-    let refused = state
-        .refused()
-        .of_profile(shown.profile())
+    profile_part_need(shown)
         .into_iter()
-        .map(|refused| refused_need_view(refused, place));
-
-    refused
-        .chain(profile_part_need(shown))
         .chain(profile_need(state, shown))
         .chain(format_changed_need(state, shown))
         .chain(profile_plugin_failed_needs(shown))
-        .collect()
-}
-
-/// The needs of the agents whose part named a default profile folder
-/// outside its `read` masks (issue 09 of spec 2026-11-25-agents-review):
-/// which folder the plugin named, and that OTTY does not use it. Such an
-/// agent has no default profile, so the need is about the agent, and it
-/// has no button: the user adds a profile and picks its folder.
-fn refused_default_folder_needs(state: &AgentsState) -> Vec<NeedViewModel> {
-    state
-        .registry()
-        .agents()
-        .iter()
-        .filter_map(|entry| {
-            let folder = entry.refused_default_folder()?;
-            let plugin = entry.part().name();
-            let folder = tilde_path(folder, state.env().home());
-
-            Some(NeedViewModel {
-                place: entry.name().to_string(),
-                plugin: Some(i18n::filled(
-                    Key::TplAgentsNeedPluginLabel,
-                    &[("plugin", plugin)],
-                )),
-                title: i18n::after_comma(i18n::t(
-                    Key::AgentsNeedDefaultFolderRefusedTitle,
-                )),
-                line: i18n::filled(
-                    Key::TplAgentsNeedDefaultFolderRefused,
-                    &[("plugin", plugin), ("folder", &folder)],
-                ),
-                fix: None,
-                extra: None,
-            })
-        })
         .collect()
 }
 
@@ -217,10 +161,6 @@ fn part_need_view(
     place: &str,
     account: Option<&Account>,
 ) -> NeedViewModel {
-    if let PartNeedAction::Refused(refused) = need.action() {
-        return refused_need_view(refused, place);
-    }
-
     let plugin = need.part().name();
     let line = match need.action() {
         PartNeedAction::Run(command) => run_line(need.text(), command),
@@ -250,10 +190,6 @@ fn part_need_view(
         PartNeedAction::CopyReport(report) => Some(NeedFixViewModel {
             label: i18n::t(Key::AgentsCopyReport).to_string(),
             action: Some(NeedAction::CopyReport(report.clone())),
-        }),
-        PartNeedAction::Refused(refused) => Some(NeedFixViewModel {
-            label: i18n::t(Key::AgentsCopyReport).to_string(),
-            action: Some(NeedAction::CopyReport(refused.report())),
         }),
     };
 
@@ -300,29 +236,6 @@ fn run_line(text: &str, command: &AgentCommand) -> String {
     format!("{text} {runs}")
 }
 
-/// The need of `refused`, a command a plugin part asked to run that its
-/// manifest does not allow, about `place` (issue 01 of spec
-/// 2026-11-25-agents-review): which plugin asked for what, and Copy
-/// report. There is no "run anyway".
-fn refused_need_view(refused: &CommandRefused, place: &str) -> NeedViewModel {
-    let plugin = refused.part().name();
-
-    NeedViewModel {
-        place: place.to_string(),
-        plugin: Some(i18n::filled(
-            Key::TplAgentsNeedPluginLabel,
-            &[("plugin", plugin)],
-        )),
-        title: i18n::after_comma(i18n::t(Key::AgentsNeedCommandRefusedTitle)),
-        line: refused_text(refused),
-        fix: Some(NeedFixViewModel {
-            label: i18n::t(Key::AgentsCopyReport).to_string(),
-            action: Some(NeedAction::CopyReport(refused.report())),
-        }),
-        extra: None,
-    }
-}
-
 /// The label of a button that opens `page`: "Open" and the host the
 /// browser opens, such as "Open console.example.com" (issue 06 of spec
 /// 2026-11-25-agents-review).
@@ -365,37 +278,6 @@ fn found_needs(state: &AgentsState) -> Vec<NeedViewModel> {
                 .map_or(need.part().name(), |entry| entry.name());
 
             part_need_view(need, place, None)
-        })
-        .collect()
-}
-
-/// The needs of the plugin updates that ask for new permissions and wait
-/// for the user's OK: "Example 0.4.0 → 0.5.0 asks for new permissions
-/// [Review]".
-fn plugin_update_needs(state: &AgentsState) -> Vec<NeedViewModel> {
-    state
-        .plugin_notes()
-        .waiting_updates
-        .iter()
-        .map(|update| NeedViewModel {
-            place: i18n::t(Key::AgentsPluginsPlace).to_string(),
-            plugin: None,
-            title: i18n::after_comma(i18n::t(Key::AgentsNeedPluginUpdateTitle)),
-            line: i18n::filled(
-                Key::TplAgentsNeedPluginUpdateText,
-                &[
-                    ("plugin", &update.name),
-                    ("from", &update.from),
-                    ("to", &update.to),
-                ],
-            ),
-            fix: Some(NeedFixViewModel {
-                label: i18n::t(Key::AgentsReview).to_string(),
-                action: Some(NeedAction::ReviewPluginUpdate(
-                    update.plugin.clone(),
-                )),
-            }),
-            extra: None,
         })
         .collect()
 }
@@ -707,7 +589,6 @@ mod tests {
     use otty_agents::{
         AgentInstall, FormatChange, ProfileStatus, SavedProfiles, SourceError,
     };
-    use otty_app_domain::plugins::{PluginNotes, WaitingUpdate};
     use otty_plugin_host::{PluginFailureKind, PluginPart};
 
     use super::*;
@@ -787,109 +668,6 @@ mod tests {
                 "Nobody is logged in.",
                 "LD_PRELOAD='/home/user/.cache/foo/x.so' 'codex' 'login'"
             )
-        );
-    }
-
-    /// The need of a profile whose agent part asked to run a command its
-    /// manifest does not allow.
-    fn refused_need() -> otty_agents::PartNeed {
-        otty_agents::PartNeed::new(
-            PluginPart::new("openai", "OpenAI", "0.1.0", "", "codex"),
-            "not-logged-in",
-            "Needs login",
-            "Nobody is logged in with this config folder.",
-            PartNeedAction::Refused(refused_login()),
-        )
-    }
-
-    /// `codex login` with `LD_PRELOAD` set, refused.
-    fn refused_login() -> otty_agents::CommandRefused {
-        otty_agents::CommandRefused::new(
-            PluginPart::new("openai", "OpenAI", "0.1.0", "", "codex"),
-            AgentCommand::new("codex")
-                .with_arg("login")
-                .with_env("LD_PRELOAD", "/home/user/.cache/foo/x.so"),
-            otty_plugin_host::StartRefusal::Variable(String::from(
-                "LD_PRELOAD",
-            )),
-        )
-    }
-
-    /// Issue 01 of spec 2026-11-25-agents-review: a need whose command
-    /// the part's manifest does not allow says which plugin asked for
-    /// what, and offers only Copy report: no "run anyway".
-    #[test]
-    fn a_refused_command_shows_as_a_need_with_copy_report_only() {
-        let state = with_profiles(&[(
-            codex(),
-            ProfileStatus::NotLoggedIn(Some(Box::new(refused_need()))),
-        )]);
-
-        let needs = profile_needs(&state);
-
-        assert_eq!(
-            needs,
-            vec![NeedViewModel {
-                place: String::from("Codex"),
-                plugin: plugin_label("OpenAI"),
-                title: i18n::after_comma(i18n::t(
-                    Key::AgentsNeedCommandRefusedTitle
-                )),
-                line: i18n::filled(
-                    Key::TplAgentsNeedCommandRefused,
-                    &[
-                        ("plugin", "OpenAI"),
-                        (
-                            "command",
-                            "LD_PRELOAD='/home/user/.cache/foo/x.so' \
-                             'codex' 'login'"
-                        ),
-                    ]
-                ),
-                fix: Some(NeedFixViewModel {
-                    label: i18n::t(Key::AgentsCopyReport).to_string(),
-                    action: Some(NeedAction::CopyReport(
-                        refused_login().report()
-                    )),
-                }),
-                extra: None,
-            }]
-        );
-    }
-
-    /// Issue 09 of spec 2026-11-25-agents-review: the part of Codex named
-    /// `~/.ssh` as its default folder, outside its `read` masks, so Codex
-    /// has no default profile. The profiles' needs say which folder the
-    /// plugin named and why OTTY does not use it, about the agent, with no
-    /// button: the user adds a profile and picks its folder.
-    #[test]
-    fn a_refused_default_folder_shows_as_a_need_of_its_agent() {
-        let state = with_registry_and_profiles(
-            registry_with_codex(|entry| {
-                entry.with_refused_default_folder(PathBuf::from(
-                    "/home/user/.ssh",
-                ))
-            }),
-            &[],
-        );
-
-        let needs = profile_needs(&state);
-
-        assert_eq!(
-            needs,
-            vec![NeedViewModel {
-                place: String::from("Codex"),
-                plugin: plugin_label("OpenAI"),
-                title: i18n::after_comma(i18n::t(
-                    Key::AgentsNeedDefaultFolderRefusedTitle
-                )),
-                line: i18n::filled(
-                    Key::TplAgentsNeedDefaultFolderRefused,
-                    &[("plugin", "OpenAI"), ("folder", "~/.ssh")]
-                ),
-                fix: None,
-                extra: None,
-            }]
         );
     }
 
@@ -1508,55 +1286,6 @@ mod tests {
                 ))),
             })
         );
-    }
-
-    /// Spec "What the UI shows": an update that asks for new permissions
-    /// waits for the user's OK; Review opens its dialog.
-    #[test]
-    fn a_plugin_update_that_waits_needs_the_users_ok() {
-        let mut state = with_profiles(&[(claude(), connected())]);
-        let _ = reduce(
-            &mut state,
-            AgentsIntent::PluginNotesChanged(PluginNotes {
-                off_parts: Vec::new(),
-                waiting_updates: vec![WaitingUpdate {
-                    plugin: String::from("openai"),
-                    name: String::from("OpenAI"),
-                    from: String::from("0.4.0"),
-                    to: String::from("0.5.0"),
-                }],
-                broken_parts: Vec::new(),
-            }),
-        );
-
-        let needs = account_needs(&state);
-        let _ = reduce(
-            &mut state,
-            AgentsIntent::PluginNotesChanged(PluginNotes::default()),
-        );
-
-        assert_eq!(
-            needs,
-            vec![NeedViewModel {
-                place: i18n::t(Key::AgentsPluginsPlace).to_string(),
-                plugin: None,
-                title: i18n::after_comma(i18n::t(
-                    Key::AgentsNeedPluginUpdateTitle
-                )),
-                line: i18n::filled(
-                    Key::TplAgentsNeedPluginUpdateText,
-                    &[("plugin", "OpenAI"), ("from", "0.4.0"), ("to", "0.5.0")]
-                ),
-                fix: Some(NeedFixViewModel {
-                    label: i18n::t(Key::AgentsReview).to_string(),
-                    action: Some(NeedAction::ReviewPluginUpdate(String::from(
-                        "openai"
-                    ))),
-                }),
-                extra: None,
-            }]
-        );
-        assert!(account_needs(&state).is_empty(), "it leaves once updated");
     }
 
     /// Issue 11 of spec 2026-11-23-accounts-apart-from-profiles: a

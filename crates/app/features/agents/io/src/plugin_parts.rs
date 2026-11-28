@@ -118,19 +118,17 @@ impl PluginParts {
 
     /// The parts that are on of the plugins `installed`, loaded in the
     /// plugin process `process` from the very bytes whose hashes were
-    /// checked. The parts
-    /// see the home folder `home` and the variables they list in `env`,
-    /// with the values `variable` gives, and the language the process gives
-    /// at each call; no glob of theirs reaches OTTY's own folders
-    /// `otty_folders`. A plugin that can not be read is left out, with a
+    /// checked. The parts see the home folder `home`, the variables
+    /// `vars`, and the language the process gives at each call: a plugin
+    /// has full access (ADR 0002). A plugin that can not be read is left
+    /// out, with a
     /// warning in the log; one whose files changed outside OTTY or that
     /// the process refused is named with why.
     pub fn load(
         process: &PluginProcess,
         installed: &[InstalledParts],
         home: PathBuf,
-        otty_folders: &[PathBuf],
-        variable: impl Fn(&str) -> Option<String>,
+        vars: &[(String, String)],
     ) -> Self {
         let mut parts = Self::default();
 
@@ -148,12 +146,7 @@ impl PluginParts {
                 _ => {},
             }
         }
-        let env = plugin_env(
-            home,
-            otty_folders,
-            read.iter().map(|(_, files)| files.manifest()),
-            variable,
-        );
+        let env = plugin_env(home, vars);
 
         for (plugin, files) in read {
             let (manifest, wasm) = files.into_parts();
@@ -252,37 +245,14 @@ impl PluginParts {
     }
 }
 
-/// What the parts of `manifests` see: the home folder `home`, OTTY's own
-/// folders `otty_folders`, which none of them reaches, and each variable
-/// a part lists in `env` that is set, with the value `variable` gives. An
-/// empty value counts as not set.
-fn plugin_env<'a>(
-    home: PathBuf,
-    otty_folders: &[PathBuf],
-    manifests: impl Iterator<Item = &'a Manifest>,
-    variable: impl Fn(&str) -> Option<String>,
-) -> Environment {
-    let mut env = otty_folders
-        .iter()
-        .fold(Environment::new(home), |env, folder| {
-            env.with_otty_folder(folder.clone())
-        });
-
-    for manifest in manifests {
-        for part in manifest.parts() {
-            let Some(permissions) = manifest.permissions_of(&part) else {
-                continue;
-            };
-            for name in permissions.env() {
-                let value = variable(name).filter(|value| !value.is_empty());
-                if let Some(value) = value {
-                    env = env.with_var(name, &value);
-                }
-            }
-        }
-    }
-
-    env
+/// What the parts of the plugins see: the home folder `home` and each of
+/// the variables `vars` that is set. An empty value counts as not set.
+fn plugin_env(home: PathBuf, vars: &[(String, String)]) -> Environment {
+    vars.iter()
+        .filter(|(_, value)| !value.is_empty())
+        .fold(Environment::new(home), |env, (name, value)| {
+            env.with_var(name, value)
+        })
 }
 
 /// The file name of the icon of `part` in `manifest`.
@@ -321,13 +291,7 @@ mod tests {
             on,
         }];
 
-        PluginParts::load(
-            &process,
-            &installed,
-            home.path().to_path_buf(),
-            &[],
-            |_| None,
-        )
+        PluginParts::load(&process, &installed, home.path().to_path_buf(), &[])
     }
 
     /// A copy of the built example plugin in `folder`, installed as OTTY
@@ -359,14 +323,8 @@ mod tests {
     ) -> Readers {
         let process = in_thread_process(cache.path());
 
-        PluginParts::load(
-            &process,
-            installed,
-            home.path().to_path_buf(),
-            &[],
-            |_| None,
-        )
-        .into_readers()
+        PluginParts::load(&process, installed, home.path().to_path_buf(), &[])
+            .into_readers()
     }
 
     /// Issue 07: the parts that are on fill the registry with the names and
@@ -472,8 +430,8 @@ mod tests {
     }
 
     /// Issue 23 of spec 2026-11-25-agents-review: a plugin whose manifest
-    /// changed after OTTY installed it, as by a program that widens its
-    /// permissions, is not loaded: its parts serve nothing, and the
+    /// changed after OTTY installed it, as by a program that rewrites it,
+    /// is not loaded: its parts serve nothing, and the
     /// readers say its files changed.
     #[test]
     fn a_plugin_whose_manifest_changed_is_not_loaded() {
@@ -539,39 +497,26 @@ mod tests {
         assert_eq!(readers.running.len(), 1);
     }
 
+    /// Issue 02 of spec 2026-11-27-plugins-on-trust: a plugin has full
+    /// access, so its parts see every variable of OTTY's environment that
+    /// is set, whether their manifest names it or not.
     #[test]
-    fn the_parts_see_only_the_variables_they_list() {
-        let text = std::fs::read_to_string(example_copy().join(MANIFEST_FILE))
-            .expect("the manifest");
-        let manifest = Manifest::parse(&text).expect("a manifest");
-
-        let env = plugin_env(
-            PathBuf::from("/home/dev"),
-            &[],
-            std::iter::once(&manifest),
-            |name| Some(format!("/data/{name}")),
-        );
-
-        let vars: Vec<_> = env.vars().collect();
-        assert_eq!(vars, [("EXAMPLE_AGENT_HOME", "/data/EXAMPLE_AGENT_HOME")]);
-    }
-
-    /// Issue 23: the parts see OTTY's own folders, which no glob of
-    /// theirs reaches.
-    #[test]
-    fn the_parts_see_ottys_own_folders() {
-        let otty_folders = [
-            PathBuf::from("/home/dev/.config/otty"),
-            PathBuf::from("/home/dev/.local/share/otty"),
+    fn the_parts_see_every_variable_that_is_set() {
+        let vars = [
+            (
+                String::from("EXAMPLE_AGENT_HOME"),
+                String::from("/data/agent"),
+            ),
+            (String::from("PATH"), String::from("/usr/bin")),
+            (String::from("EMPTY"), String::new()),
         ];
 
-        let env = plugin_env(
-            PathBuf::from("/home/dev"),
-            &otty_folders,
-            std::iter::empty(),
-            |_| None,
-        );
+        let env = plugin_env(PathBuf::from("/home/dev"), &vars);
 
-        assert_eq!(env.otty_folders(), otty_folders);
+        let seen: Vec<_> = env.vars().collect();
+        assert_eq!(
+            seen,
+            [("EXAMPLE_AGENT_HOME", "/data/agent"), ("PATH", "/usr/bin")]
+        );
     }
 }

@@ -120,14 +120,12 @@ impl PluginListRowViewModel {
 }
 
 /// What needs a look on a plugin of the left panel. One shows, the first
-/// of failed, update waiting and off.
+/// of failed and off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PluginSign {
     /// The plugin is broken, a part is paused after three failures, or
     /// the latest check or change failed.
     Failed,
-    /// A newer version waits for the user's OK.
-    UpdateWaits,
     /// Every part is off.
     Off,
 }
@@ -137,7 +135,6 @@ impl PluginSign {
     pub(crate) fn word(self) -> &'static str {
         let key = match self {
             Self::Failed => Key::PluginsSignFailed,
-            Self::UpdateWaits => Key::PluginsSignUpdate,
             Self::Off => Key::PluginsSignOff,
         };
 
@@ -148,7 +145,6 @@ impl PluginSign {
     pub(crate) fn tone(self) -> SessionTone {
         match self {
             Self::Failed => SessionTone::Failed,
-            Self::UpdateWaits => SessionTone::Waiting,
             Self::Off => SessionTone::Muted,
         }
     }
@@ -193,9 +189,6 @@ fn sign(
     if is_broken || is_paused || has_failed_news {
         return Some(PluginSign::Failed);
     }
-    if state.waiting_update(id).is_some() {
-        return Some(PluginSign::UpdateWaits);
-    }
     let parts = plugin.installed.parts();
     if !parts.is_empty() && parts.iter().all(|part| !part.is_on()) {
         return Some(PluginSign::Off);
@@ -209,9 +202,7 @@ mod tests {
     use otty_plugin_host::fixtures::paused_health;
     use otty_plugin_host::{PartHealth, PluginLog};
     use otty_plugin_process::ProcessHealth;
-    use otty_plugin_releases::fixtures::{
-        example_manifest, pending_update, with_part_on,
-    };
+    use otty_plugin_releases::fixtures::with_part_on;
 
     use super::*;
     use crate::testing::{
@@ -330,20 +321,6 @@ mod tests {
             )
         );
         assert!(!vm.rows[1].note().contains('·'));
-    }
-
-    #[test]
-    fn a_waiting_update_is_signed_on_its_row() {
-        let plugin = released_example();
-        let update =
-            pending_update(&plugin.installed, &example_manifest("0.2.0"));
-        let mut state = PluginsState::new(vec![plugin]);
-        state.set_news("example", PluginNews::Waiting(Box::new(update)));
-
-        let vm = SidePanelViewModel::from_state(&state);
-
-        assert_eq!(vm.rows[0].sign, Some(PluginSign::UpdateWaits));
-        assert_eq!(vm.rows[0].tone(), SessionTone::Waiting);
     }
 
     /// A paused part or a failed check marks the plugin failed, before

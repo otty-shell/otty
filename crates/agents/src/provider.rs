@@ -134,7 +134,6 @@ pub struct ProviderEntry {
     hosts: Vec<String>,
     priced_as: Option<String>,
     part: PluginPart,
-    keyring_services: Vec<String>,
     log_in: Option<LogInWith>,
 }
 
@@ -181,12 +180,6 @@ impl ProviderEntry {
     /// The plugin part that reads the provider's accounts.
     pub fn part(&self) -> &PluginPart {
         &self.part
-    }
-
-    /// The services of the system keyring the provider's part may read
-    /// (spec 2026-11-19, Decision 8); empty when it reads none.
-    pub fn keyring_services(&self) -> &[String] {
-        &self.keyring_services
     }
 
     /// The agent part Add account logs in with for OTTY's own login of
@@ -242,7 +235,6 @@ impl ProviderEntry {
             hosts: Vec::new(),
             priced_as: None,
             part,
-            keyring_services: Vec::new(),
             log_in: None,
         }
     }
@@ -284,13 +276,6 @@ impl ProviderEntry {
     /// not its id.
     pub fn with_priced_as(mut self, name: impl Into<String>) -> Self {
         self.priced_as = Some(name.into());
-        self
-    }
-
-    /// The same entry whose part may read the services `services` of the
-    /// system keyring.
-    pub fn with_keyring_services(mut self, services: Vec<String>) -> Self {
-        self.keyring_services = services;
         self
     }
 

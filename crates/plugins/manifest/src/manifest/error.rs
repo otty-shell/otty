@@ -1,10 +1,9 @@
 //! Why a manifest is refused, in plain words for the install dialog.
 
 use crate::part::{PartKind, PartRef};
-use crate::path_glob::GlobProblem;
 
 /// Why `otty-plugin.toml` is refused. The text of each value is a plain
-/// reasin Plugins mode can show as it is.
+/// reason Plugins mode can show as it is.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ManifestError {
     /// The file is not TOML, or not the shape of a manifest.
@@ -63,33 +62,11 @@ pub enum ManifestError {
         /// The shared id.
         id: String,
     },
-    /// A permission glob is refused.
-    #[error("The glob `{glob}` of the {part} {problem}")]
-    BadGlob {
-        /// The part.
-        part: PartRef,
-        /// The glob as written.
-        glob: String,
-        /// Why it is refused.
-        problem: GlobProblem,
-    },
     /// A provider host is not a lowercase host name.
     #[error(
         "`{host}` of the {part} is not a host name such as api.example.com"
     )]
     BadHost {
-        /// The part.
-        part: PartRef,
-        /// The host as written.
-        host: String,
-    },
-    /// A host is an IP address or `localhost` (issue 10 of spec
-    /// 2026-11-25-agents-review).
-    #[error(
-        "`{host}` of the {part} is an IP address or this computer; a part \
-         sends requests only to sites by their name"
-    )]
-    AddressHost {
         /// The part.
         part: PartRef,
         /// The host as written.

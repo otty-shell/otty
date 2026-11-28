@@ -12,18 +12,13 @@ edition = { workspace = true }
 rust-version = { workspace = true }
 
 [dependencies]
-# Reads the middle part of a JWT for `key.jwt-claims`. The same major
-# version and features as ureq and otty-agents use, so no second copy is
-# built.
-base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 # Matches the globs of `files.list` against the folders it walks.
 globset = { version = "0.4.21", default-features = false }
 # `clock.local-offset-minutes`: the offset of the system's time zone at a
 # time. The crate and the features otty-app-agents-io already reads the
 # user's time zone with, so no new crate is built.
 jiff = { workspace = true, features = ["tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
-# `keyring.read` and key handles in a keyring entry, only after the user
-# allowed it. The features otty-agents uses: the Secret Service over zbus
+# `keyring.read`, only after the user allowed it. The features otty-agents uses: the Secret Service over zbus
 # on Linux, the Keychain on macOS. OTTY never writes an entry.
 keyring = "4.2.0"
 # A warning when a compiled plugin can not be kept in the cache.
@@ -31,15 +26,12 @@ log = { workspace = true }
 # The marker search of `files.read-lines` (`memmem`, spec Decision 6); the
 # version otty-escape uses, approved by the owner.
 memchr = "2.7.6"
-# The manifest and the permissions of each part.
+# The manifest of a plugin and its parts.
 otty-plugin-manifest = { path = "../manifest", version = "0.1.0" }
-# The read-only queries of `sqlite.query` and key handles in a SQLite
-# column, built as otty-agents builds it: SQLite from its C source, no
-# statement cache. `hooks` (approved by the owner 2026-11-20) gives the
-# authorizer that refuses `ATTACH` and reads key columns as NULL;
-# `column_metadata` (approved by the owner) tells which result columns
-# are key columns, to give them back as key handles.
-rusqlite = { version = "0.43.0", default-features = false, features = ["bundled", "hooks", "column_metadata"] }
+# The read-only queries of `sqlite.query`, built as otty-agents builds
+# it: SQLite from its C source, no statement cache. `hooks` (approved by
+# the owner 2026-11-20) gives the authorizer that refuses `ATTACH`.
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled", "hooks"] }
 # Decodes zstd files for `files.read-lines`; the version otty-agents uses
 # (spec "Crates and dependencies": moved from otty-agents, approved).
 ruzstd = "0.9.1"

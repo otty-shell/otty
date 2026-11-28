@@ -7,8 +7,7 @@ use otty_app_domain::web_page::{PageOpenError, WebPage};
 use otty_plugin_manifest::PartRef;
 use otty_plugin_process::ProcessHealth;
 use otty_plugin_releases::{
-    InstallError, InstallPlan, InstallStep, PendingUpdate, UpdateOutcome,
-    UpdateReport,
+    InstallError, InstallPlan, InstallStep, UpdateOutcome, UpdateReport,
 };
 
 use crate::types::{
@@ -79,17 +78,6 @@ pub enum PluginsIntent {
     Reload(String),
     /// Reinstall of a broken plugin from a repository: its source again.
     Reinstall(String),
-    /// Review of a plugin whose update waits: the update dialog.
-    Review(String),
-    /// Update of the update dialog.
-    ApplyUpdate,
-    /// Can access of a part: the dialog of what it can access.
-    ShowCanAccess {
-        /// The plugin id.
-        plugin: String,
-        /// The part.
-        part: PartRef,
-    },
     /// Show log of a plugin.
     ShowLog(String),
     /// Open repository of a plugin; answer [`PluginsIntent::PageOpened`].
@@ -104,8 +92,7 @@ pub enum PluginsIntent {
     /// The work that runs reached this step, such as a download: the open
     /// dialog or the page that started it shows it until the answer comes.
     Progressed(InstallStep),
-    /// A change finished: an install, a switch, a removal or an update the
-    /// user agreed to.
+    /// A change finished: an install, a switch or a removal.
     Changed(ChangeAnswer),
     /// Update checks finished, the daily one or Check for updates, with
     /// the plugins as they are after them.
@@ -195,12 +182,6 @@ pub enum PluginsOutcome {
     /// Install the source of a broken plugin again; answer
     /// [`PluginsIntent::Reinstalled`].
     Reinstall(String),
-    /// Install a waiting update the user agreed to; answer
-    /// [`PluginsIntent::Changed`].
-    ApplyUpdate {
-        /// The update.
-        update: Box<PendingUpdate>,
-    },
     /// Open this page in the user's browser, such as a repository; answer
     /// [`PluginsIntent::PageOpened`].
     OpenPage(WebPage),
@@ -210,7 +191,7 @@ pub enum PluginsOutcome {
     /// The parts that are on changed: load these into Agents mode.
     LoadParts(Vec<PartsToLoad>),
     /// What Agents mode shows of the plugins changed: the parts that are
-    /// off and the updates that wait.
+    /// off and the parts of broken plugins.
     Notes(PluginNotes),
     /// A paused part runs again: Agents mode reads again.
     ReadAgain,

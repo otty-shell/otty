@@ -1,13 +1,10 @@
 //! Calls into one part of a plugin: a store per batch of calls, with an
-//! empty WASI context, the memory cap, the permissions of that part only,
-//! made for the login folders of each call, and a deadline per call.
+//! empty WASI context, the memory cap and a deadline per call.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use otty_plugin_manifest::{
-    Environment, LoginFolder, PartKind, PartRef, Permissions,
-};
+use otty_plugin_manifest::{Environment, PartKind, PartRef};
 use wasmtime::component::{Instance, ResourceTable};
 use wasmtime::{Store, StoreContextMut, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
@@ -53,16 +50,14 @@ impl CallKind {
 }
 
 /// What the store of one batch of calls holds: the plugin and the part the
-/// calls are for, only that part's permissions, the environment, the
-/// plugin's log, and the running call's deadline. Host operations get it
-/// and check the permissions here, never another part's.
+/// calls are for, the environment, the plugin's log, and the running
+/// call's deadline. Host operations get it.
 pub struct CallState {
     wasi: WasiCtx,
     table: ResourceTable,
     memory: MemoryCap,
     plugin: String,
     part: PartRef,
-    permissions: Arc<Permissions>,
     env: Environment,
     log: PluginLog,
     outside: Arc<Outside>,
@@ -86,11 +81,6 @@ impl CallState {
         &self.part
     }
 
-    /// The permissions of the part being called.
-    pub fn permissions(&self) -> &Permissions {
-        &self.permissions
-    }
-
     /// The home folder and the variables the app read.
     pub fn env(&self) -> &Environment {
         &self.env
@@ -106,8 +96,8 @@ impl CallState {
         &self.outside
     }
 
-    /// The resources the host gave the plugin in this batch, such as key
-    /// handles.
+    /// The resources the host gave the plugin in this batch, such as the
+    /// programs it talks to.
     pub(crate) fn table(&mut self) -> &mut ResourceTable {
         &mut self.table
     }
@@ -145,14 +135,6 @@ impl CallState {
         self.prices = prices;
     }
 
-    /// Sets the permissions of the next call, for its file operations, its
-    /// programs and its hidden terminals.
-    fn set_call_permissions(&mut self, permissions: Arc<Permissions>) {
-        self.programs.set_permissions(Arc::clone(&permissions));
-        self.terminals.set_permissions(Arc::clone(&permissions));
-        self.permissions = permissions;
-    }
-
     /// Moves the running call's deadline later by `wait`: a host operation
     /// that waited (HTTP, a program, a terminal) has its own timeout, and
     /// that wait does not count against the call.
@@ -186,7 +168,6 @@ impl WasiView for CallState {
 pub struct CallBatch<'plugin> {
     plugin: &'plugin LoadedPlugin,
     part: PartRef,
-    permissions: Arc<Permissions>,
     starts_programs: bool,
     wait_listener: Option<WaitListener>,
     running: Option<(Store<CallState>, Instance)>,
@@ -233,15 +214,10 @@ impl<'plugin> CallBatch<'plugin> {
         Ok(ProviderCalls::new(self, exports))
     }
 
-    pub(crate) fn new(
-        plugin: &'plugin LoadedPlugin,
-        part: PartRef,
-        permissions: Arc<Permissions>,
-    ) -> Self {
+    pub(crate) fn new(plugin: &'plugin LoadedPlugin, part: PartRef) -> Self {
         Self {
             plugin,
             part,
-            permissions,
             starts_programs: true,
             wait_listener: None,
             running: None,
@@ -274,27 +250,8 @@ impl<'plugin> CallBatch<'plugin> {
         kind: CallKind,
         call: impl FnOnce(&mut Store<CallState>, &Instance) -> wasmtime::Result<T>,
     ) -> Result<T, CallError> {
-        self.call_in_folders(kind, &[], call)
-    }
-
-    /// Runs `call` as [`Self::call`] does, with the login folders
-    /// `folders` given to the part for this call only: inside them it also
-    /// reads what its logins declare (spec
-    /// 2026-11-23-accounts-apart-from-profiles, Decision 5). The next call
-    /// has its own folders, or none.
-    pub(crate) fn call_in_folders<T>(
-        &mut self,
-        kind: CallKind,
-        folders: &[LoginFolder],
-        call: impl FnOnce(&mut Store<CallState>, &Instance) -> wasmtime::Result<T>,
-    ) -> Result<T, CallError> {
-        let permissions = match folders.is_empty() {
-            true => Arc::clone(&self.permissions),
-            false => Arc::new(self.permissions.in_login_folders(folders)),
-        };
         let (store, instance) = self.running()?;
 
-        store.data_mut().set_call_permissions(permissions);
         store.data_mut().deadline = Instant::now() + kind.deadline();
         store.set_epoch_deadline(ticks_for(kind.deadline()));
         store.data_mut().programs.start_call();
@@ -344,19 +301,16 @@ impl<'plugin> CallBatch<'plugin> {
             memory: MemoryCap::new(),
             plugin: self.plugin.manifest().plugin().id().to_string(),
             part: self.part.clone(),
-            permissions: Arc::clone(&self.permissions),
             env: self.plugin.env().clone(),
             log: self.plugin.log().clone(),
             outside: Arc::clone(self.plugin.outside()),
             deadline: Instant::now() + CallKind::Quick.deadline(),
             programs: CallPrograms::new(
                 programs,
-                Arc::clone(&self.permissions),
                 Arc::clone(self.plugin.program_paths()),
             ),
             terminals: CallTerminals::new(
                 terminals,
-                Arc::clone(&self.permissions),
                 Arc::clone(self.plugin.program_paths()),
             ),
             zstd_cursor: ZstdCursor::default(),
@@ -722,7 +676,7 @@ mod tests {
     }
 
     #[test]
-    fn a_call_names_its_part_and_carries_its_permissions_only() {
+    fn a_call_names_its_part() {
         let cache = TempDir::new();
         let engine =
             PluginEngine::new(cache.path().to_path_buf()).expect("engine");
@@ -731,24 +685,11 @@ mod tests {
             .start_calls(&PartRef::agent("test-agent"))
             .expect("a listed part");
 
-        let (part, reads_own, reads_other) = batch
-            .call(CallKind::Quick, |store, _| {
-                let state = store.data();
-                Ok((
-                    state.part().clone(),
-                    state.permissions().may_read(std::path::Path::new(
-                        "/home/test-user/.test-agent/a",
-                    )),
-                    state.permissions().may_read(std::path::Path::new(
-                        "/home/test-user/.codex/a",
-                    )),
-                ))
-            })
+        let part = batch
+            .call(CallKind::Quick, |store, _| Ok(store.data().part().clone()))
             .expect("the state");
 
         assert_eq!(part, PartRef::agent("test-agent"));
-        assert!(reads_own);
-        assert!(!reads_other);
     }
 
     #[test]

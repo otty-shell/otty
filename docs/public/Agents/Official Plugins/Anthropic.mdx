@@ -27,7 +27,7 @@ accounts, and the Anthropic part shows no profile.
 | -------------- | ------------------------------------------------------------------------------------------------------ |
 | Profiles       | The default one only: `CLAUDE_CONFIG_DIR`, or `~/.claude`. Other folders, such as `~/.claude-work`, you add with **Add profile**. |
 | Reads          | The session files `projects/**/*.jsonl` (sessions, the tokens of each answer with its session and project, the agent's version), `settings.json` (`ANTHROPIC_BASE_URL`, to tell who served an answer). |
-| Logins, as handles | `.credentials.json`: `claudeAiOauth.accessToken`, `refreshToken`. `.claude.json` (next to `~/.claude` for the default profile): `primaryApiKey`. `settings.json`: `env.ANTHROPIC_AUTH_TOKEN`, `env.ANTHROPIC_API_KEY`. The part reads them only to tell whether the profile is logged in, never whose login it is. |
+| Logins         | `.credentials.json`: `claudeAiOauth.accessToken`, `refreshToken`. `.claude.json` (next to `~/.claude` for the default profile): `primaryApiKey`. `settings.json`: `env.ANTHROPIC_AUTH_TOKEN`, `env.ANTHROPIC_API_KEY`. The part reads them only to tell whether the profile is logged in, never whose login it is. |
 | Variables      | `CLAUDE_CONFIG_DIR`.                                                                                  |
 | Runs           | Nothing.                                                                                              |
 | Sends          | Nothing.                                                                                              |
@@ -61,8 +61,7 @@ typed. It runs at most once in about 5 minutes per account and gives up after 30
 ## Anthropic (provider)
 
 The part finds its accounts itself, in the folders OTTY gives it: the folders of your Claude Code
-profiles and of OTTY's own Claude Code logins. It reads there only what its manifest lists, and only
-during that call.
+profiles and of OTTY's own Claude Code logins, and reads there only the files below.
 
 | Login in a folder                 | Account                                                                    |
 | --------------------------------- | -------------------------------------------------------------------------- |
@@ -80,8 +79,8 @@ One account logged in to two folders is one account with both places under Sourc
 
 | What           | Where                                                                                                  |
 | -------------- | ------------------------------------------------------------------------------------------------------ |
-| Logins in Claude Code profiles | Inside each folder of a call: `.credentials.json`, `.claude.json` and `settings.json`, their keys as handles. The session files `projects/**/*.jsonl`, for [your spend this month](#your-spend-this-month). The session files of the `/usage` run, `projects/*--cache-otty-agent-probe/*.jsonl`, which it deletes with their folder once empty. |
-| Logins         | `~/.claude.json`, next to the default `~/.claude`: `primaryApiKey`, as a handle.                        |
+| Logins in Claude Code profiles | Inside each folder of a call: `.credentials.json`, `.claude.json` and `settings.json`, with the logins and keys in them. The session files `projects/**/*.jsonl`, for [your spend this month](#your-spend-this-month). The session files of the `/usage` run, `projects/*--cache-otty-agent-probe/*.jsonl`, which it deletes with their folder once empty. |
+| Logins         | `~/.claude.json`, next to the default `~/.claude`: `primaryApiKey`.                        |
 | Variables      | `CLAUDE_CONFIG_DIR`, to tell the default folder. `DISABLE_AUTOUPDATER`, passed to the `/usage` run only. `CLAUDE_CONFIG_DIR` set to one of the folders of the call, for that run. |
 | Runs           | `claude` in a hidden terminal for [`/usage`](#claude-code-usage).                                      |
 
@@ -97,8 +96,6 @@ One account logged in to two folders is one account with both places under Sourc
   with `CLAUDE_CONFIG_DIR` set to OTTY's own folder. It is read first. With its token past its time
   nothing is sent, and the `/usage` run starts there, so Claude Code renews that login itself. When
   even that fails, the account needs **Log in again**.
-- While it runs, the files of the Claude Code part are refused to it, but for what it lists inside
-  the folders of the call.
 
 ### Your spend this month
 

@@ -4,10 +4,7 @@
 //! keeps the generic work, such as walking the spend places. Other folders
 //! are profiles only when the user adds them (spec 2026-11-23, Decision
 //! 4). The accounts are the provider part's (Decision 5): OTTY no longer
-//! asks an agent part for the logins of a profile. The default folder is
-//! taken only inside the part's `read` masks (issue 09 of spec
-//! 2026-11-25-agents-review), since the provider part of the same plugin
-//! reads and writes its `logins` files in a profile's folder.
+//! asks an agent part for the logins of a profile.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -23,7 +20,7 @@ use crate::agent::{Agent, AgentEntry, AgentId, AgentInstall, ConfigFolder};
 use crate::command::AgentCommand;
 use crate::env::AgentEnv;
 use crate::launch_error::LaunchError;
-use crate::part_need::{PartNeed, checked_command};
+use crate::part_need::{PartNeed, command_to_start};
 use crate::plugin_sources::PluginSessions;
 use crate::plugin_spend::PluginSpend;
 use crate::plugin_values::part_profile;
@@ -65,10 +62,9 @@ impl PluginAgent {
     }
 
     /// The agent part `id` of `plugin`; `None` when the plugin has no such
-    /// part. It asks the part for its default folder once, now, and takes
-    /// it only inside the part's `read` masks: a folder outside them is
-    /// kept on the entry as refused, and the agent has no default
-    /// profile, as when the part names none.
+    /// part. It asks the part for its default folder once, now; with no
+    /// answer, or no place marked default, the agent has no default
+    /// profile.
     pub fn new(plugin: Arc<RunningPlugin>, id: &str) -> Option<Self> {
         let manifest_part = plugin
             .manifest()
@@ -79,12 +75,7 @@ impl PluginAgent {
         let part = Arc::new(CalledPart::new(plugin, PartRef::agent(id)));
 
         let program = manifest_part.program().unwrap_or(id);
-        let keyring_services = manifest_part
-            .permissions()
-            .keyring()
-            .iter()
-            .map(|rule| rule.service().to_string())
-            .collect();
+        let keyring_services = manifest_part.keyring().to_vec();
         let entry = AgentEntry::new(
             AgentId::new(id),
             manifest_part.name(),
@@ -98,20 +89,10 @@ impl PluginAgent {
             Some(install) => entry.with_install(agent_install(install)),
             None => entry,
         };
-        let folder_variable = manifest_part
-            .permissions()
-            .env()
-            .first()
-            .cloned()
-            .unwrap_or_default();
+        let folder_variable =
+            manifest_part.folder_env().unwrap_or_default().to_string();
 
-        let (default_folder, entry) = match default_folder(&part) {
-            DefaultFolder::Taken(folder) => (Some(folder), entry),
-            DefaultFolder::Refused(folder) => {
-                (None, entry.with_refused_default_folder(folder))
-            },
-            DefaultFolder::NotNamed => (None, entry),
-        };
+        let default_folder = default_folder(&part);
         let writes_cost = Arc::new(AtomicBool::new(false));
         let tested_version = manifest_part.tested_version().map(String::from);
         let sessions = Arc::new(PluginSessions::new(Arc::clone(&part)));
@@ -200,11 +181,10 @@ impl Agent for PluginAgent {
             .flatten()
     }
 
-    /// The part's command, checked against its `starts` rules. A read
-    /// that fails falls back to the agent's own program with no argument
-    /// and no variable, checked the same way: OTTY starts only what the
-    /// manifest declares, and nothing while the plugin process can not be
-    /// reached.
+    /// The part's command, its program started from where OTTY found it. A
+    /// read that fails falls back to the agent's own program with no
+    /// argument and no variable; nothing starts while the plugin process
+    /// can not be reached.
     fn launch(
         &self,
         profile: &Profile,
@@ -222,7 +202,7 @@ impl Agent for PluginAgent {
             args: Vec::new(),
             env: Vec::new(),
         });
-        checked_command(&self.part, &command)
+        command_to_start(&self.part, &command)
     }
 
     /// Calls of every part of the plugin that start the program now start
@@ -254,43 +234,13 @@ impl Agent for PluginAgent {
     }
 }
 
-/// The default profile folder an agent part named, as OTTY takes it.
-#[derive(Debug, PartialEq, Eq)]
-enum DefaultFolder {
-    /// Inside the part's `read` masks: the folder of the default profile.
-    Taken(PathBuf),
-    /// Outside them: there is no default profile, and a need names it.
-    Refused(PathBuf),
-    /// The part marked no place as the default one, or did not answer:
-    /// there is no default profile.
-    NotNamed,
-}
-
-/// The default folder `part` names, asked once, checked against the
-/// part's `read` masks.
-fn default_folder(part: &CalledPart) -> DefaultFolder {
+/// The default folder `part` names, asked once: the place it marks as the
+/// default one; `None` when it marks none or does not answer.
+fn default_folder(part: &CalledPart) -> Option<PathBuf> {
     let places = part.read("profiles", |batch| batch.agent()?.profiles());
 
-    checked_default_folder(places.ok().as_deref(), |folder| {
-        part.plugin().reads_whole_folder(part.part(), folder)
-    })
-}
-
-/// The default folder of the places a part gave, `None` when the read
-/// failed: taken when `is_inside_read_masks` holds it, else refused.
-fn checked_default_folder(
-    places: Option<&[ProfilePlace]>,
-    is_inside_read_masks: impl Fn(&Path) -> bool,
-) -> DefaultFolder {
-    let Some(place) = places.and_then(default_place) else {
-        return DefaultFolder::NotNamed;
-    };
-
-    let folder = PathBuf::from(&place.folder);
-    match is_inside_read_masks(&folder) {
-        true => DefaultFolder::Taken(folder),
-        false => DefaultFolder::Refused(folder),
-    }
+    let places = places.ok()?;
+    default_place(&places).map(|place| PathBuf::from(&place.folder))
 }
 
 /// The default place of `places`: the one marked default. Any other place
@@ -321,10 +271,6 @@ fn agent_install(install: &ProgramInstall) -> AgentInstall {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
-    use otty_plugin_host::StartRefusal;
-
     use super::*;
     use crate::part_need::PartNeedAction;
     use crate::profile_list::{profile_status, profiles};
@@ -332,8 +278,7 @@ mod tests {
     #[cfg(unix)]
     use crate::testing::write_program;
     use crate::testing::{
-        NOW, TemplateHome, answer_line, edited, example_manifest, meta_line,
-        write_file,
+        NOW, TemplateHome, answer_line, meta_line, write_file,
     };
 
     const AGENT: &str = "example-agent";
@@ -390,67 +335,6 @@ mod tests {
             folder: folder.to_string(),
             is_default,
         }
-    }
-
-    /// Issue 09 of spec 2026-11-25-agents-review: the part names `~/.ssh`
-    /// as its default folder, which its `read` masks do not hold. OTTY
-    /// does not take it: the agent has no default profile, no folder
-    /// `~/.<id>` is guessed, and the entry keeps the refused folder for
-    /// the need that names it.
-    #[test]
-    fn a_default_folder_outside_the_read_masks_is_refused() {
-        let home = TemplateHome::new();
-        let ssh = home.home().join(".ssh");
-        write_file(&ssh.join("id_ed25519"), "made-up secret");
-        let manifest = edited(
-            &example_manifest(),
-            r#"read = ["~/.example-agent*/**", "{EXAMPLE_AGENT_HOME}/**"]"#,
-            r#"read = ["~/.example-agent*/**"]"#,
-        );
-        let plugin =
-            home.plugin_with_vars(&manifest, &[("EXAMPLE_AGENT_HOME", &ssh)]);
-        let agents: Vec<Box<dyn Agent>> = vec![Box::new(
-            PluginAgent::new(plugin, AGENT).expect("the agent part"),
-        )];
-        let env = AgentEnv::new(home.home().to_path_buf());
-
-        let list = profiles(&agents, &env, &SavedProfiles::default(), |_| true);
-
-        assert_eq!(list, []);
-        assert_eq!(agents[0].default_config_dir(&env), None);
-        assert_eq!(
-            agents[0].entry().refused_default_folder(),
-            Some(ssh.as_path())
-        );
-        assert_eq!(agents[0].config_folder().name(), ".example-agent");
-    }
-
-    /// Issue 09: OTTY takes the default place the part marks only inside
-    /// its `read` masks; with no answer or no place marked there is no
-    /// default folder, and no folder is guessed.
-    #[test]
-    fn the_default_folder_is_taken_only_inside_the_read_masks() {
-        let own = [place("/home/dev/.example-agent", true)];
-        let ssh = [place("/home/dev/.ssh", true)];
-        let unmarked = [place("/home/dev/.example-agent-work", false)];
-        let is_inside =
-            |folder: &Path| folder == Path::new("/home/dev/.example-agent");
-
-        let taken = checked_default_folder(Some(&own), is_inside);
-        let refused = checked_default_folder(Some(&ssh), is_inside);
-        let none_marked = checked_default_folder(Some(&unmarked), is_inside);
-        let no_answer = checked_default_folder(None, is_inside);
-
-        assert_eq!(
-            taken,
-            DefaultFolder::Taken(PathBuf::from("/home/dev/.example-agent"))
-        );
-        assert_eq!(
-            refused,
-            DefaultFolder::Refused(PathBuf::from("/home/dev/.ssh"))
-        );
-        assert_eq!(none_marked, DefaultFolder::NotNamed);
-        assert_eq!(no_answer, DefaultFolder::NotNamed);
     }
 
     /// Spec 2026-11-23, Decision 4: OTTY takes the place the part marks
@@ -603,38 +487,18 @@ mod tests {
         );
     }
 
-    /// Issue 01 of spec 2026-11-25-agents-review: a launch command the
-    /// part's manifest does not declare runs nothing. It is refused with
-    /// the part, the command as the part gave it and what did not match;
-    /// a command its rules declare still starts.
+    /// Issue 02 of spec 2026-11-27-plugins-on-trust: OTTY starts the
+    /// launch command the part gives, whatever its arguments.
     #[test]
-    fn a_launch_its_manifest_does_not_allow_is_refused() {
+    fn a_launch_starts_the_command_the_part_gives() {
         let home = TemplateHome::new();
-        let manifest = edited(
-            &example_manifest(),
-            "args = [\"--resume\", \"*\"]",
-            "args = [\"--continue\", \"*\"]",
-        );
-        let agent =
-            PluginAgent::new(home.plugin_with_manifest(&manifest), AGENT)
-                .expect("the agent part");
+        let agent = agent(&home);
 
-        let new = agent.launch(&home.profile(), None);
         let resume = agent.launch(&home.profile(), Some(&SessionId::new("w1")));
 
-        assert_eq!(new, Ok(AgentCommand::new(AGENT)));
-        let Err(LaunchError::Refused(refused)) = resume else {
-            panic!("a refused command");
-        };
-        assert_eq!(refused.part().plugin(), "example");
-        assert_eq!(refused.part().part(), AGENT);
         assert_eq!(
-            refused.command(),
-            &AgentCommand::new(AGENT).with_arg("--resume").with_arg("w1")
-        );
-        assert_eq!(
-            refused.reason(),
-            &StartRefusal::Arguments(String::from(AGENT))
+            resume,
+            Ok(AgentCommand::new(AGENT).with_arg("--resume").with_arg("w1"))
         );
     }
 
@@ -654,76 +518,17 @@ mod tests {
     }
 
     /// Issue 01: when the part's `launch` call fails, OTTY falls back to
-    /// the agent's own program with nothing more, and starts even that
-    /// only when a `starts` rule declares it.
+    /// the agent's own program with nothing more.
     #[test]
-    fn the_fallback_of_a_failed_launch_starts_only_when_declared() {
+    fn the_fallback_of_a_failed_launch_is_the_agents_program() {
         let home = TemplateHome::new();
-        let without_bare = edited(
-            &example_manifest(),
-            "args = []\nenv = [\"EXAMPLE_AGENT_HOME\"]",
-            "args = [\"--new\"]\nenv = [\"EXAMPLE_AGENT_HOME\"]",
-        );
-        let declared = paused(
+        let agent = paused(
             PluginAgent::new(home.plugin(), AGENT).expect("the agent part"),
         );
-        let undeclared = paused(
-            PluginAgent::new(home.plugin_with_manifest(&without_bare), AGENT)
-                .expect("the agent part"),
-        );
 
-        let started = declared.launch(&home.profile(), None);
-        let refused = undeclared.launch(&home.profile(), None);
+        let started = agent.launch(&home.profile(), None);
 
         assert_eq!(started, Ok(AgentCommand::new(AGENT)));
-        let Err(LaunchError::Refused(refused)) = refused else {
-            panic!("a refused command");
-        };
-        assert_eq!(refused.command(), &AgentCommand::new(AGENT));
-        assert_eq!(
-            refused.reason(),
-            &StartRefusal::Arguments(String::from(AGENT))
-        );
-    }
-
-    /// Issue 01: the command of a need is checked as it comes: a login the
-    /// rules do not declare becomes a refused command on the profile's
-    /// page, with the part's title, and nothing to run.
-    #[test]
-    fn a_login_need_its_manifest_does_not_allow_is_refused() {
-        let home = TemplateHome::new();
-        let manifest = edited(
-            &example_manifest(),
-            "args = [\"login\"]\nenv = [\"EXAMPLE_AGENT_HOME\"]",
-            "args = [\"login\"]",
-        );
-        let agent =
-            PluginAgent::new(home.plugin_with_manifest(&manifest), AGENT)
-                .expect("the agent part");
-        let logged_out = home.home().join(".example-agent-work");
-        write_file(&logged_out.join("state.json"), "{}");
-        let work = Profile::added(AgentId::new(AGENT), "Work", logged_out);
-
-        let status = agent.detect(&work);
-
-        let ProfileStatus::NotLoggedIn(Some(need)) = status else {
-            panic!("a login need, not {status:?}");
-        };
-        let PartNeedAction::Refused(refused) = need.action() else {
-            panic!("a refused command, not {:?}", need.action());
-        };
-        assert_eq!(need.profile(), Some(work.config_dir()));
-        assert_eq!(
-            refused.reason(),
-            &StartRefusal::Variable(String::from("EXAMPLE_AGENT_HOME"))
-        );
-        assert_eq!(
-            refused.command(),
-            &AgentCommand::new(AGENT).with_arg("login").with_env(
-                "EXAMPLE_AGENT_HOME",
-                work.config_dir().display().to_string()
-            )
-        );
     }
 
     #[test]

@@ -59,13 +59,6 @@ pub(crate) fn view(
     if let Some(error) = vm.error {
         body = body.push(small_text(error, palette.status_error()));
     }
-    if vm.copy_report.is_some() {
-        body = body.push(
-            Button::new(i18n::t(Key::AgentsCopyReport), palette)
-                .kind(ButtonKind::Secondary)
-                .on_press(send(AddAccountIntent::ReportCopied)),
-        );
-    }
 
     let cancel = Button::new(i18n::t(Key::ButtonCancel), palette)
         .kind(ButtonKind::Ghost)
@@ -250,7 +243,6 @@ mod tests {
             no_agent_login: None,
             no_providers: None,
             error: None,
-            copy_report: None,
             can_continue,
         }
     }

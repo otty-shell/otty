@@ -151,7 +151,6 @@ mod project_summary;
 mod reads;
 mod real_failures;
 mod reducer;
-mod refused_commands;
 mod removed_plugin;
 mod rename_dialog;
 mod session_actions;

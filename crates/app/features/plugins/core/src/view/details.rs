@@ -1,7 +1,7 @@
 //! The main area of Plugins mode: the page of the selected plugin, from the
 //! top down, one column at most as wide as a form and centred left and
 //! right, as the pages of Agents mode, with the tag of who reviewed it after its version and each of its
-//! parts a card with its description and Can access (issues 35, 36); or a
+//! parts a card with its description (issues 35, 36); or a
 //! card with a short line that says what to do, and the two ways to add a
 //! plugin.
 
@@ -23,10 +23,9 @@ use otty_ui_kit::components::tooltip::tooltip;
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{fonts, size, spacing, typography};
 
-use super::can_access::kind_tag;
+use super::install::kind_tag;
 use super::progress::progress;
 use crate::event::PluginsIntent;
-use crate::model::access::AccessViewModel;
 use crate::model::{
     MainViewModel, PartRowViewModel, PluginPageViewModel, SourceViewModel,
 };
@@ -193,8 +192,7 @@ fn facts<'a>(
     facts.into()
 }
 
-/// The update that waits with Review, and a newer version that needs a
-/// newer OTTY.
+/// A newer version that needs a newer OTTY.
 fn news<'a>(
     page: &PluginPageViewModel,
     palette: &UiPalette,
@@ -202,20 +200,6 @@ fn news<'a>(
     let mut lines = column![].spacing(spacing::SPACE_2);
     let mut has_lines = false;
 
-    if let Some(waiting) = page.waiting.clone() {
-        lines = lines.push(
-            row![
-                small_text(waiting, palette.status_warn()),
-                Button::new(i18n::t(Key::PluginsReview), palette)
-                    .kind(ButtonKind::Secondary)
-                    .size(ButtonSize::Small)
-                    .on_press(PluginsIntent::Review(page.id.clone())),
-            ]
-            .spacing(spacing::SPACE_3)
-            .align_y(Alignment::Center),
-        );
-        has_lines = true;
-    }
     if let Some(too_new) = page.too_new.clone() {
         lines = lines.push(small_text(too_new, palette.text_muted()));
         has_lines = true;
@@ -330,10 +314,8 @@ fn parts<'a>(
 }
 
 /// One part of `page` as a kit card: a header with its name, the tag of
-/// its kind, the tag of its level (Full access in the warning tone, with
-/// its note in the tooltip), its health badge, Try again while it is paused and its switch
-/// at the right end; its description with Can access (5) at the right
-/// end, or "Asks for no permissions"; its last failed call with Copy
+/// its kind, its health badge, Try again while it is paused and its switch
+/// at the right end; its description; its last failed call with Copy
 /// report. A part that is on of a broken plugin has the badge in the error
 /// colour.
 fn part_card<'a>(
@@ -368,7 +350,7 @@ fn part_card<'a>(
         badge = badge.tooltip(i18n::t(Key::PluginsPaused));
     }
 
-    let foot = foot(plugin, &part, palette);
+    let foot = foot(&part, palette);
 
     let mut header = Row::new()
         .spacing(spacing::SPACE_3)
@@ -379,11 +361,8 @@ fn part_card<'a>(
                 .font(fonts::UI_SEMIBOLD)
                 .color(palette.text_strong()),
         )
-        .push(kind_tag(part.kind, palette));
-    if let Some(access) = part.access {
-        header = header.push(access_tag(access, palette));
-    }
-    header = header.push(badge);
+        .push(kind_tag(part.kind, palette))
+        .push(badge);
     if part.is_paused {
         header = header.push(
             Button::new(i18n::t(Key::PluginsTryAgain), palette)
@@ -415,62 +394,19 @@ fn part_card<'a>(
     Card::new(card, palette)
 }
 
-/// The level of a part as a tag: Full access in the warning tone with its
-/// note in the tooltip, Limited plain (issue 10 of spec
-/// 2026-11-25-agents-review).
-fn access_tag<'a>(
-    access: AccessViewModel,
-    palette: &UiPalette,
-) -> Element<'a, PluginsIntent> {
-    if !access.is_full {
-        return tag(access.label, TAG_LINE, palette);
-    }
-
-    tooltip(
-        warn_tag(access.label, TAG_LINE, palette),
-        access.note,
-        palette,
-    )
-}
-
-/// The line under the header of a part card: its description, muted,
-/// and Can access with the number of places at the right end, or "Asks
-/// for no permissions" when there are none.
+/// The line under the header of a part card: its description, muted.
 fn foot<'a>(
-    plugin: &str,
     part: &PartRowViewModel,
     palette: &UiPalette,
 ) -> Element<'a, PluginsIntent> {
-    let description: Element<'a, PluginsIntent> = match &part.description {
+    match &part.description {
         Some(description) => {
             container(small_text(description.clone(), palette.text_muted()))
                 .width(Length::Fill)
                 .into()
         },
         None => Space::new().width(Length::Fill).into(),
-    };
-    let access: Element<'a, PluginsIntent> = if part.places == 0 {
-        small_text(i18n::t(Key::PluginsNoPermissions), palette.text_muted())
-            .into()
-    } else {
-        let label = i18n::filled(
-            Key::TplPluginsCanAccessButton,
-            &[("count", &part.places.to_string())],
-        );
-        Button::new(label, palette)
-            .kind(ButtonKind::Secondary)
-            .size(ButtonSize::Small)
-            .on_press(PluginsIntent::ShowCanAccess {
-                plugin: plugin.to_string(),
-                part: part.part.clone(),
-            })
-            .into()
-    };
-
-    row![description, access]
-        .spacing(spacing::SPACE_4)
-        .align_y(Alignment::Center)
-        .into()
+    }
 }
 
 #[cfg(test)]
@@ -507,16 +443,8 @@ mod tests {
                 is_on: true,
                 health: "Paused",
                 is_paused: true,
-                places: 5,
-                access: Some(AccessViewModel {
-                    label: "Full access",
-                    note: "Full access: this part runs programs",
-                    is_full: true,
-                    is_new: false,
-                }),
                 last_failure: None,
             }],
-            waiting: None,
             too_new: None,
             broken: None,
             is_local: true,
@@ -624,8 +552,7 @@ mod tests {
         ));
     }
 
-    /// The page shows what the plugin is and the permissions of its
-    /// parts; a local plugin reloads and a paused part tries again.
+    /// The page shows what the plugin is and its parts; a local plugin reloads and a paused part tries again.
     #[test]
     fn a_local_plugin_reloads_and_a_paused_part_tries_again() {
         let palette = UiPalette::otty_dark();
@@ -693,14 +620,13 @@ mod tests {
     }
 
     /// Issue 35, 36: the card of a part shows its name, the tag of its
-    /// kind and its health badge, under them its description and Can
-    /// access (5), which opens what it can access.
+    /// kind and its health badge, under them its description; no level and
+    /// no Can access, since a plugin has full access (issue 02 of spec
+    /// 2026-11-27-plugins-on-trust).
     #[test]
-    fn a_part_card_shows_its_description_and_can_access() {
+    fn a_part_card_shows_its_name_kind_health_and_description() {
         let palette = UiPalette::otty_dark();
         let mut ui = simulator(page_view(example(), &palette));
-        let button =
-            i18n::filled(Key::TplPluginsCanAccessButton, &[("count", "5")]);
 
         let name = ui.find("Example Agent").expect("the name").bounds();
         let kind = ui.find("Agent").expect("the kind").bounds();
@@ -709,21 +635,10 @@ mod tests {
             .find("Finds Example Agent sessions, tokens and their money.")
             .expect("the description")
             .bounds();
-        let access = ui.find(button.as_str()).expect("Can access").bounds();
 
-        let level = ui.find("Full access").expect("the level").bounds();
-        assert!(name.x < kind.x && kind.x < level.x && level.x < health.x);
+        assert!(name.x < kind.x && kind.x < health.x);
         assert!((name.center_y() - kind.center_y()).abs() < 2.0);
         assert!(description.y > name.y);
-        assert!(description.x < access.x);
-        assert!(ui.find("~/.x/**").is_err());
-        let _ = ui.click(button.as_str());
-        let sent: Vec<PluginsIntent> = ui.into_messages().collect();
-        assert!(matches!(
-            sent.as_slice(),
-            [PluginsIntent::ShowCanAccess { plugin, part }]
-                if plugin == "example" && *part == PartRef::agent("example-agent")
-        ));
     }
 
     /// Issue 24 of spec 2026-11-23-accounts-apart-from-profiles: the card
@@ -739,26 +654,6 @@ mod tests {
 
         let name = ui.find("Example Agent").expect("the name").bounds();
         assert!((name.x - spacing::SPACE_5).abs() < 0.5, "{name:?}");
-    }
-
-    /// Issue 36: a part with no permission and no description shows only
-    /// "Asks for no permissions", and no Can access.
-    #[test]
-    fn a_part_with_no_permission_has_no_can_access() {
-        let palette = UiPalette::otty_dark();
-        let mut page = example();
-        page.parts[0].places = 0;
-        page.parts[0].description = None;
-        let mut ui = simulator(page_view(page, &palette));
-
-        assert!(ui.find(i18n::t(Key::PluginsNoPermissions)).is_ok());
-        assert!(
-            ui.find(
-                i18n::filled(Key::TplPluginsCanAccessButton, &[("count", "0")])
-                    .as_str()
-            )
-            .is_err()
-        );
     }
 
     /// Issue 35: a source from a repository is its link, and the page

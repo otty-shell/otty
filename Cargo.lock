@@ -4600,7 +4600,6 @@ dependencies = [
 name = "otty-plugin-host"
 version = "0.1.0"
 dependencies = [
- "base64 0.23.1",
  "globset",
  "jiff",
  "keyring",
@@ -4624,7 +4623,6 @@ dependencies = [
 name = "otty-plugin-manifest"
 version = "0.1.0"
 dependencies = [
- "globset",
  "semver",
  "serde",
  "thiserror 2.0.18",
@@ -4671,7 +4669,6 @@ dependencies = [
  "otty-plugin-manifest",
  "rusqlite",
  "ruzstd",
- "serde_json",
  "sha2 0.11.1",
  "wit-bindgen 0.57.1",
 ]

@@ -1,7 +1,7 @@
 //! What Plugins mode and Agents mode tell each other about the
 //! installed plugins (spec 2026-11-19-agent-plugins, "What the UI shows"):
-//! where Plugins mode opens, the parts that are off and the updates that
-//! wait for the user's OK.
+//! where Plugins mode opens, the parts that are off and the parts of broken
+//! plugins.
 
 /// Where Plugins mode opens: what it selects or which dialog it shows.
 ///
@@ -22,9 +22,6 @@ pub enum PluginsPlace {
     AddPlugin,
     /// The plugin with this id selected, as "Read by" links to it.
     Plugin(String),
-    /// The plugin with this id selected and its update dialog, when its
-    /// update waits for the user's OK.
-    Review(String),
 }
 
 /// Whether a part serves an agent or a provider.
@@ -57,20 +54,6 @@ pub struct OffPart {
     pub hosts: Vec<String>,
 }
 
-/// An update of a plugin that asks for new permissions or parts and waits
-/// for the user's OK: "Plugin update needs your OK: Example 0.4.0 → 0.5.0".
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WaitingUpdate {
-    /// The plugin id.
-    pub plugin: String,
-    /// The plugin's name.
-    pub name: String,
-    /// The installed version.
-    pub from: String,
-    /// The waiting version.
-    pub to: String,
-}
-
 /// A part of an installed plugin that is broken: the manifest of its
 /// installed version can not be read, or the plugin failed to load, so no
 /// part of it serves. Agents mode draws the broken plugin icon for what it
@@ -99,15 +82,12 @@ pub struct BrokenPart {
 /// let none = PluginNotes::default();
 ///
 /// assert!(none.off_parts.is_empty());
-/// assert!(none.waiting_updates.is_empty());
 /// assert!(none.broken_parts.is_empty());
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PluginNotes {
     /// The parts of installed plugins that are off.
     pub off_parts: Vec<OffPart>,
-    /// The updates that wait for the user's OK.
-    pub waiting_updates: Vec<WaitingUpdate>,
     /// The parts of installed plugins that are broken.
     pub broken_parts: Vec<BrokenPart>,
 }

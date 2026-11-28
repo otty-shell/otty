@@ -4,15 +4,13 @@
 //! The host does not start programs itself: the app gives a
 //! [`StartProgram`] that starts them the way the agent tab does, through
 //! the user's login shell, so a program is found as in the user's
-//! terminal. The host checks the permissions of the called part first and
-//! keeps the time and output limits; the tests give a mock, so no test
-//! starts a real agent.
+//! terminal. The host keeps the time and output limits; the tests give a
+//! mock, so no test starts a real agent.
 
 use std::time::Instant;
 
-/// A program a plugin asked for, once the permissions of the called part
-/// allowed it: the program, its arguments and the variables the plugin
-/// sets.
+/// A program a plugin asked for: the program, its arguments and the
+/// variables the plugin sets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProgramCommand {
     program: String,

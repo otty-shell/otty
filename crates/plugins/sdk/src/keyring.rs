@@ -1,18 +1,14 @@
-//! The system keyring entries the called part declares in `keyring`, once
-//! the user allowed OTTY to read the keyring.
+//! The system keyring, once the user allowed OTTY to let the plugin read
+//! it: a read may make the system ask the user to unlock the keyring.
 
-use crate::{HostError, JsonWithKeys};
+use crate::HostError;
 
-/// The entry of `service` and `user` as JSON, its key fields replaced by
-/// handles; `None` when there is no such entry.
-pub fn read(
-    service: &str,
-    user: &str,
-) -> Result<Option<JsonWithKeys>, HostError> {
+/// The text of the entry of `service` and `user`, such as a JSON document
+/// that holds a token; `None` when there is no such entry.
+pub fn read(service: &str, user: &str) -> Result<Option<String>, HostError> {
     #[cfg(target_arch = "wasm32")]
     {
         crate::bindings::host::otty::host::keyring::read(service, user)
-            .map(|entry| entry.map(JsonWithKeys::from_wasm))
     }
     #[cfg(not(target_arch = "wasm32"))]
     {

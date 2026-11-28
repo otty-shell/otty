@@ -3,16 +3,14 @@
 //! OTTY checks when the login shell does not find it by its name, and the
 //! command or page that installs it.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
-use crate::environment::Environment;
-use crate::path_glob::{GlobStart, is_plain_absolute, split_start};
+use crate::environment::{Environment, is_variable_name};
 use crate::plugin_page::is_plugin_page;
 
 /// One place an agent's installer puts its program, such as
-/// `~/.opencode/bin/opencode`: from home (`~`), from a variable its part
-/// lists in `env` (`{XDG_DATA_HOME}`) or from the root (`/`), one file and
-/// no `..`.
+/// `~/.opencode/bin/opencode`: from home (`~`), from a variable
+/// (`{XDG_DATA_HOME}`) or from the root (`/`), one file and no `..`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProgramPlace {
     text: String,
@@ -63,8 +61,8 @@ impl ProgramPlace {
     pub fn path_on(&self, env: &Environment) -> Option<PathBuf> {
         let base = match &self.start {
             PlaceStart::Root => return Some(PathBuf::from(&self.rest)),
-            PlaceStart::Glob(GlobStart::Home) => env.home().to_str()?,
-            PlaceStart::Glob(GlobStart::Var(name)) => env.var(name)?,
+            PlaceStart::Home => env.home().to_str()?,
+            PlaceStart::Var(name) => env.var(name)?,
         };
         if !is_plain_absolute(Path::new(base)) {
             return None;
@@ -75,13 +73,9 @@ impl ProgramPlace {
         Some(PathBuf::from(format!("{base}{}", self.rest)))
     }
 
-    /// The place in `text`, checked against the variables `listed_vars` of
-    /// its part; the error says why it is refused, in words that follow
-    /// "which".
-    pub(crate) fn parse(
-        text: &str,
-        listed_vars: &[String],
-    ) -> Result<Self, String> {
+    /// The place in `text`, checked; the error says why it is refused, in
+    /// words that follow "which".
+    pub(crate) fn parse(text: &str) -> Result<Self, String> {
         if text.split('/').any(|segment| segment == "..") {
             return Err(String::from("contains `..`"));
         }
@@ -95,23 +89,13 @@ impl ProgramPlace {
 
         let (start, rest) = match text.strip_prefix('/') {
             Some(_) => (PlaceStart::Root, text),
-            None => {
-                let (start, rest) = split_start(text).map_err(|_| {
-                    String::from(
-                        "must start with `~`, `/` or a variable such as \
-                         `{XDG_DATA_HOME}`",
-                    )
-                })?;
-                (PlaceStart::Glob(start), rest)
-            },
+            None => split_start(text).ok_or_else(|| {
+                String::from(
+                    "must start with `~`, `/` or a variable such as \
+                     `{XDG_DATA_HOME}`",
+                )
+            })?,
         };
-        if let PlaceStart::Glob(GlobStart::Var(name)) = &start
-            && !listed_vars.contains(name)
-        {
-            return Err(format!(
-                "uses `{{{name}}}`, which the part does not list in `env`"
-            ));
-        }
         if rest.trim_end_matches('/').is_empty() || rest.ends_with('/') {
             return Err(String::from("names no file"));
         }
@@ -129,8 +113,10 @@ impl ProgramPlace {
 enum PlaceStart {
     /// `/`: the place is already absolute.
     Root,
-    /// `~` or a variable, as a permission glob starts.
-    Glob(GlobStart),
+    /// `~`: the home folder.
+    Home,
+    /// `{NAME}`: the folder the variable `NAME` names.
+    Var(String),
 }
 
 /// How to install an agent's program: a command that runs in a terminal
@@ -188,6 +174,33 @@ impl ProgramInstall {
     }
 }
 
+/// The start of `text`, `~` or `{NAME}`, and the rest after it, which is
+/// empty or starts with `/`; `None` for any other start.
+fn split_start(text: &str) -> Option<(PlaceStart, &str)> {
+    if let Some(rest) = text.strip_prefix('~')
+        && (rest.is_empty() || rest.starts_with('/'))
+    {
+        return Some((PlaceStart::Home, rest));
+    }
+
+    let after_brace = text.strip_prefix('{')?;
+    let (name, rest) = after_brace.split_once('}')?;
+    if !is_variable_name(name) || !(rest.is_empty() || rest.starts_with('/')) {
+        return None;
+    }
+
+    Some((PlaceStart::Var(name.to_string()), rest))
+}
+
+/// Whether `path` is absolute and holds no `..`, so a place can tell where
+/// it points without asking the disk.
+fn is_plain_absolute(path: &Path) -> bool {
+    path.is_absolute()
+        && path
+            .components()
+            .all(|component| !matches!(component, Component::ParentDir))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -199,9 +212,7 @@ mod tests {
     }
 
     fn place(text: &str) -> ProgramPlace {
-        let listed = ["XDG_DATA_HOME", "RELATIVE", "UNSET"].map(String::from);
-
-        ProgramPlace::parse(text, &listed).expect("a valid place")
+        ProgramPlace::parse(text).expect("a valid place")
     }
 
     #[test]

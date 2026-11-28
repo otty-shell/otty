@@ -10,9 +10,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
 use otty_plugin_host::agents::prices::PriceList;
-use otty_plugin_host::{
-    CallBatch, CallError, KeySource, KeyText, LoadedPlugin,
-};
+use otty_plugin_host::agents::provider::GivenKey as PartGivenKey;
+use otty_plugin_host::{CallBatch, CallError, LoadedPlugin};
 
 use crate::message::{
     AgentCall, BatchRef, FromProcess, GivenKey, PartCall, ProviderCall,
@@ -205,7 +204,7 @@ fn run_provider_call(
             value_of(&calls.and_then(|mut calls| calls.accounts(&folders)))
         },
         ProviderCall::Numbers { account, given } => {
-            let given = key_sources(&given);
+            let given = given_keys(&given);
             value_of(
                 &calls.and_then(|mut calls| {
                     calls.numbers(&account, &given, prices)
@@ -217,7 +216,7 @@ fn run_provider_call(
             given,
             days,
         } => {
-            let given = key_sources(&given);
+            let given = given_keys(&given);
             value_of(
                 &calls.and_then(|mut calls| {
                     calls.read_bill(&account, &given, &days)
@@ -230,15 +229,22 @@ fn run_provider_call(
     }
 }
 
-/// The keys the user gave, each with its slot, as the host hands them to
-/// a part; a blank key is left out, as OTTY never sends one.
-fn key_sources(given: &[GivenKey]) -> Vec<(String, KeySource)> {
+/// The keys the user gave, each with its slot, as the part gets them: as
+/// text without the spaces around it; a blank key is left out, as OTTY
+/// never sends one.
+fn given_keys(given: &[GivenKey]) -> Vec<PartGivenKey> {
     given
         .iter()
         .filter_map(|given| {
-            let key = KeyText::new(&given.key)?;
+            let key = given.key.trim();
+            if key.is_empty() {
+                return None;
+            }
 
-            Some((given.slot.clone(), KeySource::Given(key)))
+            Some(PartGivenKey {
+                slot: given.slot.clone(),
+                key: key.to_string(),
+            })
         })
         .collect()
 }

@@ -1,19 +1,17 @@
-//! `files.list`: the files whose paths match a glob and that the part may
-//! read, read with its keys replaced, or query.
+//! `files.list`: the files whose paths match a glob.
 //!
 //! The walk goes folder by folder along the glob, so `~/.agent-*/x/*.jsonl`
 //! reads only the folders that can match rather than the whole home
-//! folder. It never follows a symlink to a folder; a symlink to a file is
-//! listed when the real file lies inside the part's globs too.
+//! folder. It never follows a symlink to a folder, so a loop of links
+//! never walks for ever; a symlink to a file is listed with the size and
+//! the change time of that file.
 
 use std::fs::{self, FileType};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use globset::{GlobBuilder, GlobMatcher};
-use otty_plugin_manifest::{Environment, Permissions};
 
-use crate::operations::real_path::{RealFolders, not_allowed};
 use crate::operations::v0_1::otty::host::files::FileInfo;
 use crate::operations::v0_1::otty::host::types::HostError;
 
@@ -31,17 +29,13 @@ enum Level {
     Everything,
 }
 
-/// One listing: the glob, the part's permissions and what was found.
-struct Listing<'a> {
+/// One listing: the glob and what was found.
+struct Listing {
     glob: GlobMatcher,
-    permissions: &'a Permissions,
-    real_folders: RealFolders,
-    /// The folder the walk starts in and where it really is.
-    start: (PathBuf, PathBuf),
     found: Vec<FileInfo>,
 }
 
-impl Listing<'_> {
+impl Listing {
     fn is_full(&self) -> bool {
         self.found.len() >= MOST_FILES
     }
@@ -77,7 +71,7 @@ impl Listing<'_> {
     /// Goes into `path` when levels are left, or takes it as a file.
     fn visit(&mut self, path: &Path, file_type: FileType, rest: &[Level]) {
         if rest.is_empty() {
-            self.add(path, file_type);
+            self.add(path);
         } else if file_type.is_dir() {
             self.walk(path, rest);
         }
@@ -92,97 +86,53 @@ impl Listing<'_> {
             if file_type.is_dir() {
                 self.walk_everything(&path);
             } else {
-                self.add(&path, file_type);
+                self.add(&path);
             }
         }
     }
 
-    /// Adds the file `path` when it matches the glob and the part may
-    /// reach it.
-    fn add(&mut self, path: &Path, file_type: FileType) {
-        if self.is_full() || !self.glob.is_match(path) || !self.allows(path) {
+    /// Adds the file `path` when it matches the glob.
+    fn add(&mut self, path: &Path) {
+        if self.is_full() || !self.glob.is_match(path) {
             return;
         }
 
-        let real = if file_type.is_symlink() {
-            match fs::canonicalize(path) {
-                Ok(real) => real,
-                Err(_) => return,
-            }
-        } else {
-            self.real_path_of(path)
-        };
-        if real != path
-            && !self.real_folders.allows(self.permissions, &real, may_list)
-        {
-            return;
-        }
-
-        if let Some(info) = file_info(path, &real) {
+        if let Some(info) = file_info(path) {
             self.found.push(info);
-        }
-    }
-
-    fn allows(&self, path: &Path) -> bool {
-        may_list(self.permissions, path)
-    }
-
-    /// Where the file `path`, reached with no symlink below the start
-    /// folder, really is.
-    fn real_path_of(&self, path: &Path) -> PathBuf {
-        let (start, real_start) = &self.start;
-
-        match path.strip_prefix(start) {
-            Ok(rest) if rest.as_os_str().is_empty() => real_start.clone(),
-            Ok(rest) => real_start.join(rest),
-            Err(_) => path.to_path_buf(),
         }
     }
 }
 
 /// The files whose paths match `glob`, such as
-/// `/home/user/.agent/sessions/*.jsonl`, that the part may read, read
-/// with its keys replaced, or query; at most [`MOST_FILES`]. A glob that
-/// is not absolute or holds `..` is refused.
-pub(crate) fn list(
-    permissions: &Permissions,
-    env: &Environment,
-    glob: &str,
-) -> Result<Vec<FileInfo>, HostError> {
+/// `/home/user/.agent/sessions/*.jsonl`; at most [`MOST_FILES`]. A glob
+/// that is not absolute or holds `..` is refused.
+pub(crate) fn list(glob: &str) -> Result<Vec<FileInfo>, HostError> {
+    let not_plain = || {
+        HostError::Failed(format!(
+            "`{glob}` is not an absolute glob with no `..`"
+        ))
+    };
     let Some(relative) = glob.strip_prefix('/') else {
-        return Err(not_allowed(Path::new(glob)));
+        return Err(not_plain());
     };
     if relative.split('/').any(|level| level == "..") {
-        return Err(not_allowed(Path::new(glob)));
+        return Err(not_plain());
     }
 
     let matcher = path_glob(glob)?;
     let (start, levels) = split_levels(relative)?;
-    let real_start = fs::canonicalize(&start).unwrap_or_else(|_| start.clone());
 
     let mut listing = Listing {
         glob: matcher,
-        permissions,
-        real_folders: RealFolders::new(env),
-        start: (start.clone(), real_start),
         found: Vec::new(),
     };
     if levels.is_empty() {
-        if let Ok(metadata) = fs::symlink_metadata(&start) {
-            listing.add(&start, metadata.file_type());
-        }
+        listing.add(&start);
     } else {
         listing.walk(&start, &levels);
     }
 
     Ok(listing.found)
-}
-
-/// Whether the part may reach `path` in any way a listing shows.
-fn may_list(permissions: &Permissions, path: &Path) -> bool {
-    permissions.may_read(path)
-        || permissions.may_read_with_keys(path)
-        || permissions.may_query(path)
 }
 
 /// The folder a glob's walk starts in, its plain names up to the first
@@ -252,10 +202,10 @@ fn entries(folder: &Path) -> Vec<(PathBuf, FileType)> {
         .collect()
 }
 
-/// The size and change time of the real file `real`, listed as `path`;
-/// none for a folder.
-fn file_info(path: &Path, real: &Path) -> Option<FileInfo> {
-    let metadata = fs::metadata(real).ok()?;
+/// The size and change time of the file `path`, a symlink followed; none
+/// for a folder, a missing file or anything that is no plain file.
+fn file_info(path: &Path) -> Option<FileInfo> {
+    let metadata = fs::metadata(path).ok()?;
     if !metadata.is_file() {
         return None;
     }
@@ -279,11 +229,10 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     use super::*;
-    use crate::testing::{TempDir, debug_err, files_permissions, write_file};
+    use crate::testing::{TempDir, debug_err, write_file};
 
     struct Home {
         dir: TempDir,
-        env: Environment,
     }
 
     impl Home {
@@ -292,24 +241,22 @@ mod tests {
         }
 
         fn new() -> Self {
-            let dir = TempDir::new();
-            let env = Environment::new(dir.path().to_path_buf());
-
-            Self { dir, env }
+            Self {
+                dir: TempDir::new(),
+            }
         }
 
         fn write(&self, relative: &str, bytes: &[u8]) {
             write_file(&self.path(relative), bytes);
         }
 
-        /// The files `part` lists with `glob`, written from the home
-        /// folder, as paths from the home folder, sorted.
-        fn list(&self, part: &str, glob: &str) -> Result<Vec<String>, String> {
-            let permissions = files_permissions(part, &self.env);
+        /// The files listed with `glob`, written from the home folder, as
+        /// paths from the home folder, sorted.
+        fn list(&self, glob: &str) -> Result<Vec<String>, String> {
             let glob = format!("{}/{glob}", self.dir.path().display());
             let home = format!("{}/", self.dir.path().display());
 
-            let found = debug_err(list(&permissions, &self.env, &glob))?;
+            let found = debug_err(list(&glob))?;
 
             let mut paths: Vec<String> = found
                 .iter()
@@ -332,41 +279,17 @@ mod tests {
         home.write(".alpha/sessions/b.jsonl", b"1");
         home.write(".alpha/sessions/notes.txt", b"1");
         home.write(".alpha/sessions/old/c.jsonl", b"1");
-        let permissions = files_permissions("alpha", &home.env);
         let glob = home.path(".alpha/sessions/a.jsonl").display().to_string();
 
-        let found = list(&permissions, &home.env, &glob).expect("listed");
+        let found = list(&glob).expect("listed");
 
         assert_eq!(
-            home.list("alpha", ".alpha/sessions/*.jsonl"),
+            home.list(".alpha/sessions/*.jsonl"),
             names(&[".alpha/sessions/a.jsonl", ".alpha/sessions/b.jsonl"])
         );
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].size, 5);
         assert!(found[0].changed_ms > 0);
-    }
-
-    /// Issue 23 of spec 2026-11-25-agents-review: a listing whose glob
-    /// covers one of OTTY's own folders leaves out every file inside it,
-    /// also one reached through a symlink.
-    #[cfg(unix)]
-    #[test]
-    fn a_listing_leaves_out_ottys_own_folders() {
-        let mut home = Home::new();
-        home.env = home.env.clone().with_otty_folder(home.path(".alpha/otty"));
-        home.write(".alpha/sessions/a.jsonl", b"1");
-        home.write(".alpha/otty/plugins.json", b"{}");
-        home.write(".alpha/otty/plugins/x/0.1.0/otty-plugin.toml", b"");
-        std::os::unix::fs::symlink(
-            home.path(".alpha/otty/plugins/x/0.1.0/otty-plugin.toml"),
-            home.path(".alpha/sessions/manifest.toml"),
-        )
-        .expect("a link into OTTY's folder");
-
-        assert_eq!(
-            home.list("alpha", ".alpha/**"),
-            names(&[".alpha/sessions/a.jsonl"])
-        );
     }
 
     #[test]
@@ -378,114 +301,83 @@ mod tests {
         home.write(".alpha/other/d.jsonl", b"1");
 
         assert_eq!(
-            home.list("alpha", ".alpha/sessions/**/*.jsonl"),
+            home.list(".alpha/sessions/**/*.jsonl"),
             names(&[
                 ".alpha/sessions/2026/11/b.jsonl",
                 ".alpha/sessions/a.jsonl"
             ])
         );
         assert_eq!(
-            home.list("alpha", ".alpha/{sessions,archive}/*.jsonl"),
+            home.list(".alpha/{sessions,archive}/*.jsonl"),
             names(&[".alpha/archive/c.jsonl", ".alpha/sessions/a.jsonl"])
         );
         assert_eq!(
-            home.list("alpha", ".alpha/{sessions/2026/11,archive}/*.jsonl"),
+            home.list(".alpha/{sessions/2026/11,archive}/*.jsonl"),
             names(&[
                 ".alpha/archive/c.jsonl",
                 ".alpha/sessions/2026/11/b.jsonl"
             ])
         );
         assert_eq!(
-            home.list("alpha", ".alph*/other/*"),
+            home.list(".alph*/other/*"),
             names(&[".alpha/other/d.jsonl"])
         );
     }
 
+    /// Issue 02 of spec 2026-11-27-plugins-on-trust: a listing gives every
+    /// file that matches its glob, wherever it is.
     #[test]
-    fn files_outside_the_part_globs_are_left_out() {
+    fn every_file_that_matches_is_listed() {
         let home = Home::new();
         home.write(".alpha/a.jsonl", b"1");
         home.write(".beta/b.jsonl", b"1");
-        home.write(".ssh/id_ed25519", b"secret");
-
-        assert_eq!(home.list("alpha", "**"), names(&[".alpha/a.jsonl"]));
-        assert_eq!(home.list("alpha", ".ssh/*"), names(&[]));
-    }
-
-    #[test]
-    fn files_of_another_part_of_the_same_plugin_are_left_out() {
-        let home = Home::new();
-        home.write(".beta/b.jsonl", b"1");
-
-        assert_eq!(home.list("alpha", ".beta/*.jsonl"), names(&[]));
-        assert_eq!(
-            home.list("beta", ".beta/*.jsonl"),
-            names(&[".beta/b.jsonl"])
-        );
-    }
-
-    #[test]
-    fn key_files_and_databases_are_listed() {
-        let home = Home::new();
         home.write(".alpha/auth.json", b"{}");
         home.write(".alpha/data.db", b"");
 
         assert_eq!(
-            home.list("alpha", ".alpha/*"),
-            names(&[".alpha/auth.json", ".alpha/data.db"])
+            home.list("**"),
+            names(&[
+                ".alpha/a.jsonl",
+                ".alpha/auth.json",
+                ".alpha/data.db",
+                ".beta/b.jsonl"
+            ])
         );
     }
 
     #[test]
     fn a_glob_with_dot_dot_or_not_absolute_is_refused() {
         let home = Home::new();
-        let permissions = files_permissions("alpha", &home.env);
         let up = format!("{}/.alpha/../.ssh/*", home.dir.path().display());
 
-        let refused = |glob: &str| {
-            debug_err(list(&permissions, &home.env, glob))
-                .map(|found| found.len())
-        };
+        let refused =
+            |glob: &str| debug_err(list(glob)).map(|found| found.len());
 
-        assert_eq!(refused(&up), debug_err(Err(not_allowed(Path::new(&up)))));
-        assert_eq!(
-            refused(".alpha/*"),
-            debug_err(Err(not_allowed(Path::new(".alpha/*"))))
-        );
+        assert!(refused(&up).is_err());
+        assert!(refused(".alpha/*").is_err());
     }
 
+    /// A symlink to a file is listed; one to a folder is not walked into,
+    /// so a loop of links ends.
     #[test]
-    fn a_symlink_leaving_the_globs_is_left_out() {
+    fn a_symlink_to_a_folder_is_not_walked_into() {
         let home = Home::new();
-        home.write(".ssh/id_ed25519", b"secret");
         home.write(".alpha/data/a.jsonl", b"1");
-        symlink(home.path(".ssh/id_ed25519"), home.path(".alpha/key"))
-            .expect("symlink");
         symlink(home.path(".alpha/data/a.jsonl"), home.path(".alpha/latest"))
             .expect("symlink");
-        symlink(home.path(".ssh"), home.path(".alpha/ssh")).expect("symlink");
-
-        assert_eq!(
-            home.list("alpha", ".alpha/**"),
-            names(&[".alpha/data/a.jsonl", ".alpha/latest"])
-        );
-        assert_eq!(home.list("alpha", ".alpha/ssh/*"), names(&[]));
-    }
-
-    #[test]
-    fn a_start_folder_that_is_a_symlink_is_checked_where_it_leads() {
-        let home = Home::new();
-        home.write("dotfiles/alpha/a.jsonl", b"1");
-        symlink(home.path("dotfiles/alpha"), home.path(".alpha"))
+        symlink(home.path(".alpha"), home.path(".alpha/data/loop"))
             .expect("symlink");
 
-        assert_eq!(home.list("alpha", ".alpha/*.jsonl"), names(&[]));
+        assert_eq!(
+            home.list(".alpha/**"),
+            names(&[".alpha/data/a.jsonl", ".alpha/latest"])
+        );
     }
 
     #[test]
     fn a_missing_folder_lists_nothing() {
         let home = Home::new();
 
-        assert_eq!(home.list("alpha", ".alpha/sessions/*.jsonl"), names(&[]));
+        assert_eq!(home.list(".alpha/sessions/*.jsonl"), names(&[]));
     }
 }

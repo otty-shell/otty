@@ -18,8 +18,8 @@ use otty_plugin_host::agents::provider::{
     AccountNumbers as PartNumbers, Bill as PartBill, DayRange, LoginFolder,
     Money,
 };
-use otty_plugin_host::{KeyText, PartHealth, PartRef, PluginFailureKind};
-use otty_plugin_process::{CallBatch, CalledPart, RunningPlugin};
+use otty_plugin_host::{PartHealth, PartRef, PluginFailureKind};
+use otty_plugin_process::{CallBatch, CalledPart, GivenKey, RunningPlugin};
 
 use crate::account::{Account, AccountKind, FoundIn};
 use crate::account_numbers::AccountNumbers;
@@ -35,7 +35,7 @@ use crate::launch_error::LaunchError;
 use crate::limits::{Billing, ExtraUsage, Limits, UsageWindows};
 use crate::money_estimate::MoneyByKind;
 use crate::own_login::OwnLogin;
-use crate::part_need::{PartNeed, checked_command};
+use crate::part_need::{PartNeed, command_to_start};
 use crate::plugin_bill::BillDays;
 use crate::plugin_sources::read_error;
 use crate::plugin_values::{credits_of, limits_of};
@@ -74,7 +74,7 @@ pub(crate) trait ProviderPartCalls: Send + Sync {
     fn read_numbers(
         &self,
         account: &PartAccount,
-        given: &[(String, KeyText)],
+        given: &[GivenKey],
         starts_programs: bool,
         prices: &Arc<dyn PriceList>,
     ) -> Result<PartNumbers, SourceError>;
@@ -84,7 +84,7 @@ pub(crate) trait ProviderPartCalls: Send + Sync {
     fn read_bill(
         &self,
         account: &PartAccount,
-        given: &[(String, KeyText)],
+        given: &[GivenKey],
         days: &DayRange,
     ) -> Result<PartBill, SourceError>;
 
@@ -130,19 +130,12 @@ impl PluginProvider {
             .clone();
         let part = Arc::new(CalledPart::new(plugin, PartRef::provider(id)));
 
-        let keyring_services = manifest_part
-            .permissions()
-            .keyring()
-            .iter()
-            .map(|rule| rule.service().to_string())
-            .collect();
         let mut entry = ProviderEntry::new(
             ProviderId::new(id),
             manifest_part.name(),
             part.named().clone(),
         )
-        .with_hosts(manifest_part.hosts().iter().map(String::as_str))
-        .with_keyring_services(keyring_services);
+        .with_hosts(manifest_part.hosts().iter().map(String::as_str));
         if let Some(page) = manifest_part.usage_page() {
             entry = entry.with_usage_page(page);
         }
@@ -302,7 +295,7 @@ impl PluginProvider {
             ));
         }
 
-        let given = given_sources(given)?;
+        let given = given_keys(given)?;
         let prices: Arc<dyn PriceList> = Arc::clone(prices) as _;
         let numbers = self.calls.read_numbers(
             &part_account(account),
@@ -342,7 +335,7 @@ impl PluginProvider {
             return Err(SourceError::NotAvailable(Unavailable::NoBill));
         }
 
-        let given = given_sources(given)?;
+        let given = given_keys(given)?;
         let days = BillDays::up_to(now);
         let read = self.calls.read_bill(
             &part_account(account),
@@ -468,7 +461,7 @@ impl ProviderPartCalls for PartCalls {
     fn read_numbers(
         &self,
         account: &PartAccount,
-        given: &[(String, KeyText)],
+        given: &[GivenKey],
         starts_programs: bool,
         prices: &Arc<dyn PriceList>,
     ) -> Result<PartNumbers, SourceError> {
@@ -491,7 +484,7 @@ impl ProviderPartCalls for PartCalls {
     fn read_bill(
         &self,
         account: &PartAccount,
-        given: &[(String, KeyText)],
+        given: &[GivenKey],
         days: &DayRange,
     ) -> Result<PartBill, SourceError> {
         let answer = self.part.read(READ_BILL, |batch| {
@@ -518,11 +511,8 @@ impl ProviderPartCalls for PartCalls {
             return Ok(None);
         };
 
-        match checked_command(&self.part, &command) {
+        match command_to_start(&self.part, &command) {
             Ok(command) => Ok(Some(command)),
-            Err(LaunchError::Refused(refused)) => {
-                Err(SourceError::CommandRefused(refused))
-            },
             Err(LaunchError::Unreachable(_)) => Err(self
                 .part
                 .failure(READ_LOG_IN, PluginFailureKind::Unreachable)
@@ -602,23 +592,30 @@ fn part_account(account: &Account) -> PartAccount {
     }
 }
 
-/// `key`, a key OTTY read itself, as the part gets a handle to it; a
-/// blank key is gone.
-fn given_source(key: &KeySecret) -> Result<KeyText, SourceError> {
-    KeyText::new(key.secret())
-        .ok_or(SourceError::NotAvailable(Unavailable::KeyGone))
-}
-
-/// Each key of `given`, with its slot, as the part gets a handle to it.
-fn given_sources(
-    given: &[GivenSecret],
-) -> Result<Vec<(String, KeyText)>, SourceError> {
+/// Each key of `given`, a key OTTY read itself, with its slot, as the part
+/// gets it: as text, without the spaces around it. A blank key is gone.
+fn given_keys(given: &[GivenSecret]) -> Result<Vec<GivenKey>, SourceError> {
     given
         .iter()
         .map(|given| {
-            Ok((given.slot().to_string(), given_source(given.secret())?))
+            let key = given_text(given.secret())?;
+
+            Ok(GivenKey {
+                slot: given.slot().to_string(),
+                key,
+            })
         })
         .collect()
+}
+
+/// The text of `key` without the spaces around it; a blank key is gone.
+fn given_text(key: &KeySecret) -> Result<String, SourceError> {
+    let text = key.secret().trim();
+    if text.is_empty() {
+        return Err(SourceError::NotAvailable(Unavailable::KeyGone));
+    }
+
+    Ok(text.to_string())
 }
 
 /// What a key told in `numbers`: the money left, the key's own limit, the
@@ -698,8 +695,6 @@ fn amount_of(money: &Money) -> Option<Amount> {
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
-
-    use otty_plugin_host::StartRefusal;
 
     use super::*;
     use crate::given_key::GivenSecret;
@@ -1127,22 +1122,23 @@ mod tests {
         assert_eq!(numbers, Err(SourceError::NeedsUser(need())));
     }
 
-    /// Issue 20: the keys the user gave for the account reach the part's
-    /// read with their slots, each as a handle to the key OTTY read.
+    /// Issue 20 and issue 02 of spec 2026-11-27-plugins-on-trust: the keys
+    /// the user gave for the account reach the part's read with their
+    /// slots, as text, without the spaces around them.
     #[test]
     fn the_given_keys_reach_the_read_with_their_slots() {
         let mut calls = MockProviderPartCalls::new();
         calls
             .expect_read_numbers()
             .withf(|_, given, _, _| {
-                matches!(given, [(slot, key)]
-                    if slot == "admin" && key.as_str() == "sk-made-up-admin-1")
+                matches!(given, [GivenKey { slot, key }]
+                    if slot == "admin" && key == "sk-made-up-admin-1")
             })
             .times(1)
             .returning(|_, _, _, _| Ok(nothing()));
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
-        let given = [GivenSecret::made_up("admin", "sk-made-up-admin-1")];
+        let given = [GivenSecret::made_up("admin", " sk-made-up-admin-1\n")];
 
         let numbers = provider.read(&key(), &given, true, &prices());
 
@@ -1312,9 +1308,8 @@ mod tests {
             .expect_read_bill()
             .withf(|account, given, days| {
                 account.id == "org:made-up"
-                    && matches!(given, [(slot, org)]
-                        if slot == "admin"
-                            && org.as_str() == "sk-made-up-org-key")
+                    && matches!(given, [GivenKey { slot, key }]
+                        if slot == "admin" && key == "sk-made-up-org-key")
                     && days.first == "2026-10-17"
                     && days.last == "2026-11-16"
             })
@@ -1372,35 +1367,6 @@ mod tests {
                     )
             ))
         );
-    }
-
-    /// Issue 01: a login the provider part's rules do not declare runs
-    /// nothing: it is refused, with what did not match.
-    #[test]
-    fn a_login_the_manifest_does_not_allow_is_refused() {
-        let home = TemplateHome::new();
-        let manifest = edited(
-            &example_manifest(),
-            "program = \"example-agent\"\nargs = [\"login\"]",
-            "program = \"example-other\"\nargs = [\"login\"]",
-        );
-        let provider = PluginProvider::new(
-            home.plugin_with_manifest(&manifest),
-            "example-cloud",
-        )
-        .expect("the provider part");
-
-        let command = provider.log_in(&home.home().join("own"));
-
-        let Err(SourceError::CommandRefused(refused)) = command else {
-            panic!("a refused command, not {command:?}");
-        };
-        assert_eq!(
-            refused.reason(),
-            &StartRefusal::Program(String::from("example-agent"))
-        );
-        assert_eq!(refused.part().part(), "example-cloud");
-        assert_eq!(refused.command().args(), ["login"]);
     }
 
     /// Issue 01: a provider part's own program is found as an agent's is:

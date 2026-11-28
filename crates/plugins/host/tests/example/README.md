@@ -4,8 +4,7 @@ The example test plugin of `otty-plugin-host`: the plugin template of the
 `otty-plugin-template` repository, a made-up agent part `example-agent`
 and a made-up provider part `example-cloud`, with its tests left out and
 its texts in English and Russian only. Its provider part also reads a
-login with no key with `example-agent usage` in a hidden terminal, which
-its manifest leaves out, so the tests that need it add it. The
+login with no key with `example-agent usage` in a hidden terminal. The
 tests of OTTY that need a whole plugin, from the host to Agents mode and
 Plugins mode, run it, so no test of OTTY needs an official plugin.
 

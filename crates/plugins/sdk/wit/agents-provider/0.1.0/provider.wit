@@ -8,8 +8,9 @@
 // 6), and never sees another plugin's profiles. It reads an account's
 // numbers any way it can, only in the account's folders: from the
 // provider's server with the login there, or by asking the agent itself,
-// such as `claude /usage` or the limits Codex writes in its files. It
-// gets keys only as handles. The values it shares with the agent contract
+// such as `claude /usage` or the limits Codex writes in its files. The
+// keys it finds and the keys the user gave are text. The values it shares
+// with the agent contract
 // come from `otty:agents-agent/types`, and OTTY's price list, which it asks
 // while it reads numbers, with the money it prices, from
 // `otty:agents-agent/prices`.
@@ -17,22 +18,28 @@ package otty:agents-provider@0.1.0;
 
 interface provider {
   use otty:host/types@0.1.0.{command, need};
-  use otty:host/keys@0.1.0.{given-key};
   use otty:agents-agent/types@0.1.0.{read-error};
   use otty:agents-agent/prices@0.1.0.{priced-cost};
 
-  /// A folder where a login of this provider may sit. Inside it, for the
-  /// call it is given to, the part reads what the `logins` of its
-  /// manifest declare for its agent part.
+  /// A key the user gave after a need of the part asked for it with
+  /// `ask-key`, under the `slot` that need named. It is the part's for
+  /// this call only.
+  record given-key {
+    slot: string,
+    key: string,
+  }
+
+  /// A folder where a login of this provider may sit: a profile of an
+  /// agent part its manifest names in `logins`, or OTTY's own login.
   variant login-folder {
     /// A profile of an agent part of the same plugin: the agent part's
     /// id, such as `codex`, and the profile's config folder.
     profile(tuple<string, string>),
     /// OTTY's own login of this part: the own login's id and its folder,
     /// `<OTTY's data folder>/accounts/<id>`, where the agent of the
-    /// `logins` entry that offers `log_in` logged in. The part reads there
-    /// what that entry declares. It is never a profile: the part reads no
-    /// session or project there for OTTY to show.
+    /// `logins` entry that offers `log_in` logged in. It is never a
+    /// profile: the part reads no session or project there for OTTY to
+    /// show.
     own-login(tuple<string, string>),
   }
 
@@ -169,9 +176,8 @@ interface provider {
     days: list<day-cost>,
   }
 
-  /// The accounts whose logins sit in `folders`, read with the part's
-  /// own permissions there. A part whose manifest names no `logins` gets
-  /// no folder and finds none.
+  /// The accounts whose logins sit in `folders`. A part whose manifest
+  /// names no `logins` gets no folder and finds none.
   accounts: func(provider: string, folders: list<login-folder>) -> found;
   /// The numbers of `account` right now, read any way the part can, only
   /// in the folders of its `found-in`: from the provider's server with
@@ -197,10 +203,9 @@ interface provider {
 
 /// What a component with provider parts imports and exports. Files,
 /// programs and hidden terminals are there for the ways of reading that
-/// ask the agent itself; the part's own permissions apply to them.
+/// ask the agent itself.
 world provider-part {
   import otty:host/types@0.1.0;
-  import otty:host/keys@0.1.0;
   import otty:host/files@0.1.0;
   import otty:host/http@0.1.0;
   import otty:host/programs@0.1.0;

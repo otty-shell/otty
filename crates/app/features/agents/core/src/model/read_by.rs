@@ -178,7 +178,6 @@ mod tests {
             registry_without_tealcloud(),
             PluginNotes {
                 off_parts: vec![tealcloud_part()],
-                waiting_updates: Vec::new(),
                 broken_parts: Vec::new(),
             },
         );
@@ -228,7 +227,6 @@ mod tests {
             registry_without_tealcloud(),
             PluginNotes {
                 off_parts: vec![tealcloud_part()],
-                waiting_updates: Vec::new(),
                 broken_parts: Vec::new(),
             },
         );

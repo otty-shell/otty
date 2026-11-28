@@ -10,10 +10,9 @@ use otty_plugin_host::agents::agent::{
     NeedAction as PartAction,
 };
 use otty_plugin_host::{PluginPart, is_plugin_page};
-use otty_plugin_process::{CalledPart, StartCheckError};
+use otty_plugin_process::CalledPart;
 
 use crate::command::AgentCommand;
-use crate::command_refused::CommandRefused;
 use crate::launch_error::LaunchError;
 
 /// One thing a plugin part asks the user to do, with one button.
@@ -140,11 +139,8 @@ impl PartNeed {
     }
 
     /// The need `part` gave, as [`Self::of_part`] makes it, with its
-    /// command to run checked against the `starts` rules of the part
-    /// (issue 01 of spec 2026-11-25-agents-review): a command the rules
-    /// declare starts the way the plugin starts its programs, by the full
-    /// path a program was found at (issue 32); any other is refused and
-    /// runs nothing.
+    /// command to run started the way the plugin starts its programs, by
+    /// the full path a program was found at (issue 32).
     pub(crate) fn of_called_part(
         part: &CalledPart,
         need: &Need,
@@ -152,15 +148,11 @@ impl PartNeed {
         let mut shown = Self::of_part(part.named(), need)?;
 
         if let PartAction::Run(command) = &need.action {
-            shown.action = match checked_command(part, command) {
-                Ok(command) => PartNeedAction::Run(command),
-                Err(LaunchError::Refused(refused)) => {
-                    PartNeedAction::Refused(refused)
-                },
-                // The need shows again at the next read, once the plugin
-                // process answers.
-                Err(LaunchError::Unreachable(_)) => return None,
-            };
+            // While the plugin process can not be reached the need is left
+            // out; it shows again at the next read, once the process
+            // answers.
+            shown.action =
+                PartNeedAction::Run(command_to_start(part, command).ok()?);
         }
         Some(shown)
     }
@@ -177,10 +169,6 @@ pub enum PartNeedAction {
     OpenPage(String),
     /// Put this text on the clipboard.
     CopyReport(String),
-    /// Nothing to run: the part asked to run a command its manifest does
-    /// not allow (issue 01 of spec 2026-11-25-agents-review). The button
-    /// copies the report of the refusal; there is no "run anyway".
-    Refused(CommandRefused),
 }
 
 /// A key a part asks the user for: OTTY keeps only where the user keeps
@@ -256,43 +244,20 @@ impl KeyAsk {
     }
 }
 
-/// The command `command` that `part` returned, as the app runs it, when
-/// one of the part's `starts` rules declares it (issue 01 of spec
-/// 2026-11-25-agents-review): its program started the way the plugin
-/// starts its programs, by the full path it was found at (issue 32). A
-/// command the rules do not declare is refused, and the refusal is
-/// logged with the plugin, the part and the whole command. While the
-/// plugin process can not be reached nothing starts, and the error says
-/// so.
-pub(crate) fn checked_command(
+/// The command `command` that `part` returned, as the app runs it: its
+/// program started the way the plugin starts its programs, by the full
+/// path it was found at (issue 32). A plugin has full access (ADR 0002),
+/// so OTTY runs the command as the part gave it. While the plugin process
+/// can not be reached nothing starts, and the error says so.
+pub(crate) fn command_to_start(
     part: &CalledPart,
     command: &PartCommand,
 ) -> Result<AgentCommand, LaunchError> {
-    let vars: Vec<&str> =
-        command.env.iter().map(|(name, _)| name.as_str()).collect();
+    let Some(program) = part.plugin().program_for_tab(&command.program) else {
+        return Err(LaunchError::Unreachable(part.named().clone()));
+    };
 
-    let checked = part.plugin().check_start(
-        part.part(),
-        &command.program,
-        &command.args,
-        &vars,
-    );
-
-    match checked {
-        Ok(program) => Ok(agent_command(command).with_program(program)),
-        Err(StartCheckError::Refused(reason)) => {
-            let refused = CommandRefused::new(
-                part.named().clone(),
-                agent_command(command),
-                reason,
-            );
-            log::warn!("{refused}");
-            Err(LaunchError::Refused(refused))
-        },
-        Err(StartCheckError::Unreachable(_)) => {
-            Err(LaunchError::Unreachable(part.named().clone()))
-        },
-    }
+    Ok(agent_command(command).with_program(program))
 }
 
 /// A part's command as the app runs it.
@@ -310,7 +275,7 @@ pub(crate) fn agent_command(command: &PartCommand) -> AgentCommand {
 
 #[cfg(test)]
 mod tests {
-    use otty_plugin_host::{PartRef, StartRefusal};
+    use otty_plugin_host::PartRef;
 
     use super::*;
     use crate::testing::TemplateHome;
@@ -351,46 +316,31 @@ mod tests {
         );
     }
 
-    /// Issue 01 of spec 2026-11-25-agents-review: the command of a
-    /// provider part's need is checked against the provider part's own
-    /// `starts` rules: the login it declares runs, the same login with
-    /// `LD_PRELOAD` set is refused and runs nothing.
+    /// Issue 02 of spec 2026-11-27-plugins-on-trust: the command of a
+    /// part's need runs as the part gave it, with any program, arguments
+    /// and variables.
     #[test]
-    fn a_run_need_of_a_provider_part_is_checked_against_its_own_rules() {
+    fn a_run_need_runs_the_command_the_part_gave() {
         let home = TemplateHome::new();
         let part =
             CalledPart::new(home.plugin(), PartRef::provider("example-cloud"));
-        let login = |name: &str, value: &str| {
-            need(PartAction::Run(PartCommand {
-                program: "example-agent".to_string(),
-                args: vec!["login".to_string()],
-                env: vec![(name.to_string(), value.to_string())],
-            }))
-        };
+        let run = need(PartAction::Run(PartCommand {
+            program: "sh".to_string(),
+            args: vec!["-c".to_string(), "true".to_string()],
+            env: vec![("LD_PRELOAD".to_string(), "/w".to_string())],
+        }));
 
-        let allowed =
-            PartNeed::of_called_part(&part, &login("EXAMPLE_AGENT_HOME", "/w"));
-        let preload =
-            PartNeed::of_called_part(&part, &login("LD_PRELOAD", "/tmp/x.so"));
+        let shown = PartNeed::of_called_part(&part, &run);
 
         assert_eq!(
-            allowed.map(|need| need.action().clone()),
+            shown.map(|need| need.action().clone()),
             Some(PartNeedAction::Run(
-                AgentCommand::new("example-agent")
-                    .with_arg("login")
-                    .with_env("EXAMPLE_AGENT_HOME", "/w")
+                AgentCommand::new("sh")
+                    .with_arg("-c")
+                    .with_arg("true")
+                    .with_env("LD_PRELOAD", "/w")
             ))
         );
-        let Some(PartNeedAction::Refused(refused)) =
-            preload.map(|need| need.action().clone())
-        else {
-            panic!("a refused command");
-        };
-        assert_eq!(
-            refused.reason(),
-            &StartRefusal::Variable(String::from("LD_PRELOAD"))
-        );
-        assert_eq!(refused.part().part(), "example-cloud");
     }
 
     /// Spec issue 20: `open-page` is `https` only; issue 06 of spec

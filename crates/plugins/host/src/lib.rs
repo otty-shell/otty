@@ -3,10 +3,9 @@
 //! 2026-11-19-agent-plugins).
 //!
 //! A plugin is described by its [`Manifest`], `otty-plugin.toml`, read and
-//! checked by `otty-plugin-manifest`: the plugin and its parts, each with
-//! its own [`PartPermissions`]. The contract versions are not in it: the
-//! component exports them, as the SDK it was built with decides, and
-//! [`ExportedApi`] reads them.
+//! checked by `otty-plugin-manifest`: the plugin and its parts. The
+//! contract versions are not in it: the component exports them, as the
+//! SDK it was built with decides, and [`ExportedApi`] reads them.
 //!
 //! The one [`PluginEngine`] compiles a plugin, or reads it from the disk
 //! cache, refuses imports other than `wasi:cli`, `wasi:io` and `otty:*`,
@@ -14,9 +13,8 @@
 //! exported contract of a kind of part has a part, and that this OTTY
 //! knows every exported version.
 //! A [`LoadedPlugin`] is then called part by part: a [`CallBatch`] holds a
-//! store with an empty WASI context, a 64 MiB memory cap and the
-//! [`Permissions`] of that part only, and each call gets the deadline of
-//! its [`CallKind`]. A trap, a missed deadline or the memory cap fails that
+//! store with an empty WASI context and a 64 MiB memory cap, and each call
+//! gets the deadline of its [`CallKind`]. A trap, a missed deadline or the memory cap fails that
 //! call only. What the plugin writes to stderr goes to its [`PluginLog`].
 //!
 //! The extension points of a domain are a module of that domain, such as
@@ -33,17 +31,15 @@
 //! plugins the language of OTTY's interface at each call, and
 //! [`LoadedPlugin::language_changed`] tells a plugin that it changed.
 //!
-//! A plugin never holds a key, only a [`KeyHandle`]: where the key sits.
-//! The host reads the key there for each use (its fingerprint, a prefix,
-//! the claims of a JWT, a request header) and drops it right after.
-//! `http.send` reaches only the hosts of the called part, and
-//! `keyring.read` only its entries once the user allowed the keyring for
-//! its plugin ([`PluginEngine::set_keyring_plugins`]).
+//! A plugin has full access (ADR 0002): the host operations are helpers
+//! with no permission checks, and a plugin reads keys as text. Only
+//! `keyring.read` waits for the user, who allows the keyring per plugin
+//! ([`PluginEngine::set_keyring_plugins`]), since a read may make the
+//! system ask to unlock it.
 //!
 //! The host starts no program itself: the app gives the engine a
-//! [`StartProgram`] and a [`StartTerminal`], and the host checks the
-//! called part's `run` and `terminal` permissions, keeps the time and
-//! output limits, and stops what a call started when it ends. A limit
+//! [`StartProgram`] and a [`StartTerminal`], and the host keeps the time
+//! and output limits, and stops what a call started when it ends. A limit
 //! source that ran a program or a terminal is paced: at most once in five
 //! minutes per profile.
 
@@ -58,7 +54,6 @@ mod engine;
 pub mod fixtures;
 mod https;
 mod imports;
-mod keys;
 pub mod language;
 mod memory_cap;
 pub mod operations;
@@ -77,11 +72,9 @@ mod terminal;
 mod testing;
 
 pub use otty_plugin_manifest::{
-    AgentPart, Contract, ContractVersion, Domain, Environment, GlobProblem,
-    JsonPointer, KeyPlace, KeyRule, KeyringRule, Manifest, ManifestError,
-    PartKind, PartPermissions, PartRef, PathGlob, PermissionLine, Permissions,
-    PluginInfo, PluginVersion, ProgramInstall, ProgramPlace, ProgramRule,
-    ProviderPart, StartRefusal, StartRule, is_plugin_page,
+    AgentPart, Contract, ContractVersion, Domain, Environment, LoginRule,
+    Manifest, ManifestError, PartKind, PartRef, PluginInfo, PluginVersion,
+    ProgramInstall, ProgramPlace, ProviderPart, is_plugin_page,
 };
 /// The error wasmtime gives inside a call.
 pub use wasmtime::Error;
@@ -96,7 +89,6 @@ pub use crate::calls::{
 };
 pub use crate::contract::{ContractError, ExportedApi};
 pub use crate::engine::{EngineError, LoadError, PluginEngine, TICK};
-pub use crate::keys::{KeyHandle, KeySource, KeyText};
 pub use crate::memory_cap::MEMORY_CAP;
 /// A file `files.list` found: its path, size and change time.
 pub use crate::operations::v0_1::otty::host::files::FileInfo;

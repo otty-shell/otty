@@ -1,8 +1,8 @@
-//! The home folder and the variables the called part lists in `env`.
+//! The home folder, the variables of OTTY's environment and the language
+//! of OTTY's interface.
 
-/// The variable `name` as text; `None` when it is not set or the part does
-/// not list it. A variable that holds a key is read only through
-/// [`keys::open`](crate::keys::open).
+/// The variable `name` as text, such as a key the agent reads from a
+/// variable; `None` when it is not set.
 pub fn var(name: &str) -> Option<String> {
     #[cfg(target_arch = "wasm32")]
     {
@@ -14,7 +14,7 @@ pub fn var(name: &str) -> Option<String> {
     }
 }
 
-/// The user's home folder, what `~` stands for in the manifest.
+/// The user's home folder, what `~` stands for in a program place.
 pub fn home() -> String {
     #[cfg(target_arch = "wasm32")]
     {

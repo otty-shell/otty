@@ -54,9 +54,8 @@ impl Outside {
         Self::new(Box::new(UreqClient::new()), Box::new(SystemKeyring))
     }
 
-    /// Lets the plugins `plugins`, by their ids, read the keyring entries
-    /// they declare, in place of the plugins let before, as the user
-    /// allowed them in Agents mode.
+    /// Lets the plugins `plugins`, by their ids, read the keyring, in place
+    /// of the plugins let before, as the user allowed them in Agents mode.
     pub(crate) fn set_keyring_plugins(&self, plugins: Vec<String>) {
         *locked(&self.keyring_plugins) = plugins;
     }

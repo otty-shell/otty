@@ -1,11 +1,13 @@
-//! The system keyring (spec 2026-11-19, Decision 8): a plugin part may
-//! declare entries of the system keyring where its agent keeps keys, and
-//! read them through the plugin host. The user allows it per plugin in the
-//! keyring dialog, and `agents.json` keeps the ids of the plugins allowed
-//! (issue 07 of spec 2026-11-25-agents-review). A plugin reads nothing
-//! there before; the user is asked only while a part that is on declares
-//! an entry and its plugin is not allowed yet, so a plugin installed later
-//! is asked and one allowed before is not. Removing a plugin takes the
+//! The system keyring (spec 2026-11-19, Decision 8): an agent part may
+//! name the services of the system keyring where its agent keeps keys, and
+//! its plugin reads them through the plugin host. A plugin has full access
+//! (ADR 0002), but a keyring read may make the system ask the user to
+//! unlock it, so the user allows the keyring per plugin in the keyring
+//! dialog, and `agents.json` keeps the ids of the plugins allowed (issue
+//! 07 of spec 2026-11-25-agents-review). A plugin reads nothing there
+//! before; the user is asked only while a part that is on names a service
+//! and its plugin is not allowed yet, so a plugin installed later is asked
+//! and one allowed before is not. Removing a plugin takes the
 //! keyring back from it at once and forgets its allowance.
 //!
 //! A read may make the system ask the user to unlock the keyring, so the
@@ -21,9 +23,9 @@ use super::event::AgentsOutcome;
 use super::profile_actions::{save, unread_file};
 use super::state::AgentsState;
 
-/// The names of the parts of `registry` that declare an entry of the
-/// system keyring and whose plugins `saved` does not allow yet, agents
-/// first, such as "Coder, Example Cloud".
+/// The names of the parts of `registry` that name a service of the system
+/// keyring and whose plugins `saved` does not allow yet, such as "Coder,
+/// Keeper".
 pub(crate) fn parts_to_allow<'a>(
     registry: &'a Registry,
     saved: &SavedProfiles,
@@ -34,8 +36,8 @@ pub(crate) fn parts_to_allow<'a>(
         .collect()
 }
 
-/// The services of the keyring entries the parts of [`parts_to_allow`]
-/// declare, each once, in their order.
+/// The services the parts of [`parts_to_allow`] name, each once, in their
+/// order.
 pub(crate) fn services_to_allow<'a>(
     registry: &'a Registry,
     saved: &SavedProfiles,
@@ -138,23 +140,16 @@ fn allowed_plugins(registry: &Registry, saved: &SavedProfiles) -> Vec<String> {
     plugins
 }
 
-/// The parts of `registry` that declare an entry of the system keyring,
-/// agents first: each with its plugin part, its name and the services it
-/// declares.
+/// The agent parts of `registry` that name a service of the system
+/// keyring their agent keeps keys in: each with its plugin part, its name
+/// and the services it names.
 fn keyring_parts(
     registry: &Registry,
 ) -> impl Iterator<Item = (&PluginPart, &str, &[String])> {
-    let agents = registry
+    registry
         .agents()
         .iter()
-        .map(|entry| (entry.part(), entry.name(), entry.keyring_services()));
-    let providers = registry
-        .providers()
-        .iter()
-        .map(|entry| (entry.part(), entry.name(), entry.keyring_services()));
-
-    agents
-        .chain(providers)
+        .map(|entry| (entry.part(), entry.name(), entry.keyring_services()))
         .filter(|(_, _, services)| !services.is_empty())
 }
 

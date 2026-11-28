@@ -1,13 +1,11 @@
-//! Read-only queries of the SQLite databases the called part declares in
-//! `sqlite`.
+//! Read-only queries of SQLite databases.
 
+use crate::HostError;
 /// A value bound to a `?` of the SQL.
 pub use crate::bindings::host::otty::host::sqlite::Param;
-use crate::{HostError, JsonWithKeys, Key};
 
-/// One value of a row. A column the part declares in `keys` comes back as
-/// a [`Key`]; a JSON column with key fields as [`JsonWithKeys`].
-#[derive(Debug)]
+/// One value of a row.
+#[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     /// SQL `NULL`.
     Null,
@@ -19,10 +17,6 @@ pub enum Value {
     Text(String),
     /// Bytes.
     Blob(Vec<u8>),
-    /// A key column.
-    Key(Key),
-    /// A JSON column whose key fields are replaced by handles.
-    JsonWithKeys(JsonWithKeys),
 }
 
 impl Value {
@@ -38,10 +32,6 @@ impl Value {
             Wit::Real(number) => Value::Real(number),
             Wit::Text(text) => Value::Text(text),
             Wit::Blob(bytes) => Value::Blob(bytes),
-            Wit::Key(key) => Value::Key(Key::from_wasm(key)),
-            Wit::JsonWithKeys(document) => {
-                Value::JsonWithKeys(JsonWithKeys::from_wasm(document))
-            },
         }
     }
 }

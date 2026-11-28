@@ -2,10 +2,8 @@
 //! panel and the menu of a plugin in it, the page of the selected plugin
 //! in the main area, and the dialog open over the window.
 
-pub(crate) mod access;
 mod details;
 mod dialogs;
-pub(crate) mod permissions;
 mod plugin_menu;
 mod progress;
 mod recommended;
@@ -19,10 +17,7 @@ pub(crate) use details::{
     MainViewModel, PartRowViewModel, PluginPageViewModel, SourceViewModel,
     failed,
 };
-pub(crate) use dialogs::{
-    CanAccessDialogViewModel, InstallDialogViewModel, PartPermissionsViewModel,
-    UpdateDialogViewModel,
-};
+pub(crate) use dialogs::{InstallDialogViewModel, InstallPartViewModel};
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_releases::InstalledFilesError;
 pub(crate) use plugin_menu::PluginMenuViewModel;
@@ -64,10 +59,6 @@ pub(crate) enum DialogViewModel<'a> {
     },
     /// The install dialog.
     Install(InstallDialogViewModel),
-    /// The update dialog.
-    Update(UpdateDialogViewModel),
-    /// What one part can access.
-    CanAccess(CanAccessDialogViewModel),
     /// The log of a plugin.
     Log {
         /// "Log of Example".
@@ -111,14 +102,6 @@ impl<'a> DialogViewModel<'a> {
             Dialog::Install { plan } => {
                 Self::Install(dialogs::install_dialog(state, plan))
             },
-            Dialog::Update { plugin } => {
-                let listed = state.plugin(plugin)?;
-                let update = state.waiting_update(plugin)?;
-                Self::Update(dialogs::update_dialog(state, listed, update))
-            },
-            Dialog::CanAccess { plugin, part } => Self::CanAccess(
-                dialogs::can_access_dialog(state.plugin(plugin)?, part)?,
-            ),
             Dialog::Log(plugin) => {
                 let name = state.plugin(plugin)?.installed.name();
                 let text = state

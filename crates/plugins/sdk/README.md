@@ -1,8 +1,9 @@
 # otty-plugin-sdk
 
 What an OTTY plugin is written with: the WIT files of every contract
-version, the plain functions over the host operations, key handles,
-needs, and the `export!` macro that names the plugin type and the
+version, the plain functions over the host operations, the key work
+every plugin shares (`keys`: the keys the user gave, a key's
+fingerprint, the claims of a JWT), needs, and the `export!` macro that names the plugin type and the
 extension points it exports. The host's bindings read the same WIT files.
 
 A part of a plugin is an extension point of one domain of OTTY, and each
@@ -19,8 +20,9 @@ domain (`otty:language`). A plugin names what it exports as
 
 It also holds a test host, so a plugin's tests run natively with plain
 `cargo test`: the host operations are served from the plugin's
-`fixtures/` folder and canned HTTP answers, and every call is checked
-against the permissions of the part being tested. The test host is never
+`fixtures/` folder and canned HTTP answers. A plugin has full access
+(ADR 0002), so the test host checks no call, as OTTY checks none; it
+only refuses a part the manifest does not list. The test host is never
 built for `wasm32-wasip2`.
 
 An agent part does agent things only: profiles, sessions, tokens and
@@ -35,8 +37,8 @@ API prices", kind by kind next to its total (`PricedCost`).
 
 A provider part owns its accounts. OTTY calls `Provider::accounts` with
 the profile folders of the agent parts its manifest names in `logins`
-(`LoginFolder::Profile`), and the part reads the logins there with its
-own permissions, keys as handles. Each account has an id the part keeps
+(`LoginFolder::Profile`), and the part reads the logins there, keys as
+text as any file. Each account has an id the part keeps
 stable, also after its tokens are renewed, a name, a kind, the folders it
 was found in and its needs. Where a number comes from is the plugin's
 business: `numbers` reads an account any way it can, only in the folders
@@ -44,7 +46,7 @@ of `Account::found_in`, from the provider's server with the login there,
 or by asking the agent itself; the provider world imports files,
 programs and hidden terminals for that. With no way that works the part
 answers numbers with nothing in them, not an error. In tests,
-`TestHost::as_provider_in` runs a call with its folders. During
+`TestHost::as_provider` runs a call of a provider part. During
 `numbers` OTTY answers `agents::price_of` too, so a provider whose
 server tells nothing of what a key spent may count it from the agent's
 own sessions: `agents::MonthSpend` adds up the answers of the user's
@@ -61,7 +63,8 @@ slot, open an `https` page, or copy a report). A part gives it in
 with.
 OTTY shows it as it is, with the plugin's name. A key the user gave for
 an `ask-key` comes back to `Provider::numbers` and `Provider::read_bill`
-as a `GivenKey` handle with its slot; `given_key(given, slot)` finds it.
+as a `GivenKey`, its text with its slot; `given_key(given, slot)` finds
+it, and its debug output never shows the key.
 
 A provider part that sees a login refused or expired says so with a need
 of the account, in `Account::needs` or as `ReadError::NeedsUser` of a

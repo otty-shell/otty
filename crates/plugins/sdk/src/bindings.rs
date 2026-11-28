@@ -10,13 +10,10 @@ pub mod host {
     wit_bindgen::generate!({
         path: "wit/host/0.1.0",
         world: "otty:host/operations@0.1.0",
-        // The contracts use values of `types` and `keys` no operation
-        // uses.
+        // The contracts use values of `types` no operation uses.
         generate_unused_types: true,
-        // Plugin tests compare values; the types that hold a key can not
-        // be compared.
+        // Plugin tests compare values.
         additional_derives: [PartialEq],
-        additional_derives_ignore: ["json-with-keys", "value", "header", "request", "given-key"],
     });
 }
 
@@ -31,7 +28,6 @@ pub mod agents_agent {
         generate_unused_types: true,
         with: {
             "otty:host/types@0.1.0": crate::bindings::host::otty::host::types,
-            "otty:host/keys@0.1.0": crate::bindings::host::otty::host::keys,
             "otty:host/files@0.1.0": crate::bindings::host::otty::host::files,
             "otty:host/sqlite@0.1.0": crate::bindings::host::otty::host::sqlite,
             "otty:host/http@0.1.0": crate::bindings::host::otty::host::http,
@@ -57,7 +53,6 @@ pub mod agents_provider {
         world: "otty:agents-provider/provider-part@0.1.0",
         with: {
             "otty:host/types@0.1.0": crate::bindings::host::otty::host::types,
-            "otty:host/keys@0.1.0": crate::bindings::host::otty::host::keys,
             "otty:host/files@0.1.0": crate::bindings::host::otty::host::files,
             "otty:host/http@0.1.0": crate::bindings::host::otty::host::http,
             "otty:host/programs@0.1.0": crate::bindings::host::otty::host::programs,

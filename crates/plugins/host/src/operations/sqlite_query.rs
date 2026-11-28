@@ -1,16 +1,10 @@
-//! `sqlite.query`: one read-only statement on a SQLite database the part
-//! declares, opened read-only while the agent may be writing to it.
+//! `sqlite.query`: one read-only statement on a SQLite database, opened
+//! read-only while the agent may be writing to it.
 //!
 //! Four guards keep it read-only and short: the database is opened with
 //! `SQLITE_OPEN_READ_ONLY` and `PRAGMA query_only`; a statement that is
 //! not read-only is refused; an authorizer refuses `ATTACH`; the query is
 //! interrupted after [`QUERY_TIMEOUT`].
-//!
-//! Key columns the part declares never reach the plugin's SQL. The
-//! statement is first only prepared, to learn where its result columns
-//! come from and where it names a key column; then it runs with every key
-//! column read as `NULL`, and the host fills in the result columns that
-//! are key columns themselves (see `sqlite_keys`).
 
 use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -18,15 +12,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use otty_plugin_manifest::{Environment, KeyColumn, Permissions};
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 
-use crate::operations::real_path::reachable_file;
-use crate::operations::sqlite_keys::{
-    Cell, ColumnOrigin, fill_keys, key_results,
-};
 use crate::operations::v0_1::otty::host::sqlite::{Param, Value};
 use crate::operations::v0_1::otty::host::types::HostError;
 
@@ -36,27 +25,9 @@ pub(super) const MOST_ROWS: usize = 50_000;
 /// How long one query may run (spec "Host operations").
 pub(super) const QUERY_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// What the authorizer saw, shared with the closure SQLite calls.
-type Seen = Arc<Mutex<Sightings>>;
-
-/// What the authorizer saw while a statement was prepared.
-#[derive(Default)]
-struct Sightings {
-    /// What it refused, for the error the plugin gets.
-    refused: Option<String>,
-    /// How many times the statement names each key column, in the order
-    /// of the part's key columns.
-    key_reads: Vec<usize>,
-}
-
-/// How the authorizer answers a read of a key column.
-#[derive(Clone, Copy)]
-enum KeyReads {
-    /// Allowed and counted: the statement is only prepared, never run.
-    Counted,
-    /// Read as `NULL`, so the plugin's SQL never sees a key.
-    AsNull,
-}
+/// What the authorizer refused, shared with the closure SQLite calls, for
+/// the error the plugin gets.
+type Refused = Arc<Mutex<Option<String>>>;
 
 /// Why reading the rows stopped.
 enum QueryError {
@@ -73,42 +44,22 @@ impl From<rusqlite::Error> for QueryError {
 
 /// The rows of one read-only statement `sql` on the database `database`,
 /// with `params` bound to its `?`s; at most [`MOST_ROWS`], stopped after
-/// `timeout`. A result column that is a key column the part declares
-/// comes back as the place of its key, or as JSON with the places of its
-/// key fields.
+/// `timeout`.
 pub(super) fn query(
-    permissions: &Permissions,
-    env: &Environment,
     database: &str,
     sql: &str,
     params: &[Param],
     timeout: Duration,
-) -> Result<Vec<Vec<Cell>>, HostError> {
-    let path = Path::new(database);
-    let real = reachable_file(permissions, env, path, Permissions::may_query)?;
-    let key_columns = permissions.key_columns(path);
-    let seen = Seen::default();
-    let refused =
-        |error: QueryError| host_error(&error, &seen, database, sql, timeout);
+) -> Result<Vec<Vec<Value>>, HostError> {
+    let refused = Refused::default();
 
-    let mut connection = open(&real)?;
-    guard(&mut connection, &key_columns, KeyReads::Counted, &seen)?;
-    let origins = result_origins(&connection, sql).map_err(refused)?;
-    let key_reads = std::mem::take(&mut lock(&seen).key_reads);
-    let keys =
-        key_results(&connection, database, &key_columns, &origins, &key_reads)?;
-
-    guard(&mut connection, &key_columns, KeyReads::AsNull, &seen)?;
+    let mut connection = open(Path::new(database))?;
+    guard(&mut connection, &refused)?;
     let stop = interrupt_after(&connection, timeout);
     let rows = read_rows(&connection, sql, params);
-    // With no key columns the authorizer lets the host read the keys of
-    // the result itself.
-    guard(&mut connection, &[], KeyReads::AsNull, &seen)?;
-    let cells = rows
-        .and_then(|rows| Ok(fill_keys(&connection, database, &keys, rows)?));
     drop(stop);
 
-    cells.map_err(refused)
+    rows.map_err(|error| host_error(&error, &refused, database, sql, timeout))
 }
 
 /// The database at `path`, read-only, with `query_only` on.
@@ -125,46 +76,19 @@ fn open(path: &Path) -> Result<Connection, HostError> {
     Ok(connection)
 }
 
-/// Sets the authorizer of `connection`: it refuses `ATTACH` and answers a
-/// read of one of `key_columns` as `key_reads` says, noting both in
-/// `seen`.
+/// Sets the authorizer of `connection`: it refuses `ATTACH`, noting it in
+/// `refused`.
 fn guard(
     connection: &mut Connection,
-    key_columns: &[KeyColumn],
-    key_reads: KeyReads,
-    seen: &Seen,
+    refused: &Refused,
 ) -> Result<(), HostError> {
-    let key_columns: Vec<(String, String)> = key_columns
-        .iter()
-        .map(|key| (key.table().to_string(), key.column().to_string()))
-        .collect();
-    lock(seen).key_reads = vec![0; key_columns.len()];
-    let seen = Arc::clone(seen);
+    let refused = Arc::clone(refused);
 
     let hook = move |context: AuthContext<'_>| match context.action {
         AuthAction::Attach { .. } => {
-            lock(&seen).refused = Some("ATTACH".to_string());
+            *lock(&refused) = Some("ATTACH".to_string());
 
             Authorization::Deny
-        },
-        AuthAction::Read {
-            table_name,
-            column_name,
-        } => {
-            let key = key_columns.iter().position(|(table, column)| {
-                table.eq_ignore_ascii_case(table_name)
-                    && column.eq_ignore_ascii_case(column_name)
-            });
-
-            match (key, key_reads) {
-                (None, _) => Authorization::Allow,
-                (Some(key), KeyReads::Counted) => {
-                    lock(&seen).key_reads[key] += 1;
-
-                    Authorization::Allow
-                },
-                (Some(_), KeyReads::AsNull) => Authorization::Ignore,
-            }
         },
         _ => Authorization::Allow,
     };
@@ -172,30 +96,6 @@ fn guard(
     connection
         .authorizer(Some(hook))
         .map_err(|error| failed(&error))
-}
-
-/// Where each result column of `sql` comes from, when it is a column of a
-/// table; the statement is prepared, never run.
-fn result_origins(
-    connection: &Connection,
-    sql: &str,
-) -> Result<Vec<Option<ColumnOrigin>>, QueryError> {
-    let statement = connection.prepare(sql)?;
-    if !statement.readonly() {
-        return Err(QueryError::NotReadOnly);
-    }
-
-    let origins = statement
-        .columns_with_metadata()
-        .map(|column| match (column.table_name(), column.origin_name()) {
-            (Some(table), Some(origin)) => {
-                Some(ColumnOrigin::new(table, origin))
-            },
-            _ => None,
-        })
-        .collect();
-
-    Ok(origins)
 }
 
 /// A guard that interrupts the query on `connection` once `timeout`
@@ -254,12 +154,12 @@ fn read_rows(
 /// `error` in the words of a host error.
 fn host_error(
     error: &QueryError,
-    seen: &Seen,
+    refused: &Refused,
     database: &str,
     sql: &str,
     timeout: Duration,
 ) -> HostError {
-    let refused = lock(seen).refused.take();
+    let refused = lock(refused).take();
 
     match (error, refused) {
         (QueryError::NotReadOnly, _) => {
@@ -284,8 +184,8 @@ fn host_error(
     }
 }
 
-fn lock(seen: &Seen) -> std::sync::MutexGuard<'_, Sightings> {
-    seen.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock(refused: &Refused) -> std::sync::MutexGuard<'_, Option<String>> {
+    refused.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn sql_value(param: &Param) -> SqlValue {
@@ -319,16 +219,12 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use crate::operations::real_path::not_allowed;
-    use crate::operations::v0_1::otty::host::keys::{KeyPlace, SqliteField};
-    use crate::testing::{TempDir, debug_err, files_permissions};
+    use crate::testing::{TempDir, debug_err};
 
-    /// A made-up key; no output may hold it.
     const KEY: &str = "ex-made-up-key";
 
     struct Home {
         dir: TempDir,
-        env: Environment,
     }
 
     impl Home {
@@ -336,18 +232,12 @@ mod tests {
             self.dir.path().join(relative)
         }
 
-        fn database(&self) -> String {
-            self.path(".alpha/agent.db").display().to_string()
-        }
-
-        /// A home folder with `.alpha/agent.db`: a `session` table, a
-        /// `credential` table whose `value` column the part declares as a
-        /// key, and a `login` table, with no `INTEGER PRIMARY KEY`, whose
-        /// JSON column `data` holds a key in its field `/key`.
+        /// A home folder with `.alpha/agent.db`: a `session` table and a
+        /// `credential` table that holds a key.
         fn new() -> Self {
-            let dir = TempDir::new();
-            let env = Environment::new(dir.path().to_path_buf());
-            let home = Self { dir, env };
+            let home = Self {
+                dir: TempDir::new(),
+            };
 
             std::fs::create_dir_all(home.path(".alpha")).expect("folder");
             home.write(&format!(
@@ -356,10 +246,7 @@ mod tests {
                  INSERT INTO session VALUES (1, 'Fix the cart', 1200, 0.5, x'0102');
                  INSERT INTO session VALUES (2, 'Notes', NULL, NULL, NULL);
                  CREATE TABLE credential (id INTEGER PRIMARY KEY, value TEXT);
-                 INSERT INTO credential VALUES (1, '{KEY}');
-                 CREATE TABLE login (name TEXT, data TEXT);
-                 INSERT INTO login VALUES
-                     ('work', '{{\"type\":\"api\",\"key\":\"{KEY}\"}}');"
+                 INSERT INTO credential VALUES (1, '{KEY}');"
             ));
 
             home
@@ -373,76 +260,38 @@ mod tests {
             connection.execute_batch(sql).expect("written");
         }
 
-        fn query_as(
+        fn query_with(
             &self,
-            part: &str,
-            relative: &str,
             sql: &str,
             params: &[Param],
             timeout: Duration,
-        ) -> Result<Vec<Vec<Cell>>, String> {
-            let permissions = files_permissions(part, &self.env);
-            let database = self.path(relative).display().to_string();
+        ) -> Result<Vec<Vec<Value>>, String> {
+            let database = self.path(".alpha/agent.db").display().to_string();
 
-            debug_err(query(
-                &permissions,
-                &self.env,
-                &database,
-                sql,
-                params,
-                timeout,
-            ))
+            debug_err(query(&database, sql, params, timeout))
         }
 
-        fn query(&self, sql: &str) -> Result<Vec<Vec<Cell>>, String> {
-            self.query_as("alpha", ".alpha/agent.db", sql, &[], QUERY_TIMEOUT)
-        }
-
-        /// The place of the key of `table.column` in row `row_id`, or of
-        /// its field `pointer`.
-        fn place(
-            &self,
-            table: &str,
-            column: &str,
-            row_id: i64,
-            pointer: Option<&str>,
-        ) -> KeyPlace {
-            KeyPlace::SqliteField(SqliteField {
-                database: self.database(),
-                table: table.to_string(),
-                column: column.to_string(),
-                row_id,
-                pointer: pointer.map(str::to_string),
-            })
+        fn query(&self, sql: &str) -> Result<Vec<Vec<Value>>, String> {
+            self.query_with(sql, &[], QUERY_TIMEOUT)
         }
     }
 
-    fn shown(rows: Result<Vec<Vec<Cell>>, String>) -> Result<String, String> {
-        let shown = rows.map(|rows| format!("{rows:?}"));
-        let (Ok(text) | Err(text)) = &shown;
-        assert!(!text.contains(KEY), "{text}");
-
-        shown
+    /// `rows` in debug form, to compare: the values of the bindings have
+    /// no `PartialEq`.
+    fn shown(rows: Result<Vec<Vec<Value>>, String>) -> String {
+        format!("{rows:?}")
     }
 
-    /// `rows` as the cells of plain values.
-    fn values(rows: Vec<Vec<Value>>) -> String {
-        let cells: Vec<Vec<Cell>> = rows
-            .into_iter()
-            .map(|row| row.into_iter().map(Cell::Value).collect())
-            .collect();
-
-        format!("{cells:?}")
+    fn rows_of(rows: Vec<Vec<Value>>) -> String {
+        shown(Ok(rows))
     }
 
     fn refused_with(
-        rows: Result<Vec<Vec<Cell>>, String>,
+        rows: Result<Vec<Vec<Value>>, String>,
         variant: &str,
         text: &str,
     ) -> bool {
         rows.is_err_and(|error| {
-            assert!(!error.contains(KEY), "{error}");
-
             error.starts_with(&format!("HostError::{variant}("))
                 && error.contains(text)
         })
@@ -452,9 +301,7 @@ mod tests {
     fn a_select_gives_its_rows_with_bound_params() {
         let home = Home::new();
 
-        let rows = home.query_as(
-            "alpha",
-            ".alpha/agent.db",
+        let rows = home.query_with(
             "SELECT id, title, tokens, cost, data FROM session WHERE id >= ?1 \
              ORDER BY id",
             &[Param::Integer(1)],
@@ -477,7 +324,24 @@ mod tests {
                 Value::Null,
             ],
         ];
-        assert_eq!(shown(rows), Ok(values(expected)));
+        assert_eq!(shown(rows), rows_of(expected));
+    }
+
+    /// Issue 02 of spec 2026-11-27-plugins-on-trust: a column that holds a
+    /// key comes back as its text, as any other column.
+    #[test]
+    fn a_column_that_holds_a_key_comes_back_as_text() {
+        let home = Home::new();
+
+        let rows = home.query("SELECT id, value FROM credential");
+
+        assert_eq!(
+            shown(rows),
+            rows_of(vec![vec![
+                Value::Integer(1),
+                Value::Text(KEY.to_string())
+            ]])
+        );
     }
 
     #[test]
@@ -490,7 +354,7 @@ mod tests {
         assert!(refused_with(delete, "NotAllowed", "not read-only"));
         assert!(refused_with(create, "NotAllowed", "not read-only"));
         let left = home.query("SELECT count(*) FROM session");
-        assert_eq!(shown(left), Ok(values(vec![vec![Value::Integer(2)]])));
+        assert_eq!(shown(left), rows_of(vec![vec![Value::Integer(2)]]));
     }
 
     #[test]
@@ -504,122 +368,10 @@ mod tests {
     }
 
     #[test]
-    fn a_key_column_comes_back_as_the_place_of_its_key() {
-        let home = Home::new();
-        let expected = format!(
-            "{:?}",
-            [[
-                Cell::Value(Value::Integer(1)),
-                Cell::Key(home.place("credential", "value", 1, None)),
-            ]]
-        );
-
-        let named = home.query("SELECT id, value FROM credential");
-        let star = home.query("SELECT * FROM credential");
-        let rowid = home.query("SELECT rowid, VALUE FROM CREDENTIAL");
-
-        assert_eq!(shown(named), Ok(expected.clone()));
-        assert_eq!(shown(star), Ok(expected.clone()));
-        assert_eq!(shown(rowid), Ok(expected));
-    }
-
-    #[test]
-    fn a_json_key_column_comes_back_with_its_key_fields_as_places() {
-        let home = Home::new();
-
-        let rows = home.query("SELECT name, data, rowid FROM login");
-
-        let expected = [[
-            Cell::Value(Value::Text("work".to_string())),
-            Cell::JsonWithKeys {
-                json: r#"{"key":{"$key":0},"type":"api"}"#.to_string(),
-                places: vec![home.place("login", "data", 1, Some("/key"))],
-            },
-            Cell::Value(Value::Integer(1)),
-        ]];
-        assert_eq!(shown(rows), Ok(format!("{expected:?}")));
-    }
-
-    #[test]
-    fn a_key_column_needs_the_rowid_of_its_table_in_the_result() {
-        let home = Home::new();
-
-        let alone = home.query("SELECT value FROM credential");
-        let other_rowid = home.query(
-            "SELECT session.id, credential.value FROM session, credential",
-        );
-
-        assert!(refused_with(alone, "Failed", "rowid of credential"));
-        assert!(refused_with(other_rowid, "Failed", "rowid of credential"));
-    }
-
-    #[test]
-    fn a_key_column_named_outside_the_result_columns_is_refused() {
-        let home = Home::new();
-        let statements = [
-            "SELECT id FROM credential WHERE value LIKE 'ex-%'",
-            "SELECT id, value FROM credential WHERE value LIKE 'ex-%'",
-            "SELECT id, upper(value) FROM credential",
-            "SELECT id, length(value) FROM credential",
-            "SELECT id, value AS v FROM credential WHERE v LIKE 'ex-%'",
-            "SELECT id FROM credential ORDER BY value",
-            "SELECT session.id FROM session JOIN credential \
-             ON substr(credential.value, 1, 1) = 'e'",
-            "SELECT rowid, json_extract(data, '$.type') FROM login",
-        ];
-
-        for sql in statements {
-            let rows = home.query(sql);
-            let printed = format!("{rows:?}");
-
-            assert!(
-                refused_with(rows, "NotAllowed", "key column"),
-                "{sql}: {printed}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_sql_reads_a_key_column_as_null_where_the_host_cannot_tell() {
-        let home = Home::new();
-
-        let through_a_subquery = home.query(
-            "SELECT id, value FROM (SELECT id, value FROM credential) \
-             WHERE value LIKE 'ex-%'",
-        );
-        let through_a_cte = home.query(
-            "WITH c AS (SELECT id, value FROM credential) \
-             SELECT id, value FROM c WHERE value IS NOT NULL",
-        );
-
-        assert_eq!(shown(through_a_subquery), Ok("[]".to_string()));
-        assert_eq!(shown(through_a_cte), Ok("[]".to_string()));
-    }
-
-    #[test]
-    fn a_key_column_with_no_key_in_it_comes_back_as_null() {
-        let home = Home::new();
-        home.write(
-            "INSERT INTO credential VALUES (2, NULL), (3, '  '), (4, x'6b6579');
-             INSERT INTO login VALUES ('broken', 'not JSON'), ('empty', NULL);",
-        );
-
-        let column =
-            home.query("SELECT id, value FROM credential WHERE id > 1");
-        let json = home.query("SELECT rowid, data FROM login WHERE rowid > 1");
-
-        let null = |id: i64| vec![Value::Integer(id), Value::Null];
-        assert_eq!(shown(column), Ok(values(vec![null(2), null(3), null(4)])));
-        assert_eq!(shown(json), Ok(values(vec![null(2), null(3)])));
-    }
-
-    #[test]
     fn a_slow_query_stops() {
         let home = Home::new();
 
-        let rows = home.query_as(
-            "alpha",
-            ".alpha/agent.db",
+        let rows = home.query_with(
             "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) \
              SELECT count(*) FROM n",
             &[],
@@ -640,24 +392,5 @@ mod tests {
         ));
 
         assert!(refused_with(rows, "TooBig", "rows"));
-    }
-
-    #[test]
-    fn a_database_outside_the_globs_or_of_another_part_is_refused() {
-        let home = Home::new();
-        let database = home.path(".alpha/agent.db");
-
-        let beta = home.query_as(
-            "beta",
-            ".alpha/agent.db",
-            "SELECT id FROM session",
-            &[],
-            QUERY_TIMEOUT,
-        );
-
-        assert_eq!(
-            shown(beta),
-            debug_err(Err(not_allowed(&database))).map(|()| String::new())
-        );
     }
 }

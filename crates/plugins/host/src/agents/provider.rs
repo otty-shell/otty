@@ -18,15 +18,13 @@ use crate::agents::prices::PriceList;
 /// The newest provider contract's types, which the rest of OTTY uses.
 pub use crate::agents::provider::v0_1::exports::otty::agents_provider::provider::{
     Account, AccountKind, AccountNumbers, Bill, Credits, DayCost, DayRange,
-    ExtraUsage, Found, KeyLimit, LimitWindow, LoginFolder, Money,
+    ExtraUsage, Found, GivenKey, KeyLimit, LimitWindow, LoginFolder, Money,
 };
 use crate::agents::provider::v0_1::exports::otty::agents_provider::provider::{
     Guest, GuestIndices,
 };
 use crate::calls::{CallBatch, CallError, CallKind, CallState};
 use crate::contract::ProviderVersion;
-use crate::keys::{KeyHandle, KeySource};
-use crate::operations::v0_1::otty::host::keys::GivenKey;
 use crate::operations::v0_1::otty::host::types::Command;
 use crate::pacing::PaceKey;
 
@@ -57,12 +55,10 @@ impl ProviderExports {
 ///
 /// Each call gives the part its login folders: the folders `accounts` is
 /// asked about, or the `found-in` of the account `numbers` and
-/// `read-bill` read. Inside them, for that call only, the part reads what
-/// the `logins` of its manifest declare for the agent part of the folder
-/// (spec 2026-11-23-accounts-apart-from-profiles, Decision 5); the caller
-/// gives only folders of profiles of the part's own plugin. The keys the
-/// user gave for an account after a need of the part asked for them go
-/// with their slot, each as a handle for that call only, never the key.
+/// `read-bill` read (spec 2026-11-23-accounts-apart-from-profiles,
+/// Decision 5); the caller gives only folders of profiles of the part's
+/// own plugin. The keys the user gave for an account after a need of the
+/// part asked for them go with their slot, as text.
 pub struct ProviderCalls<'batch, 'plugin> {
     batch: &'batch mut CallBatch<'plugin>,
     exports: ProviderExports,
@@ -84,7 +80,7 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
     ) -> Result<Found, CallError> {
         let provider = self.batch.part().id().to_string();
 
-        self.call_with_keys(folders, &[], |guest, store, _| {
+        self.call_provider(|guest, store| {
             guest.call_accounts(store, &provider, folders)
         })
     }
@@ -101,7 +97,7 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
     pub fn numbers(
         &mut self,
         account: &Account,
-        given: &[(String, KeySource)],
+        given: &[GivenKey],
         prices: &Arc<dyn PriceList>,
     ) -> Result<Result<AccountNumbers, ReadError>, CallError> {
         let provider = self.batch.part().id().to_string();
@@ -112,18 +108,14 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
             return Ok(answer);
         }
 
-        let (answer, is_slow) = self.call_with_keys(
-            &account.found_in,
-            given,
-            |guest, store, given| {
-                store.data_mut().set_prices(Some(Arc::clone(prices)));
-                let answer =
-                    guest.call_numbers(&mut *store, &provider, account, &given);
-                store.data_mut().set_prices(None);
+        let (answer, is_slow) = self.call_provider(|guest, store| {
+            store.data_mut().set_prices(Some(Arc::clone(prices)));
+            let answer =
+                guest.call_numbers(&mut *store, &provider, account, given);
+            store.data_mut().set_prices(None);
 
-                Ok((answer?, store.data().has_started_programs()))
-            },
-        )?;
+            Ok((answer?, store.data().has_started_programs()))
+        })?;
 
         if is_slow {
             plugin.pacing().remember(pace, started_at, answer.clone());
@@ -137,13 +129,13 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
     pub fn read_bill(
         &mut self,
         account: &Account,
-        given: &[(String, KeySource)],
+        given: &[GivenKey],
         days: &DayRange,
     ) -> Result<Result<Bill, ReadError>, CallError> {
         let provider = self.batch.part().id().to_string();
 
-        self.call_with_keys(&account.found_in, given, |guest, store, given| {
-            guest.call_read_bill(store, &provider, account, &given, days)
+        self.call_provider(|guest, store| {
+            guest.call_read_bill(store, &provider, account, given, days)
         })
     }
 
@@ -170,60 +162,22 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
     }
 
     /// Runs `call` with the exports of the plugin's version of the
-    /// contract, the login folders `folders` and a handle to each key of
-    /// `given` with its slot, given to the plugin for this call.
-    fn call_with_keys<T>(
+    /// contract.
+    fn call_provider<T>(
         &mut self,
-        folders: &[LoginFolder],
-        given: &[(String, KeySource)],
-        call: impl FnOnce(
-            &Guest,
-            &mut Store<CallState>,
-            Vec<GivenKey>,
-        ) -> wasmtime::Result<T>,
+        call: impl FnOnce(&Guest, &mut Store<CallState>) -> wasmtime::Result<T>,
     ) -> Result<T, CallError> {
         let exports = self.exports.clone();
-        let folders = folders_of_call(folders);
 
-        self.batch.call_in_folders(
-            CallKind::Numbers,
-            &folders,
-            |store, instance| match &exports {
+        self.batch
+            .call(CallKind::Numbers, |store, instance| match &exports {
                 ProviderExports::V0_1(indices) => {
                     let guest = indices.load(&mut *store, instance)?;
-                    let mut given_keys = Vec::new();
-                    for (slot, source) in given {
-                        let key = KeyHandle::of(source.clone());
-                        given_keys.push(GivenKey {
-                            slot: slot.clone(),
-                            key: store.data_mut().table().push(key)?,
-                        });
-                    }
 
-                    call(&guest, store, given_keys)
+                    call(&guest, store)
                 },
-            },
-        )
+            })
     }
-}
-
-/// `folders` as the permissions of a call name them: the agent part of
-/// each profile and its folder, and OTTY's own login folders, which the
-/// `logins` entry that offers `log_in` reads.
-fn folders_of_call(
-    folders: &[LoginFolder],
-) -> Vec<otty_plugin_manifest::LoginFolder> {
-    folders
-        .iter()
-        .map(|folder| match folder {
-            LoginFolder::Profile((agent, folder)) => {
-                otty_plugin_manifest::LoginFolder::new(agent, folder)
-            },
-            LoginFolder::OwnLogin((_, folder)) => {
-                otty_plugin_manifest::LoginFolder::own(folder)
-            },
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -238,18 +192,12 @@ mod tests {
     use crate::agents::prices::{
         MockPriceList, ModelPrice, PriceList, ProviderRef, TokenPrices,
     };
-    use crate::calls::CallKind;
     use crate::https::MockHttpsSend;
-    use crate::keys::KeyText;
-    use crate::operations::v0_1::otty::host::files::Host as _;
     use crate::operations::v0_1::otty::host::http::Response;
-    use crate::operations::v0_1::otty::host::types::{
-        Command, HostError, NeedAction,
-    };
+    use crate::operations::v0_1::otty::host::types::{Command, NeedAction};
     use crate::system_keyring::MockKeyringRead;
     use crate::testing::{
-        TempDir, debug_err, engine_with, example_env, load_example, no_prices,
-        write_file,
+        TempDir, engine_with, example_env, load_example, no_prices, write_file,
     };
 
     const KEY: &str = "ex-made-up-key-0001";
@@ -626,86 +574,13 @@ mod tests {
         assert!(numbers.left.is_none());
     }
 
-    /// What the example's provider part gets when it reads `file` with
-    /// its keys as handles, and the bytes of `file`, in a call with the
-    /// login folders `folders`.
-    fn reads_in_call(
-        folders: &[LoginFolder],
-        file: &Path,
-    ) -> (Result<String, String>, Result<Vec<u8>, String>) {
-        let cache = TempDir::new();
-        let engine =
-            engine_with(&cache, MockHttpsSend::new(), MockKeyringRead::new());
-        let plugin = load_example(&engine, &example_env());
-        let mut batch = plugin
-            .start_calls(&PartRef::provider(PROVIDER))
-            .expect("a listed part");
-        let path = file.to_str().expect("a text path").to_string();
-        let folders = folders_of_call(folders);
-
-        batch
-            .call_in_folders(CallKind::Quick, &folders, |store, _| {
-                let state = store.data_mut();
-                let with_keys = state
-                    .read_json_with_keys(path.clone())
-                    .map(|document| document.json);
-                let bytes = state.read(path, 1024);
-
-                Ok((debug_err(with_keys), debug_err(bytes)))
-            })
-            .expect("the call")
-    }
-
-    fn not_allowed(path: &Path) -> String {
-        let error = HostError::NotAllowed(path.display().to_string());
-
-        format!("{error:?}")
-    }
-
-    /// The login file of a login folder is read only with its key as a
-    /// handle; the same read in a call with no folder, or with a folder of
-    /// another agent part, is refused.
-    #[test]
-    fn a_login_file_is_read_only_in_a_call_with_its_folder() {
-        let folder = login_folder();
-        let auth = folder.path().join("auth.json");
-        let own = profile(AGENT, folder.path());
-        let of_another_agent = profile("other-agent", folder.path());
-
-        let in_folder = reads_in_call(&[own], &auth);
-        let with_no_folder = reads_in_call(&[], &auth);
-        let in_another = reads_in_call(&[of_another_agent], &auth);
-
-        assert_eq!(
-            in_folder.0,
-            Ok(r#"{"api_key":{"$key":0},"email":"dev@example.com"}"#
-                .to_string())
-        );
-        assert_eq!(in_folder.1, Err(not_allowed(&auth)));
-        assert_eq!(with_no_folder.0, Err(not_allowed(&auth)));
-        assert_eq!(in_another.0, Err(not_allowed(&auth)));
-    }
-
-    /// A file of the login folder the part does not declare is refused.
-    #[test]
-    fn a_file_of_the_folder_not_declared_is_refused() {
-        let folder = login_folder();
-        let state = folder.path().join("state.json");
-        let own = profile(AGENT, folder.path());
-
-        let (with_keys, bytes) = reads_in_call(&[own], &state);
-
-        assert_eq!(with_keys, Err(not_allowed(&state)));
-        assert_eq!(bytes, Err(not_allowed(&state)));
-    }
-
     /// The bill the example's provider part reads of an organization
     /// found in no folder, with the keys of `given`; `https` serves its
     /// requests.
     // A `ReadError` may hold a need, a record the contract can not box.
     #[allow(clippy::result_large_err)]
     fn bill_with(
-        given: &[(String, KeySource)],
+        given: &[GivenKey],
         https: MockHttpsSend,
     ) -> Result<Bill, ReadError> {
         let cache = TempDir::new();
@@ -730,9 +605,10 @@ mod tests {
             .expect("the call")
     }
 
-    /// Issue 20: a key the user gave for a slot a need asked for reaches
-    /// the next `read-bill` as a handle with that slot, and the host fills
-    /// it into the part's request.
+    /// Issue 20 and issue 02 of spec 2026-11-27-plugins-on-trust: a key
+    /// the user gave for a slot a need asked for reaches the next
+    /// `read-bill` as text with that slot, and the part puts it into its
+    /// request itself.
     #[test]
     fn a_given_key_reaches_the_bill_with_its_slot() {
         let mut https = MockHttpsSend::new();
@@ -754,10 +630,12 @@ mod tests {
                         .to_vec(),
                 })
             });
-        let admin = KeyText::new("ex-admin-made-up-0001").expect("a key");
+        let admin = GivenKey {
+            slot: "admin".to_string(),
+            key: "ex-admin-made-up-0001".to_string(),
+        };
 
-        let bill =
-            bill_with(&[("admin".to_string(), KeySource::Given(admin))], https);
+        let bill = bill_with(&[admin], https);
 
         let Ok(bill) = bill else {
             panic!("the bill: {bill:?}");

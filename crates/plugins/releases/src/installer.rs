@@ -12,7 +12,6 @@ use otty_plugin_manifest::{Manifest, PartKind, PartRef};
 
 use crate::choose::{list_releases, pick_release};
 use crate::compiler::PluginCompiler;
-use crate::diff::granted_lines;
 use crate::error::InstallError;
 use crate::github::RepositoryUrl;
 use crate::http::HttpClient;
@@ -334,8 +333,7 @@ impl Installer {
     }
 }
 
-/// The parts of `manifest` as installed records: all on, with the
-/// permissions granted as the manifest lists them.
+/// The parts of `manifest` as installed records: all on.
 pub(crate) fn parts_of(manifest: &Manifest) -> Vec<InstalledPart> {
     manifest
         .parts()
@@ -356,7 +354,6 @@ pub(crate) fn parts_of(manifest: &Manifest) -> Vec<InstalledPart> {
                 id: part.id().to_string(),
                 on: true,
                 hosts,
-                granted: granted_lines(manifest, &part),
             }
         })
         .collect()
