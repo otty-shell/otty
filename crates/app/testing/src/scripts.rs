@@ -1,8 +1,9 @@
 //! Made-up programs for the tests that ask the user's login shell for its
 //! environment and start programs with it: a `/bin/sh` script, a shell
 //! that runs a script as a login shell would without reading the user's
-//! start files, an OTTY binary that prints a given environment, and
-//! whether a process still runs. Agents mode and the plugin process start
+//! start files, an OTTY binary that prints a given environment, whether a
+//! process still runs, and where a real zsh or bash is installed, for the
+//! tests of the shell integration. Agents mode and the plugin process start
 //! programs this way. Unix only.
 
 #![cfg(unix)]
@@ -92,6 +93,17 @@ pub fn fake_otty(folder: &TempDir, printed: &str) -> PathBuf {
 pub fn starts(folder: &TempDir) -> usize {
     std::fs::read_to_string(folder.path().join("starts"))
         .map_or(0, |text| text.lines().count())
+}
+
+/// The path of the real shell `name`, such as `zsh` or `bash`, when it is
+/// installed in one of the usual system folders; `None` when it is not, so
+/// a test that needs it says so and passes. Only a system folder is looked
+/// in, never the `PATH` of the user running the tests.
+pub fn installed_shell(name: &str) -> Option<PathBuf> {
+    ["/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"]
+        .iter()
+        .map(|folder| Path::new(folder).join(name))
+        .find(|path| path.is_file())
 }
 
 /// Whether a process with `pid` still exists.

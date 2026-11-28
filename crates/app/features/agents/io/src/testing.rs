@@ -111,7 +111,7 @@ fn readers_in(
         .and_then(|binary| Some(binary.parent()?.join(COMPILED_FOLDER)))
         .expect("the folder of the test binary");
     let process = in_thread_process_with(
-        crate::plugin_readers::engine_setup(&compiled, shell),
+        crate::plugin_readers::engine_setup(&compiled, shell, &[]),
         otty_app_plugin_host::plugin_engine,
     );
     let plugins = [crate::plugin_parts::InstalledParts {

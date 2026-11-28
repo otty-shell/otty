@@ -99,11 +99,14 @@ pub(crate) fn dispatch(app: &mut App, event: AppEvent) -> Task<AppEvent> {
             // Another shell gives its programs another environment; the
             // same shell keeps the copies asked so far.
             if shell_session.program() != app.login_env.shell() {
-                app.login_env = Arc::new(LoginEnvironment::new(
-                    shell_session.program(),
-                    &this_binary(),
-                    app.login_env.home(),
-                ));
+                app.login_env = Arc::new(
+                    LoginEnvironment::new(
+                        shell_session.program(),
+                        &this_binary(),
+                        app.login_env.home(),
+                    )
+                    .with_otty_zdotdirs(app.login_env.otty_zdotdirs().to_vec()),
+                );
             }
             app.shell_session = shell_session;
 

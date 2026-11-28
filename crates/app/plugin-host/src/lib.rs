@@ -68,8 +68,10 @@ pub fn plugin_engine(setup: &EngineSetup) -> Result<PluginEngine, EngineError> {
     let engine = PluginEngine::new(setup.compiled_folder.clone())?;
     let home =
         std::env::var_os("HOME").map_or_else(std::env::temp_dir, PathBuf::from);
-    let login_env =
-        Arc::new(LoginEnvironment::new(&setup.shell, &this_binary(), &home));
+    let login_env = Arc::new(
+        LoginEnvironment::new(&setup.shell, &this_binary(), &home)
+            .with_otty_zdotdirs(setup.otty_zdotdirs.clone()),
+    );
     let terminals =
         DirectTerminals::new(Arc::clone(&login_env), &setup.terminal_folder);
 

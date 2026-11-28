@@ -1,28 +1,58 @@
-//! OTTY shell integration: writes the bundled zsh and bash scripts to a
-//! folder and wires them into a shell's launch options, so the shell reports
-//! its commands and current folder to the terminal.
+//! OTTY shell integration: writes the bundled zsh and bash scripts to OTTY's
+//! own integration folder and wires them into a shell's launch options, so
+//! the shell reports its commands and current folder to the terminal.
+//!
+//! The folder holds a `zsh` and a `bash` folder and nothing else, and no
+//! shell ever writes into it. A zsh tab starts as a login shell with
+//! `ZDOTDIR` naming the `zsh` folder, whose `.zshenv` puts the user's own
+//! `ZDOTDIR` back at once, reads the user's `.zshenv` and loads the hooks
+//! at the first prompt; zsh then reads the user's other start files from
+//! their normal place. A bash tab starts as a login shell in POSIX mode with
+//! `ENV` naming the start file of the `bash` folder, which turns POSIX mode
+//! off, reads the user's start files and loads the hooks: a login bash
+//! ignores `--rcfile`.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use iced::Task;
 use otty_app_domain::shell_session::shell_name;
+use otty_app_login_shell::Zdotdirs;
 use otty_ui_term::settings::LocalSessionOptions;
 
 use crate::session::{ShellSession, shell_session_options};
 
 const OTTY_ZSH_SCRIPT: &str =
     include_str!("../../../../assets/shell-integrations/otty.zsh");
+const OTTY_ZSHENV_SCRIPT: &str =
+    include_str!("../../../../assets/shell-integrations/otty-zshenv.zsh");
 const OTTY_BASH_SCRIPT: &str =
     include_str!("../../../../assets/shell-integrations/otty.bash");
+const OTTY_BASH_START_SCRIPT: &str =
+    include_str!("../../../../assets/shell-integrations/otty-start.bash");
+
+/// The variable that tells the zsh `.zshenv` of OTTY the user's own
+/// `ZDOTDIR`; without it, the user had none.
+const ORIGINAL_ZDOTDIR: &str = "OTTY_ORIG_ZDOTDIR";
+
+/// The variable that tells the bash start file of OTTY the user's own
+/// `ENV`; without it, the user had none.
+const ORIGINAL_BASH_ENV: &str = "OTTY_BASH_ENV";
 
 /// Build the session of the shell at `shell_path`, started in the home
-/// folder, with the OTTY shell integration whose files are written to `dir`.
-/// When the files cannot be written, the shell starts without it.
-pub fn integrated_shell_session(shell_path: &str, dir: &Path) -> ShellSession {
+/// folder, with the OTTY shell integration whose files are written to
+/// OTTY's integration folder `dir`. A `ZDOTDIR` OTTY inherited that names
+/// one of `otty_zdotdirs`, OTTY's own folders, is not the user's. When the
+/// files cannot be written, the shell starts without it.
+pub fn integrated_shell_session(
+    shell_path: &str,
+    dir: &Path,
+    otty_zdotdirs: &[PathBuf],
+) -> ShellSession {
     let options = shell_session_options(shell_path);
 
-    match with_shell_integration(options, dir) {
+    match with_shell_integration(options, dir, otty_zdotdirs) {
         Ok(options) => ShellSession::from_options(shell_path, options),
         Err(err) => {
             log::warn!("shell integration setup failed: {err}");
@@ -33,8 +63,8 @@ pub fn integrated_shell_session(shell_path: &str, dir: &Path) -> ShellSession {
 
 /// Build the session of the shell at `shell_path` as
 /// [`integrated_shell_session`] does, in the background: the integration
-/// files are written to `dir` without holding up the window, and the task
-/// ends with the session new terminals start.
+/// files are written to OTTY's integration folder `dir` without holding up
+/// the window, and the task ends with the session new terminals start.
 ///
 /// # Example
 ///
@@ -44,106 +74,154 @@ pub fn integrated_shell_session(shell_path: &str, dir: &Path) -> ShellSession {
 /// let task: iced::Task<ShellSession> = integrate(
 ///     String::from("/bin/zsh"),
 ///     std::env::temp_dir().join("otty-shell-integration"),
+///     Vec::new(),
 /// );
 /// ```
-pub fn integrate(shell_path: String, dir: PathBuf) -> Task<ShellSession> {
-    Task::future(async move { integrated_shell_session(&shell_path, &dir) })
+pub fn integrate(
+    shell_path: String,
+    dir: PathBuf,
+    otty_zdotdirs: Vec<PathBuf>,
+) -> Task<ShellSession> {
+    Task::future(async move {
+        integrated_shell_session(&shell_path, &dir, &otty_zdotdirs)
+    })
 }
 
-/// Add the OTTY shell integration, with its files written to `dir`, to a
-/// session whose program is zsh or bash, so the shell reports its commands
-/// and folder. Other programs are returned unchanged.
+/// Add the OTTY shell integration, with its files written to OTTY's
+/// integration folder `dir`, to a session whose program is zsh or bash, so
+/// the shell reports its commands and folder. The shell starts as a login
+/// shell and reads the user's own start files. A `ZDOTDIR` OTTY inherited
+/// that names one of `otty_zdotdirs`, OTTY's own folders, or the zsh
+/// folder of `dir` is not the user's, so a zsh tab does not get it back.
+/// Other programs are returned unchanged.
+///
+/// `dir` must be a folder only OTTY uses, never the user's config folder:
+/// the files there are written again when they differ from OTTY's.
 pub fn with_shell_integration(
     options: LocalSessionOptions,
     dir: &Path,
+    otty_zdotdirs: &[PathBuf],
+) -> std::io::Result<LocalSessionOptions> {
+    integration_with(options, dir, otty_zdotdirs, &|name| env::var(name).ok())
+}
+
+/// Return the folder of OTTY's integration folder `dir` that zsh tabs get
+/// as `ZDOTDIR`. A `ZDOTDIR` naming it outside a tab's start is stale.
+///
+/// # Example
+///
+/// ```
+/// use std::path::Path;
+///
+/// let folder = otty_app_shell::zsh_integration_folder(Path::new("/data"));
+///
+/// assert_eq!(folder, Path::new("/data/zsh"));
+/// ```
+pub fn zsh_integration_folder(dir: &Path) -> PathBuf {
+    dir.join("zsh")
+}
+
+/// [`with_shell_integration`] with `own_var` giving the variables of
+/// OTTY's own environment that the shell must get back: `ZDOTDIR`,
+/// `OTTY_ORIG_ZDOTDIR` and `ENV`.
+fn integration_with(
+    options: LocalSessionOptions,
+    dir: &Path,
+    otty_zdotdirs: &[PathBuf],
+    own_var: &impl Fn(&str) -> Option<String>,
 ) -> std::io::Result<LocalSessionOptions> {
     match shell_name(options.program()).as_str() {
         "zsh" => {
-            fs::create_dir_all(dir)?;
-            zsh_integration(options, dir)
+            let folder = zsh_integration_folder(dir);
+            let mut otty_folders = otty_zdotdirs.to_vec();
+            otty_folders.push(folder.clone());
+            let zdotdirs = Zdotdirs::new(
+                own_var("ZDOTDIR").map(OsString::from),
+                own_var(ORIGINAL_ZDOTDIR).map(OsString::from),
+                otty_folders,
+            );
+
+            zsh_integration(options, &folder, &zdotdirs)
         },
-        "bash" => {
-            fs::create_dir_all(dir)?;
-            bash_integration(options, dir)
-        },
+        "bash" => bash_integration(options, &dir.join("bash"), own_var),
         _ => Ok(options),
     }
 }
 
+/// zsh starts as a login shell with `ZDOTDIR` naming `folder`, which holds
+/// OTTY's `.zshenv` and the hooks. The user's own `ZDOTDIR`, as `zdotdirs`
+/// tells it, goes along in [`ORIGINAL_ZDOTDIR`] for the `.zshenv` to put
+/// back; without one, an inherited [`ORIGINAL_ZDOTDIR`] is removed so the
+/// `.zshenv` unsets `ZDOTDIR`.
 fn zsh_integration(
     options: LocalSessionOptions,
-    dir: &Path,
+    folder: &Path,
+    zdotdirs: &Zdotdirs,
 ) -> std::io::Result<LocalSessionOptions> {
-    let original_zdotdir = env::var("ZDOTDIR").ok();
+    fs::create_dir_all(folder)?;
+    write_if_changed(&folder.join(".zshenv"), OTTY_ZSHENV_SCRIPT)?;
+    write_if_changed(&folder.join("otty.zsh"), OTTY_ZSH_SCRIPT)?;
 
-    let script_path = dir.join("otty.zsh");
-    fs::write(&script_path, OTTY_ZSH_SCRIPT)?;
+    let options = options
+        .with_args(vec![String::from("-l")])
+        .with_env("ZDOTDIR", &folder.to_string_lossy());
 
-    let zshrc_path = dir.join(".zshrc");
-    let zshrc_contents = r#"
-# Generated by OTTY: wrapper around user zshrc
-if [[ -n "${OTTY_ORIG_ZDOTDIR:-}" && "${OTTY_ORIG_ZDOTDIR}" != "${ZDOTDIR:-$HOME}" && -f "${OTTY_ORIG_ZDOTDIR}/.zshrc" ]]; then
-  source "${OTTY_ORIG_ZDOTDIR}/.zshrc"
-elif [[ -f "${HOME}/.zshrc" ]]; then
-  source "${HOME}/.zshrc"
-fi
-
-if [[ -f "${ZDOTDIR:-$HOME}/otty.zsh" ]]; then
-  source "${ZDOTDIR:-$HOME}/otty.zsh"
-fi
-"#;
-
-    fs::write(&zshrc_path, zshrc_contents.trim_start())?;
-
-    let dir_str = dir.to_string_lossy();
-    let mut options = options.with_env("ZDOTDIR", dir_str.as_ref());
-
-    if let Some(value) = original_zdotdir
-        && Path::new(&value) != dir
-    {
-        options = options.with_env("OTTY_ORIG_ZDOTDIR", &value);
-    }
-
-    Ok(options)
+    Ok(match zdotdirs.users_own() {
+        Some(value) => {
+            options.with_env(ORIGINAL_ZDOTDIR, &value.to_string_lossy())
+        },
+        None => options.with_env_removed(ORIGINAL_ZDOTDIR),
+    })
 }
 
+/// bash starts as a login shell in POSIX mode with `ENV` naming the start
+/// file in `folder`, next to the hooks. The user's own `ENV` goes along in
+/// [`ORIGINAL_BASH_ENV`] for the start file to put back.
 fn bash_integration(
     options: LocalSessionOptions,
-    dir: &Path,
+    folder: &Path,
+    own_var: &impl Fn(&str) -> Option<String>,
 ) -> std::io::Result<LocalSessionOptions> {
-    let script_path = dir.join("otty.bash");
-    fs::write(&script_path, OTTY_BASH_SCRIPT)?;
+    fs::create_dir_all(folder)?;
+    let start_path = folder.join("otty-start.bash");
+    write_if_changed(&start_path, OTTY_BASH_START_SCRIPT)?;
+    write_if_changed(&folder.join("otty.bash"), OTTY_BASH_SCRIPT)?;
 
-    let wrapper_path = dir.join("otty.bashrc");
-    let script_path_display = script_path.to_string_lossy();
-    let wrapper_contents = format!(
-        r#"# Generated by OTTY: wrapper around user bashrc
-if [[ -f "$HOME/.bashrc" ]]; then
-  source "$HOME/.bashrc"
-fi
+    let options = options
+        .with_args(vec![String::from("--posix"), String::from("-l")])
+        .with_env("ENV", &start_path.to_string_lossy());
 
-if [[ -f "{script_path_display}" ]]; then
-  source "{script_path_display}"
-fi
-"#
-    );
+    Ok(match own_var("ENV") {
+        Some(value) => options.with_env(ORIGINAL_BASH_ENV, &value),
+        None => options.with_env_removed(ORIGINAL_BASH_ENV),
+    })
+}
 
-    fs::write(&wrapper_path, wrapper_contents.trim_start())?;
+/// Write `text` to `path` unless the file already holds it, so a shell
+/// that starts while the settings are applied never reads a file that is
+/// being written.
+fn write_if_changed(path: &Path, text: &str) -> std::io::Result<()> {
+    if fs::read_to_string(path).is_ok_and(|current| current == text) {
+        return Ok(());
+    }
 
-    let wrapper_path = wrapper_path.to_string_lossy().into_owned();
-
-    Ok(options.with_args(vec!["--rcfile".to_string(), wrapper_path]))
+    fs::write(path, text)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::fs;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use otty_app_testing::temp_dir::TempDir;
     use otty_ui_term::settings::{LocalSessionOptions, SessionKind};
 
-    use super::{integrated_shell_session, with_shell_integration};
+    use super::{integrated_shell_session, integration_with};
+
+    /// OTTY's config folder, which tabs of an older OTTY gave as
+    /// `ZDOTDIR`.
+    const OTTY_CONFIG_FOLDER: &str = "/home/user/.config/otty";
 
     fn shell_options(program: &str) -> LocalSessionOptions {
         LocalSessionOptions::default()
@@ -151,49 +229,150 @@ mod tests {
             .with_working_directory(PathBuf::from("/home/user/projects"))
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn given_bash_when_integration_added_then_wrapper_files_are_written() {
-        let temp_dir = TempDir::new("bash");
-        let options =
-            with_shell_integration(shell_options("/bin/bash"), temp_dir.path())
-                .expect("setup");
+    /// The integration of `options` in `dir` with `own` as OTTY's own
+    /// variables.
+    fn integrated(
+        options: LocalSessionOptions,
+        dir: &Path,
+        own: &[(&str, &str)],
+    ) -> LocalSessionOptions {
+        let own: BTreeMap<String, String> = own
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
 
-        let script_path = temp_dir.path().join("otty.bash");
-        let wrapper_path = temp_dir.path().join("otty.bashrc");
-        assert!(script_path.exists());
-        assert!(wrapper_path.exists());
-        assert_eq!(options.program(), "/bin/bash");
-        assert_eq!(options.args().len(), 2);
-        assert_eq!(options.args()[0], "--rcfile");
-        assert_eq!(options.args()[1], wrapper_path.to_string_lossy());
+        let otty_zdotdirs = [PathBuf::from(OTTY_CONFIG_FOLDER)];
+
+        integration_with(options, dir, &otty_zdotdirs, &|name| {
+            own.get(name).cloned()
+        })
+        .expect("setup")
+    }
+
+    /// The names of the files in `folder`.
+    fn files_in(folder: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(folder)
+            .expect("the folder is there")
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+
+        names
+    }
+
+    #[test]
+    fn a_zsh_tab_starts_as_a_login_shell_with_the_zsh_folder_as_zdotdir() {
+        let dir = TempDir::new("integration-zsh");
+
+        let options = integrated(shell_options("/bin/zsh"), dir.path(), &[]);
+
+        let zsh_folder = dir.path().join("zsh");
+        assert_eq!(files_in(dir.path()), ["zsh"]);
+        assert_eq!(files_in(&zsh_folder), [".zshenv", "otty.zsh"]);
+        assert_eq!(options.program(), "/bin/zsh");
+        assert_eq!(options.args(), ["-l"]);
+        assert_eq!(
+            options.envs().get("ZDOTDIR"),
+            Some(&zsh_folder.to_string_lossy().to_string()),
+        );
+        assert_eq!(options.envs().get("OTTY_ORIG_ZDOTDIR"), None);
+        assert_eq!(options.removed_envs(), ["OTTY_ORIG_ZDOTDIR"]);
         assert_eq!(
             options.working_directory(),
             &Some(PathBuf::from("/home/user/projects")),
         );
     }
 
-    #[cfg(unix)]
+    /// The user's own `ZDOTDIR` goes to the tab for the `.zshenv` to put
+    /// back; OTTY's own folder is never taken for the user's.
     #[test]
-    fn given_zsh_when_integration_added_then_wrapper_files_are_written() {
-        let temp_dir = TempDir::new("zsh");
-        let options =
-            with_shell_integration(shell_options("/bin/zsh"), temp_dir.path())
-                .expect("setup");
+    fn the_users_own_zdotdir_goes_to_the_zsh_tab_as_the_original() {
+        let dir = TempDir::new("integration-zsh-own");
+        let zsh_folder = dir.path().join("zsh").to_string_lossy().to_string();
 
-        let script_path = temp_dir.path().join("otty.zsh");
-        let zshrc_path = temp_dir.path().join(".zshrc");
-        assert!(script_path.exists());
-        assert!(zshrc_path.exists());
-        assert_eq!(options.program(), "/bin/zsh");
-        assert_eq!(
-            options.envs().get("ZDOTDIR"),
-            Some(&temp_dir.path().to_string_lossy().to_string()),
+        let with_own = integrated(
+            shell_options("/bin/zsh"),
+            dir.path(),
+            &[("ZDOTDIR", "/home/user/.config/zsh")],
         );
-        assert_eq!(
-            options.working_directory(),
-            &Some(PathBuf::from("/home/user/projects")),
+        let with_otty_folder = integrated(
+            shell_options("/bin/zsh"),
+            dir.path(),
+            &[("ZDOTDIR", &zsh_folder)],
         );
+
+        assert_eq!(
+            with_own.envs().get("OTTY_ORIG_ZDOTDIR").map(String::as_str),
+            Some("/home/user/.config/zsh")
+        );
+        assert!(with_own.removed_envs().is_empty());
+        assert_eq!(with_otty_folder.envs().get("OTTY_ORIG_ZDOTDIR"), None);
+        assert_eq!(with_otty_folder.removed_envs(), ["OTTY_ORIG_ZDOTDIR"]);
+    }
+
+    /// An OTTY started from a tab of an older OTTY inherits its config
+    /// folder as `ZDOTDIR`: that is not the user's, so the tab does not
+    /// get it as the original and its zsh unsets `ZDOTDIR`. The user's own
+    /// one that older tab kept goes to the tab instead.
+    #[test]
+    fn a_stale_zdotdir_does_not_go_to_the_zsh_tab_as_the_original() {
+        let dir = TempDir::new("integration-zsh-stale");
+
+        let stale = integrated(
+            shell_options("/bin/zsh"),
+            dir.path(),
+            &[("ZDOTDIR", OTTY_CONFIG_FOLDER)],
+        );
+        let kept = integrated(
+            shell_options("/bin/zsh"),
+            dir.path(),
+            &[
+                ("ZDOTDIR", OTTY_CONFIG_FOLDER),
+                ("OTTY_ORIG_ZDOTDIR", "/home/user/.zsh"),
+            ],
+        );
+
+        assert_eq!(stale.envs().get("OTTY_ORIG_ZDOTDIR"), None);
+        assert_eq!(stale.removed_envs(), ["OTTY_ORIG_ZDOTDIR"]);
+        assert_eq!(
+            kept.envs().get("OTTY_ORIG_ZDOTDIR").map(String::as_str),
+            Some("/home/user/.zsh")
+        );
+        assert!(kept.removed_envs().is_empty());
+    }
+
+    #[test]
+    fn a_bash_tab_starts_as_a_login_shell_with_env_naming_the_start_file() {
+        let dir = TempDir::new("integration-bash");
+
+        let options = integrated(shell_options("/bin/bash"), dir.path(), &[]);
+        let with_own_env = integrated(
+            shell_options("/bin/bash"),
+            dir.path(),
+            &[("ENV", "/home/user/.shrc")],
+        );
+
+        let bash_folder = dir.path().join("bash");
+        assert_eq!(files_in(dir.path()), ["bash"]);
+        assert_eq!(files_in(&bash_folder), ["otty-start.bash", "otty.bash"]);
+        assert_eq!(options.program(), "/bin/bash");
+        assert_eq!(options.args(), ["--posix", "-l"]);
+        assert_eq!(
+            options.envs().get("ENV"),
+            Some(
+                &bash_folder
+                    .join("otty-start.bash")
+                    .to_string_lossy()
+                    .to_string()
+            ),
+        );
+        assert_eq!(options.removed_envs(), ["OTTY_BASH_ENV"]);
+        assert_eq!(
+            with_own_env.envs().get("OTTY_BASH_ENV").map(String::as_str),
+            Some("/home/user/.shrc")
+        );
+        assert!(with_own_env.removed_envs().is_empty());
     }
 
     #[test]
@@ -201,13 +380,12 @@ mod tests {
         let temp_dir = TempDir::new("htop");
         let options = LocalSessionOptions::default().with_program("htop");
 
-        let integrated = with_shell_integration(options, temp_dir.path())
-            .expect("nothing to set up");
+        let integrated = integrated(options, temp_dir.path(), &[]);
 
         assert_eq!(integrated.program(), "htop");
         assert!(integrated.args().is_empty());
         assert!(integrated.envs().get("ZDOTDIR").is_none());
-        assert!(!temp_dir.path().join("otty.zsh").exists());
+        assert!(files_in(temp_dir.path()).is_empty());
     }
 
     #[cfg(unix)]
@@ -217,7 +395,8 @@ mod tests {
         let temp_dir = TempDir::new("session-zsh");
         let home = std::env::var_os("HOME").map(PathBuf::from);
 
-        let session = integrated_shell_session("/bin/zsh", temp_dir.path());
+        let session =
+            integrated_shell_session("/bin/zsh", temp_dir.path(), &[]);
 
         assert_eq!(session.name(), "zsh");
         let SessionKind::Local(options) = session.session(None) else {
@@ -227,9 +406,9 @@ mod tests {
         assert_eq!(options.working_directory(), &home);
         assert_eq!(
             options.envs().get("ZDOTDIR"),
-            Some(&temp_dir.path().to_string_lossy().to_string()),
+            Some(&temp_dir.path().join("zsh").to_string_lossy().to_string()),
         );
-        assert!(temp_dir.path().join("otty.zsh").exists());
+        assert!(temp_dir.path().join("zsh").join("otty.zsh").exists());
     }
 
     #[cfg(unix)]
@@ -240,13 +419,371 @@ mod tests {
         let file = temp_dir.path().join("file");
         fs::write(&file, "").expect("failed to create a file");
 
-        let session = integrated_shell_session("/bin/zsh", &file.join("otty"));
+        let session =
+            integrated_shell_session("/bin/zsh", &file.join("otty"), &[]);
 
         assert_eq!(session.name(), "zsh");
         let SessionKind::Local(options) = session.session(None) else {
             panic!("expected local session kind");
         };
         assert_eq!(options.program(), "/bin/zsh");
+        assert!(options.args().is_empty());
         assert!(options.envs().get("ZDOTDIR").is_none());
+    }
+
+    /// The tests that start a real zsh or bash, as a tab does, in a made-up
+    /// home folder whose start files set their own prompt and hooks, with
+    /// none of the environment of the user running them. A test whose
+    /// shell is not installed says so and passes.
+    #[cfg(unix)]
+    mod real_shells {
+        use std::fs;
+        use std::path::{Path, PathBuf};
+        use std::process::{Command, Stdio};
+        use std::time::Duration;
+
+        use otty_app_login_shell::wait_with_limit;
+        use otty_app_testing::scripts::installed_shell;
+        use otty_app_testing::temp_dir::TempDir;
+        use otty_ui_term::settings::LocalSessionOptions;
+
+        use super::{files_in, integrated};
+
+        /// The start of a block event the hooks print.
+        const BLOCK_EVENT: &str = "\u{1b}Potty-dcs;block;";
+
+        /// The end of a block event.
+        const EVENT_END: &str = "\u{1b}\\";
+
+        /// The command typed in the tab, whose block events are checked.
+        const MARKED_COMMAND: &str = "echo marked-command";
+
+        /// The line the tab prints when it is asked what it read.
+        const REPORT: &str = r#"echo "READ=$READ;ZDOTDIR=${ZDOTDIR-unset};ORIG=${OTTY_ORIG_ZDOTDIR-unset};ENV=${ENV-unset};HISTFILE=${HISTFILE-unset};USER_HOOKS=${USER_HOOKS-};HOOKS=$(typeset -f _otty_precmd >/dev/null && echo on)""#;
+
+        /// A `.zshrc` as oh-my-zsh, powerlevel10k or starship set one up:
+        /// a prompt of its own and precmd and preexec hooks of its own.
+        const ZSHRC_WITH_HOOKS: &str = "autoload -Uz add-zsh-hook\n\
+             PROMPT='user> '\n\
+             user_precmd() { USER_HOOKS=\"$USER_HOOKS precmd\"; }\n\
+             user_preexec() { USER_HOOKS=\"$USER_HOOKS preexec\"; }\n\
+             add-zsh-hook precmd user_precmd\n\
+             add-zsh-hook preexec user_preexec\n\
+             precmd_functions+=(user_starship)\n\
+             user_starship() { :; }";
+
+        /// A `~/.bash_profile` with a prompt and a `PROMPT_COMMAND` of its
+        /// own.
+        const BASH_PROFILE_WITH_HOOKS: &str = "PS1='user$ '\n\
+             PROMPT_COMMAND='USER_HOOKS=\"$USER_HOOKS prompt\"'";
+
+        /// A made-up home folder and an integration folder of OTTY.
+        struct Place {
+            _folder: TempDir,
+            home: PathBuf,
+            integration: PathBuf,
+        }
+
+        impl Place {
+            fn new(name: &str) -> Self {
+                let folder = TempDir::new(name);
+                let home = folder.path().join("home");
+                let integration = folder.path().join("integration");
+                fs::create_dir_all(&home).expect("the home is made");
+
+                Self {
+                    _folder: folder,
+                    home,
+                    integration,
+                }
+            }
+        }
+
+        /// A start file `name` in `folder` that adds `note` to `READ` when
+        /// it is read, then runs `more`.
+        fn start_file(folder: &Path, name: &str, note: &str, more: &str) {
+            fs::create_dir_all(folder).expect("the folder is made");
+            fs::write(
+                folder.join(name),
+                format!("READ=\"$READ {note}\"\n{more}\n"),
+            )
+            .expect("the start file is written");
+        }
+
+        /// The session of the shell at `program` with the integration in
+        /// `place`, OTTY having `own` as its own variables.
+        fn tab_of(
+            program: &Path,
+            place: &Place,
+            own: &[(&str, &str)],
+        ) -> LocalSessionOptions {
+            let options = LocalSessionOptions::default()
+                .with_program(&program.to_string_lossy());
+
+            integrated(options, &place.integration, own)
+        }
+
+        /// What the tab of `options` prints when [`MARKED_COMMAND`] is
+        /// typed and it is asked what it read, started in `home` as an
+        /// interactive shell reading its input.
+        fn run_tab(options: &LocalSessionOptions, home: &Path) -> String {
+            let input = home.join("otty-test-input");
+            let output = home.join("otty-test-output");
+            fs::write(&input, format!("{MARKED_COMMAND}\n{REPORT}\nexit\n"))
+                .expect("the input is written");
+
+            let mut command = Command::new(options.program());
+            command
+                .args(options.args())
+                .arg("-i")
+                .env_clear()
+                .env("HOME", home)
+                .env("PATH", "/usr/bin:/bin")
+                // The bash hooks report a command only when they print to a
+                // terminal; this stands in for one, as the output is a file.
+                .env("__bp_delay_install", "1")
+                .envs(options.envs())
+                .current_dir(home)
+                .stdin(fs::File::open(&input).expect("the input is there"))
+                .stdout(fs::File::create(&output).expect("output is made"))
+                .stderr(Stdio::null());
+            for name in options.removed_envs() {
+                command.env_remove(name);
+            }
+            let mut child = command.spawn().expect("the shell starts");
+            let status = wait_with_limit(&mut child, Duration::from_secs(30));
+            if status.is_none() {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("the shell did not end");
+            }
+
+            let printed = fs::read_to_string(&output).expect("output is read");
+            let _ = fs::remove_file(&input);
+            let _ = fs::remove_file(&output);
+            printed
+        }
+
+        /// The value of `name` in the report line of `printed`.
+        fn reported(printed: &str, name: &str) -> String {
+            let line = printed
+                .split(EVENT_END)
+                .flat_map(str::lines)
+                .find(|line| line.starts_with("READ="))
+                .unwrap_or_else(|| panic!("no report in {printed:?}"));
+
+            line.split(';')
+                .find_map(|part| part.strip_prefix(&format!("{name}=")))
+                .unwrap_or_else(|| panic!("no {name} in {printed:?}"))
+                .to_string()
+        }
+
+        /// The JSON of the block events in `printed`, in order.
+        fn events(printed: &str) -> Vec<String> {
+            printed
+                .split(BLOCK_EVENT)
+                .skip(1)
+                .filter_map(|rest| rest.split_once(EVENT_END))
+                .map(|(hex, _)| {
+                    let bytes: Vec<u8> = (0..hex.len())
+                        .step_by(2)
+                        .filter_map(|at| hex.get(at..at + 2))
+                        .filter_map(|pair| u8::from_str_radix(pair, 16).ok())
+                        .collect();
+                    String::from_utf8_lossy(&bytes).into_owned()
+                })
+                .collect()
+        }
+
+        /// The hooks reported the first prompt, [`MARKED_COMMAND`] when it
+        /// started and how it ended, as command blocks need them.
+        fn assert_command_is_marked(printed: &str) {
+            let events = events(printed);
+            let first_prompt = events.first().map(String::as_str);
+            assert!(
+                first_prompt
+                    .is_some_and(|event| event.contains(r#""phase":"precmd""#)),
+                "{events:?}"
+            );
+            let started = events
+                .iter()
+                .find(|event| {
+                    event.contains(r#""phase":"preexec""#)
+                        && event
+                            .contains(&format!(r#""cmd":"{MARKED_COMMAND}""#))
+                })
+                .unwrap_or_else(|| {
+                    panic!("no start of the command: {events:?}")
+                });
+            let id = started
+                .split(r#""id":""#)
+                .nth(1)
+                .and_then(|rest| rest.split('"').next())
+                .expect("the event has an id");
+            let ended = format!(r#""id":"{id}","phase":"exit","exit_code":0"#);
+            assert!(
+                events.iter().any(|event| event.contains(&ended)),
+                "{events:?}"
+            );
+        }
+
+        /// A zsh tab reads all the user's start files from the home folder,
+        /// with `ZDOTDIR` unset. OTTY's hooks run beside the user's own and
+        /// mark the command. The integration folder gets nothing: what the
+        /// user's `.zshrc` writes to its zsh folder lands in the home.
+        #[test]
+        fn a_zsh_tab_reads_the_users_files_and_marks_commands() {
+            let Some(zsh) = installed_shell("zsh") else {
+                eprintln!("zsh is not installed; skipped");
+                return;
+            };
+            let place = Place::new("real-zsh");
+            start_file(&place.home, ".zshenv", "zshenv", "");
+            start_file(&place.home, ".zprofile", "zprofile", "");
+            start_file(
+                &place.home,
+                ".zshrc",
+                "zshrc",
+                &format!(
+                    "{ZSHRC_WITH_HOOKS}\n\
+                     echo dump > \"${{ZDOTDIR:-$HOME}}/.zcompdump-test\""
+                ),
+            );
+            start_file(&place.home, ".zlogin", "zlogin", "");
+            let options = tab_of(&zsh, &place, &[]);
+
+            let printed = run_tab(&options, &place.home);
+
+            assert_eq!(
+                reported(&printed, "READ"),
+                " zshenv zprofile zshrc zlogin"
+            );
+            assert_eq!(reported(&printed, "ZDOTDIR"), "unset");
+            assert_eq!(reported(&printed, "ORIG"), "unset");
+            assert_eq!(reported(&printed, "HOOKS"), "on");
+            assert_eq!(
+                reported(&printed, "USER_HOOKS"),
+                " precmd preexec precmd preexec"
+            );
+            assert_command_is_marked(&printed);
+            assert!(place.home.join(".zcompdump-test").exists());
+            assert_eq!(files_in(&place.integration), ["zsh"]);
+            assert_eq!(
+                files_in(&place.integration.join("zsh")),
+                [".zshenv", "otty.zsh"]
+            );
+        }
+
+        /// With a `ZDOTDIR` of the user, the zsh tab has it back and reads
+        /// the user's start files from it.
+        #[test]
+        fn a_zsh_tab_gets_the_users_own_zdotdir_back() {
+            let Some(zsh) = installed_shell("zsh") else {
+                eprintln!("zsh is not installed; skipped");
+                return;
+            };
+            let place = Place::new("real-zsh-own");
+            let own = place.home.join(".config").join("zsh");
+            start_file(&own, ".zshenv", "own-zshenv", "");
+            start_file(&own, ".zprofile", "own-zprofile", "");
+            start_file(&own, ".zshrc", "own-zshrc", ZSHRC_WITH_HOOKS);
+            start_file(&place.home, ".zshenv", "home-zshenv", "");
+            start_file(&place.home, ".zshrc", "home-zshrc", "");
+            let own_text = own.to_string_lossy();
+            let options = tab_of(&zsh, &place, &[("ZDOTDIR", &own_text)]);
+
+            let printed = run_tab(&options, &place.home);
+
+            assert_eq!(
+                reported(&printed, "READ"),
+                " own-zshenv own-zprofile own-zshrc"
+            );
+            assert_eq!(reported(&printed, "ZDOTDIR"), own_text);
+            assert_eq!(reported(&printed, "ORIG"), "unset");
+            assert_command_is_marked(&printed);
+        }
+
+        /// A bash tab is a login shell: it reads `~/.bash_profile`, keeps
+        /// the user's `PROMPT_COMMAND` running, keeps its history in
+        /// `~/.bash_history`, passes no `ENV` on, and its hooks mark the
+        /// command.
+        #[test]
+        fn a_bash_tab_reads_the_bash_profile_and_marks_commands() {
+            let Some(bash) = installed_shell("bash") else {
+                eprintln!("bash is not installed; skipped");
+                return;
+            };
+            let place = Place::new("real-bash");
+            start_file(
+                &place.home,
+                ".bash_profile",
+                "bash_profile",
+                BASH_PROFILE_WITH_HOOKS,
+            );
+            start_file(&place.home, ".bashrc", "bashrc", "");
+            let options = tab_of(&bash, &place, &[]);
+
+            let printed = run_tab(&options, &place.home);
+
+            assert_eq!(reported(&printed, "READ"), " bash_profile");
+            assert_eq!(reported(&printed, "ENV"), "unset");
+            assert_eq!(
+                reported(&printed, "HISTFILE"),
+                place.home.join(".bash_history").to_string_lossy()
+            );
+            assert_eq!(reported(&printed, "HOOKS"), "on");
+            assert_eq!(reported(&printed, "USER_HOOKS"), " prompt prompt");
+            assert_command_is_marked(&printed);
+            assert_eq!(files_in(&place.integration), ["bash"]);
+            assert_eq!(
+                files_in(&place.integration.join("bash")),
+                ["otty-start.bash", "otty.bash"]
+            );
+        }
+
+        /// A login bash without `~/.bash_profile` reads the next file
+        /// bash itself would: `~/.profile`.
+        #[test]
+        fn a_bash_tab_without_a_bash_profile_reads_the_profile() {
+            let Some(bash) = installed_shell("bash") else {
+                eprintln!("bash is not installed; skipped");
+                return;
+            };
+            let place = Place::new("real-bash-profile");
+            start_file(&place.home, ".profile", "profile", "");
+            start_file(&place.home, ".bashrc", "bashrc", "");
+            let options = tab_of(&bash, &place, &[]);
+
+            let printed = run_tab(&options, &place.home);
+
+            assert_eq!(reported(&printed, "READ"), " profile");
+            assert_command_is_marked(&printed);
+        }
+
+        /// The start file also fits a bash that is not a login shell: it
+        /// reads `~/.bashrc` then, and the hooks mark the command.
+        #[test]
+        fn a_bash_that_is_no_login_shell_reads_the_bashrc_and_marks_commands() {
+            let Some(bash) = installed_shell("bash") else {
+                eprintln!("bash is not installed; skipped");
+                return;
+            };
+            let place = Place::new("real-bash-rc");
+            start_file(&place.home, ".bash_profile", "bash_profile", "");
+            start_file(
+                &place.home,
+                ".bashrc",
+                "bashrc",
+                BASH_PROFILE_WITH_HOOKS,
+            );
+            let options = tab_of(&bash, &place, &[])
+                .with_args(vec![String::from("--posix")]);
+
+            let printed = run_tab(&options, &place.home);
+
+            assert_eq!(reported(&printed, "READ"), " bashrc");
+            assert_eq!(reported(&printed, "USER_HOOKS"), " prompt prompt");
+            assert_command_is_marked(&printed);
+        }
     }
 }

@@ -1,6 +1,6 @@
 # 12 The zsh integration keeps the user's zsh files and folders
 
-Status: ready-for-agent
+Status: done
 Severity: high
 
 Found on the owner's machine on 2026-11-27; not part of the review. Line

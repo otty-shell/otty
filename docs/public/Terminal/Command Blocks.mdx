@@ -113,17 +113,24 @@ shell, so a shell started inside another one never ends the blocks of its parent
 
 ### How OTTY adds the hooks
 
-OTTY never edits your shell files. It starts the shell with a small wrapper that first loads your own
-startup file and then the OTTY hooks:
+OTTY never edits your shell files. It keeps its scripts in a folder of its own,
+`~/.local/share/otty/shell-integration` (under `$XDG_DATA_HOME` when you set it), starts the shell
+as a login shell that reads your own startup files as usual, and loads the OTTY hooks after them:
 
-| Shell | How                                                                                                     | Your file           |
+| Shell | How                                                                                                     | Your files          |
 | ----- | ------------------------------------------------------------------------------------------------------- | ------------------- |
-| zsh   | Sets `ZDOTDIR` to a folder of OTTY whose `.zshrc` loads your `.zshrc` (from your own `ZDOTDIR` or home), then `otty.zsh`. | unchanged |
-| bash  | Starts bash with `--rcfile` set to a wrapper that loads `~/.bashrc`, then `otty.bash`. The bash hooks use a small copy of [bash-preexec](https://github.com/rcaloras/bash-preexec) and keep your `PROMPT_COMMAND`. | unchanged |
+| zsh   | Starts `zsh -l` with `ZDOTDIR` set to OTTY's `zsh` folder. The only file zsh reads there is a `.zshenv`, which at once puts your own `ZDOTDIR` back (or unsets it when you have none) and loads your `.zshenv`. zsh then reads your `.zprofile`, `.zshrc` and `.zlogin` from their usual place, and `otty.zsh` loads at the first prompt, after them, so hooks and prompts of oh-my-zsh, powerlevel10k or starship keep working. Programs started in the tab never see OTTY's folder. | unchanged |
+| bash  | Starts `bash --posix -l` with `ENV` naming OTTY's start file, because a login bash ignores `--rcfile`. The start file unsets `ENV`, turns POSIX mode off, reads `/etc/profile` and the first of `~/.bash_profile`, `~/.bash_login` and `~/.profile`, as a login bash does, then `otty.bash`. The bash hooks use a small copy of [bash-preexec](https://github.com/rcaloras/bash-preexec) and keep your `PROMPT_COMMAND`. History stays in `~/.bash_history`. | unchanged |
 
 The hooks load only in an interactive shell, and only once per shell. They need `od` and `tr`, which
 every Linux and macOS system has. To write the JSON they use `jq`, `python3`, `python` or `perl`,
 whichever is installed, and their own slower code when none is.
+
+Earlier builds of OTTY kept these scripts in `~/.config/otty` and pointed zsh's `ZDOTDIR` there. OTTY
+removes its old scripts from that folder once. Files that programs run in OTTY tabs wrote there, such as
+`.zshenv` (from the rustup installer), `.zsh_history` and `.zcompdump*`, may hold your own lines, so
+OTTY leaves them, names them once in its log, and no longer reads them: move what you need to your
+own zsh files, then delete them.
 
 ## Where blocks work
 

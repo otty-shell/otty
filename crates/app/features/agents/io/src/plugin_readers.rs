@@ -76,22 +76,28 @@ impl std::fmt::Debug for LoadedReaders {
 /// How the plugin process sets its one engine up: its compiled plugins
 /// are kept in `cache_dir`, and it starts their programs and hidden
 /// terminals directly, with the environment of the user's login shell
-/// `shell`, which it asks for on its own.
+/// `shell`, which it asks for on its own. A `ZDOTDIR` naming one of
+/// `otty_zdotdirs`, OTTY's own folders, is stale there.
 ///
 /// ```
 /// use std::path::Path;
 ///
 /// let setup =
-///     otty_app_agents_io::engine_setup(Path::new("/cache"), "/bin/zsh");
+///     otty_app_agents_io::engine_setup(Path::new("/cache"), "/bin/zsh", &[]);
 ///
 /// assert_eq!(setup.compiled_folder, Path::new("/cache/plugins"));
 /// assert_eq!(setup.terminal_folder, Path::new("/cache/agent-probe"));
 /// ```
-pub fn engine_setup(cache_dir: &Path, shell: &str) -> EngineSetup {
+pub fn engine_setup(
+    cache_dir: &Path,
+    shell: &str,
+    otty_zdotdirs: &[PathBuf],
+) -> EngineSetup {
     EngineSetup {
         compiled_folder: cache_dir.join(COMPILED_FOLDER),
         shell: shell.to_string(),
         terminal_folder: cache_dir.join(PROBE_FOLDER),
+        otty_zdotdirs: otty_zdotdirs.to_vec(),
     }
 }
 

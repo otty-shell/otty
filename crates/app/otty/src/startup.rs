@@ -1,8 +1,9 @@
 //! The startup work: the I/O the app does once, before the first tab opens.
-//! It writes the shell integration files and reads this computer's host
-//! name. After the first tab it asks Containers mode and Agents mode to read
-//! what they show, so they are ready when they open (spec Decision 10 of
-//! Agents mode). This is the only file of the binary that starts background
+//! It writes the shell integration files, removes the ones an older OTTY
+//! wrote into the config folder, and reads this computer's host name.
+//! After the first tab it asks Containers mode and Agents mode to read what
+//! they show, so they are ready when they open (spec Decision 10 of Agents
+//! mode). This is the only file of the binary that starts background
 //! work itself; a feature's I/O lives in its `io` crate.
 
 #![allow(
@@ -21,18 +22,31 @@ use otty_app_tabs::TabsIntent;
 use crate::message::AppEvent;
 
 /// Write the shell integration files for the shell at `shell_path` to
-/// `config_dir`, then read the host name, send both answers to the app, and
-/// then ask for the first tab. The events arrive in this order, so the first
-/// terminal already starts with shell integration and its machine group has
-/// its name. Last, Containers mode starts looking for the engines and Agents
-/// mode reading the profiles, both with the mode away: the agents' reads
-/// find the programs through the shell session, so they come after it.
+/// OTTY's integration folder `integration_dir`, with `otty_zdotdirs` as
+/// OTTY's own folders a stale `ZDOTDIR` names, then read the host name,
+/// send both answers to the app, and then ask for the first tab. The
+/// events arrive in this order, so the first terminal already starts with
+/// shell integration and its machine group has its name. Last, Containers
+/// mode starts looking for the engines and Agents mode reading the
+/// profiles, both with the mode away: the agents' reads find the programs
+/// through the shell session, so they come after it.
 /// Then the daily update check of the plugins runs when it is due. OTTY
 /// installs no plugin by itself: the user installs them on the Plugins
-/// page.
-pub(crate) fn run(shell_path: String, config_dir: PathBuf) -> Task<AppEvent> {
-    let shell_session = otty_app_shell::integrate(shell_path, config_dir)
-        .map(AppEvent::ShellIntegrated);
+/// page. Beside all this, the old integration files are removed from the
+/// config folder `config_dir`; that sends nothing to the app.
+pub(crate) fn run(
+    shell_path: String,
+    integration_dir: PathBuf,
+    otty_zdotdirs: Vec<PathBuf>,
+    config_dir: PathBuf,
+) -> Task<AppEvent> {
+    let shell_session =
+        otty_app_shell::integrate(shell_path, integration_dir, otty_zdotdirs)
+            .map(AppEvent::ShellIntegrated);
+    let old_files_removed = Task::future(async move {
+        otty_app_shell::remove_old_integration(&config_dir)
+    })
+    .discard();
     let host_name =
         Task::perform(async { read_host_name() }, AppEvent::HostNameRead);
     let first_tab = Task::done(AppEvent::Tabs(TabsIntent::OpenTerminalTab {
@@ -43,12 +57,14 @@ pub(crate) fn run(shell_path: String, config_dir: PathBuf) -> Task<AppEvent> {
     let agents = Task::done(AppEvent::Agents(AgentsIntent::LoadInBackground));
     let update_check = Task::done(AppEvent::Plugins(PluginsIntent::UpdateTick));
 
-    shell_session
+    let first_tab_work = shell_session
         .chain(host_name)
         .chain(first_tab)
         .chain(containers)
         .chain(agents)
-        .chain(update_check)
+        .chain(update_check);
+
+    Task::batch([first_tab_work, old_files_removed])
 }
 
 /// Read this computer's host name, such as "fedora". Returns `None` when it
@@ -90,9 +106,14 @@ mod tests {
     /// (issue 28 of spec 2026-11-19-agent-plugins).
     #[test]
     fn the_shell_session_and_host_name_go_to_the_app_before_the_first_tab() {
+        let config_dir = test_config_dir();
+        let integration_dir = config_dir.join("data").join("shell-integration");
+
         let events = collect_outputs(run(
             String::from(TEST_SHELL_PATH),
-            test_config_dir(),
+            integration_dir,
+            Vec::new(),
+            config_dir,
         ));
 
         assert!(matches!(

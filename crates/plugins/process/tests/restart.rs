@@ -55,6 +55,7 @@ fn process_with(args: &[&str]) -> PluginProcess {
         compiled_folder: PathBuf::from("/nowhere/compiled"),
         shell: String::from("/bin/sh"),
         terminal_folder: PathBuf::from("/nowhere/terminal"),
+        otty_zdotdirs: Vec::new(),
     };
     let args = args.iter().map(|arg| arg.to_string()).collect();
 

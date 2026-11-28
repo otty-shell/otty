@@ -11,7 +11,8 @@ edition = { workspace = true }
 rust-version = { workspace = true }
 
 # A helper crate with I/O that belongs to it by meaning: it writes the shell
-# integration scripts to disk, reads `HOME` and `ZDOTDIR`, and asks the
+# integration scripts to OTTY's own folder and removes the old ones of the
+# config folder, reads `HOME`, `ZDOTDIR` and `ENV`, and asks the
 # user's login shell for its environment to start a command with. Several
 # features need it (the new shell tabs of the terminal, quick launch and
 # Agents mode), so it is no part of one feature. Its own clippy.toml has no

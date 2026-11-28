@@ -76,13 +76,17 @@ enum LaunchError {
 /// Check `request` in the background and build its terminal settings from
 /// `base`; the answer comes back as [`QuickLaunchIntent::SetupCompleted`].
 /// A launch of a plain zsh or bash gets the OTTY shell integration, whose
-/// files are written to the app's config folder `config_dir`.
+/// files are written to OTTY's integration folder `integration_dir`; a
+/// `ZDOTDIR` naming one of `otty_zdotdirs`, OTTY's own folders, is not the
+/// user's.
 pub fn prepare(
     request: LaunchRequest,
     base: Settings,
-    config_dir: &Path,
+    integration_dir: &Path,
+    otty_zdotdirs: &[PathBuf],
 ) -> Task<QuickLaunchIntent> {
-    let integration_dir = config_dir.to_path_buf();
+    let integration_dir = integration_dir.to_path_buf();
+    let otty_zdotdirs = otty_zdotdirs.to_vec();
 
     Task::perform(
         async move {
@@ -94,6 +98,7 @@ pub fn prepare(
                 request.secret(),
                 request.cancel(),
                 &integration_dir,
+                &otty_zdotdirs,
             )
         },
         setup_finished,
@@ -110,7 +115,7 @@ fn setup_finished(outcome: QuickLaunchSetupOutcome) -> QuickLaunchIntent {
 /// the prepared launch or why not. `secret` is the SSH key passphrase or
 /// password typed by the user; it lives only in memory for this launch. The
 /// shell integration of a plain zsh or bash is written to
-/// `integration_dir`.
+/// `integration_dir`, with `otty_zdotdirs` as OTTY's own folders.
 fn prepare_launch(
     command: QuickLaunch,
     path: NodePath,
@@ -119,6 +124,7 @@ fn prepare_launch(
     secret: Option<&str>,
     cancel: &Arc<AtomicBool>,
     integration_dir: &Path,
+    otty_zdotdirs: &[PathBuf],
 ) -> QuickLaunchSetupOutcome {
     if cancel.load(Ordering::Relaxed) {
         return QuickLaunchSetupOutcome::Canceled { path, launch_id };
@@ -141,7 +147,13 @@ fn prepare_launch(
         return probe_failure_outcome(path, launch_id, command, error);
     }
 
-    let session = command_session(&command, secret, cancel, integration_dir);
+    let session = command_session(
+        &command,
+        secret,
+        cancel,
+        integration_dir,
+        otty_zdotdirs,
+    );
     let settings = settings_for_session(base, session);
 
     if cancel.load(Ordering::Relaxed) {
@@ -289,10 +301,11 @@ fn command_session(
     secret: Option<&str>,
     cancel: &Arc<AtomicBool>,
     integration_dir: &Path,
+    otty_zdotdirs: &[PathBuf],
 ) -> SessionKind {
     match command.spec() {
         CommandSpec::Custom { custom } => SessionKind::from_local_options(
-            custom_session(custom, integration_dir),
+            custom_session(custom, integration_dir, otty_zdotdirs),
         ),
         CommandSpec::Ssh { ssh } => {
             SessionKind::from_ssh_options(ssh_session(ssh, secret, cancel))
@@ -303,10 +316,11 @@ fn command_session(
 /// Build the local session of a custom launch. A launch of a plain zsh or
 /// bash, with no arguments, gets the OTTY shell integration written to
 /// `integration_dir`, so the Files panel and the session row follow it like
-/// a shell tab.
+/// a shell tab; `otty_zdotdirs` are OTTY's own folders.
 fn custom_session(
     custom: &CustomCommand,
     integration_dir: &Path,
+    otty_zdotdirs: &[PathBuf],
 ) -> LocalSessionOptions {
     let mut options = LocalSessionOptions::default()
         .with_program(&expand_home_dir(custom.program()))
@@ -325,7 +339,11 @@ fn custom_session(
         return options;
     }
 
-    match with_shell_integration(options.clone(), integration_dir) {
+    match with_shell_integration(
+        options.clone(),
+        integration_dir,
+        otty_zdotdirs,
+    ) {
         Ok(integrated) => integrated,
         Err(err) => {
             log::warn!("shell integration for a launch failed: {err}");
@@ -620,7 +638,8 @@ mod tests {
 
         let cancel = Arc::new(AtomicBool::new(false));
         let folder = TempDir::new("launch-htop");
-        let session = command_session(&command, None, &cancel, folder.path());
+        let session =
+            command_session(&command, None, &cancel, folder.path(), &[]);
         let SessionKind::Local(options) = session else {
             panic!("expected local session");
         };
@@ -646,12 +665,14 @@ mod tests {
         let folder = TempDir::new("launch-zsh");
         let dir = folder.path();
 
-        let options = custom_session(&custom_command("/usr/bin/zsh", &[]), dir);
+        let options =
+            custom_session(&custom_command("/usr/bin/zsh", &[]), dir, &[]);
 
         assert_eq!(options.program(), "/usr/bin/zsh");
+        assert_eq!(options.args(), ["-l"]);
         assert_eq!(
             options.envs().get("ZDOTDIR"),
-            Some(&dir.to_string_lossy().to_string()),
+            Some(&dir.join("zsh").to_string_lossy().to_string()),
         );
         assert_eq!(options.working_directory(), &Some(PathBuf::from("/tmp")));
     }
@@ -664,6 +685,7 @@ mod tests {
         let options = custom_session(
             &custom_command("/usr/bin/zsh", &["-c", "make"]),
             &dir,
+            &[],
         );
 
         assert_eq!(options.args(), &[String::from("-c"), String::from("make")]);
@@ -729,7 +751,7 @@ mod tests {
         );
 
         // `tool` is not a shell, so nothing is written to this folder.
-        let options = custom_session(&custom, &std::env::temp_dir());
+        let options = custom_session(&custom, &std::env::temp_dir(), &[]);
 
         assert_eq!(options.program(), &format!("{home}/bin/tool"));
         assert_eq!(
@@ -971,6 +993,7 @@ mod tests {
             None,
             &Arc::new(AtomicBool::new(true)),
             TempDir::new("launch-prepare").path(),
+            &[],
         );
 
         assert!(matches!(
@@ -1006,6 +1029,7 @@ mod tests {
             None,
             &Arc::new(AtomicBool::new(false)),
             TempDir::new("launch-prepare").path(),
+            &[],
         );
 
         let QuickLaunchSetupOutcome::Prepared {
@@ -1048,6 +1072,7 @@ mod tests {
             None,
             &Arc::new(AtomicBool::new(false)),
             TempDir::new("launch-prepare").path(),
+            &[],
         );
 
         let expected = i18n::filled(

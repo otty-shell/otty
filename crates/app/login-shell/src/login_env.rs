@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use crate::ask::{ASK_LIMIT, ask_login_shell, own_env};
 use crate::program_file::find_on_path;
+use crate::zdotdir::Zdotdirs;
 
 /// How long a copy is kept before a missing program or variable asks for
 /// it again.
@@ -47,6 +48,7 @@ pub struct LoginEnvironment {
     shell: String,
     binary: PathBuf,
     home: PathBuf,
+    zdotdirs: Zdotdirs,
     ask_again_after: Duration,
     copies: Mutex<HashMap<PathBuf, KeptCopy>>,
 }
@@ -62,6 +64,12 @@ impl LoginEnvironment {
         &self.home
     }
 
+    /// OTTY's own folders a stale `ZDOTDIR` names, as
+    /// [`Self::with_otty_zdotdirs`] gave them.
+    pub fn otty_zdotdirs(&self) -> &[PathBuf] {
+        self.zdotdirs.otty_folders()
+    }
+
     /// The environment of the user's shell at `shell`, asked by running
     /// OTTY's own binary at `binary` with `--print-env` in it, with
     /// `home` as the home folder. Nothing is asked until it is needed.
@@ -70,9 +78,39 @@ impl LoginEnvironment {
             shell: shell.to_string(),
             binary: binary.to_path_buf(),
             home: home.to_path_buf(),
+            zdotdirs: Zdotdirs::of_this_process(Vec::new()),
             ask_again_after: ASK_AGAIN_AFTER,
             copies: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// The same environment, with `folders` as OTTY's own folders a
+    /// `ZDOTDIR` may name: its zsh integration folder and its config
+    /// folder, which tabs of an older OTTY gave as `ZDOTDIR`. Such a
+    /// `ZDOTDIR`, inherited by OTTY, is stale: neither the asked shell nor
+    /// a program started directly gets it, and the copies leave it out.
+    /// Any other `ZDOTDIR` is the user's own and is kept.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use std::path::{Path, PathBuf};
+    ///
+    /// use otty_app_login_shell::LoginEnvironment;
+    ///
+    /// let folders = vec![PathBuf::from("/home/user/.config/otty")];
+    /// let env = LoginEnvironment::new(
+    ///     "/bin/zsh",
+    ///     Path::new("/usr/bin/otty"),
+    ///     Path::new("/home/user"),
+    /// )
+    /// .with_otty_zdotdirs(folders.clone());
+    ///
+    /// assert_eq!(env.otty_zdotdirs(), folders);
+    /// ```
+    pub fn with_otty_zdotdirs(mut self, folders: Vec<PathBuf>) -> Self {
+        self.zdotdirs = Zdotdirs::of_this_process(folders);
+        self
     }
 
     /// The variables of the copy of `folder`, asked the first time.
@@ -144,6 +182,7 @@ impl LoginEnvironment {
             vars.insert(name.clone(), value.clone());
         }
         let mut removed = vec![String::from("OLDPWD")];
+        removed.extend(self.zdotdirs.removed_from_direct_start(&vars));
         match working_folder.to_str() {
             Some(text) => {
                 vars.insert(String::from("PWD"), text.to_string());
@@ -203,8 +242,13 @@ impl LoginEnvironment {
     /// A new copy of `folder`: what the user's shell gives there, or
     /// OTTY's own environment when it gives none.
     fn ask(&self, folder: &Path) -> KeptCopy {
-        let asked =
-            ask_login_shell(&self.shell, &self.binary, folder, ASK_LIMIT);
+        let asked = ask_login_shell(
+            &self.shell,
+            &self.binary,
+            folder,
+            &self.zdotdirs,
+            ASK_LIMIT,
+        );
 
         let vars = asked.unwrap_or_else(|| {
             log::warn!(
@@ -212,7 +256,7 @@ impl LoginEnvironment {
                 self.shell,
                 folder.display()
             );
-            own_env()
+            own_env(&self.zdotdirs)
         });
 
         KeptCopy {
@@ -234,6 +278,13 @@ impl LoginEnvironment {
     /// a minute.
     fn with_ask_again_after(mut self, ask_again_after: Duration) -> Self {
         self.ask_again_after = ask_again_after;
+        self
+    }
+
+    /// The same environment, with `zdotdirs` as what OTTY knows of the
+    /// `ZDOTDIR` it inherited.
+    fn with_zdotdirs(mut self, zdotdirs: Zdotdirs) -> Self {
+        self.zdotdirs = zdotdirs;
         self
     }
 }
@@ -291,8 +342,9 @@ impl DirectStart {
     }
 
     /// The variables to remove after [`Self::env`] is set: `OLDPWD`, which
-    /// tells about OTTY and not about the program, and `PWD` when the
-    /// folder can not be written as text.
+    /// tells about OTTY and not about the program, `PWD` when the folder
+    /// can not be written as text, and a stale `ZDOTDIR` and
+    /// `OTTY_ORIG_ZDOTDIR` OTTY inherited from an OTTY tab.
     pub fn removed_env(&self) -> &[String] {
         &self.removed
     }
@@ -558,7 +610,7 @@ mod tests {
                 .contains(&(String::from("PWD"), work.display().to_string()))
         );
         assert!(!start.env().iter().any(|(_, value)| value == "/own"));
-        assert_eq!(start.removed_env(), ["OLDPWD"]);
+        assert_eq!(start.removed_env(), ["OLDPWD", "OTTY_ORIG_ZDOTDIR"]);
     }
 
     /// A folder given relative to the one OTTY runs in is named in full.
@@ -595,6 +647,42 @@ mod tests {
         let work_line = format!("{}\n", work.display());
         assert_eq!(String::from_utf8_lossy(&pwd.stdout), work_line);
         assert_eq!(String::from_utf8_lossy(&oldpwd.stdout), "");
+    }
+
+    /// A program started directly by an OTTY that inherited a stale
+    /// `ZDOTDIR`, OTTY's old config folder, does not get it; one started
+    /// by an OTTY with the user's own `ZDOTDIR` keeps it.
+    #[test]
+    fn a_direct_start_does_not_get_a_stale_zdotdir() {
+        let folder = TempDir::new("login-env-zdotdir");
+        let otty_folders = ["/home/user/.config/otty"];
+        let stale = env_of(&folder, "/usr/bin:/bin", &[]).with_zdotdirs(
+            Zdotdirs::inherited(
+                Some("/home/user/.config/otty"),
+                None,
+                &otty_folders,
+            ),
+        );
+        let own = env_of(&folder, "/usr/bin:/bin", &[]).with_zdotdirs(
+            Zdotdirs::inherited(
+                Some("/home/user/.config/zsh"),
+                None,
+                &otty_folders,
+            ),
+        );
+
+        let from_stale =
+            stale.direct_start(stale.home(), stale.home(), "sh", &[]);
+        let from_own = own.direct_start(own.home(), own.home(), "sh", &[]);
+
+        assert!(from_stale.removed_env().contains(&String::from("ZDOTDIR")));
+        let command = from_stale.command();
+        let zdotdir = command
+            .get_envs()
+            .find(|(name, _)| *name == "ZDOTDIR")
+            .map(|(_, value)| value);
+        assert_eq!(zdotdir, Some(None), "the command removes ZDOTDIR");
+        assert!(!from_own.removed_env().contains(&String::from("ZDOTDIR")));
     }
 
     #[test]

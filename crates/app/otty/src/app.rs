@@ -51,13 +51,18 @@ pub(crate) struct App {
     /// get it when they open and write folders inside it as `~`.
     pub(crate) home: Option<PathBuf>,
     /// The folder of the app's files (`~/.config/otty`): the settings, the
-    /// launches, the pinned modes and the shell integration. It is found
-    /// once at start and given to every read and write of those files.
+    /// launches and the pinned modes. It is found once at start and given
+    /// to every read and write of those files.
     pub(crate) config_dir: PathBuf,
     /// OTTY's cache folder (`~/.cache/otty`): the kept price table of
     /// Agents mode and the folder its hidden terminals run in. It is found
     /// once at start, next to `config_dir`.
     pub(crate) cache_dir: PathBuf,
+    /// The folder of the OTTY shell integration in OTTY's data folder
+    /// (`~/.local/share/otty/shell-integration`): the zsh and bash scripts
+    /// new shell tabs and quick launches of a plain shell start with. Only
+    /// OTTY writes there. It is found once at start.
+    pub(crate) shell_integration_dir: PathBuf,
     /// The folder of the installed plugins in OTTY's data folder
     /// (`~/.local/share/otty/plugins`). It holds the folders of OTTY's own
     /// logins of Agents mode too, `<plugin>/accounts/<id>/`, so they go
@@ -182,8 +187,13 @@ impl App {
         let _none =
             dispatch::deliver(&mut app, PluginsIntent::WatchProcess(process));
         let told = app.tell_start_problems(problems);
-        let first =
-            startup::run(shell, app.config_dir.clone()).map(Message::Internal);
+        let first = startup::run(
+            shell,
+            app.shell_integration_dir.clone(),
+            app.login_env.otty_zdotdirs().to_vec(),
+            app.config_dir.clone(),
+        )
+        .map(Message::Internal);
 
         (app, Task::batch([told, first, loads]))
     }
@@ -219,15 +229,19 @@ impl App {
         theme_manager.set_theme(saved.theme());
         let plugins_folder =
             otty_app_plugins_io::places(&config_dir, &data_dir).plugins_folder;
+        let shell_integration_dir = shell_integration_dir(&data_dir);
         // The startup work writes the shell integration files and replaces
         // this session before the first tab can open.
         let shell_session =
             ShellSession::without_integration(saved.terminal_shell());
-        let login_env = Arc::new(LoginEnvironment::new(
-            saved.terminal_shell(),
-            &this_binary(),
-            agent_env.home(),
-        ));
+        let login_env = Arc::new(
+            LoginEnvironment::new(
+                saved.terminal_shell(),
+                &this_binary(),
+                agent_env.home(),
+            )
+            .with_otty_zdotdirs(otty_zdotdirs(&config_dir, &data_dir)),
+        );
 
         // The window opens at its smallest size; its first resize event
         // brings the real one.
@@ -245,6 +259,7 @@ impl App {
             home,
             config_dir,
             cache_dir,
+            shell_integration_dir,
             plugins_folder: plugins_folder.clone(),
             screen_size,
             title_bar: TitleBar::new(),
@@ -368,7 +383,11 @@ impl PluginIo {
         let binary = plugin_host_binary();
         let command =
             ProcessCommand::child(binary, vec![PLUGIN_HOST_FLAG.to_string()]);
-        let setup = otty_app_agents_io::engine_setup(cache_dir, shell);
+        let setup = otty_app_agents_io::engine_setup(
+            cache_dir,
+            shell,
+            &otty_zdotdirs(config_dir, data_dir),
+        );
         let process = PluginProcess::new(command, setup);
 
         let installer = SharedInstaller::open(
@@ -440,6 +459,25 @@ fn data_dir(home: &Path, xdg_data_home: Option<OsString>) -> PathBuf {
     base.join("otty")
 }
 
+/// Return the folder of the OTTY shell integration: `shell-integration`
+/// in OTTY's data folder `data_dir`.
+fn shell_integration_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("shell-integration")
+}
+
+/// Return OTTY's own folders a `ZDOTDIR` may name, which are stale
+/// outside the start of a zsh tab: the zsh folder of the shell
+/// integration in `data_dir`, and the config folder `config_dir`, which
+/// tabs of an older OTTY gave as `ZDOTDIR`.
+fn otty_zdotdirs(config_dir: &Path, data_dir: &Path) -> Vec<PathBuf> {
+    let integration = shell_integration_dir(data_dir);
+
+    vec![
+        otty_app_shell::zsh_integration_folder(&integration),
+        config_dir.to_path_buf(),
+    ]
+}
+
 /// The binary the plugin process is started from: on Linux this very
 /// binary through `/proc/self/exe`, even when an update replaced the file
 /// meanwhile; elsewhere the file it was started from, which an update may
@@ -500,10 +538,10 @@ mod tests {
     }
 
     /// Every file the app reads and writes (the settings, the launches,
-    /// the pinned modes, the shell integration) lies in its config folder,
-    /// and the kept files of Agents mode in its cache folder.
-    /// A test app keeps it under the system temp folder, so no test reads
-    /// or writes the files of the user running it.
+    /// the pinned modes) lies in its config folder, the kept files of
+    /// Agents mode in its cache folder, and the shell integration in its
+    /// data folder. A test app keeps them under the system temp folder, so
+    /// no test reads or writes the files of the user running it.
     #[test]
     fn a_test_app_keeps_its_files_under_the_temp_folder() {
         let app = app();
@@ -515,6 +553,42 @@ mod tests {
         assert!(app.cache_dir.starts_with(std::env::temp_dir()));
         assert_ne!(app.cache_dir, cache_dir(&files_home));
         assert!(app.plugins_folder.starts_with(std::env::temp_dir()));
+        assert!(app.shell_integration_dir.starts_with(std::env::temp_dir()));
+    }
+
+    /// The shell integration has a folder of its own in the data folder,
+    /// never the config folder: zsh would read the user's start files from
+    /// there, and programs run in a tab would write theirs into it.
+    #[test]
+    fn the_shell_integration_folder_is_in_the_data_folder() {
+        let app = app();
+        let data_dir = Path::new("/home/user/.local/share/otty");
+
+        assert_eq!(
+            shell_integration_dir(data_dir),
+            PathBuf::from("/home/user/.local/share/otty/shell-integration")
+        );
+        assert!(!app.shell_integration_dir.starts_with(&app.config_dir));
+    }
+
+    /// A `ZDOTDIR` is stale when it names the zsh folder of the
+    /// integration or the config folder older tabs gave as `ZDOTDIR`.
+    #[test]
+    fn the_stale_zdotdirs_are_the_zsh_folder_and_the_config_folder() {
+        let folders = otty_zdotdirs(
+            Path::new("/home/user/.config/otty"),
+            Path::new("/home/user/.local/share/otty"),
+        );
+
+        assert_eq!(
+            folders,
+            [
+                PathBuf::from(
+                    "/home/user/.local/share/otty/shell-integration/zsh"
+                ),
+                PathBuf::from("/home/user/.config/otty"),
+            ]
+        );
     }
 
     #[test]

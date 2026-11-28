@@ -32,6 +32,7 @@ pub fn in_thread_process(compiled_folder: &Path) -> PluginProcess {
         compiled_folder: compiled_folder.to_path_buf(),
         shell: String::from("/bin/sh"),
         terminal_folder: compiled_folder.join("terminal"),
+        otty_zdotdirs: Vec::new(),
     };
 
     in_thread_process_with(setup, |setup| {

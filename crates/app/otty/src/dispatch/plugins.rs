@@ -384,7 +384,7 @@ mod tests {
                 std::path::PathBuf::from("/no/such/otty"),
                 Vec::new(),
             ),
-            agents_io::engine_setup(&std::env::temp_dir(), "/bin/sh"),
+            agents_io::engine_setup(&std::env::temp_dir(), "/bin/sh", &[]),
         )
     }
 

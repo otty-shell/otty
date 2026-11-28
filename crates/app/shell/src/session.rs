@@ -394,7 +394,7 @@ mod tests {
         };
         let folder_text = folder.path().display().to_string();
         assert_eq!(options.envs().get("PWD"), Some(&folder_text));
-        assert_eq!(options.removed_envs(), ["OLDPWD"]);
+        assert_eq!(options.removed_envs(), ["OLDPWD", "OTTY_ORIG_ZDOTDIR"]);
     }
 
     /// A tab in a project folder gets the copy taken in that folder, so

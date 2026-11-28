@@ -76,7 +76,8 @@ fn apply(app: &mut App, saved: &SettingsData) -> Task<AppEvent> {
 
     let integrated = otty_app_shell::integrate(
         saved.terminal_shell().to_string(),
-        app.config_dir.clone(),
+        app.shell_integration_dir.clone(),
+        app.login_env.otty_zdotdirs().to_vec(),
     )
     .map(AppEvent::ShellIntegrated);
 

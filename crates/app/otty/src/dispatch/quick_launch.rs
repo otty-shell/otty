@@ -39,12 +39,14 @@ impl Delivery for QuickLaunchIntent {
                 deliver(app, TabsIntent::OpenWizardTab { title, init })
             },
             // The check runs in the background with the settings new terminals
-            // start with: the theme colors and the terminal font.
+            // start with: the theme colors and the terminal font. A plain
+            // zsh or bash gets the shell integration of OTTY's own folder.
             QuickLaunchOutcome::PrepareLaunch(request) => {
                 quick_launch_io::prepare(
                     request,
                     terminal::base_settings(app),
-                    &app.config_dir,
+                    &app.shell_integration_dir,
+                    app.login_env.otty_zdotdirs(),
                 )
                 .map(AppEvent::QuickLaunch)
             },

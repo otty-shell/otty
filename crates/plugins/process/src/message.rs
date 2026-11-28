@@ -180,6 +180,9 @@ pub struct EngineSetup {
     pub shell: String,
     /// The folder a program in a hidden terminal runs in.
     pub terminal_folder: PathBuf,
+    /// OTTY's own folders a `ZDOTDIR` may name: such a `ZDOTDIR`, which
+    /// the process inherits from OTTY, is stale and no program gets it.
+    pub otty_zdotdirs: Vec<PathBuf>,
 }
 
 /// The batch of calls a call belongs to.
