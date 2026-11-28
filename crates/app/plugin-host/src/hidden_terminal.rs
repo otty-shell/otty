@@ -92,6 +92,7 @@ impl DirectTerminals {
         let login_env = &self.login_env;
         let start = login_env.direct_start(
             login_env.home(),
+            &self.working_dir,
             command.program(),
             &own_env,
         );
@@ -103,11 +104,14 @@ impl DirectTerminals {
         };
         let mut session = pty::local(start.program())
             .with_args(command.args())
-            .with_cwd(&self.working_dir)
+            .with_cwd(start.folder())
             .with_size(size.into())
             .set_controling_tty_enable();
         for (name, value) in start.env() {
             session = session.with_env(name, value);
+        }
+        for name in start.removed_env() {
+            session = session.with_env_remove(name);
         }
 
         let session = session.spawn().map_err(|err| ProgramError::NotRun {
@@ -384,6 +388,34 @@ mod tests {
             screen.contains("args: --allowed-tools  --strict-mcp-config"),
             "{screen}"
         );
+    }
+
+    /// The program sees `PWD` naming its folder, and no `OLDPWD`, also
+    /// when the command gives one. `printenv` runs with no shell between:
+    /// a shell would put a wrong `PWD` right itself.
+    #[test]
+    fn the_program_sees_pwd_of_its_folder_and_no_oldpwd() {
+        let folder = TempDir::new("terminal-pwd");
+        let probe = folder.path().join("probe").display().to_string();
+        let pwd = AgentCommand::new("printenv").with_arg("PWD");
+        let oldpwd = agent(
+            &folder,
+            "echo \"old: [$(printenv OLDPWD)]\"\n\
+             echo ready\n\
+             exec sleep 30",
+        )
+        .with_env("OLDPWD", folder.path().display().to_string());
+        let mut pwd = start(&folder, &pwd);
+        let mut oldpwd = start(&folder, &oldpwd);
+
+        // A long temporary path wraps on the 100 column screen.
+        let pwd_screen = screen_showing(&mut pwd, "probe").replace('\n', "");
+        let oldpwd_screen = screen_showing(&mut oldpwd, "ready");
+        pwd.stop();
+        oldpwd.stop();
+
+        assert_eq!(pwd_screen, probe);
+        assert!(oldpwd_screen.contains("old: []"), "{oldpwd_screen}");
     }
 
     #[test]

@@ -7,7 +7,7 @@
 
 use std::io::Read;
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -216,13 +216,14 @@ fn run_once(
 ) -> Result<RunOutput, otty_plugin_host::ProgramError> {
     let start = login_env.direct_start(
         login_env.home(),
+        &login_env.own_folder(),
         command.program(),
         command.env(),
     );
 
-    let mut child = Command::new(start.program())
+    let mut child = start
+        .command()
         .args(command.args())
-        .envs(start.env().iter().map(|(name, value)| (name, value)))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -402,6 +403,25 @@ mod tests {
             b"args: --version two words\nhome: /made/up/.stand-in\n"
         );
         assert_eq!(output.stderr(), b"oops\n");
+    }
+
+    /// A run sees `PWD` naming the folder it runs in, and no `OLDPWD`,
+    /// also when the command gives one.
+    #[test]
+    fn a_run_sees_pwd_of_its_folder_and_no_oldpwd() {
+        let folder = TempDir::new("plugin-run-pwd");
+        let programs = DirectPrograms::new(login_env(&folder));
+        let here = std::env::current_dir().expect("the test runs in a folder");
+        let printenv = ProgramCommand::new("printenv", &[], &[]);
+        let old = folder.path().display().to_string();
+        let pwd = with(&printenv, &["PWD"], &[]);
+        let oldpwd = with(&printenv, &["OLDPWD"], &[("OLDPWD", &old)]);
+
+        let pwd = programs.run(&pwd, soon(), MIB).expect("a run");
+        let oldpwd = programs.run(&oldpwd, soon(), MIB).expect("a run");
+
+        assert_eq!(pwd.stdout(), format!("{}\n", here.display()).as_bytes());
+        assert_eq!(oldpwd.stdout(), b"");
     }
 
     #[test]

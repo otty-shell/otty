@@ -182,13 +182,16 @@ fn direct_session(
         .collect();
     own_env.extend_from_slice(env);
 
-    let start = login_env.direct_start(folder, program, &own_env);
+    let start = login_env.direct_start(folder, folder, program, &own_env);
 
-    let options = defaults
+    let mut options = defaults
         .with_program(start.program())
         .with_args(args.to_vec())
         .with_envs(start.env().iter().cloned().collect())
-        .with_working_directory(folder.to_path_buf());
+        .with_working_directory(start.folder().to_path_buf());
+    for name in start.removed_env() {
+        options = options.with_env_removed(name);
+    }
     SessionKind::from_local_options(options)
 }
 
@@ -372,6 +375,26 @@ mod tests {
         assert_eq!(env("TERM"), Some("xterm-256color"));
         assert_eq!(env("PATH"), Some(path.as_str()));
         assert_eq!(env("ZDOTDIR"), None);
+    }
+
+    /// A command gets `PWD` naming the folder it starts in, also over one
+    /// of its own, and does not get the `OLDPWD` OTTY runs with.
+    #[cfg(unix)]
+    #[test]
+    fn a_command_gets_pwd_of_its_folder_and_no_oldpwd() {
+        let folder = TempDir::new("shell-command-pwd");
+        let login_env = login_env_of(&folder, &[("PATH", "/bin")]);
+        let env = [(String::from("PWD"), String::from("/own"))];
+
+        let session =
+            direct_session(&login_env, folder.path(), "sh", &[], &env);
+
+        let SessionKind::Local(options) = session else {
+            panic!("expected local session kind");
+        };
+        let folder_text = folder.path().display().to_string();
+        assert_eq!(options.envs().get("PWD"), Some(&folder_text));
+        assert_eq!(options.removed_envs(), ["OLDPWD"]);
     }
 
     /// A tab in a project folder gets the copy taken in that folder, so

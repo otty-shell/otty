@@ -4,7 +4,6 @@
 //! mode is on screen and once per agent in a run, for profiles whose
 //! session files name no version.
 
-use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -80,11 +79,14 @@ fn program_version(
     login_env: &LoginEnvironment,
     program: &str,
 ) -> Option<String> {
-    let start = login_env.direct_start(login_env.home(), program, &[]);
-    let mut command = Command::new(start.program());
-    command
-        .arg("--version")
-        .envs(start.env().iter().map(|(name, value)| (name, value)));
+    let start = login_env.direct_start(
+        login_env.home(),
+        &login_env.own_folder(),
+        program,
+        &[],
+    );
+    let mut command = start.command();
+    command.arg("--version");
 
     let output = output_with_limit(&mut command, VERSION_LIMIT)?;
 

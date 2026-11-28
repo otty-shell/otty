@@ -8,7 +8,7 @@
 //! asks it to stop, and kills it when it does not.
 
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -58,13 +58,14 @@ impl DirectPrograms {
         let login_env = &self.login_env;
         let start = login_env.direct_start(
             login_env.home(),
+            &login_env.own_folder(),
             command.program(),
             command.env(),
         );
 
-        let mut child = Command::new(start.program())
+        let mut child = start
+            .command()
             .args(command.args())
-            .envs(start.env().iter().map(|(name, value)| (name, value)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -295,6 +296,29 @@ mod tests {
             ]
         );
         assert!(program.has_ended());
+    }
+
+    /// The program sees `PWD` naming the folder it runs in, and no
+    /// `OLDPWD`, also when the command gives one.
+    #[test]
+    fn the_program_sees_pwd_of_its_folder_and_no_oldpwd() {
+        let folder = TempDir::new("program-pwd");
+        let here = std::env::current_dir().expect("the test runs in a folder");
+        let pwd = AgentCommand::new("printenv").with_arg("PWD");
+        let oldpwd = AgentCommand::new("printenv")
+            .with_arg("OLDPWD")
+            .with_env("OLDPWD", folder.path().display().to_string());
+        let mut pwd = start(&folder, &pwd, STOP_GRACE);
+        let mut oldpwd = start(&folder, &oldpwd, STOP_GRACE);
+
+        let answers = [pwd.next_line(soon()), oldpwd.next_line(soon())];
+        pwd.stop();
+        oldpwd.stop();
+
+        assert_eq!(
+            answers,
+            [line(&here.display().to_string()), ProgramOutput::Ended]
+        );
     }
 
     #[test]

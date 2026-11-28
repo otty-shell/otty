@@ -94,6 +94,7 @@ pub struct LocalSessionOptions {
     program: String,
     args: Vec<String>,
     envs: HashMap<String, String>,
+    removed_envs: Vec<String>,
     working_directory: Option<PathBuf>,
 }
 
@@ -106,6 +107,7 @@ impl Default for LocalSessionOptions {
                 ("TERM".to_string(), "xterm-256color".to_string()),
                 ("COLORTERM".to_string(), "truecolor".to_string()),
             ]),
+            removed_envs: vec![],
             working_directory: None,
         }
     }
@@ -132,6 +134,22 @@ impl LocalSessionOptions {
         self
     }
 
+    /// Keep the variable `name` from the program: it is removed after the
+    /// variables of [`Self::envs`] are set, so the program gets it neither
+    /// from them nor from the environment of the app it inherits.
+    ///
+    /// # Example
+    /// ```rust
+    /// use otty_ui_term::settings::LocalSessionOptions;
+    ///
+    /// let options = LocalSessionOptions::default().with_env_removed("OLDPWD");
+    /// assert_eq!(options.removed_envs(), ["OLDPWD"]);
+    /// ```
+    pub fn with_env_removed(mut self, name: &str) -> Self {
+        self.removed_envs.push(name.to_string());
+        self
+    }
+
     pub fn with_working_directory(mut self, dir: PathBuf) -> Self {
         self.working_directory = Some(dir);
         self
@@ -147,6 +165,12 @@ impl LocalSessionOptions {
 
     pub fn envs(&self) -> &HashMap<String, String> {
         &self.envs
+    }
+
+    /// The variables the program must not get, removed after the others
+    /// are set.
+    pub fn removed_envs(&self) -> &[String] {
+        &self.removed_envs
     }
 
     pub fn working_directory(&self) -> &Option<PathBuf> {

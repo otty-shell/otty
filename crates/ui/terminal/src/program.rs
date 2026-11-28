@@ -175,6 +175,9 @@ impl SessionTerminal {
                 for (key, value) in options.envs() {
                     builder = builder.with_env(key, value);
                 }
+                for name in options.removed_envs() {
+                    builder = builder.with_env_remove(name);
+                }
 
                 if let Some(cwd) = options.working_directory() {
                     builder = builder.with_cwd(cwd)

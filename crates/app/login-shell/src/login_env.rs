@@ -119,14 +119,25 @@ impl LoginEnvironment {
         vars.get(name).cloned()
     }
 
-    /// How `program` starts directly in `folder`: the file
-    /// [`Self::find_program`] finds, or `program` as given when none is
-    /// found, so starting it says it is missing; and the variables of the
-    /// copy of `folder` with `own_env`, the command's own variables, on
-    /// top.
+    /// The folder OTTY itself runs in, where a program with no folder of
+    /// its own starts; the home folder when the system does not tell it.
+    pub fn own_folder(&self) -> PathBuf {
+        std::env::current_dir().unwrap_or_else(|err| {
+            log::warn!("the folder OTTY runs in is not known: {err}");
+            self.home.clone()
+        })
+    }
+
+    /// How `program` starts directly in `working_folder` with the copy of
+    /// `folder`: the file [`Self::find_program`] finds there, or `program`
+    /// as given when none is found, so starting it says it is missing; the
+    /// variables of the copy with `own_env`, the command's own variables,
+    /// on top; and `PWD` naming `working_folder` in full, as a shell sets
+    /// it.
     pub fn direct_start(
         &self,
         folder: &Path,
+        working_folder: &Path,
         program: &str,
         own_env: &[(String, String)],
     ) -> DirectStart {
@@ -134,15 +145,30 @@ impl LoginEnvironment {
         let program = found
             .and_then(|file| file.into_os_string().into_string().ok())
             .unwrap_or_else(|| program.to_string());
+        let working_folder = std::path::absolute(working_folder)
+            .unwrap_or_else(|_| working_folder.to_path_buf());
 
         let mut vars = self.vars(folder).as_ref().clone();
         for (name, value) in own_env {
             vars.insert(name.clone(), value.clone());
         }
+        let mut removed = vec![String::from("OLDPWD")];
+        match working_folder.to_str() {
+            Some(text) => {
+                vars.insert(String::from("PWD"), text.to_string());
+            },
+            // A `PWD` that is not the folder is worse than none.
+            None => {
+                vars.remove("PWD");
+                removed.push(String::from("PWD"));
+            },
+        }
 
         DirectStart {
             program,
+            folder: working_folder,
             env: vars.into_iter().collect(),
+            removed,
         }
     }
 
@@ -243,11 +269,17 @@ struct KeptCopy {
     asked_at: Instant,
 }
 
-/// How a program starts directly, with no shell: the file to run and every
-/// variable to run it with. The arguments go to it as they are.
+/// How a program starts directly, with no shell: the file to run, the
+/// folder to run it in, every variable to run it with and the variables it
+/// must not get. The arguments go to it as they are.
+///
+/// The program inherits OTTY's own environment under these variables, so
+/// the ones of [`Self::removed_env`] are removed last.
 pub struct DirectStart {
     program: String,
+    folder: PathBuf,
     env: Vec<(String, String)>,
+    removed: Vec<String>,
 }
 
 impl DirectStart {
@@ -257,14 +289,59 @@ impl DirectStart {
         &self.program
     }
 
+    /// The folder to run the program in, in full; `PWD` names it.
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
     /// Every variable to run the program with, as names and values.
     pub fn env(&self) -> &[(String, String)] {
         &self.env
     }
+
+    /// The variables to remove after [`Self::env`] is set: `OLDPWD`, which
+    /// tells about OTTY and not about the program, and `PWD` when the
+    /// folder can not be written as text.
+    pub fn removed_env(&self) -> &[String] {
+        &self.removed
+    }
+
+    /// A command that runs the program in its folder with its variables,
+    /// with no arguments yet.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// use std::path::Path;
+    ///
+    /// use otty_app_login_shell::{LoginEnvironment, this_binary};
+    ///
+    /// let env = LoginEnvironment::new(
+    ///     "/bin/zsh",
+    ///     &this_binary(),
+    ///     Path::new("/home/user"),
+    /// );
+    /// let start = env.direct_start(env.home(), env.home(), "node", &[]);
+    ///
+    /// let output = start.command().arg("--version").output();
+    /// ```
+    pub fn command(&self) -> std::process::Command {
+        let mut command = std::process::Command::new(&self.program);
+        command.current_dir(&self.folder).envs(
+            self.env
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.as_str())),
+        );
+        for name in &self.removed {
+            command.env_remove(name);
+        }
+
+        command
+    }
 }
 
 impl fmt::Debug for DirectStart {
-    /// Names the program and the variables, never a value.
+    /// Names the program, the folder and the variables, never a value.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let names: Vec<&str> =
             self.env.iter().map(|(name, _)| name.as_str()).collect();
@@ -272,7 +349,9 @@ impl fmt::Debug for DirectStart {
         formatter
             .debug_struct("DirectStart")
             .field("program", &self.program)
+            .field("folder", &self.folder)
             .field("env", &names)
+            .field("removed", &self.removed)
             .finish()
     }
 }
@@ -456,8 +535,9 @@ mod tests {
         let env = env_of(&folder, &path, &[("CODER_HOME", "/kept")]);
         let own = [(String::from("CODER_HOME"), String::from("/own"))];
 
-        let start = env.direct_start(env.home(), "coder", &own);
-        let missing = env.direct_start(env.home(), "no-such-coder", &[]);
+        let start = env.direct_start(env.home(), env.home(), "coder", &own);
+        let missing =
+            env.direct_start(env.home(), env.home(), "no-such-coder", &[]);
 
         assert_eq!(start.program(), coder.display().to_string());
         assert!(
@@ -469,11 +549,80 @@ mod tests {
         assert_eq!(missing.program(), "no-such-coder");
     }
 
+    /// The program gets `PWD` naming the folder it starts in, also over
+    /// a `PWD` of the command's own, and `OLDPWD` is to be removed.
+    #[test]
+    fn a_direct_start_names_its_folder_in_pwd() {
+        let folder = TempDir::new("login-env-pwd");
+        let work = folder.path().join("work");
+        let env = env_of(&folder, "/bin", &[]);
+        let own = [(String::from("PWD"), String::from("/own"))];
+
+        let start = env.direct_start(env.home(), &work, "sh", &own);
+
+        assert_eq!(start.folder(), work);
+        assert!(
+            start
+                .env()
+                .contains(&(String::from("PWD"), work.display().to_string()))
+        );
+        assert!(!start.env().iter().any(|(_, value)| value == "/own"));
+        assert_eq!(start.removed_env(), ["OLDPWD"]);
+    }
+
+    /// A folder given relative to the one OTTY runs in is named in full.
+    #[test]
+    fn a_relative_folder_is_named_in_full() {
+        let folder = TempDir::new("login-env-relative");
+        let env = env_of(&folder, "/bin", &[]);
+        let here = std::env::current_dir().expect("the test runs in a folder");
+
+        let start = env.direct_start(env.home(), Path::new("work"), "sh", &[]);
+
+        assert_eq!(start.folder(), here.join("work"));
+    }
+
+    /// The command of a direct start runs in its folder, and the program
+    /// sees `PWD` naming it and no `OLDPWD`, also when one is given.
+    #[test]
+    fn the_command_runs_in_its_folder_with_pwd_and_no_oldpwd() {
+        let folder = TempDir::new("login-env-command");
+        let work = folder.path().join("work");
+        std::fs::create_dir_all(&work).expect("the folder is made");
+        let env = env_of(&folder, "/usr/bin:/bin", &[]);
+        let own =
+            [(String::from("OLDPWD"), folder.path().display().to_string())];
+        let start = env.direct_start(env.home(), &work, "printenv", &own);
+
+        let pwd = start.command().arg("PWD").output().expect("printenv runs");
+        let oldpwd = start
+            .command()
+            .arg("OLDPWD")
+            .output()
+            .expect("printenv runs");
+
+        let work_line = format!("{}\n", work.display());
+        assert_eq!(String::from_utf8_lossy(&pwd.stdout), work_line);
+        assert_eq!(String::from_utf8_lossy(&oldpwd.stdout), "");
+    }
+
+    /// A program with no folder of its own starts in the folder OTTY runs
+    /// in.
+    #[test]
+    fn the_own_folder_is_the_one_otty_runs_in() {
+        let folder = TempDir::new("login-env-own-folder");
+        let env = env_of(&folder, "/bin", &[]);
+
+        let own_folder = env.own_folder();
+
+        assert_eq!(Some(own_folder), std::env::current_dir().ok());
+    }
+
     #[test]
     fn the_debug_text_shows_no_value() {
         let folder = TempDir::new("login-env-debug");
         let env = env_of(&folder, "/bin", &[("SECRET_KEY", "made-up-secret")]);
-        let start = env.direct_start(env.home(), "sh", &[]);
+        let start = env.direct_start(env.home(), env.home(), "sh", &[]);
 
         assert!(!format!("{env:?} {start:?}").contains("made-up-secret"));
     }

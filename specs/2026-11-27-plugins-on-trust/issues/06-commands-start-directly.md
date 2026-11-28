@@ -123,3 +123,6 @@ folder, so that direnv, asdf and mise give the project's own tools.
   - one copy per project folder, as Zed does, so mise, asdf and direnv
     keep working in agent tabs as they do today through the shell;
   - Copy command uses fish quoting for fish and POSIX for other shells.
+- 2026-11-28, owner approved, follow-up done: every program OTTY starts
+  directly gets `PWD` naming the folder it runs in and does not get
+  OTTY's own `OLDPWD`, in the terminal too.
