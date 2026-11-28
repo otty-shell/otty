@@ -26,8 +26,8 @@ use otty_app_login_shell::{LoginEnvironment, wait_with_limit};
 /// again after it is asked to stop, before it is killed.
 const STOP_GRACE: Duration = Duration::from_secs(1);
 
-/// Starts agent programs directly, with the environment of the user's
-/// login shell taken in the home folder.
+/// Starts agent programs directly in the home folder, with the
+/// environment of the user's login shell taken there.
 pub(crate) struct DirectPrograms {
     login_env: Arc<LoginEnvironment>,
     grace: Duration,
@@ -58,7 +58,7 @@ impl DirectPrograms {
         let login_env = &self.login_env;
         let start = login_env.direct_start(
             login_env.home(),
-            &login_env.own_folder(),
+            login_env.home(),
             command.program(),
             command.env(),
         );
@@ -298,12 +298,13 @@ mod tests {
         assert!(program.has_ended());
     }
 
-    /// The program sees `PWD` naming the folder it runs in, and no
-    /// `OLDPWD`, also when the command gives one.
+    /// The program runs in the home folder, whose copy of the environment
+    /// it gets, and sees `PWD` naming it, and no `OLDPWD`, also when the
+    /// command gives one.
     #[test]
-    fn the_program_sees_pwd_of_its_folder_and_no_oldpwd() {
+    fn the_program_sees_pwd_of_the_home_folder_and_no_oldpwd() {
         let folder = TempDir::new("program-pwd");
-        let here = std::env::current_dir().expect("the test runs in a folder");
+        let home = folder.path().display().to_string();
         let pwd = AgentCommand::new("printenv").with_arg("PWD");
         let oldpwd = AgentCommand::new("printenv")
             .with_arg("OLDPWD")
@@ -315,10 +316,7 @@ mod tests {
         pwd.stop();
         oldpwd.stop();
 
-        assert_eq!(
-            answers,
-            [line(&here.display().to_string()), ProgramOutput::Ended]
-        );
+        assert_eq!(answers, [line(&home), ProgramOutput::Ended]);
     }
 
     #[test]

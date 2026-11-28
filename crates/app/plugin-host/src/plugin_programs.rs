@@ -204,8 +204,8 @@ impl Reading {
     }
 }
 
-/// Runs `command` once directly, with the environment `login_env` keeps
-/// for the home folder and no input. A program still running at `until`,
+/// Runs `command` once directly in the home folder, with the environment
+/// `login_env` keeps for it and no input. A program still running at `until`,
 /// or one that writes more than `max_output` bytes in all, is killed. Only
 /// the program is ever logged, never what it wrote.
 fn run_once(
@@ -216,7 +216,7 @@ fn run_once(
 ) -> Result<RunOutput, otty_plugin_host::ProgramError> {
     let start = login_env.direct_start(
         login_env.home(),
-        &login_env.own_folder(),
+        login_env.home(),
         command.program(),
         command.env(),
     );
@@ -405,13 +405,14 @@ mod tests {
         assert_eq!(output.stderr(), b"oops\n");
     }
 
-    /// A run sees `PWD` naming the folder it runs in, and no `OLDPWD`,
-    /// also when the command gives one.
+    /// A run is in the home folder, whose copy of the environment it gets,
+    /// and sees `PWD` naming it, and no `OLDPWD`, also when the command
+    /// gives one.
     #[test]
-    fn a_run_sees_pwd_of_its_folder_and_no_oldpwd() {
+    fn a_run_sees_pwd_of_the_home_folder_and_no_oldpwd() {
         let folder = TempDir::new("plugin-run-pwd");
         let programs = DirectPrograms::new(login_env(&folder));
-        let here = std::env::current_dir().expect("the test runs in a folder");
+        let home = folder.path().display();
         let printenv = ProgramCommand::new("printenv", &[], &[]);
         let old = folder.path().display().to_string();
         let pwd = with(&printenv, &["PWD"], &[]);
@@ -420,7 +421,7 @@ mod tests {
         let pwd = programs.run(&pwd, soon(), MIB).expect("a run");
         let oldpwd = programs.run(&oldpwd, soon(), MIB).expect("a run");
 
-        assert_eq!(pwd.stdout(), format!("{}\n", here.display()).as_bytes());
+        assert_eq!(pwd.stdout(), format!("{home}\n").as_bytes());
         assert_eq!(oldpwd.stdout(), b"");
     }
 

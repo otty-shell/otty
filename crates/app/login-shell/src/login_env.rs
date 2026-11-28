@@ -119,15 +119,6 @@ impl LoginEnvironment {
         vars.get(name).cloned()
     }
 
-    /// The folder OTTY itself runs in, where a program with no folder of
-    /// its own starts; the home folder when the system does not tell it.
-    pub fn own_folder(&self) -> PathBuf {
-        std::env::current_dir().unwrap_or_else(|err| {
-            log::warn!("the folder OTTY runs in is not known: {err}");
-            self.home.clone()
-        })
-    }
-
     /// How `program` starts directly in `working_folder` with the copy of
     /// `folder`: the file [`Self::find_program`] finds there, or `program`
     /// as given when none is found, so starting it says it is missing; the
@@ -604,18 +595,6 @@ mod tests {
         let work_line = format!("{}\n", work.display());
         assert_eq!(String::from_utf8_lossy(&pwd.stdout), work_line);
         assert_eq!(String::from_utf8_lossy(&oldpwd.stdout), "");
-    }
-
-    /// A program with no folder of its own starts in the folder OTTY runs
-    /// in.
-    #[test]
-    fn the_own_folder_is_the_one_otty_runs_in() {
-        let folder = TempDir::new("login-env-own-folder");
-        let env = env_of(&folder, "/bin", &[]);
-
-        let own_folder = env.own_folder();
-
-        assert_eq!(Some(own_folder), std::env::current_dir().ok());
     }
 
     #[test]

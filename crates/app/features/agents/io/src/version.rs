@@ -72,16 +72,16 @@ pub fn load_version(
     )
 }
 
-/// The version `program` prints for `--version`, started directly with
-/// the environment `login_env` keeps for the home folder. It only prints
-/// and ends: it reads no login and starts no session.
+/// The version `program` prints for `--version`, started directly in the
+/// home folder with the environment `login_env` keeps for it. It only
+/// prints and ends: it reads no login and starts no session.
 fn program_version(
     login_env: &LoginEnvironment,
     program: &str,
 ) -> Option<String> {
     let start = login_env.direct_start(
         login_env.home(),
-        &login_env.own_folder(),
+        login_env.home(),
         program,
         &[],
     );
@@ -110,6 +110,23 @@ mod tests {
                 "[ \"$1\" = --version ] && echo 'made-up-agent 1.2.3'",
             )],
         );
+
+        let version = program_version(&login_env, "made-up-agent");
+
+        assert_eq!(version, Some(String::from("1.2.3")));
+    }
+
+    /// The program runs in the home folder, whose copy of the environment
+    /// it gets.
+    #[test]
+    fn the_program_runs_in_the_home_folder() {
+        let folder = TempDir::new("version-home");
+        let home = folder.path().canonicalize().expect("test folder");
+        let body = format!(
+            "[ \"$(pwd -P)\" = '{}' ] && echo 'made-up-agent 1.2.3'",
+            home.display()
+        );
+        let login_env = login_env_with(&folder, &[("made-up-agent", &body)]);
 
         let version = program_version(&login_env, "made-up-agent");
 

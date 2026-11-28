@@ -125,4 +125,7 @@ folder, so that direnv, asdf and mise give the project's own tools.
   - Copy command uses fish quoting for fish and POSIX for other shells.
 - 2026-11-28, owner approved, follow-up done: every program OTTY starts
   directly gets `PWD` naming the folder it runs in and does not get
-  OTTY's own `OLDPWD`, in the terminal too.
+  OTTY's own `OLDPWD`, in the terminal too. A program with no folder of
+  its own (a program started for an agent, a plugin's program, the
+  version check) runs in the home folder, whose copy of the environment
+  it gets, not in the folder OTTY itself runs in.
