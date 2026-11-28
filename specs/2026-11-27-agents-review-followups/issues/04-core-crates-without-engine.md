@@ -123,3 +123,14 @@ Plugins core with plain values only.
   05 first. The agents core path through `otty-agents` waits for 06. The
   installer's contract check (`ExportedApi`) stays on the io side, so it
   needs no change here.
+- 2026-11-28, after 05 (58d2f691): the Plugins core holds no live handle.
+  The plain types the core crates still take from the engine crates, to
+  move into `otty-plugin-types`:
+  - plugins core, from the host: `LastFailure`, `PluginFailure`,
+    `PluginFailureKind`, `PluginPart` (tests only); from the process
+    crate: `ProcessStop`; from the installer: `InstalledPlugin`,
+    `InstalledFilesError`, `Source`, `Trust`, `InstallPlan`,
+    `InstallStep`, `InstallError`, `UpdateOutcome`, `UpdateReport`,
+    `OFFICIAL_ORGANIZATION`, and the release fixtures (tests);
+  - agents core, from the host: `PluginPart`, `PluginFailure`,
+    `PluginFailureKind`.
