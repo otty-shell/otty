@@ -1,6 +1,6 @@
 # 13 Kept login environments do not wait for each other
 
-Status: ready-for-agent
+Status: done
 
 Found on 2026-11-28 while reviewing issue 06 of
 `specs/2026-11-27-plugins-on-trust` (commit baaf19c8). Line numbers are

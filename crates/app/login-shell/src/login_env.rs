@@ -27,7 +27,11 @@ const ASK_AGAIN_AFTER: Duration = Duration::from_secs(60);
 /// app and the plugin process each keep their own.
 ///
 /// It asks the shell, which may take up to ten seconds, so it is never
-/// used on the UI thread.
+/// used on the UI thread. Each folder has a lock of its own, held while
+/// its copy is read or asked, and the lock of the list of folders is held
+/// only to find or add a folder: a slow ask in one folder makes no lookup
+/// in another folder wait, while two lookups of the same folder still ask
+/// once, the second one waiting for the answer of the first.
 ///
 /// # Example
 ///
@@ -50,7 +54,7 @@ pub struct LoginEnvironment {
     home: PathBuf,
     zdotdirs: Zdotdirs,
     ask_again_after: Duration,
-    copies: Mutex<HashMap<PathBuf, KeptCopy>>,
+    folders: Mutex<HashMap<PathBuf, Arc<FolderCopy>>>,
 }
 
 impl LoginEnvironment {
@@ -80,7 +84,7 @@ impl LoginEnvironment {
             home: home.to_path_buf(),
             zdotdirs: Zdotdirs::of_this_process(Vec::new()),
             ask_again_after: ASK_AGAIN_AFTER,
-            copies: Mutex::new(HashMap::new()),
+            folders: Mutex::new(HashMap::new()),
         }
     }
 
@@ -115,9 +119,10 @@ impl LoginEnvironment {
 
     /// The variables of the copy of `folder`, asked the first time.
     fn vars(&self, folder: &Path) -> Arc<BTreeMap<String, String>> {
-        let mut copies = self.lock_copies();
+        let folder_copy = self.folder_copy(folder);
+        let mut kept = folder_copy.lock();
 
-        self.copy_in(&mut copies, folder)
+        self.copy_in(&mut kept, folder)
     }
 
     /// The file `program` runs in `folder`, found on the `PATH` of the
@@ -130,15 +135,16 @@ impl LoginEnvironment {
         folder: &Path,
         program: &str,
     ) -> Option<PathBuf> {
-        let mut copies = self.lock_copies();
+        let folder_copy = self.folder_copy(folder);
+        let mut kept = folder_copy.lock();
 
-        let vars = self.copy_in(&mut copies, folder);
+        let vars = self.copy_in(&mut kept, folder);
         let path = vars.get("PATH").map(String::as_str);
         if let Some(found) = find_on_path(path, folder, program) {
             return Some(found);
         }
 
-        let vars = self.ask_again_if_due(&mut copies, folder)?;
+        let vars = self.ask_again_if_due(&mut kept, folder)?;
         find_on_path(vars.get("PATH").map(String::as_str), folder, program)
     }
 
@@ -146,14 +152,15 @@ impl LoginEnvironment {
     /// is not set and the copy was taken a minute ago or more, the copy is
     /// asked for again. `None` when it is still not set.
     pub fn variable(&self, folder: &Path, name: &str) -> Option<String> {
-        let mut copies = self.lock_copies();
+        let folder_copy = self.folder_copy(folder);
+        let mut kept = folder_copy.lock();
 
-        let vars = self.copy_in(&mut copies, folder);
+        let vars = self.copy_in(&mut kept, folder);
         if let Some(value) = vars.get(name) {
             return Some(value.clone());
         }
 
-        let vars = self.ask_again_if_due(&mut copies, folder)?;
+        let vars = self.ask_again_if_due(&mut kept, folder)?;
         vars.get(name).cloned()
     }
 
@@ -202,41 +209,50 @@ impl LoginEnvironment {
         }
     }
 
-    /// The copy of `folder` in `copies`, asked of the shell when there is
-    /// none yet.
-    fn copy_in(
-        &self,
-        copies: &mut HashMap<PathBuf, KeptCopy>,
-        folder: &Path,
-    ) -> Arc<BTreeMap<String, String>> {
-        if let Some(copy) = copies.get(folder) {
-            return Arc::clone(&copy.vars);
+    /// The place of the copy of `folder`, added empty when the folder is
+    /// new. The list of folders is locked only while it is looked in.
+    fn folder_copy(&self, folder: &Path) -> Arc<FolderCopy> {
+        let mut folders =
+            self.folders.lock().unwrap_or_else(PoisonError::into_inner);
+
+        if let Some(folder_copy) = folders.get(folder) {
+            return Arc::clone(folder_copy);
         }
 
-        let copy = self.ask(folder);
-        let vars = Arc::clone(&copy.vars);
-        copies.insert(folder.to_path_buf(), copy);
-        vars
+        let folder_copy = Arc::new(FolderCopy::default());
+        folders.insert(folder.to_path_buf(), Arc::clone(&folder_copy));
+        folder_copy
     }
 
-    /// The copy of `folder` asked again, when the one in `copies` was
-    /// taken at least [`ASK_AGAIN_AFTER`] ago; `None` when it is too soon.
+    /// The copy `kept` of `folder`, asked of the shell when there is none
+    /// yet.
+    fn copy_in(
+        &self,
+        kept: &mut Option<KeptCopy>,
+        folder: &Path,
+    ) -> Arc<BTreeMap<String, String>> {
+        let copy = kept.get_or_insert_with(|| self.ask(folder));
+
+        Arc::clone(&copy.vars)
+    }
+
+    /// The copy of `folder` asked again and kept in `kept`, when the one
+    /// there was taken at least [`ASK_AGAIN_AFTER`] ago; `None` when it is
+    /// too soon.
     fn ask_again_if_due(
         &self,
-        copies: &mut HashMap<PathBuf, KeptCopy>,
+        kept: &mut Option<KeptCopy>,
         folder: &Path,
     ) -> Option<Arc<BTreeMap<String, String>>> {
-        let is_due = copies
-            .get(folder)
+        let is_due = kept
+            .as_ref()
             .is_none_or(|copy| copy.asked_at.elapsed() >= self.ask_again_after);
         if !is_due {
             return None;
         }
 
-        let copy = self.ask(folder);
-        let vars = Arc::clone(&copy.vars);
-        copies.insert(folder.to_path_buf(), copy);
-        Some(vars)
+        let copy = kept.insert(self.ask(folder));
+        Some(Arc::clone(&copy.vars))
     }
 
     /// A new copy of `folder`: what the user's shell gives there, or
@@ -264,12 +280,6 @@ impl LoginEnvironment {
             asked_at: Instant::now(),
         }
     }
-
-    /// The kept copies, also after a thread panicked while it held them:
-    /// a copy is whole either way.
-    fn lock_copies(&self) -> MutexGuard<'_, HashMap<PathBuf, KeptCopy>> {
-        self.copies.lock().unwrap_or_else(PoisonError::into_inner)
-    }
 }
 
 #[cfg(test)]
@@ -293,8 +303,13 @@ impl fmt::Debug for LoginEnvironment {
     /// Names the shell and the folders of the copies, never a value: a
     /// value may be a secret, such as a key exported in `~/.zshrc`.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let folders: Vec<PathBuf> =
-            self.lock_copies().keys().cloned().collect();
+        let folders: Vec<PathBuf> = self
+            .folders
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .keys()
+            .cloned()
+            .collect();
 
         formatter
             .debug_struct("LoginEnvironment")
@@ -302,6 +317,22 @@ impl fmt::Debug for LoginEnvironment {
             .field("home", &self.home)
             .field("folders", &folders)
             .finish()
+    }
+}
+
+/// The place of the copy of one folder: none until it is first asked.
+/// Its lock is held while the copy is read or asked, so a lookup of the
+/// same folder waits for an ask that runs and then reads its answer.
+#[derive(Default)]
+struct FolderCopy {
+    kept: Mutex<Option<KeptCopy>>,
+}
+
+impl FolderCopy {
+    /// The copy, also after a thread panicked while it held it: a copy is
+    /// whole either way.
+    fn lock(&self) -> MutexGuard<'_, Option<KeptCopy>> {
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -438,6 +469,49 @@ mod tests {
         LoginEnvironment::new(&shell, &binary, folder.path())
     }
 
+    /// The environment of a made-up shell in `folder` whose start files
+    /// give `PATH=/bin`, and whose ask is slow in the folder `slow` in it:
+    /// there the made-up OTTY binary waits until a file `release` is in
+    /// `folder` before it prints. The home folder is asked at once.
+    fn env_slow_in(folder: &TempDir) -> LoginEnvironment {
+        let vars =
+            BTreeMap::from([(String::from("PATH"), String::from("/bin"))]);
+        let shell = fake_shell(folder);
+        let printing = fake_otty(folder, &marked_env(&vars));
+        let release = folder.path().join("release");
+        let body = format!(
+            "case \"$(pwd)\" in\n\
+             */slow) while [ ! -e '{}' ]; do sleep 0.01; done ;;\n\
+             esac\n\
+             exec '{}' \"$@\"",
+            release.display(),
+            printing.display()
+        );
+        let binary = executable_script(folder.path(), "slow-otty", &body);
+        std::fs::create_dir_all(folder.path().join("slow"))
+            .expect("the folder is made");
+
+        LoginEnvironment::new(&shell, &binary, folder.path())
+    }
+
+    /// Wait, `limit` at most, until the [`fake_shell`] of `folder`
+    /// was started `count` times; whether it was.
+    fn wait_for_starts(
+        folder: &TempDir,
+        count: usize,
+        limit: Duration,
+    ) -> bool {
+        let started = Instant::now();
+        while starts(folder) < count {
+            if started.elapsed() >= limit {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
+        true
+    }
+
     /// A folder `name` in `folder` with a program `program` in it.
     fn bin_with(folder: &TempDir, name: &str, program: &str) -> PathBuf {
         let bin = folder.path().join(name);
@@ -551,6 +625,68 @@ mod tests {
         assert_eq!(real(at_home), folder.path().canonicalize().ok());
         assert_eq!(real(in_project), project.canonicalize().ok());
         assert_eq!(starts(&folder), 2);
+    }
+
+    /// While the shell is slow to answer in a project folder, a lookup in
+    /// the home folder, whose copy is kept, answers at once.
+    #[test]
+    fn a_kept_copy_does_not_wait_for_the_ask_of_another_folder() {
+        let folder = TempDir::new("login-env-no-wait");
+        let env = Arc::new(env_slow_in(&folder));
+        let slow = folder.path().join("slow");
+        let _ = env.variable(env.home(), "PATH");
+
+        let asking = {
+            let env = Arc::clone(&env);
+            std::thread::spawn(move || env.variable(&slow, "PATH"))
+        };
+        assert!(wait_for_starts(&folder, 2, Duration::from_secs(5)));
+        let (sender, answers) = std::sync::mpsc::channel();
+        let reading = {
+            let env = Arc::clone(&env);
+            std::thread::spawn(move || {
+                let _ = sender.send(env.variable(env.home(), "PATH"));
+            })
+        };
+        let at_home = answers.recv_timeout(Duration::from_secs(5));
+
+        std::fs::write(folder.path().join("release"), "")
+            .expect("the file is made");
+        let in_slow = asking.join().expect("the ask ends");
+        reading.join().expect("the lookup ends");
+        assert_eq!(at_home.ok().flatten().as_deref(), Some("/bin"));
+        assert_eq!(in_slow.as_deref(), Some("/bin"));
+        assert_eq!(starts(&folder), 2);
+    }
+
+    /// Two lookups of a new folder at once start the shell once: the
+    /// second waits for the answer of the first.
+    #[test]
+    fn two_lookups_of_a_new_folder_at_once_ask_once() {
+        let folder = TempDir::new("login-env-ask-once");
+        let env = Arc::new(env_slow_in(&folder));
+        let slow = folder.path().join("slow");
+        let lookup = || {
+            let env = Arc::clone(&env);
+            let slow = slow.clone();
+            std::thread::spawn(move || env.variable(&slow, "PATH"))
+        };
+
+        let first = lookup();
+        assert!(wait_for_starts(&folder, 1, Duration::from_secs(5)));
+        let second = lookup();
+        // A second shell started meanwhile would show here.
+        let _ = wait_for_starts(&folder, 2, Duration::from_millis(200));
+
+        std::fs::write(folder.path().join("release"), "")
+            .expect("the file is made");
+        let answers =
+            [first, second].map(|lookup| lookup.join().ok().flatten());
+        assert_eq!(
+            answers,
+            [Some(String::from("/bin")), Some(String::from("/bin"))]
+        );
+        assert_eq!(starts(&folder), 1);
     }
 
     /// A shell that gives no environment leaves OTTY's own.
