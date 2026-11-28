@@ -1,6 +1,6 @@
 # 02 No permission model: plugins have full access
 
-Status: ready-for-agent
+Status: done
 Blocked by: 01
 
 ## Why
@@ -137,3 +137,24 @@ Issue 01 (`e7b1ba61`) put the plugins in the plugin process
   - removal still forgetting accounts.
 
 ## Comments
+
+Report of the work, 2026-11-28 (`8db98c53`; plugin repos: anthropic
+0.2.21, openai 0.2.20, opencode 0.1.14, template 0.1.14):
+
+- **Keyring consent.** An agent part names its keyring services in
+  `keyring = [...]`. It only tells OTTY which plugins to ask consent
+  for; the host checks no service.
+- **Folder variable.** `folder_env` sits on the agent part in place of
+  `permissions.env`; provider `logins` keep `agent`, `folder_env` and
+  `log_in`.
+- **SDK.** `sha2` and `base64` moved from the test host's dependencies to
+  the SDK's own (same versions), so `keys::fingerprint` and
+  `keys::jwt_claims` run inside plugins.
+- **Anthropic probe cleanup** limits itself: it only empties a project
+  folder whose name ends with `-otty-agent-probe`.
+- **`not-allowed` stays** for the keyring before consent, `http://`
+  sites, SQL that is not read-only and turned-off programs.
+- **No version bump** of the WIT package or the SDK crate (unreleased).
+- **Plugin lock files** still pin the SDK at git `6fd2c16a`; run
+  `cargo update -p otty-plugin-sdk` in each plugin repo after OTTY is
+  pushed.
