@@ -181,7 +181,7 @@ fn page(
                 is_paused,
                 name,
                 last_failure: last_failure(state, id, &reference)
-                    .map(|last| last_failure_line(&last, now)),
+                    .map(|last| last_failure_line(last, now)),
                 part: reference,
             }
         })
@@ -256,24 +256,24 @@ fn is_paused(state: &PluginsState, id: &str, part: &PartRef) -> bool {
         running
             .parts
             .iter()
-            .any(|(loaded, health)| loaded == part && health.is_paused())
+            .any(|loaded| &loaded.part == part && loaded.is_paused)
     })
 }
 
 /// The last failed call of the part `part` of the plugin `id`, while it
 /// runs.
-fn last_failure(
-    state: &PluginsState,
+fn last_failure<'a>(
+    state: &'a PluginsState,
     id: &str,
     part: &PartRef,
-) -> Option<LastFailure> {
+) -> Option<&'a LastFailure> {
     let running = state.running_plugin(id)?;
 
     running
         .parts
         .iter()
-        .find(|(loaded, _)| loaded == part)
-        .and_then(|(_, health)| health.last_failure())
+        .find(|loaded| &loaded.part == part)
+        .and_then(|loaded| loaded.last_failure.as_ref())
 }
 
 /// The line of `last`, as old as it is at `now`, with its report.
@@ -327,16 +327,15 @@ fn failure_kind_text(kind: PluginFailureKind) -> &'static str {
 mod tests {
     use std::time::Duration;
 
-    use otty_plugin_host::fixtures::{failed_health, paused_health};
-    use otty_plugin_host::{PartHealth, PluginFailure, PluginLog, PluginPart};
+    use otty_plugin_host::{PluginFailure, PluginPart};
     use otty_plugin_manifest::Manifest;
     use otty_plugin_releases::fixtures::{example_manifest, with_part_on};
 
     use super::*;
     use crate::testing::{
-        agent, local_example, official_example, provider, released_example,
+        agent, local_example, official_example, released_example,
+        running_example, running_example_failed,
     };
-    use crate::types::RunningPlugin;
 
     /// `plugins` installed and `example` selected.
     fn selected(plugins: Vec<ListedPlugin>) -> PluginsState {
@@ -526,14 +525,7 @@ mod tests {
     #[test]
     fn a_paused_part_is_marked_paused() {
         let mut state = selected(vec![official_example()]);
-        state.set_running(vec![RunningPlugin {
-            plugin: String::from("example"),
-            log: PluginLog::new(),
-            parts: vec![
-                (agent(), paused_health()),
-                (provider(), PartHealth::default()),
-            ],
-        }]);
+        state.set_snapshot(running_example("", true, None));
 
         let page = page_of(&state, SystemTime::now());
 
@@ -562,14 +554,10 @@ mod tests {
             PluginFailureKind::CouldNotRead("host error: not allowed"),
         );
         let mut state = selected(vec![official_example()]);
-        state.set_running(vec![RunningPlugin {
-            plugin: String::from("example"),
-            log: PluginLog::new(),
-            parts: vec![
-                (agent(), failed_health(&failure, failed_at)),
-                (provider(), PartHealth::default()),
-            ],
-        }]);
+        state.set_snapshot(running_example_failed(LastFailure::new(
+            failure.clone(),
+            failed_at,
+        )));
 
         let page = page_of(&state, now);
 

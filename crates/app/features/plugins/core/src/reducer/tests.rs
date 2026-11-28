@@ -2,9 +2,8 @@ use iced::{Point, Size};
 use otty_app_domain::place::AppPlace;
 use otty_app_domain::web_page::{PageOpenError, WebPage, WebPageError};
 use otty_app_i18n::{self as i18n, Key};
-use otty_plugin_host::fixtures::paused_health;
-use otty_plugin_host::{PartHealth, PluginLog};
 use otty_plugin_manifest::{Contract, ContractVersion, PluginVersion};
+use otty_plugin_process::ProcessStop;
 use otty_plugin_releases::fixtures::{
     example_manifest, install_plan, report, with_part_on,
 };
@@ -14,12 +13,13 @@ use otty_ui_kit::components::context_menu::MenuPlace;
 use super::*;
 use crate::model::{
     DialogViewModel, MainViewModel, PluginPageViewModel, ProgressViewModel,
+    SidePanelViewModel,
 };
 use crate::testing::{
     agent, example_from, fork, official_example, provider, released_example,
-    with_id,
+    running_example, with_id,
 };
-use crate::types::RunningPlugin;
+use crate::types::PluginsSnapshot;
 
 /// Where the pointer is in the tests of the menu of a plugin.
 const POINTER: Point = Point::new(40.0, 120.0);
@@ -433,27 +433,16 @@ fn a_failed_switch_says_why_on_the_page() {
     );
 }
 
-/// Try again on a paused part starts it again and Agents mode reads
-/// again (issue 07: `PartHealth::try_again`).
+/// Issue 05 of spec 2026-11-27-agents-review-followups: Try again on a
+/// paused part asks the io crate to start it again and changes nothing in
+/// the mode: the part shows paused until the next snapshot says it runs.
 #[test]
-fn try_again_starts_a_paused_part() {
+fn try_again_asks_to_start_a_paused_part_again() {
     let mut state = open_state(vec![official_example()]);
-    let health = paused_health();
     let _ = reduce(
         &mut state,
-        PluginsIntent::Running {
-            running: vec![RunningPlugin {
-                plugin: String::from("example"),
-                log: PluginLog::new(),
-                parts: vec![
-                    (agent(), health.clone()),
-                    (provider(), PartHealth::default()),
-                ],
-            }],
-            failed: Vec::new(),
-        },
+        PluginsIntent::Snapshot(running_example("", true, None)),
     );
-    let paused = page(&state).parts[0].is_paused;
 
     let outcomes = reduce(
         &mut state,
@@ -463,9 +452,96 @@ fn try_again_starts_a_paused_part() {
         },
     );
 
-    assert!(paused);
-    assert!(!health.is_paused());
-    assert_eq!(outcomes, [PluginsOutcome::ReadAgain]);
+    assert_eq!(
+        outcomes,
+        [PluginsOutcome::TryAgain {
+            plugin: String::from("example"),
+            part: agent(),
+        }]
+    );
+    assert!(page(&state).parts[0].is_paused);
+}
+
+/// Try again of a part that does not run asks for nothing.
+#[test]
+fn try_again_of_a_part_that_does_not_run_asks_nothing() {
+    let mut state = open_state(vec![official_example()]);
+
+    let outcomes = reduce(
+        &mut state,
+        PluginsIntent::TryAgain {
+            plugin: String::from("example"),
+            part: provider(),
+        },
+    );
+
+    assert!(outcomes.is_empty(), "{outcomes:?}");
+}
+
+/// Issue 05 of spec 2026-11-27-agents-review-followups: the page shows
+/// the latest snapshot: a new one brings the new log lines, a part that
+/// runs again and a plugin process that stopped.
+#[test]
+fn a_new_snapshot_changes_what_the_page_shows() {
+    let mut state = open_state(vec![official_example()]);
+    let _ = reduce(
+        &mut state,
+        PluginsIntent::Snapshot(running_example("started\n", true, None)),
+    );
+    let _ = reduce(&mut state, PluginsIntent::ShowLog(String::from("example")));
+    let before = (
+        page(&state).parts[0].is_paused,
+        log_text(&state),
+        SidePanelViewModel::from_state(&state).process,
+    );
+
+    let outcomes = reduce(
+        &mut state,
+        PluginsIntent::Snapshot(running_example(
+            "started\nread usage\n",
+            false,
+            Some(ProcessStop::TooOften),
+        )),
+    );
+
+    assert!(outcomes.is_empty(), "{outcomes:?}");
+    assert_eq!(before, (true, String::from("started\n"), None));
+    assert!(!page(&state).parts[0].is_paused);
+    assert_eq!(log_text(&state), "started\nread usage\n");
+    assert_eq!(
+        SidePanelViewModel::from_state(&state)
+            .process
+            .map(|note| note.can_restart),
+        Some(true)
+    );
+}
+
+/// A snapshot with no running plugin leaves the page with no paused part
+/// and an empty log.
+#[test]
+fn an_empty_snapshot_shows_nothing_running() {
+    let mut state = open_state(vec![official_example()]);
+    let _ = reduce(
+        &mut state,
+        PluginsIntent::Snapshot(running_example("started\n", true, None)),
+    );
+
+    let _ = reduce(
+        &mut state,
+        PluginsIntent::Snapshot(PluginsSnapshot::default()),
+    );
+    let _ = reduce(&mut state, PluginsIntent::ShowLog(String::from("example")));
+
+    assert!(!page(&state).parts[0].is_paused);
+    assert_eq!(log_text(&state), i18n::t(Key::PluginsLogEmpty));
+}
+
+/// The text of the open Log dialog.
+fn log_text(state: &PluginsState) -> String {
+    match DialogViewModel::from_state(state) {
+        Some(DialogViewModel::Log { text, .. }) => text,
+        other => panic!("the Log dialog: {other:?}"),
+    }
 }
 
 /// Issue 01 of spec 2026-11-27-plugins-on-trust: Restart plugins starts
@@ -851,16 +927,15 @@ fn a_stopped_update_check_keeps_the_list_and_the_loaded_parts() {
     );
 }
 
-/// Issue 17: the binary tells the mode which plugins it could not load,
-/// with the parts that run; Agents mode is told their parts are broken.
+/// Issue 17: the binary tells the mode which plugins it could not load;
+/// Agents mode is told their parts are broken.
 #[test]
 fn the_plugins_that_failed_to_load_are_kept() {
     let mut state = open_state(vec![released_example()]);
 
     let outcomes = reduce(
         &mut state,
-        PluginsIntent::Running {
-            running: Vec::new(),
+        PluginsIntent::Loaded {
             failed: vec![crate::testing::load_failure("example", "no file")],
         },
     );
@@ -885,13 +960,12 @@ fn the_plugins_that_failed_to_load_are_kept() {
 #[test]
 fn a_plugin_whose_files_changed_is_told_once_with_its_page() {
     let mut state = open_state(vec![released_example()]);
-    let running = || PluginsIntent::Running {
-        running: Vec::new(),
+    let loaded = || PluginsIntent::Loaded {
         failed: vec![crate::testing::files_changed("example")],
     };
 
-    let first = reduce(&mut state, running());
-    let again = reduce(&mut state, running());
+    let first = reduce(&mut state, loaded());
+    let again = reduce(&mut state, loaded());
 
     let text =
         i18n::filled(Key::TplPluginsFilesChanged, &[("name", "Example")]);

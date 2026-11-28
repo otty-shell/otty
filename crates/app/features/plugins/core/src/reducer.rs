@@ -117,7 +117,7 @@ pub(crate) fn reduce(
             set_part_on(state, plugin, part, on)
         },
         PluginsIntent::TryAgain { plugin, part } => {
-            try_again(state, &plugin, &part)
+            try_again(state, plugin, part)
         },
         PluginsIntent::CopyReport(report) => {
             vec![PluginsOutcome::CopyText(report)]
@@ -196,11 +196,8 @@ pub(crate) fn reduce(
             outcomes
         },
         PluginsIntent::UpdateTick => vec![PluginsOutcome::CheckUpdatesIfDue],
-        // A plugin that failed to load is broken: Agents mode draws the
-        // broken plugin icon for its parts. One whose files changed outside
-        // OTTY is told once, with its page.
-        PluginsIntent::WatchProcess(process) => {
-            state.watch_process(process);
+        PluginsIntent::Snapshot(snapshot) => {
+            state.set_snapshot(snapshot);
             Vec::new()
         },
         // The plugins that failed to load while the process was stopped
@@ -216,9 +213,11 @@ pub(crate) fn reduce(
                 PluginsOutcome::LoadParts(parts),
             ]
         },
-        PluginsIntent::Running { running, failed } => {
+        // A plugin that failed to load is broken: Agents mode draws the
+        // broken plugin icon for its parts. One whose files changed outside
+        // OTTY is told once, with its page.
+        PluginsIntent::Loaded { failed } => {
             let mut outcomes = files_changed_notices(state, &failed);
-            state.set_running(running);
             state.set_load_failures(failed);
 
             outcomes.push(PluginsOutcome::Notes(notes(state)));
@@ -347,28 +346,22 @@ fn set_part_on(
     vec![PluginsOutcome::SetPartOn { plugin, part, on }]
 }
 
-/// Turn on of the need "<Part> of the <Plugin> plugin is off".
-/// Try again of a paused part: its count of failures starts from zero and
-/// Agents mode reads again.
+/// Try again of a paused part: the io crate starts it again, its count of
+/// failures from zero, and Agents mode reads again. The mode keeps what it
+/// shows until the next snapshot; a part that does not run is not asked.
 fn try_again(
-    state: &mut PluginsState,
-    plugin: &str,
-    part: &PartRef,
+    state: &PluginsState,
+    plugin: String,
+    part: PartRef,
 ) -> Vec<PluginsOutcome> {
-    let health = state.running_plugin(plugin).and_then(|running| {
-        running
-            .parts
-            .iter()
-            .find(|(loaded, _)| loaded == part)
-            .map(|(_, health)| health)
+    let is_running = state.running_plugin(&plugin).is_some_and(|running| {
+        running.parts.iter().any(|loaded| loaded.part == part)
     });
-    let Some(health) = health else {
+    if !is_running {
         return Vec::new();
-    };
+    }
 
-    health.try_again();
-
-    vec![PluginsOutcome::ReadAgain]
+    vec![PluginsOutcome::TryAgain { plugin, part }]
 }
 
 fn remove(state: &mut PluginsState) -> Vec<PluginsOutcome> {

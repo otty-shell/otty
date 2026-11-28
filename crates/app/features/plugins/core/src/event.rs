@@ -5,13 +5,12 @@ use otty_app_domain::place::AppPlace;
 use otty_app_domain::plugins::{PluginNotes, PluginsPlace};
 use otty_app_domain::web_page::{PageOpenError, WebPage};
 use otty_plugin_manifest::PartRef;
-use otty_plugin_process::ProcessHealth;
 use otty_plugin_releases::{
     InstallError, InstallPlan, InstallStep, UpdateOutcome, UpdateReport,
 };
 
 use crate::types::{
-    ListedPlugin, PartsToLoad, PluginLoadFailure, RunningPlugin,
+    ListedPlugin, PartsToLoad, PluginLoadFailure, PluginsSnapshot,
 };
 
 /// The installed plugins after a change, as `otty-app-plugins-io` read
@@ -127,16 +126,16 @@ pub enum PluginsIntent {
     },
     /// The timer of the daily update check.
     UpdateTick,
-    /// The binary started: whether the plugin process runs, which the
-    /// left panel shows.
-    WatchProcess(ProcessHealth),
+    /// What runs changed: a new log line, a part that paused or ran again,
+    /// a plugin process that stopped. `otty-app-plugins-io` sends it when
+    /// it sees the change; the page shows this snapshot.
+    Snapshot(PluginsSnapshot),
     /// Restart plugins, after the plugin process stopped too often.
     RestartPlugins,
-    /// The binary loaded the parts that are on: the parts that run now,
-    /// and the plugins it could not load, which are broken.
-    Running {
-        /// The plugins that run.
-        running: Vec<RunningPlugin>,
+    /// The binary loaded the parts that are on: the plugins it could not
+    /// load, which are broken. What runs comes as
+    /// [`PluginsIntent::Snapshot`].
+    Loaded {
         /// The plugins that were not loaded, with why.
         failed: Vec<PluginLoadFailure>,
     },
@@ -196,8 +195,15 @@ pub enum PluginsOutcome {
     /// What Agents mode shows of the plugins changed: the parts that are
     /// off and the parts of broken plugins.
     Notes(PluginNotes),
-    /// A paused part runs again: Agents mode reads again.
-    ReadAgain,
+    /// Try again of a paused part: start it again, its count of failures
+    /// from zero, and Agents mode reads again. The next
+    /// [`PluginsIntent::Snapshot`] shows it running.
+    TryAgain {
+        /// The plugin id.
+        plugin: String,
+        /// The part.
+        part: PartRef,
+    },
     /// Start the plugin process again after it stopped too often.
     RestartPlugins,
     /// Tell the user what an action did, such as "Plugin Example

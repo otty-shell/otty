@@ -14,14 +14,20 @@
 //! [`PluginsIntent::Progressed`](otty_app_plugins::PluginsIntent::Progressed);
 //! the daily update check sends none. OTTY installs no plugin by itself.
 //! [`open_page`] opens the repository of a plugin in the user's browser.
+//! [`PluginsWatch`] keeps the logs and the health of the running plugins
+//! and of the plugin process, which change in the background: it gives the
+//! mode a [`PluginsSnapshot`](otty_app_plugins::PluginsSnapshot) of them
+//! when they changed, and Try again starts a paused part through it.
 //! The binary only calls them and wraps the intent into its message.
 
 mod browser;
 mod installed;
+mod watch;
 mod work;
 
 pub use browser::open_page;
 pub use installed::{SharedInstaller, places};
+pub use watch::{PluginsWatch, WatchedPlugin};
 pub use work::{
     check_update, check_updates_if_due, find_local, find_release, install,
     reinstall, reload, remove, set_part_on,

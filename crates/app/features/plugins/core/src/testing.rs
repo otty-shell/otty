@@ -1,15 +1,21 @@
 //! Test values of Plugins mode: the template plugin installed from an
-//! official or another release, or from a folder, and its two parts.
+//! official or another release, or from a folder, its two parts, and
+//! snapshots of it as it runs.
 
 use std::path::PathBuf;
 
+use otty_plugin_host::LastFailure;
 use otty_plugin_manifest::{Manifest, PartRef};
+use otty_plugin_process::ProcessStop;
 use otty_plugin_releases::fixtures::{example_manifest, installed};
 use otty_plugin_releases::{
     InstalledFilesError, OFFICIAL_ORGANIZATION, Source,
 };
 
-use crate::types::{ListedPlugin, LoadFailure, PluginLoadFailure};
+use crate::types::{
+    ListedPlugin, LoadFailure, PluginLoadFailure, PluginsSnapshot, RunningPart,
+    RunningPlugin,
+};
 
 /// The agent part of the template plugin.
 pub(crate) fn agent() -> PartRef {
@@ -19,6 +25,44 @@ pub(crate) fn agent() -> PartRef {
 /// The provider part of the template plugin.
 pub(crate) fn provider() -> PartRef {
     PartRef::provider("example-cloud")
+}
+
+/// The snapshot of the template plugin as it runs with both its parts:
+/// `log` in its log, its agent part paused when `is_agent_paused`, and
+/// the plugin process stopped for `process_stop`.
+pub(crate) fn running_example(
+    log: &str,
+    is_agent_paused: bool,
+    process_stop: Option<ProcessStop>,
+) -> PluginsSnapshot {
+    let agent = RunningPart {
+        part: agent(),
+        is_paused: is_agent_paused,
+        last_failure: None,
+    };
+    let provider = RunningPart {
+        part: provider(),
+        is_paused: false,
+        last_failure: None,
+    };
+
+    PluginsSnapshot {
+        running: vec![RunningPlugin {
+            plugin: String::from("example"),
+            log: log.to_string(),
+            parts: vec![agent, provider],
+        }],
+        process_stop,
+    }
+}
+
+/// The snapshot of [`running_example`] with an empty log and nothing
+/// paused, whose agent part last failed with `last`.
+pub(crate) fn running_example_failed(last: LastFailure) -> PluginsSnapshot {
+    let mut snapshot = running_example("", false, None);
+    snapshot.running[0].parts[0].last_failure = Some(last);
+
+    snapshot
 }
 
 /// The template plugin at `version` as installed from `source`.

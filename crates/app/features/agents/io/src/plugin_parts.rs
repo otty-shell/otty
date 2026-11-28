@@ -82,8 +82,8 @@ pub enum FailedLoad {
 }
 
 /// One loaded plugin: its log and the health of each of its parts that
-/// was loaded, which Plugins mode shows and starts again. A plain bag
-/// of shared handles.
+/// was loaded, which the watch of Plugins mode keeps, shows as snapshots
+/// and starts again. A plain bag of shared handles.
 #[derive(Debug, Clone)]
 pub struct RunningParts {
     /// The plugin id.

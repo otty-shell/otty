@@ -50,7 +50,7 @@ impl<'a> SidePanelViewModel<'a> {
             rows,
             count,
             note,
-            process: state.process().stop().map(ProcessNote::of),
+            process: state.process_stop().map(ProcessNote::of),
         }
     }
 }
@@ -181,9 +181,9 @@ fn sign(
 ) -> Option<PluginSign> {
     let id = plugin.id();
 
-    let is_paused = state.running_plugin(id).is_some_and(|running| {
-        running.parts.iter().any(|(_, health)| health.is_paused())
-    });
+    let is_paused = state
+        .running_plugin(id)
+        .is_some_and(|running| running.parts.iter().any(|part| part.is_paused));
     let has_failed_news =
         matches!(state.news_of(id), Some(PluginNews::Failed(_)));
     if is_broken || is_paused || has_failed_news {
@@ -199,17 +199,13 @@ fn sign(
 
 #[cfg(test)]
 mod tests {
-    use otty_plugin_host::fixtures::paused_health;
-    use otty_plugin_host::{PartHealth, PluginLog};
-    use otty_plugin_process::ProcessHealth;
     use otty_plugin_releases::fixtures::with_part_on;
 
     use super::*;
     use crate::testing::{
         agent, fork, local_example, official_example, provider,
-        released_example,
+        released_example, running_example,
     };
-    use crate::types::RunningPlugin;
 
     fn names(vm: &SidePanelViewModel<'_>) -> Vec<String> {
         vm.rows.iter().map(|row| row.name.clone()).collect()
@@ -224,8 +220,16 @@ mod tests {
         let mut updated = PluginsState::new(vec![official_example()]);
         let running = PluginsState::new(vec![official_example()]);
 
-        stopped.watch_process(ProcessHealth::stopped(ProcessStop::TooOften));
-        updated.watch_process(ProcessHealth::stopped(ProcessStop::OttyUpdated));
+        stopped.set_snapshot(running_example(
+            "",
+            false,
+            Some(ProcessStop::TooOften),
+        ));
+        updated.set_snapshot(running_example(
+            "",
+            false,
+            Some(ProcessStop::OttyUpdated),
+        ));
 
         let stopped = SidePanelViewModel::from_state(&stopped).process;
         let updated = SidePanelViewModel::from_state(&updated).process;
@@ -328,14 +332,7 @@ mod tests {
     #[test]
     fn a_paused_part_or_a_failed_check_is_signed_failed() {
         let mut state = PluginsState::new(vec![official_example(), fork()]);
-        state.set_running(vec![RunningPlugin {
-            plugin: String::from("example"),
-            log: PluginLog::new(),
-            parts: vec![
-                (agent(), paused_health()),
-                (provider(), PartHealth::default()),
-            ],
-        }]);
+        state.set_snapshot(running_example("", true, None));
         state.set_news(
             "example-fork",
             PluginNews::Failed(String::from("GitHub refuses")),

@@ -89,7 +89,8 @@ use otty_app_theme::theme::ThemeProps;
 use otty_ui_kit::components::menu::Menu;
 use state::PluginsState;
 pub use types::{
-    ListedPlugin, LoadFailure, PartsToLoad, PluginLoadFailure, RunningPlugin,
+    ListedPlugin, LoadFailure, PartsToLoad, PluginLoadFailure, PluginsSnapshot,
+    RunningPart, RunningPlugin,
 };
 
 /// The id of the GitHub link field of Add plugin…; the binary moves the

@@ -1,12 +1,13 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use otty_plugin_process::ProcessHealth;
+use otty_plugin_process::ProcessStop;
 use otty_plugin_releases::{InstallPlan, InstallStep};
 use otty_ui_kit::components::context_menu::MenuPlace;
 
 use crate::types::{
-    ListedPlugin, LoadFailure, PluginLoadFailure, RunningPlugin,
+    ListedPlugin, LoadFailure, PluginLoadFailure, PluginsSnapshot,
+    RunningPlugin,
 };
 
 /// A dialog of Plugins mode, over the window.
@@ -80,7 +81,7 @@ pub(crate) struct PluginsState {
     dialog: Option<Dialog>,
     menu: Option<PluginMenu>,
     plugins: Vec<ListedPlugin>,
-    running: Vec<RunningPlugin>,
+    snapshot: PluginsSnapshot,
     load_failures: BTreeMap<String, LoadFailure>,
     news: BTreeMap<String, PluginNews>,
     too_new: BTreeMap<String, String>,
@@ -91,14 +92,13 @@ pub(crate) struct PluginsState {
     working_on: Option<String>,
     step: Option<InstallStep>,
     home: PathBuf,
-    process: ProcessHealth,
 }
 
 impl PluginsState {
-    /// Whether the plugin process runs, as the binary's client of it
-    /// tells.
-    pub(crate) fn process(&self) -> &ProcessHealth {
-        &self.process
+    /// Why OTTY starts the plugin process no more, as the latest snapshot
+    /// tells; `None` while it runs or may start.
+    pub(crate) fn process_stop(&self) -> Option<ProcessStop> {
+        self.snapshot.process_stop
     }
 
     /// The open dialog, if any.
@@ -123,7 +123,10 @@ impl PluginsState {
 
     /// The running plugin `id`.
     pub(crate) fn running_plugin(&self, id: &str) -> Option<&RunningPlugin> {
-        self.running.iter().find(|running| running.plugin == id)
+        self.snapshot
+            .running
+            .iter()
+            .find(|running| running.plugin == id)
     }
 
     /// Why the binary could not load the plugin `id`, when it could not.
@@ -185,7 +188,7 @@ impl PluginsState {
             dialog: None,
             menu: None,
             plugins,
-            running: Vec::new(),
+            snapshot: PluginsSnapshot::default(),
             load_failures: BTreeMap::new(),
             news: BTreeMap::new(),
             too_new: BTreeMap::new(),
@@ -196,7 +199,6 @@ impl PluginsState {
             working_on: None,
             step: None,
             home: PathBuf::from("/"),
-            process: ProcessHealth::default(),
         }
     }
 
@@ -250,13 +252,10 @@ impl PluginsState {
         }
     }
 
-    /// Watches `process`, the plugin process the plugins run in.
-    pub(crate) fn watch_process(&mut self, process: ProcessHealth) {
-        self.process = process;
-    }
-
-    pub(crate) fn set_running(&mut self, running: Vec<RunningPlugin>) {
-        self.running = running;
+    /// Keeps `snapshot` as what runs now: the running plugins and whether
+    /// the plugin process stopped.
+    pub(crate) fn set_snapshot(&mut self, snapshot: PluginsSnapshot) {
+        self.snapshot = snapshot;
     }
 
     /// Keeps the plugins the binary could not load in its latest load;

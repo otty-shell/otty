@@ -1,6 +1,6 @@
 # 05 Plugins core keeps snapshots, not live engine handles
 
-Status: ready-for-agent
+Status: done
 
 Moved from issue 15 of `specs/2026-11-25-agents-review`. Line
 numbers are at `06a5af23`.
@@ -43,3 +43,12 @@ message, so the page is not a function of its state.
   04, 06, 07. Rewritten: the log is no longer filled by a pipe thread;
   the plugin process sends it (01). `ProcessHealth`, a live handle added
   by 01, is added.
+- 2026-11-28: done. `PluginsWatch` in `otty-app-plugins-io` keeps the
+  handles. The binary asks it after every update (`finish_update`, as it
+  does for the right panel of Containers) and sends
+  `PluginsIntent::Snapshot` only when something changed. The handles
+  change during plugin calls, and each call's answer is an update, so the
+  page is as fresh as before without a timer. A log is read again only
+  when its `LogListener` reports a write. `PluginsIntent::Running` is now
+  `Loaded { failed }`, `WatchProcess` is gone, and `ReadAgain` became
+  `TryAgain`.

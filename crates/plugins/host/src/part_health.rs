@@ -83,10 +83,7 @@ impl PartHealth {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
 
-        *last = Some(LastFailure {
-            failure: failure.clone(),
-            at,
-        });
+        *last = Some(LastFailure::new(failure.clone(), at));
     }
 }
 
@@ -108,6 +105,28 @@ impl LastFailure {
     /// When it failed.
     pub fn at(&self) -> SystemTime {
         self.at
+    }
+
+    /// The call `failure`, which failed at `at`: as a part's health keeps
+    /// it, and as a snapshot of it for Plugins mode copies it.
+    ///
+    /// ```
+    /// use std::time::SystemTime;
+    ///
+    /// use otty_plugin_host::{
+    ///     LastFailure, PluginFailure, PluginFailureKind, PluginPart,
+    /// };
+    ///
+    /// let part = PluginPart::new("example", "Example", "0.1.0", "", "coder");
+    /// let failure =
+    ///     PluginFailure::new(part, "read-usage", PluginFailureKind::TooSlow);
+    ///
+    /// let last = LastFailure::new(failure, SystemTime::UNIX_EPOCH);
+    ///
+    /// assert_eq!(last.at(), SystemTime::UNIX_EPOCH);
+    /// ```
+    pub fn new(failure: PluginFailure, at: SystemTime) -> Self {
+        Self { failure, at }
     }
 }
 

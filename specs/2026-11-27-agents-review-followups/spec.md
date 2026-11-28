@@ -34,7 +34,7 @@ the plugin work moved to `specs/2026-11-27-plugins-on-trust`.
 | 02 | [Stopped plugin work keeps the plugin list](issues/02-stopped-work-keeps-plugins.md) | bug | 12 | done |
 | 03 | [By project keeps folders with the same name apart](issues/03-by-project-same-folder-names.md) | bug | 13 | done |
 | 04 | [Core crates build without wasmtime and the installer](issues/04-core-crates-without-engine.md) | arch | 14 | ready-for-agent |
-| 05 | [Plugins core keeps snapshots, not live engine handles](issues/05-plugins-core-snapshots.md) | arch | 15 | ready-for-agent |
+| 05 | [Plugins core keeps snapshots, not live engine handles](issues/05-plugins-core-snapshots.md) | arch | 15 | done |
 | 06 | [otty-agents without leftovers from before plugins](issues/06-otty-agents-cleanup.md) | arch, dup | 17 | ready-for-agent |
 | 07 | [Agents core grouped, one save path](issues/07-agents-core-structure.md) | arch, dup | 18 | ready-for-agent |
 | 08 | [Binary and io crates without copies of plugin data](issues/08-binary-and-io-copies.md) | arch, dup | 19 | ready-for-agent |

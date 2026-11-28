@@ -16,9 +16,9 @@ use otty_app_modes::ModesIntent;
 use otty_app_notifications::NotificationsIntent;
 use otty_app_plugins::{
     LoadFailure, PartsToLoad, PluginLoadFailure, Plugins, PluginsCtx,
-    PluginsIntent, PluginsOutcome, RunningPlugin,
+    PluginsIntent, PluginsOutcome,
 };
-use otty_app_plugins_io as plugins_io;
+use otty_app_plugins_io::{self as plugins_io, WatchedPlugin};
 
 use super::{Delivery, deliver};
 use crate::app::{App, hidden_entries, installed_parts, read_variable};
@@ -93,8 +93,12 @@ impl Delivery for PluginsIntent {
             PluginsOutcome::Notes(notes) => {
                 deliver(app, AgentsIntent::PluginNotesChanged(notes))
             },
-            // Try again started a paused part: Agents mode reads again.
-            PluginsOutcome::ReadAgain => deliver(app, AgentsIntent::Refresh),
+            // Try again starts a paused part: Agents mode reads again, and
+            // the snapshot after this update shows the part running.
+            PluginsOutcome::TryAgain { plugin, part } => {
+                app.plugin_io.watch.try_again(&plugin, &part);
+                deliver(app, AgentsIntent::Refresh)
+            },
             // Restart plugins after the plugin process stopped too often.
             PluginsOutcome::RestartPlugins => {
                 app.plugin_io.process.restart();
@@ -128,9 +132,6 @@ pub(crate) fn open_plugins_mode(
     Task::batch([shown, opened])
 }
 
-/// The parts of the installed plugins were loaded: Agents mode reads with
-/// them and their provider parts from now on, and Plugins mode shows their
-/// health and logs, and the plugins that did not load as broken.
 /// Loads the parts `parts` of the installed plugins in the background, as
 /// at start and after each change of the installed plugins; only the
 /// answer of the latest load is taken.
@@ -151,6 +152,10 @@ pub(crate) fn load_parts(
     .map(move |loaded| AppEvent::PluginsLoaded(load, loaded))
 }
 
+/// The parts of the installed plugins were loaded: Agents mode reads with
+/// them and their provider parts from now on, the watch of Plugins mode
+/// keeps their health and logs, and the mode shows the plugins that did
+/// not load as broken.
 pub(crate) fn loaded_plugins(
     app: &mut App,
     load: u64,
@@ -164,28 +169,28 @@ pub(crate) fn loaded_plugins(
 
     app.plugin_providers = loaded.providers;
     app.language_receivers = loaded.language_receivers;
-    let running = running_plugins(loaded.running, loaded.failed);
+    app.plugin_io.watch.watch(watched_plugins(loaded.running));
 
     let agents = deliver(app, AgentsIntent::ReadersChanged(loaded.readers));
-    let plugins = deliver(app, running);
+    let plugins = deliver(app, load_failures(loaded.failed));
 
     Task::batch([agents, plugins])
 }
 
-/// The loaded plugins and the ones that did not load, as Plugins mode is
-/// told of them.
-fn running_plugins(
-    running: Vec<RunningParts>,
-    failed: Vec<FailedPlugin>,
-) -> PluginsIntent {
-    let running = running
+/// The loaded plugins, as the watch of Plugins mode keeps them.
+fn watched_plugins(running: Vec<RunningParts>) -> Vec<WatchedPlugin> {
+    running
         .into_iter()
-        .map(|running| RunningPlugin {
+        .map(|running| WatchedPlugin {
             plugin: running.plugin,
             log: running.log,
             parts: running.parts,
         })
-        .collect();
+        .collect()
+}
+
+/// The plugins that did not load, as Plugins mode is told of them.
+fn load_failures(failed: Vec<FailedPlugin>) -> PluginsIntent {
     let failed = failed
         .into_iter()
         .map(|failed| PluginLoadFailure {
@@ -197,7 +202,7 @@ fn running_plugins(
         })
         .collect();
 
-    PluginsIntent::Running { running, failed }
+    PluginsIntent::Loaded { failed }
 }
 
 #[cfg(test)]

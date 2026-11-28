@@ -14,8 +14,8 @@ use otty_app_modes::Modes;
 use otty_app_notifications::{Notifications, NotificationsIntent};
 use otty_app_palette::Palette;
 use otty_app_plugin_host::PLUGIN_HOST_FLAG;
-use otty_app_plugins::{PartsToLoad, Plugins, PluginsIntent};
-use otty_app_plugins_io::SharedInstaller;
+use otty_app_plugins::{PartsToLoad, Plugins};
+use otty_app_plugins_io::{PluginsWatch, SharedInstaller};
 use otty_app_quick_launch::{QuickLaunchFile, QuickLaunches};
 use otty_app_settings::{Settings, SettingsData};
 use otty_app_shell::ShellSession;
@@ -183,9 +183,6 @@ impl App {
             &mut app,
             AgentsIntent::PluginNotesChanged(notes),
         );
-        let process = app.plugin_io.process.health();
-        let _none =
-            dispatch::deliver(&mut app, PluginsIntent::WatchProcess(process));
         let told = app.tell_start_problems(problems);
         let first = startup::run(
             shell,
@@ -362,10 +359,13 @@ impl PluginLoads {
 /// The plugin process, which runs every plugin (issue 01 of spec
 /// 2026-11-27-plugins-on-trust), and the installed plugins it checks and
 /// compiles: Plugins mode changes them, and Agents mode reads with the
-/// parts that are on.
+/// parts that are on. `watch` keeps the logs and the health of what runs,
+/// which Plugins mode is shown as snapshots (issue 05 of spec
+/// 2026-11-27-agents-review-followups).
 pub(crate) struct PluginIo {
     pub(crate) process: PluginProcess,
     pub(crate) installer: SharedInstaller,
+    pub(crate) watch: PluginsWatch,
 }
 
 impl PluginIo {
@@ -394,8 +394,13 @@ impl PluginIo {
             otty_app_plugins_io::places(config_dir, data_dir),
             process.clone(),
         );
+        let watch = PluginsWatch::new(process.health());
 
-        Self { process, installer }
+        Self {
+            process,
+            installer,
+            watch,
+        }
     }
 }
 

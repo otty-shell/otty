@@ -13,9 +13,9 @@ rust-version = { workspace = true }
 # The I/O crate of Plugins mode: it depends on its feature (for the
 # Intent) and on what the I/O needs, never on another feature.
 # `otty-plugin-releases` finds, downloads, checks and keeps the plugins and
-# writes `plugins.json`; `otty-plugin-host` gives the engine that compiles
-# them. Its own clippy.toml has no I/O bans. The work is blocking, so it
-# runs on a thread of its own.
+# writes `plugins.json`. It keeps the live handles of what runs and sends
+# the mode snapshots of them. Its own clippy.toml has no I/O bans. The work
+# is blocking, so it runs on a thread of its own.
 [dependencies]
 iced = { workspace = true }
 log = { workspace = true }
@@ -24,12 +24,19 @@ otty-app-browser = { path = "../../../browser", version = "0.1.0" }
 otty-app-domain = { path = "../../../domain", version = "0.1.0" }
 otty-app-plugins = { path = "../core", version = "0.1.0" }
 otty-plugin-manifest = { path = "../../../../plugins/manifest", version = "0.1.0" }
-# Checks and compiles a plugin at install in the plugin process.
+# The log and the health of each part of a running plugin, which this
+# crate keeps and copies into the snapshots of the mode.
+otty-plugin-host = { path = "../../../../plugins/host", version = "0.1.0" }
+# Checks and compiles a plugin at install in the plugin process, and tells
+# whether the process stopped.
 otty-plugin-process = { path = "../../../../plugins/process", version = "0.1.0" }
 otty-plugin-releases = { path = "../../../../plugins/releases", version = "0.1.0" }
 
 [dev-dependencies]
 iced_test = "0.14"
 otty-app-testing = { path = "../../../testing", version = "0.1.0" }
-# `fixtures` runs the plugin process on threads of the tests.
+# `fixtures` gives the health of a paused part.
+otty-plugin-host = { path = "../../../../plugins/host", version = "0.1.0", features = ["fixtures"] }
+# `fixtures` runs the plugin process on threads of the tests and gives the
+# health of a stopped one.
 otty-plugin-process = { path = "../../../../plugins/process", version = "0.1.0", features = ["fixtures"] }

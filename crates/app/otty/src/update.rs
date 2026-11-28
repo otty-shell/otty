@@ -44,20 +44,39 @@ pub(crate) fn update_internal(
     finish_update(app, task)
 }
 
+/// What is read after every update, since many paths change it: whether
+/// the right panel is on screen, and what the plugins that run look like.
+fn finish_update(app: &mut App, task: Task<AppEvent>) -> Task<AppEvent> {
+    let panel = tell_right_panel(app);
+    let plugins = tell_plugins_snapshot(app);
+
+    Task::batch([task, panel, plugins])
+}
+
 /// Tell the containers feature when the update changed whether the right
 /// panel is on screen. The sidebar alone knows that, and many paths change
-/// it (the panel toggle, focus mode, a dragged edge), so it is read here,
-/// after every update, instead of by each path.
-fn finish_update(app: &mut App, task: Task<AppEvent>) -> Task<AppEvent> {
+/// it (the panel toggle, focus mode, a dragged edge).
+fn tell_right_panel(app: &mut App) -> Task<AppEvent> {
     let is_hidden = !app.sidebar.vm().is_right_open;
     if app.containers.is_right_panel_hidden() == is_hidden {
-        return task;
+        return Task::none();
     }
 
-    let told =
-        dispatch::deliver(app, ContainersIntent::RightPanelHidden(is_hidden));
+    dispatch::deliver(app, ContainersIntent::RightPanelHidden(is_hidden))
+}
 
-    Task::batch([task, told])
+/// Tell Plugins mode when what runs changed: a plugin wrote to its log, a
+/// part paused or ran again, the plugin process stopped. They change in
+/// the background, during the plugin calls whose answers are updates, so
+/// the window draws them as fresh as it drew the live handles before
+/// (issue 05 of spec 2026-11-27-agents-review-followups); no timer is
+/// needed.
+fn tell_plugins_snapshot(app: &mut App) -> Task<AppEvent> {
+    let Some(snapshot) = app.plugin_io.watch.changed() else {
+        return Task::none();
+    };
+
+    dispatch::deliver(app, PluginsIntent::Snapshot(snapshot))
 }
 
 /// Check input from the user before it runs. A shortcut arrives here as a

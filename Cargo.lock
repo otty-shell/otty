@@ -4406,6 +4406,7 @@ dependencies = [
  "otty-app-domain",
  "otty-app-plugins",
  "otty-app-testing",
+ "otty-plugin-host",
  "otty-plugin-manifest",
  "otty-plugin-process",
  "otty-plugin-releases",

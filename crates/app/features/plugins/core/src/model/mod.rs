@@ -106,7 +106,7 @@ impl<'a> DialogViewModel<'a> {
                 let name = state.plugin(plugin)?.installed.name();
                 let text = state
                     .running_plugin(plugin)
-                    .map(|running| running.log.text())
+                    .map(|running| running.log.clone())
                     .filter(|text| !text.is_empty())
                     .unwrap_or_else(|| {
                         i18n::t(Key::PluginsLogEmpty).to_string()

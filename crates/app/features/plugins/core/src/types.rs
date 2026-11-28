@@ -4,8 +4,9 @@
 
 use std::path::PathBuf;
 
-use otty_plugin_host::{PartHealth, PluginLog};
+use otty_plugin_host::LastFailure;
 use otty_plugin_manifest::{Manifest, PartKind, PartRef};
+use otty_plugin_process::ProcessStop;
 use otty_plugin_releases::{InstalledFilesError, InstalledPlugin, Source};
 
 /// One installed plugin as the mode lists it: its record in
@@ -87,17 +88,59 @@ pub struct PartsToLoad {
     pub on: Vec<PartRef>,
 }
 
-/// One plugin as it runs: its log and the health of each of its parts
-/// that is loaded. A plain bag of shared handles: the mode reads them when
-/// it draws, and Try again starts a paused part again.
-#[derive(Debug, Clone)]
+/// What runs, as `otty-app-plugins-io` last saw it: the plugins that run
+/// and whether the plugin process stopped. A plain bag of copies: the io
+/// crate keeps the live handles and sends a new snapshot when they
+/// change.
+///
+/// # Example
+///
+/// ```
+/// use otty_app_plugins::{PluginsSnapshot, RunningPlugin};
+///
+/// let snapshot = PluginsSnapshot {
+///     running: vec![RunningPlugin {
+///         plugin: String::from("example"),
+///         log: String::from("started\n"),
+///         parts: Vec::new(),
+///     }],
+///     process_stop: None,
+/// };
+///
+/// assert_eq!(snapshot.running[0].log, "started\n");
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PluginsSnapshot {
+    /// The plugins that run, each with its log and its loaded parts.
+    pub running: Vec<RunningPlugin>,
+    /// Why OTTY starts the plugin process no more; `None` while it runs
+    /// or may start.
+    pub process_stop: Option<ProcessStop>,
+}
+
+/// One plugin as it ran when the snapshot was made: its log and each of
+/// its loaded parts. A plain bag of copies.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunningPlugin {
     /// The plugin id.
     pub plugin: String,
-    /// What the plugin wrote to its log.
-    pub log: PluginLog,
+    /// What the plugin wrote to its log, as text.
+    pub log: String,
     /// Each loaded part with its health.
-    pub parts: Vec<(PartRef, PartHealth)>,
+    pub parts: Vec<RunningPart>,
+}
+
+/// One loaded part of a running plugin as it was when the snapshot was
+/// made: whether it is paused, which Try again ends, and its last failed
+/// call. A plain bag of copies.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunningPart {
+    /// The part.
+    pub part: PartRef,
+    /// Whether the part is paused after its last reads failed.
+    pub is_paused: bool,
+    /// The last call of the part that failed, with its time.
+    pub last_failure: Option<LastFailure>,
 }
 
 /// A plugin the binary could not load into Agents mode: its id and why,
