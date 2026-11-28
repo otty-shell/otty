@@ -4,6 +4,8 @@ Status: ready-for-agent
 Blocked by: 01
 
 Moved from issue 05 of the review `specs/2026-11-25-agents-review`.
+Agreed with the owner on 2026-11-28 (the decisions are in the steps
+below and in Comments).
 
 ## Why
 
@@ -11,57 +13,113 @@ OTTY starts programs through the user's login shell, so that `PATH`
 from `~/.zshrc` or `~/.zprofile` is used. A program installed by nvm, and
 the `node` it needs, are found that way. The places that do this:
 
-- agent tabs (`crates/app/shell/src/session.rs` `command_session`);
-- programs of plugins (`agents/io/src/plugin_programs.rs`,
-  `agent_program.rs`);
-- hidden terminals (`hidden_terminal.rs`).
+- agent tabs and splits (`crates/app/shell/src/session.rs`
+  `command_session`);
+- programs of plugins and conversations with programs
+  (`crates/app/plugin-host/src/plugin_programs.rs`, `agent_program.rs`);
+- hidden terminals (`crates/app/plugin-host/src/hidden_terminal.rs`);
+- the program lookup, `--version` and reading one variable
+  (`crates/app/features/agents/io/src/program_lookup.rs`, `version.rs`,
+  `shell_variable.rs`), each a new shell every time.
 
 Each builds a script such as `exec 'claude' '--resume' 'a1'`, quoted for
-POSIX shells by `quote_word` (`crates/app/shell/src/login.rs`). This is
-wrong for fish and for every other shell that is not POSIX (nushell,
-xonsh, elvish, tcsh):
+POSIX shells by `quote_word` (`crates/app/login-shell/src/login.rs`).
+This is wrong for fish and for every other shell that is not POSIX
+(nushell, xonsh, elvish, tcsh):
 
 - In fish, `\'` inside single quotes is an escaped quote. The argument
   `a\' ; touch /tmp/p ; #` leaves the quotes and runs `touch`.
 - An honest argument with `\` arrives changed.
 
-VS Code and Zed instead ask the login shell for its environment once,
-then start programs directly.
+It is slow too: opening Agents mode with three agents starts `zsh -l -i`
+about eight times, 0.3 to 1 second each with oh-my-zsh.
+
+VS Code and Zed instead ask the login shell for its environment, keep
+it, and start programs directly. Zed also asks once in each project
+folder, so that direnv, asdf and mise give the project's own tools.
 
 ## What to build
 
-1. **Ask for the environment once.**
-   - The first time OTTY needs it in a run, it asks the user's login shell
-     (`$SHELL -l -i -c` with a fixed script) for its whole environment.
-   - The script has no user data in it, so quoting does not matter in any
-     shell. Mark the output so that start-file noise is skipped; see how
-     `shell_variable.rs` marks it today.
-   - Keep the environment for the rest of the run.
-   - Bound the time and fall back to OTTY's own environment, with a log
-     line, if the shell fails or is too slow.
-2. **Start every program directly.** This covers agent tabs (in the PTY),
-   programs of plugins, conversations with programs and hidden terminals:
-   - find the program on that environment's `PATH`, or use it as given
-     when it is a path;
+1. **`otty --print-env`.** The same binary prints its whole environment
+   as JSON on standard output, between two marks, and exits. Like
+   `--plugin-host`, it starts no window. JSON keeps values with line
+   ends, which the lines of `env` break.
+2. **Ask the login shell for its environment.**
+   - Run `$SHELL -l -i -c '"$OTTY_EXE" --print-env'`, with `OTTY_EXE` set
+     to the path of the running binary. The path goes in a variable, not
+     in the script, so the script has no data in it and the same text
+     works in sh, bash, zsh, fish and tcsh.
+   - The shell starts without the OTTY shell integration (its files
+     would take the place of the user's start files, see followup 12).
+   - Take the JSON between the marks, so the noise of start files is
+     skipped.
+   - Drop `PWD`, `OLDPWD`, `SHLVL` and `_`, and `OTTY_EXE`.
+   - Bound the time (10 seconds, as now). If the shell fails, is too slow
+     or is a shell this script does not fit (nushell, xonsh, elvish),
+     use OTTY's own environment and write a log line.
+   - The code lives in `otty-app-login-shell`, so the app and the plugin
+     process use the same function.
+3. **Keep the environment.**
+   - One copy taken in the home folder, the first time it is needed in a
+     run; asked off the UI thread.
+   - One copy for each project folder an agent starts in, taken in that
+     folder, so the project's tool versions from mise, asdf or direnv
+     are used.
+   - Each process keeps its own copies: the app and the plugin process
+     each ask on their own. Nothing changes in the protocol between them.
+   - There is no timer: a copy lives to the end of the run unless step 4
+     asks again.
+4. **Ask again when something is missing.**
+   - When a program is not found on the kept `PATH`, or a variable that
+     is read is not set, the copy is asked for again and the lookup is
+     tried once more. So an agent that "Install" just added to `PATH` in
+     `.zshrc`, or a key just exported there, is found without restarting
+     OTTY.
+   - At most once a minute for each copy, so a program or a variable
+     that is really missing does not start a shell on every check.
+5. **Start every program directly.** This covers agent tabs and splits
+   (in the PTY), programs of plugins, conversations with programs and
+   hidden terminals:
+   - find the program on the kept `PATH`, or use it as given when it is a
+     path;
    - pass the argument list as is, with no shell;
-   - use that environment, with the command's own variables on top.
-3. **When a program is not found,** ask for the environment again once,
-   so a just-installed agent is found without restarting OTTY.
-4. **The shell is no longer run for each lookup.** The program lookup
-   (`program_lookup.rs`), `--version` (`version.rs`) and reading one
-   variable (`shell_variable.rs`) use the kept environment instead.
-5. **One function writes a command as a line,** for showing and copying
-   it (Copy command). It lives in `otty-app-shell`:
-   - it quotes for the user's shell, POSIX or fish;
-   - it refuses variable names that are not `[A-Za-z_][A-Za-z0-9_]*` (the
-     permission rules that checked them go away in 02);
+   - use the kept environment, the project folder's copy for a tab or a
+     split in a project, with the command's own variables on top.
+6. **No shell for each lookup.** The program lookup (`program_lookup.rs`),
+   `--version` (`version.rs`) and reading one variable
+   (`shell_variable.rs`) use the kept environment. `exec_script` and
+   `quote_word` go away from `otty-app-login-shell`.
+7. **One function writes a command as a line,** for showing and copying
+   it (Copy command, a need's line, Add account). It lives in
+   `otty-app-shell`:
+   - it quotes for the user's shell: fish quoting for fish, POSIX quoting
+     for every other shell;
+   - it refuses variable names that are not `[A-Za-z_][A-Za-z0-9_]*`, as
+     `KeyRef::is_variable_name` (`crates/agents/src/given_key.rs`) checks;
    - `quoted` in `crates/agents/src/command.rs` and the `Display` of
      `AgentCommand` go away; the app turns a command into text.
-6. **Tests.**
+8. **Tests.**
    - Arguments with `'`, `\`, spaces and `$` arrive unchanged.
-   - Parsing the marked environment output.
-   - Lookup on a given `PATH`.
-   - The line for POSIX and for fish.
-   - A bad variable name is refused.
+   - Parsing the marked output: noise before and after, a value with a
+     line end, a missing mark.
+   - The dropped variables are gone.
+   - Lookup on a given `PATH`, and a path used as given.
+   - Asking again when a program or a variable is missing, and not
+     sooner than a minute after the last time.
+   - The project folder's copy is used for a tab in that folder.
+   - The line for POSIX and for fish; a bad variable name is refused.
 
 ## Comments
+
+- 2026-11-28, owner agreed:
+  - the environment comes from `otty --print-env` as JSON, with the path
+    of the binary in `OTTY_EXE`, as VS Code and Zed run their own binary;
+  - the app and the plugin process each ask on their own;
+  - `PWD`, `OLDPWD`, `SHLVL`, `_` and the OTTY integration are left out;
+  - no timer; ask again only when a program or a variable is missing,
+    at most once a minute. VS Code keeps one copy until a restart and
+    Zed one per open project; neither asks again, but neither installs
+    programs, and OTTY's "Install" must find the agent without a restart;
+  - one copy per project folder, as Zed does, so mise, asdf and direnv
+    keep working in agent tabs as they do today through the shell;
+  - Copy command uses fish quoting for fish and POSIX for other shells.
