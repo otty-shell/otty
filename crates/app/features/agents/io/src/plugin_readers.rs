@@ -1,15 +1,15 @@
 //! What Agents mode reads with once the plugins are loaded (spec
 //! 2026-11-19-agent-plugins, "How plugins talk to OTTY"): the setup of the
 //! engine of the plugin process, the parts that are on of the installed
-//! plugins, and what the agents look at in the environment. It is built at start and again on a thread of its own
-//! each time the installed plugins change.
+//! plugins, and the home folder the agents look at. It is built at start
+//! and again on a thread of its own each time the installed plugins
+//! change.
 
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use iced::Task;
-use otty_agents::{Agent, AgentEnv, AgentId, ProviderId, Registry};
+use otty_agents::{AgentEnv, AgentId, ProviderId, Registry};
 use otty_app_agents::AgentReaders;
 use otty_plugin_process::{EngineSetup, PluginProcess};
 
@@ -26,10 +26,6 @@ const COMPILED_FOLDER: &str = "plugins";
 /// hidden terminal runs in, so it never shows up as a session of a real
 /// project.
 const PROBE_FOLDER: &str = "agent-probe";
-
-/// How a variable of the environment is read: the binary gives
-/// `std::env::var_os`, a test a made-up one.
-pub type ReadVariable = fn(&str) -> Option<OsString>;
 
 /// The variables of OTTY's own environment, as the parts of the plugins
 /// see them: a plugin has full access (ADR 0002). A variable whose name
@@ -103,9 +99,8 @@ pub fn engine_setup(
 
 /// The readers of Agents mode now: the parts that are on of `plugins`,
 /// loaded in the plugin process `process`. The parts see `home` and the
-/// variables `vars`; the agents look at `home` and the variables
-/// `variable` gives. The agents and providers whose ids
-/// `hidden` lists are left out, as the owner asks with
+/// variables `vars`; the agents look at `home`. The agents and providers
+/// whose ids `hidden` lists are left out, as the owner asks with
 /// `OTTY_HIDE_ENTRIES` in a debug build to see one no plugin serves. It
 /// may compile a plugin, so it is for the start; [`load_readers`] reads on
 /// a thread of its own.
@@ -114,12 +109,11 @@ pub fn readers_now(
     plugins: &[InstalledParts],
     home: PathBuf,
     vars: &[(String, String)],
-    variable: ReadVariable,
     hidden: &[String],
 ) -> LoadedReaders {
     let parts = PluginParts::load(process, plugins, home.clone(), vars);
 
-    readers_of(parts, home, variable, hidden)
+    readers_of(parts, home, hidden)
 }
 
 /// [`readers_now`] on a thread of its own, as when the installed plugins
@@ -129,48 +123,18 @@ pub fn load_readers(
     plugins: Vec<InstalledParts>,
     home: PathBuf,
     vars: Vec<(String, String)>,
-    variable: ReadVariable,
     hidden: Vec<String>,
 ) -> Task<LoadedReaders> {
     let fallback_home = home.clone();
     let fallback_hidden = hidden.clone();
-    let work =
-        move || readers_now(&process, &plugins, home, &vars, variable, &hidden);
+    let work = move || readers_now(&process, &plugins, home, &vars, &hidden);
 
     Task::perform(wait_for_thread(work), move |loaded| {
         loaded.unwrap_or_else(|| {
             log::warn!("loading the plugins stopped before it answered");
-            readers_of(
-                PluginParts::default(),
-                fallback_home,
-                variable,
-                &fallback_hidden,
-            )
+            readers_of(PluginParts::default(), fallback_home, &fallback_hidden)
         })
     })
-}
-
-/// What the agents look at in the environment: `home` and, for each of
-/// `agents`, the folder its config folder variable names, such as
-/// `CODER_HOME`; `variable` gives the value of a variable. An empty value
-/// counts as not set.
-pub fn agent_env(
-    home: PathBuf,
-    agents: &[Box<dyn Agent>],
-    variable: impl Fn(&str) -> Option<OsString>,
-) -> AgentEnv {
-    let mut env = AgentEnv::new(home);
-
-    for agent in agents {
-        let folder = agent.config_folder();
-        let name = folder.variable();
-        let path = variable(name).filter(|value| !value.is_empty());
-        if let Some(path) = path {
-            env = env.with_config_dir(name, PathBuf::from(path));
-        }
-    }
-
-    env
 }
 
 /// The readers of `parts`, without the agents and providers whose ids
@@ -178,13 +142,12 @@ pub fn agent_env(
 fn readers_of(
     parts: PluginParts,
     home: PathBuf,
-    variable: ReadVariable,
     hidden: &[String],
 ) -> LoadedReaders {
     let readers = parts.into_readers();
     let registry = without_entries(readers.registry, hidden);
     let agents = registry.listed_agents(readers.agents);
-    let env = agent_env(home, &agents, variable);
+    let env = AgentEnv::new(home);
 
     LoadedReaders {
         readers: AgentReaders {
@@ -211,8 +174,6 @@ fn without_entries(registry: Registry, hidden: &[String]) -> Registry {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use otty_app_testing::temp_dir::TempDir;
     use otty_plugin_manifest::PartRef;
     use otty_plugin_process::fixtures::in_thread_process;
@@ -220,10 +181,6 @@ mod tests {
 
     use super::*;
     use crate::testing::{example_copy, run_task};
-
-    fn no_variable(_: &str) -> Option<OsString> {
-        None
-    }
 
     /// Issue 07, left for issue 09: the installed plugins load into the
     /// readers of Agents mode, with the health and log of their parts.
@@ -246,7 +203,6 @@ mod tests {
             plugins,
             home.path().to_path_buf(),
             Vec::new(),
-            no_variable,
             Vec::new(),
         ));
 
@@ -281,7 +237,6 @@ mod tests {
             &plugins,
             PathBuf::from("/home/user"),
             &[],
-            no_variable,
             &[String::from("example-cloud"), String::from("example-agent")],
         );
 
@@ -317,7 +272,6 @@ mod tests {
             &plugins,
             PathBuf::from("/no/such/home"),
             &[],
-            no_variable,
             &[],
         );
 
@@ -329,29 +283,6 @@ mod tests {
                 .agents()
                 .iter()
                 .all(|entry| entry.keyring_services().is_empty())
-        );
-    }
-
-    #[test]
-    fn the_agents_look_at_the_home_folder_and_their_variables() {
-        let agents = vec![otty_agents::fixtures::codex_stand_in()];
-        let set = |name: &str| {
-            (name == "CODEX_HOME").then(|| OsString::from("/data/codex"))
-        };
-        let empty = |name: &str| (name == "CODEX_HOME").then(OsString::new);
-
-        let env = agent_env(PathBuf::from("/home/user"), &agents, set);
-        let empty_env = agent_env(PathBuf::from("/home/user"), &agents, empty);
-
-        assert_eq!(env.home(), Path::new("/home/user"));
-        assert_eq!(
-            env.config_dir_of("CODEX_HOME"),
-            Some(Path::new("/data/codex"))
-        );
-        assert_eq!(
-            empty_env.config_dir_of("CODEX_HOME"),
-            None,
-            "an empty value is not set"
         );
     }
 }

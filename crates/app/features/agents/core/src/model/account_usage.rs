@@ -308,12 +308,13 @@ fn spent_at_api_prices(
 #[cfg(test)]
 mod tests {
     use otty_agents::{
-        Billing, Credits, DaySpend, Limits, ModelTokens, ProviderRef,
-        SavedProfiles, Spend, TokenCount,
+        Billing, Credits, DaySpend, Limits, ModelTokens, ProviderRef, Spend,
+        TokenCount,
     };
 
     use super::*;
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         at, bill_loaded, bill_of, chatgpt_login, claude, codex, connected,
         five_hour_limits, kind_line, limits_usage, now, organization,

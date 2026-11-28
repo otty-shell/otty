@@ -197,11 +197,12 @@ fn problem_text(
 mod tests {
     use std::path::PathBuf;
 
-    use otty_agents::{SavedProfiles, Unavailable, Unexpected};
+    use otty_agents::{Unavailable, Unexpected};
 
     use super::*;
     use crate::event::AgentsIntent;
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::state::AgentsState;
     use crate::testing::{
         agents, at, chatgpt_login, claude, codex, connected, env,

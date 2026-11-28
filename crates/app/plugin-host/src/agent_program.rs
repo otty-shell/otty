@@ -1,11 +1,12 @@
-//! An agent's program started for a source that talks to it, such as an
-//! app server of the agent: directly, with the environment of the user's
-//! login shell, the way the agent tab starts it, with its input and output
-//! open to the source.
+//! The programs of plugins: run once, or started for a part that talks to
+//! them line by line, such as an app server of an agent. Each starts
+//! directly, with the environment of the user's login shell, the way the
+//! agent tab starts it; a program talked to has its input and output open
+//! to the part.
 //!
-//! The program is never left running: [`RunningProgram::stop`], called by
-//! the source and again when the program is dropped, closes its input,
-//! asks it to stop, and kills it when it does not.
+//! A program talked to is never left running: [`RunningProgram::stop`],
+//! called by the host and again when the program is dropped, closes its
+//! input, asks it to stop, and kills it when it does not.
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
@@ -17,16 +18,19 @@ use std::time::{Duration, Instant};
 use nix::sys::signal::{Signal, kill};
 #[cfg(unix)]
 use nix::unistd::Pid;
-use otty_agents::{
-    AgentCommand, ProgramError, ProgramOutput, RunningProgram, StartProgram,
-};
 use otty_app_login_shell::{LoginEnvironment, wait_with_limit};
+use otty_plugin_host::{
+    LineOutput, ProgramCommand, ProgramError, RunOutput, RunningProgram,
+    StartProgram,
+};
+
+use crate::run_once::run_once;
 
 /// How long a program may take to end after its input is closed, and
 /// again after it is asked to stop, before it is killed.
 const STOP_GRACE: Duration = Duration::from_secs(1);
 
-/// Starts agent programs directly in the home folder, with the
+/// Starts the programs of plugins directly in the home folder, with the
 /// environment of the user's login shell taken there.
 pub(crate) struct DirectPrograms {
     login_env: Arc<LoginEnvironment>,
@@ -34,11 +38,6 @@ pub(crate) struct DirectPrograms {
 }
 
 impl DirectPrograms {
-    /// The environment the programs start with.
-    pub(crate) fn login_env(&self) -> &LoginEnvironment {
-        &self.login_env
-    }
-
     /// Programs started with the environment `login_env` keeps.
     pub(crate) fn new(login_env: Arc<LoginEnvironment>) -> Self {
         Self::with_grace(login_env, STOP_GRACE)
@@ -51,9 +50,9 @@ impl DirectPrograms {
     /// Starts `command` directly: its program found on the `PATH` of the
     /// login shell, its arguments as they are, its variables on top of the
     /// shell's. A program that is not found does not start.
-    pub(crate) fn start_program(
+    fn start_program(
         &self,
-        command: &AgentCommand,
+        command: &ProgramCommand,
     ) -> Result<DirectProgram, ProgramError> {
         let login_env = &self.login_env;
         let start = login_env.direct_start(
@@ -70,9 +69,11 @@ impl DirectPrograms {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|err| ProgramError::NotRun {
-                program: command.program().to_string(),
-                detail: err.to_string(),
+            .map_err(|err| {
+                ProgramError::NotStarted(format!(
+                    "can not run the program {}: {err}",
+                    command.program()
+                ))
             })?;
         let input = child.stdin.take();
         let output = child.stdout.take();
@@ -93,16 +94,29 @@ impl DirectPrograms {
 
         match reader {
             Some(Ok(_)) => Ok(program),
-            Some(Err(err)) => Err(ProgramError::OutputNotRead(err.to_string())),
-            None => Err(ProgramError::NoOutput),
+            Some(Err(err)) => Err(ProgramError::NotStarted(format!(
+                "can not read the program: {err}"
+            ))),
+            None => Err(ProgramError::NotStarted(String::from(
+                "the program has no output",
+            ))),
         }
     }
 }
 
 impl StartProgram for DirectPrograms {
+    fn run(
+        &self,
+        command: &ProgramCommand,
+        until: Instant,
+        max_output: usize,
+    ) -> Result<RunOutput, ProgramError> {
+        run_once(&self.login_env, command, until, max_output)
+    }
+
     fn start(
         &self,
-        command: &AgentCommand,
+        command: &ProgramCommand,
     ) -> Result<Box<dyn RunningProgram>, ProgramError> {
         let program = self.start_program(command)?;
 
@@ -172,16 +186,16 @@ impl RunningProgram for DirectProgram {
 
     /// The time limit is kept even while the program writes without a
     /// pause.
-    fn next_line(&mut self, until: Instant) -> ProgramOutput {
+    fn next_line(&mut self, until: Instant) -> LineOutput {
         let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            return ProgramOutput::TimedOut;
+            return LineOutput::TimedOut;
         }
 
         match self.lines.recv_timeout(left) {
-            Ok(line) => ProgramOutput::Line(line),
-            Err(RecvTimeoutError::Timeout) => ProgramOutput::TimedOut,
-            Err(RecvTimeoutError::Disconnected) => ProgramOutput::Ended,
+            Ok(line) => LineOutput::Line(line),
+            Err(RecvTimeoutError::Timeout) => LineOutput::TimedOut,
+            Err(RecvTimeoutError::Disconnected) => LineOutput::Ended,
         }
     }
 
@@ -238,14 +252,14 @@ mod tests {
     use otty_app_testing::temp_dir::TempDir;
 
     use super::*;
-    use crate::testing::{agent, is_running, login_env};
+    use crate::testing::{agent, is_running, login_env, named, with};
 
     /// A short grace, so a program that does not stop is killed soon.
     const SHORT_GRACE: Duration = Duration::from_millis(100);
 
     fn start(
         folder: &TempDir,
-        command: &AgentCommand,
+        command: &ProgramCommand,
         grace: Duration,
     ) -> DirectProgram {
         DirectPrograms::with_grace(login_env(folder), grace)
@@ -257,23 +271,24 @@ mod tests {
         Instant::now() + Duration::from_secs(5)
     }
 
-    fn line(text: &str) -> ProgramOutput {
-        ProgramOutput::Line(String::from(text))
+    fn line(text: &str) -> LineOutput {
+        LineOutput::Line(String::from(text))
     }
 
     #[test]
     fn the_program_gets_its_arguments_variables_and_lines() {
         let folder = TempDir::new("program-talk");
-        let command = agent(
-            &folder,
-            "read request\n\
-             echo \"args: $*\"\n\
-             echo \"home: $CODEX_HOME\"\n\
-             echo \"got: $request\"",
-        )
-        .with_arg("-s")
-        .with_arg("read only")
-        .with_env("CODEX_HOME", "/made/up/.codex-work");
+        let command = with(
+            &agent(
+                &folder,
+                "read request\n\
+                 echo \"args: $*\"\n\
+                 echo \"home: $CODEX_HOME\"\n\
+                 echo \"got: $request\"",
+            ),
+            &["-s", "read only"],
+            &[("CODEX_HOME", "/made/up/.codex-work")],
+        );
         let mut program = start(&folder, &command, STOP_GRACE);
 
         let sent = program.send_line("{\"id\":1}");
@@ -292,7 +307,7 @@ mod tests {
                 line("args: -s read only"),
                 line("home: /made/up/.codex-work"),
                 line("got: {\"id\":1}"),
-                ProgramOutput::Ended,
+                LineOutput::Ended,
             ]
         );
         assert!(program.has_ended());
@@ -305,10 +320,9 @@ mod tests {
     fn the_program_sees_pwd_of_the_home_folder_and_no_oldpwd() {
         let folder = TempDir::new("program-pwd");
         let home = folder.path().display().to_string();
-        let pwd = AgentCommand::new("printenv").with_arg("PWD");
-        let oldpwd = AgentCommand::new("printenv")
-            .with_arg("OLDPWD")
-            .with_env("OLDPWD", folder.path().display().to_string());
+        let pwd = named("printenv", &["PWD"]);
+        let oldpwd =
+            with(&named("printenv", &[]), &["OLDPWD"], &[("OLDPWD", &home)]);
         let mut pwd = start(&folder, &pwd, STOP_GRACE);
         let mut oldpwd = start(&folder, &oldpwd, STOP_GRACE);
 
@@ -316,7 +330,7 @@ mod tests {
         pwd.stop();
         oldpwd.stop();
 
-        assert_eq!(answers, [line(&home), ProgramOutput::Ended]);
+        assert_eq!(answers, [line(&home), LineOutput::Ended]);
     }
 
     #[test]
@@ -387,7 +401,7 @@ mod tests {
             program.next_line(Instant::now() + Duration::from_millis(100));
         program.stop();
 
-        assert_eq!(output, ProgramOutput::TimedOut);
+        assert_eq!(output, LineOutput::TimedOut);
         assert!(started.elapsed() < Duration::from_secs(5));
         assert!(program.has_ended());
     }
@@ -398,7 +412,7 @@ mod tests {
         let command = agent(&folder, "echo $$\nexec sleep 30");
         let mut program = start(&folder, &command, SHORT_GRACE);
 
-        let ProgramOutput::Line(pid) = program.next_line(soon()) else {
+        let LineOutput::Line(pid) = program.next_line(soon()) else {
             panic!("the program tells its process id");
         };
         assert!(is_running(&pid));
@@ -412,13 +426,8 @@ mod tests {
     #[test]
     fn a_program_is_found_on_the_path_of_the_login_shell() {
         let folder = TempDir::new("program-by-name");
-        let mut program = start(
-            &folder,
-            &AgentCommand::new("sh")
-                .with_arg("-c")
-                .with_arg("echo found"),
-            SHORT_GRACE,
-        );
+        let mut program =
+            start(&folder, &named("sh", &["-c", "echo found"]), SHORT_GRACE);
 
         let output = program.next_line(soon());
         program.stop();
@@ -431,13 +440,31 @@ mod tests {
         let folder = TempDir::new("program-missing");
         let programs = DirectPrograms::new(login_env(&folder));
 
-        let result = programs.start(&AgentCommand::new("otty-no-such-agent"));
+        let result = programs.start(&named("otty-no-such-agent", &[]));
 
-        let reason = result.err().map(|error| error.to_string());
-        let reason = reason.unwrap_or_default();
+        let reason = match result {
+            Err(ProgramError::NotStarted(reason)) => reason,
+            Err(other) => panic!("not started, not {other:?}"),
+            Ok(_) => panic!("the program is not found"),
+        };
         assert!(
             reason.starts_with("can not run the program otty-no-such-agent"),
             "{reason}"
         );
+    }
+
+    #[test]
+    fn a_talk_goes_line_by_line() {
+        let folder = TempDir::new("plugin-talk");
+        let programs = DirectPrograms::new(login_env(&folder));
+        let command = agent(&folder, "read line\necho \"got: $line\"");
+
+        let mut talk = programs.start(&command).expect("a talk");
+        let sent = talk.send_line("ping");
+        let answers = [talk.next_line(soon()), talk.next_line(soon())];
+        talk.stop();
+
+        assert_eq!(sent, Ok(()));
+        assert_eq!(answers, [line("got: ping"), LineOutput::Ended]);
     }
 }

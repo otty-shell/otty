@@ -11,7 +11,7 @@
 
 use std::path::PathBuf;
 
-use otty_agents::{Account, OwnLogin, SavedProfiles};
+use otty_agents::{Account, OwnLogin};
 
 use super::add_account_dialog::log_in_label;
 use super::event::AgentsOutcome;
@@ -19,6 +19,7 @@ use super::failure_text::source_error_text;
 use super::profile_actions::{save, unread_file};
 use super::state::AgentsState;
 use super::types::PreparedOwnLogin;
+use crate::saved_profiles::SavedProfiles;
 
 /// OTTY's own logins `account` was found in, as `agents.json` keeps them:
 /// made by the part that found the account. None before `agents.json` is
@@ -142,8 +143,7 @@ mod tests {
     use std::path::PathBuf;
 
     use otty_agents::{
-        AgentCommand, PartNeed, PartNeedAction, SavedProfiles, SourceError,
-        Unavailable,
+        AgentCommand, PartNeed, PartNeedAction, SourceError, Unavailable,
     };
     use otty_app_i18n::{self as i18n, Key};
 
@@ -154,6 +154,7 @@ mod tests {
         FactViewModel, RemoveDialogViewModel,
     };
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         OWN_LOGIN_FOLDER, chatgpt_login, chatgpt_login_in_both,
         chatgpt_own_login, codex, codex_own_login, codex_work, connected,

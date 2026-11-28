@@ -1,12 +1,17 @@
 //! The saved profiles in `agents.json` in the app's config folder
 //! (`~/.config/otty`), next to `modes.json`.
 
+mod file_content;
+mod own_logins;
+
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use otty_agents::{SavedProfiles, SavedProfilesError};
+use otty_app_agents::SavedProfiles;
 use otty_app_i18n::{self as i18n, Key};
 use thiserror::Error;
+
+use self::file_content::{from_json, to_json};
 
 /// Why `agents.json` could not be read or written. Its text is in the
 /// user's language, as the user is told it.
@@ -21,12 +26,9 @@ pub(crate) enum ProfilesFileError {
     Json(String),
 }
 
-impl From<SavedProfilesError> for ProfilesFileError {
-    fn from(error: SavedProfilesError) -> Self {
-        match error {
-            SavedProfilesError::Read(json)
-            | SavedProfilesError::Write(json) => Self::Json(format!("{json}")),
-        }
+impl From<serde_json::Error> for ProfilesFileError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Json(format!("{error}"))
     }
 }
 
@@ -51,7 +53,7 @@ pub(crate) fn write_saved(
     saved: &SavedProfiles,
 ) -> Result<(), ProfilesFileError> {
     let path = profiles_file(config_dir);
-    let text = saved.to_json()?;
+    let text = to_json(saved)?;
 
     let written = std::fs::create_dir_all(config_dir).and_then(|()| {
         let tmp_path = path.with_extension("json.tmp");
@@ -76,7 +78,7 @@ fn read_file(path: &Path) -> Result<SavedProfiles, ProfilesFileError> {
         Err(err) => return Err(err.into()),
     };
 
-    Ok(SavedProfiles::from_json(&text)?)
+    Ok(from_json(&text)?)
 }
 
 /// Log why the file at `path` could not be read and return the text that

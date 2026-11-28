@@ -266,39 +266,10 @@ impl ProjectStats {
     }
 }
 
-/// Makes the statistics of a session or a project folder from the answers
-/// in the agent's own files, never changing them.
-///
-/// It is a trait because reading the answers crosses into files through
-/// the agent part of a plugin. An agent that can not read statistics gives
-/// none, and the mode turns off Show statistics for its sessions.
-#[cfg_attr(test, mockall::automock)]
-pub trait StatsSource: Send {
-    /// The statistics of the session `session` of `profile`, its days
-    /// counted up to `now` in the user's time zone, each answer priced by
-    /// the agent part at `prices` when the agent did not write its cost.
-    fn session_stats(
-        &self,
-        profile: &Profile,
-        session: &SessionId,
-        now: &LocalNow,
-        prices: &Arc<ApiPrices>,
-    ) -> Result<SessionStats, SourceError>;
-
-    /// The statistics of every session of `profile` in the project
-    /// `folder`, over the whole history, priced the same way.
-    fn project_stats(
-        &self,
-        profile: &Profile,
-        folder: &Path,
-        prices: &Arc<ApiPrices>,
-    ) -> Result<ProjectStats, SourceError>;
-}
-
-/// The statistics of the session `session` of `profile`, read by the
-/// statistics source of its agent among `agents`, its days counted up to
-/// `now` and its answers priced at `prices`. An agent OTTY does not know,
-/// or one that reads no statistics, is "not available".
+/// The statistics of the session `session` of `profile`, read by its
+/// agent among `agents`, its days counted up to `now` and its answers
+/// priced at `prices`. An agent OTTY does not know, or one that reads no
+/// statistics, is "not available".
 pub fn read_session_stats(
     agents: &[Box<dyn Agent>],
     profile: &Profile,
@@ -306,7 +277,8 @@ pub fn read_session_stats(
     now: &LocalNow,
     prices: &Arc<ApiPrices>,
 ) -> Result<SessionStats, SourceError> {
-    stats_source(agents, profile)?.session_stats(profile, session, now, prices)
+    agent_with_stats(agents, profile)?
+        .session_stats(profile, session, now, prices)
 }
 
 /// The statistics of every session of `profile` in the project `folder`,
@@ -318,18 +290,18 @@ pub fn read_project_stats(
     folder: &Path,
     prices: &Arc<ApiPrices>,
 ) -> Result<ProjectStats, SourceError> {
-    stats_source(agents, profile)?.project_stats(profile, folder, prices)
+    agent_with_stats(agents, profile)?.project_stats(profile, folder, prices)
 }
 
-/// The statistics source of the agent of `profile` among `agents`; "not
+/// The agent of `profile` among `agents`, when it reads statistics; "not
 /// available" for an agent OTTY does not know or one that reads no
 /// statistics.
-fn stats_source(
-    agents: &[Box<dyn Agent>],
+fn agent_with_stats<'a>(
+    agents: &'a [Box<dyn Agent>],
     profile: &Profile,
-) -> Result<Box<dyn StatsSource>, SourceError> {
+) -> Result<&'a dyn Agent, SourceError> {
     agent_of(agents, profile.agent())
-        .and_then(|agent| agent.stats_source())
+        .filter(|agent| agent.has_stats())
         .ok_or_else(|| {
             SourceError::NotAvailable(Unavailable::NoStatistics(
                 profile.agent().clone(),
@@ -417,7 +389,7 @@ mod tests {
         agent
             .expect_entry()
             .return_const(mock_entry("silent", "silent"));
-        agent.expect_stats_source().returning(|| None);
+        agent.expect_has_stats().return_const(false);
         let agents: Vec<Box<dyn Agent>> = vec![Box::new(agent)];
         let silent_id = AgentId::new("silent");
         let silent =
@@ -458,19 +430,16 @@ mod tests {
     }
 
     #[test]
-    fn the_statistics_come_from_the_source_of_the_profiles_agent() {
+    fn the_statistics_come_from_the_profiles_agent() {
         let mut agent = MockAgent::new();
         agent
             .expect_entry()
             .return_const(mock_entry("stranger", "stranger"));
-        agent.expect_stats_source().returning(|| {
-            let mut source = MockStatsSource::new();
-            source
-                .expect_project_stats()
-                .withf(|_, folder, _| folder == Path::new("/work/otty"))
-                .return_once(|_, _, _| Ok(ProjectStats::default()));
-            Some(Box::new(source))
-        });
+        agent.expect_has_stats().return_const(true);
+        agent
+            .expect_project_stats()
+            .withf(|_, folder, _| folder == Path::new("/work/otty"))
+            .return_once(|_, _, _| Ok(ProjectStats::default()));
         let agents: Vec<Box<dyn Agent>> = vec![Box::new(agent)];
 
         let project = read_project_stats(

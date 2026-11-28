@@ -78,12 +78,13 @@ mod tests {
 
     use otty_agents::{
         Account, AccountKind, FoundAccounts, FoundIn, OwnLogin, ProviderId,
-        SavedProfiles, SourceError, Unavailable,
+        SourceError, Unavailable,
     };
     use otty_app_i18n::{self as i18n, Key};
 
     use crate::event::{AgentsIntent, AgentsOutcome};
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::state::AgentsState;
     use crate::testing::{
         claude, claude_id, connected, loaded_profiles, with_saved_profiles,

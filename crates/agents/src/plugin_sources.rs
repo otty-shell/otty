@@ -16,11 +16,10 @@ use crate::plugin_places::place_items;
 use crate::plugin_values::{part_profile, time_of};
 use crate::profile::Profile;
 use crate::read_failure::read_failure;
-use crate::session::{AgentSession, SessionSource};
+use crate::session::AgentSession;
 use crate::session_files::{
     FoundSession, PanelFiles, panel_files, read_session_files,
 };
-use crate::source_id::SourceId;
 
 /// The name of the read of a part's sessions in reports.
 const READ_SESSIONS: &str = "read-sessions";
@@ -39,6 +38,19 @@ impl PluginSessions {
             part,
             memory: FileMemory::default(),
         }
+    }
+
+    /// The sessions of `profile`, in any order, after a read of the part
+    /// that brings what each file tells up to date.
+    pub(crate) fn sessions(
+        &self,
+        profile: &Profile,
+    ) -> Result<Vec<AgentSession>, SourceError> {
+        self.part.read(READ_SESSIONS, |batch| {
+            let mut calls = batch.agent()?;
+
+            self.read(&mut calls, profile)
+        })?
     }
 
     /// The files of the session places of `profile`, and those tied to
@@ -110,23 +122,6 @@ impl PluginSessions {
             Some(error) => Err(error),
             None => Ok(sessions),
         }
-    }
-}
-
-impl SessionSource for Arc<PluginSessions> {
-    fn id(&self) -> SourceId {
-        SourceId::AgentPart
-    }
-
-    fn sessions(
-        &self,
-        profile: &Profile,
-    ) -> Result<Vec<AgentSession>, SourceError> {
-        self.part.read(READ_SESSIONS, |batch| {
-            let mut calls = batch.agent()?;
-
-            self.read(&mut calls, profile)
-        })?
     }
 }
 

@@ -14,8 +14,8 @@ use otty_agents::{
     LimitWindow, Limits, LogInWith, ModelPrice, ModelTokens, MoneyByKind,
     MoneyTotal, OwnLogin, PriceTable, Profile, ProfileStatus,
     ProjectModelTokens, ProviderEntry, ProviderId, ProviderRef, Registry,
-    SavedProfiles, SessionId, SourceError, SourceFailure, SourceId, Spend,
-    TokenCount, TokenPrices, Unavailable, UsageWindows, WindowId,
+    SessionId, SourceError, SourceFailure, SourceId, Spend, TokenCount,
+    TokenPrices, Unavailable, UsageWindows, WindowId,
 };
 use otty_app_domain::web_page::WebPage;
 use otty_app_i18n::{self as i18n, Key};
@@ -30,6 +30,7 @@ use crate::model::{
     UsageBlockViewModel, UsageTableRowViewModel,
 };
 use crate::reducer::reduce;
+use crate::saved_profiles::SavedProfiles;
 use crate::state::AgentsState;
 use crate::types::{
     AgentList, FolderAsker, FolderQuery, LoadedBill, LoadedFolder,
@@ -597,6 +598,19 @@ pub(crate) fn organization() -> Account {
         "anthropic",
         ProviderId::new("anthropic"),
         "org:made-up-org",
+        "dev@example.com",
+        AccountKind::Organization,
+        vec![found_in(claude_id(), "/home/user/.claude")],
+    )
+}
+
+/// A made-up Anthropic Console organization with the id `id`, read by the
+/// made-up plugin `example`, found in the default Claude Code folder.
+pub(crate) fn made_up_organization(id: &str) -> Account {
+    Account::new(
+        "example",
+        ProviderId::new("anthropic"),
+        format!("org:{id}"),
         "dev@example.com",
         AccountKind::Organization,
         vec![found_in(claude_id(), "/home/user/.claude")],

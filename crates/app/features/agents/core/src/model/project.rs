@@ -243,7 +243,7 @@ fn cells(
 mod tests {
     use std::path::PathBuf;
 
-    use otty_agents::{ProfileStatus, SavedProfiles};
+    use otty_agents::ProfileStatus;
     use otty_app_theme::icons;
     use otty_ui_kit::components::tag_search::TagSearchAction;
 
@@ -252,6 +252,7 @@ mod tests {
     use crate::model::MainAreaViewModel;
     use crate::model::reset_time::date_time_text;
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         at, chatgpt_login, claude, claude_work, codex, connected, now,
         organization, read, session, with_accounts, with_profiles,

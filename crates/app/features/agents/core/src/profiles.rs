@@ -27,7 +27,6 @@ use jiff::tz::TimeZone;
 use otty_agents::{
     Account, AccountKind, AgentId, ApiPrices, FoundAccounts, GivenKey,
     PartNeed, PartNeedAction, Profile, ProfileStatus, Project, Registry,
-    SavedProfiles,
 };
 
 use super::account_reads::AccountReads;
@@ -39,6 +38,7 @@ use super::types::{
     LoadedAccountUsage, LoadedBill, LoadedPrices, LoadedProfile,
     LoadedProfiles, LoadedSessions, LoadedSpend, LoadedVersion,
 };
+use crate::saved_profiles::SavedProfiles;
 
 /// The profiles and what was read of them.
 pub(crate) struct Profiles {
@@ -759,8 +759,7 @@ fn is_same_profile(a: &Profile, b: &Profile) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use otty_agents::SavedProfiles;
-
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         chatgpt_login, chatgpt_login_in, claude, codex, codex_work, connected,
         organization, with_accounts,

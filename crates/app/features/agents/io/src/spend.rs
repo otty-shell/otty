@@ -42,7 +42,7 @@ pub fn load_spend(
     profile: Profile,
     prices: &Arc<ApiPrices>,
 ) -> Task<AgentsIntent> {
-    let counts = has_counter(agents, &profile);
+    let counts = is_known(agents, &profile);
     let task = format!("counting the tokens of {}", profile.name());
     let agents = Arc::clone(agents);
     let prices = Arc::clone(prices);
@@ -61,23 +61,20 @@ pub fn load_spend(
 }
 
 /// The tokens `profile` spent up to `now`, priced at `prices`, with the
-/// time the count ended. An agent OTTY does not know, or one with no
-/// counter, counts nothing.
+/// time the count ended. An agent OTTY does not know counts nothing.
 fn count_spend(
     agents: &[Box<dyn Agent>],
     profile: Profile,
     now: &LocalNow,
     prices: &Arc<ApiPrices>,
 ) -> LoadedSpend {
-    let counter = otty_agents::agent_of(agents, profile.agent())
-        .and_then(|agent| agent.spend_counter());
+    let agent = otty_agents::agent_of(agents, profile.agent());
 
-    let spend =
-        match counter.map(|counter| counter.spend(&profile, now, prices)) {
-            Some(Ok(spend)) => SpendCount::Counted(spend),
-            Some(Err(error)) => SpendCount::Failed(error),
-            None => SpendCount::NoCounter,
-        };
+    let spend = match agent.map(|agent| agent.spend(&profile, now, prices)) {
+        Some(Ok(spend)) => SpendCount::Counted(spend),
+        Some(Err(error)) => SpendCount::Failed(error),
+        None => SpendCount::NoCounter,
+    };
 
     LoadedSpend {
         profile,
@@ -86,20 +83,18 @@ fn count_spend(
     }
 }
 
-/// Whether the agent of `profile` counts the tokens. An agent OTTY does
-/// not know does not.
-fn has_counter(agents: &[Box<dyn Agent>], profile: &Profile) -> bool {
-    otty_agents::agent_of(agents, profile.agent())
-        .and_then(|agent| agent.spend_counter())
-        .is_some()
+/// Whether the agent of `profile` is one OTTY knows, so it counts the
+/// tokens.
+fn is_known(agents: &[Box<dyn Agent>], profile: &Profile) -> bool {
+    otty_agents::agent_of(agents, profile.agent()).is_some()
 }
 
 /// What a count of the tokens of `profile` that stopped before it ended
-/// gives: when its agent counts tokens (`has_counter`), it failed because
-/// it stopped, so the last good count stays, greyed, and the user sees
-/// why; otherwise it counts nothing.
-fn stopped_count(profile: Profile, has_counter: bool) -> LoadedSpend {
-    let spend = if has_counter {
+/// gives: when its agent counts tokens (`counts`), it failed because it
+/// stopped, so the last good count stays, greyed, and the user sees why;
+/// otherwise it counts nothing.
+fn stopped_count(profile: Profile, counts: bool) -> LoadedSpend {
+    let spend = if counts {
         SpendCount::Failed(read_stopped())
     } else {
         SpendCount::NoCounter
@@ -219,7 +214,7 @@ mod tests {
         let home = TempDir::new("agents-spend-stopped");
         let profile = example_with_one_answer(&home);
 
-        let counts = has_counter(&agents_with_example(home.path()), &profile);
+        let counts = is_known(&agents_with_example(home.path()), &profile);
 
         let counted = stopped_count(profile.clone(), counts);
 
@@ -235,7 +230,7 @@ mod tests {
             PathBuf::from("/home/user/.stranger"),
         );
 
-        let counts = has_counter(&[], &profile);
+        let counts = is_known(&[], &profile);
 
         let counted = stopped_count(profile, counts);
 

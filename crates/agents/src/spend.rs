@@ -2,15 +2,11 @@
 //! each model with the money its agent part gave its answers.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use jiff::civil::Date;
 
-use crate::api_prices::ApiPrices;
-use crate::error::SourceError;
-use crate::local_time::{LocalNow, is_in_last_days, is_in_month_of};
+use crate::local_time::{is_in_last_days, is_in_month_of};
 use crate::money_estimate::MoneyTotal;
-use crate::profile::Profile;
 use crate::provider::ProviderRef;
 use crate::token_count::TokenCount;
 
@@ -21,8 +17,9 @@ pub(crate) const COUNTED_DAYS: i32 = 30;
 /// current month, which starts 30 days ago on its 31st day), each split by
 /// model, and for each project in the last 30 days.
 ///
-/// The days are in the user's time zone, the one of the [`LocalNow`] the
-/// count was given.
+/// The days are in the user's time zone, the one of the
+/// [`LocalNow`](crate::LocalNow) the count was given.
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Spend {
     days: Vec<DaySpend>,
@@ -402,23 +399,6 @@ impl ProjectTokens {
     pub fn new(folder: PathBuf, tokens: TokenCount) -> Self {
         Self { folder, tokens }
     }
-}
-
-/// Counts the tokens a profile spent from the agent's local files.
-///
-/// It is a trait because each agent writes its numbers its own way, and
-/// counting them reads files.
-#[cfg_attr(test, mockall::automock)]
-pub trait SpendCounter: Send {
-    /// The tokens the profile spent up to `now`, by the days of the user's
-    /// time zone, each answer priced by the agent part at `prices` when
-    /// the agent did not write its cost.
-    fn spend(
-        &self,
-        profile: &Profile,
-        now: &LocalNow,
-        prices: &Arc<ApiPrices>,
-    ) -> Result<Spend, SourceError>;
 }
 
 /// Sorts `models` the most tokens first; models with as many tokens by

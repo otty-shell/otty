@@ -1,100 +1,48 @@
 //! The content of `agents.json`: the profiles the user added, what they
 //! changed in the default profiles, the user's names and hidden accounts,
-//! the hidden profiles, and where the keys the user gave for the accounts
-//! are kept (spec Decisions 1 and 7; spec 2026-11-19-agent-plugins, issue
-//! 20).
+//! the hidden profiles, where the keys the user gave for the accounts are
+//! kept, OTTY's own logins, and two choices of the mode: that the Found by
+//! OTTY report was shown, and which plugins may read the system keyring
+//! (spec Decisions 1 and 7; spec 2026-11-19-agent-plugins, issue 20).
 //!
-//! The file holds names and paths only, never a secret. Reading and writing
-//! the file itself is the app's job; this module turns its content to and
-//! from text. A default profile is listed under its agent's id with only
-//! the parts the user changed; an added profile is a whole entry; an
-//! account is listed by the plugin whose provider part found it and the
+//! It holds names and paths only, never a secret. The text of the file and
+//! reading and writing it are the job of `otty-app-agents-io`. A default
+//! profile is kept under its agent's id with only the parts the user
+//! changed; an account by the plugin whose provider part found it and the
 //! part's id of the account (spec 2026-11-23-accounts-apart-from-profiles,
 //! "What OTTY stores"); a hidden profile by its agent and its config
-//! folder:
-//!
-//! ```json
-//! {
-//!   "default_profiles": {
-//!     "writer": {
-//!       "name": "Writer (Home)",
-//!       "config_dir": "/data/writer"
-//!     },
-//!     "coder": { "name": "Coder (Home)" }
-//!   },
-//!   "added_profiles": [
-//!     {
-//!       "agent": "writer",
-//!       "name": "Writer (Semrush)",
-//!       "config_dir": "/home/user/.writer-semrush"
-//!     }
-//!   ],
-//!   "accounts": [
-//!     {
-//!       "plugin": "example",
-//!       "id": "org:00000000-0000-4000-8000-00000000000b",
-//!       "name": "Acme",
-//!       "given_keys": [
-//!         { "slot": "admin", "file": "/home/user/.config/acme-key" }
-//!       ]
-//!     },
-//!     { "plugin": "other", "id": "chatgpt:made-up-account", "hidden": true }
-//!   ],
-//!   "hidden_profiles": [
-//!     { "agent": "coder", "config_dir": "/home/user/.coder-old" }
-//!   ],
-//!   "own_logins": [
-//!     { "id": "6f0c1e2a", "plugin": "example", "provider": "example-cloud", "agent": "coder" }
-//!   ],
-//!   "found_report_shown": true,
-//!   "keyring_allowed_plugins": ["example"]
-//! }
-//! ```
+//! folder, so a default profile the user did not change can be hidden too.
 //!
 //! An own login is OTTY's own login of a provider part (spec
 //! 2026-11-23-accounts-apart-from-profiles, Decision 6), kept by its id;
-//! its folder, `<data dir>/accounts/<id>/`, is not written. It is no
-//! hidden profile: `hidden_profiles` are the profiles the user hid.
-//!
-//! `found_report_shown` tells that the Found by OTTY report was shown once,
-//! so it does not open by itself again. `keyring_allowed_plugins` lists
-//! the plugins whose parts the user allowed to read the entries of the
-//! system keyring they declare (issue 07 of spec
-//! 2026-11-25-agents-review). A hidden profile is kept by its folder, not by an
-//! entry, so a default profile the user did not change can be hidden too.
+//! it is no hidden profile.
 //!
 //! An account entry keeps only the user's choices: a name, Hide, and where
 //! the keys the user gave for it are, each under the slot of the plugin
 //! part that asked for it: a file or an environment variable; the key
-//! itself is never written. The id is the part's own, which it keeps the
+//! itself is never kept. The id is the part's own, which it keeps the
 //! same between reads, so the choices survive a renewed token.
 //!
-//! Every part may be missing. The entries of an agent or a plugin no
-//! entry of the registry names, such as one that is off or failed to
-//! load, are kept as they are and not read, so they come back when the
-//! plugin does (spec 2026-11-19-agent-plugins, "`agents.json`"). Removing
-//! a plugin forgets what is kept for it: its accounts with the places of
-//! the keys the user gave them, its own logins and its keyring allowance,
-//! so a plugin installed later under the same id starts with nothing
-//! (issue 07 of spec 2026-11-25-agents-review). An unknown field is skipped. Agents mode was never
-//! released, so no earlier layout of the file is read (spec 2026-11-23,
-//! Decision 12).
+//! The entries of an agent or a plugin no entry of the registry names,
+//! such as one that is off or failed to load, are kept as they are, so
+//! they come back when the plugin does (spec 2026-11-19-agent-plugins,
+//! "`agents.json`"). Removing a plugin forgets what is kept for it: its
+//! accounts with the places of the keys the user gave them, its own logins
+//! and its keyring allowance, so a plugin installed later under the same
+//! id starts with nothing (issue 07 of spec 2026-11-25-agents-review).
 
-mod file_content;
 mod hidden_profiles;
-mod own_logins;
 mod saved_accounts;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use self::file_content::FileContent;
-use self::hidden_profiles::HiddenProfile;
-use self::saved_accounts::SavedAccount;
-use crate::account::Account;
-use crate::agent::AgentId;
-use crate::given_key::{GivenKey, KeyRef};
-use crate::own_login::OwnLogin;
-use crate::profile::Profile;
+use otty_agents::{
+    Account, AgentId, DefaultProfileChanges, GivenKey, KeyRef, OwnLogin,
+    Profile,
+};
+
+pub use self::hidden_profiles::HiddenProfile;
+pub use self::saved_accounts::SavedAccount;
 
 /// The content of `agents.json`: the profiles the user added, what they
 /// changed in the default profiles, the user's names and hidden accounts,
@@ -104,18 +52,18 @@ use crate::profile::Profile;
 /// ```
 /// use std::path::PathBuf;
 ///
-/// use otty_agents::{AgentId, Profile, SavedProfiles};
+/// use otty_agents::{AgentId, Profile};
+/// use otty_app_agents::SavedProfiles;
 ///
-/// let saved = SavedProfiles::default().with_added(Profile::added(
+/// let work = Profile::added(
 ///     AgentId::new("coder"),
 ///     "Coder (Work)",
 ///     PathBuf::from("/home/user/.coder-work"),
-/// ));
+/// );
 ///
-/// let text = saved.to_json().expect("the paths are text");
-/// let loaded = SavedProfiles::from_json(&text);
+/// let saved = SavedProfiles::default().with_added(work.clone());
 ///
-/// assert_eq!(loaded.expect("the text was just written"), saved);
+/// assert_eq!(saved.added(), [work]);
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SavedProfiles {
@@ -135,6 +83,12 @@ impl SavedProfiles {
         &self.own_logins
     }
 
+    /// What the user changed in the default profiles, one entry for each
+    /// agent, of every agent, whether or not a plugin reads it.
+    pub fn default_changes(&self) -> &[DefaultProfileChanges] {
+        &self.default_changes
+    }
+
     /// What the user changed in the default profile of `agent`, if
     /// anything.
     pub fn default_changes_of(
@@ -143,12 +97,29 @@ impl SavedProfiles {
     ) -> Option<&DefaultProfileChanges> {
         self.default_changes
             .iter()
-            .find(|changes| changes.agent == *agent)
+            .find(|changes| changes.agent() == agent)
     }
 
     /// The profiles the user added, in the order they were added.
     pub fn added(&self) -> &[Profile] {
         &self.added
+    }
+
+    /// The choices kept for the accounts, of every plugin, each entry
+    /// keeping something.
+    pub fn accounts(&self) -> &[SavedAccount] {
+        &self.accounts
+    }
+
+    /// The profiles the user hid, of every agent.
+    pub fn hidden_profiles(&self) -> &[HiddenProfile] {
+        &self.hidden_profiles
+    }
+
+    /// The plugins whose parts the user allowed to read the system
+    /// keyring, each once.
+    pub fn keyring_allowed_plugins(&self) -> &[String] {
+        &self.keyring_plugins
     }
 
     /// The keys the user gave for `account` after needs of plugin parts
@@ -190,7 +161,7 @@ impl SavedProfiles {
     /// Decision 8; issue 07 of spec 2026-11-25-agents-review).
     ///
     /// ```
-    /// use otty_agents::SavedProfiles;
+    /// use otty_app_agents::SavedProfiles;
     ///
     /// let saved = SavedProfiles::default().with_keyring_allowed_for("example");
     ///
@@ -201,36 +172,6 @@ impl SavedProfiles {
         self.keyring_plugins.iter().any(|allowed| allowed == plugin)
     }
 
-    /// The content read from the text of `agents.json`.
-    ///
-    /// An empty text is no changes. The entries of every agent and
-    /// provider are kept, whether or not an entry of the registry names
-    /// them, and unknown fields are skipped. Only text that is not this
-    /// layout at all is an error.
-    pub fn from_json(text: &str) -> Result<Self, SavedProfilesError> {
-        if text.trim().is_empty() {
-            return Ok(Self::default());
-        }
-
-        let file: FileContent =
-            serde_json::from_str(text).map_err(SavedProfilesError::Read)?;
-
-        Ok(file.into_saved())
-    }
-
-    /// The text of `agents.json`.
-    ///
-    /// It fails only when a path is not valid UTF-8 text.
-    pub fn to_json(&self) -> Result<String, SavedProfilesError> {
-        let file = FileContent::of_saved(self);
-
-        let mut text = serde_json::to_string_pretty(&file)
-            .map_err(SavedProfilesError::Write)?;
-        text.push('\n');
-
-        Ok(text)
-    }
-
     /// The same content with `changes` to the default profile of their
     /// agent, in place of the earlier changes of that agent.
     pub fn with_default_changes(
@@ -238,7 +179,7 @@ impl SavedProfiles {
         changes: DefaultProfileChanges,
     ) -> Self {
         self.default_changes
-            .retain(|earlier| earlier.agent != changes.agent);
+            .retain(|earlier| earlier.agent() != changes.agent());
         self.default_changes.push(changes);
         self
     }
@@ -255,7 +196,8 @@ impl SavedProfiles {
     /// ```
     /// use std::path::PathBuf;
     ///
-    /// use otty_agents::{AgentId, Profile, SavedProfiles};
+    /// use otty_agents::{AgentId, Profile};
+    /// use otty_app_agents::SavedProfiles;
     ///
     /// let coder = Profile::default_for(
     ///     AgentId::new("coder"),
@@ -342,9 +284,8 @@ impl SavedProfiles {
     /// their places are forgotten.
     ///
     /// ```
-    /// use otty_agents::{
-    ///     Account, AccountKind, KeyRef, ProviderId, SavedProfiles,
-    /// };
+    /// use otty_agents::{Account, AccountKind, KeyRef, ProviderId};
+    /// use otty_app_agents::SavedProfiles;
     ///
     /// let organization = Account::new(
     ///     "example",
@@ -381,7 +322,8 @@ impl SavedProfiles {
     /// replaced by `profile`, in its place. A profile that is not saved
     /// is added at the end.
     ///
-    /// Names are unique ([`check_profile_name`](crate::check_profile_name)),
+    /// Names are unique
+    /// ([`check_profile_name`](otty_agents::check_profile_name)),
     /// so the agent and the name find one profile.
     pub fn with_added_replaced(
         mut self,
@@ -415,9 +357,8 @@ impl SavedProfiles {
     /// with no key under `slot`.
     ///
     /// ```
-    /// use otty_agents::{
-    ///     Account, AccountKind, GivenKey, KeyRef, ProviderId, SavedProfiles,
-    /// };
+    /// use otty_agents::{Account, AccountKind, GivenKey, KeyRef, ProviderId};
+    /// use otty_app_agents::SavedProfiles;
     ///
     /// let organization = Account::new(
     ///     "example",
@@ -460,7 +401,8 @@ impl SavedProfiles {
     /// part reads the account again.
     ///
     /// ```
-    /// use otty_agents::{Account, AccountKind, ProviderId, SavedProfiles};
+    /// use otty_agents::{Account, AccountKind, ProviderId};
+    /// use otty_app_agents::SavedProfiles;
     ///
     /// let login = Account::new(
     ///     "example",
@@ -492,6 +434,23 @@ impl SavedProfiles {
         is_hidden: bool,
     ) -> Self {
         self.with_account_changed(account, |saved| saved.is_hidden = is_hidden)
+    }
+
+    /// The same content with the choices `saved` for one account at the
+    /// end, as the file lists them; an entry that keeps nothing is not
+    /// kept.
+    pub fn with_saved_account(mut self, saved: SavedAccount) -> Self {
+        if !saved.is_empty() {
+            self.accounts.push(saved);
+        }
+        self
+    }
+
+    /// The same content with the profile `hidden` hid at the end, as the
+    /// file lists it.
+    pub fn with_hidden_profile(mut self, hidden: HiddenProfile) -> Self {
+        self.hidden_profiles.push(hidden);
+        self
     }
 
     /// The same content with `profile` hidden or shown again, kept by its
@@ -526,7 +485,7 @@ impl SavedProfiles {
             self.accounts.iter().position(|saved| saved.is_of(account));
         let mut saved = match position {
             Some(position) => self.accounts.remove(position),
-            None => SavedAccount::new(account),
+            None => SavedAccount::of(account),
         };
 
         change(&mut saved);
@@ -539,79 +498,14 @@ impl SavedProfiles {
     }
 }
 
-/// What the user changed in the default profile of one agent. A part that
-/// is `None` keeps the default.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DefaultProfileChanges {
-    agent: AgentId,
-    name: Option<String>,
-    config_dir: Option<PathBuf>,
-}
-
-impl DefaultProfileChanges {
-    /// The agent whose default profile is changed.
-    pub fn agent(&self) -> &AgentId {
-        &self.agent
-    }
-
-    /// The name the user gave the profile.
-    pub fn name(&self) -> Option<&str> {
-        self.name.as_deref()
-    }
-
-    /// The config folder the user moved the profile to.
-    pub fn config_dir(&self) -> Option<&Path> {
-        self.config_dir.as_deref()
-    }
-
-    /// No changes yet to the default profile of `agent`.
-    ///
-    /// ```
-    /// use otty_agents::{AgentId, DefaultProfileChanges};
-    ///
-    /// let changes = DefaultProfileChanges::new(AgentId::new("coder"))
-    ///     .with_name("Coder (Home)");
-    ///
-    /// assert_eq!(changes.name(), Some("Coder (Home)"));
-    /// assert_eq!(changes.config_dir(), None);
-    /// ```
-    pub fn new(agent: AgentId) -> Self {
-        Self {
-            agent,
-            name: None,
-            config_dir: None,
-        }
-    }
-
-    /// The same changes with a new name.
-    pub fn with_name(mut self, name: impl Into<String>) -> Self {
-        self.name = Some(name.into());
-        self
-    }
-
-    /// The same changes with a new config folder.
-    pub fn with_config_dir(mut self, config_dir: PathBuf) -> Self {
-        self.config_dir = Some(config_dir);
-        self
-    }
-}
-
-/// Why the content of `agents.json` could not be turned to or from text.
-#[derive(Debug, thiserror::Error)]
-pub enum SavedProfilesError {
-    /// The text is not the layout of `agents.json`.
-    #[error("the saved profiles can not be read: {0}")]
-    Read(#[source] serde_json::Error),
-    /// The content can not be written as text, because a path is not
-    /// valid UTF-8 text.
-    #[error("the profiles can not be saved: {0}")]
-    Write(#[source] serde_json::Error),
-}
-
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
+    use otty_agents::{AccountKind, ProviderId};
+
     use super::*;
-    use crate::testing::organization;
+    use crate::testing::made_up_organization as organization;
 
     fn claude_id() -> AgentId {
         AgentId::new("claude-code")
@@ -620,9 +514,6 @@ mod tests {
     fn codex_id() -> AgentId {
         AgentId::new("codex")
     }
-
-    /// A made-up key, never a real one.
-    const MADE_UP_KEY: &str = "sk-made-up-for-tests-0001";
 
     fn content() -> SavedProfiles {
         SavedProfiles::default()
@@ -652,11 +543,6 @@ mod tests {
                     "/home/user/.config/anthropic-org-key",
                 ))),
             )
-    }
-
-    fn load(text: &str) -> SavedProfiles {
-        SavedProfiles::from_json(text)
-            .expect("the text is the layout of agents.json")
     }
 
     /// The default Writer profile in `/home/user/.writer`.
@@ -734,69 +620,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn saved_profiles_load_back_the_same() {
-        let saved = content();
-
-        let text = saved.to_json().expect("the paths are text");
-
-        assert_eq!(load(&text), saved);
-    }
-
-    #[test]
-    fn the_text_has_the_layout_of_the_module_doc() {
-        let text = r#"{
-            "default_profiles": {
-                "claude-code": {
-                    "name": "Claude Code (Home)",
-                    "config_dir": "/data/claude"
-                },
-                "codex": { "name": "Codex (Home)" }
-            },
-            "added_profiles": [
-                {
-                    "agent": "claude-code",
-                    "name": "Claude Code (Work)",
-                    "config_dir": "/home/user/.claude-work"
-                },
-                {
-                    "agent": "codex",
-                    "name": "Codex (Work)",
-                    "config_dir": "/home/user/.codex-work"
-                }
-            ],
-            "accounts": [
-                {
-                    "plugin": "example",
-                    "id": "org:00000000-0000-4000-8000-00000000000b",
-                    "given_keys": [
-                        { "slot": "admin", "file": "/home/user/.config/anthropic-org-key" }
-                    ]
-                }
-            ]
-        }"#;
-
-        assert_eq!(load(text), content());
-    }
-
-    #[test]
-    fn only_the_place_of_a_given_key_is_written_never_the_key() {
-        let dir = crate::testing::TempDir::new();
-        let key_file = dir.path().join("org-key");
-        std::fs::write(&key_file, MADE_UP_KEY).expect("the key file");
-        let saved = SavedProfiles::default().with_given_key_of(
-            &organization("made-up-org"),
-            "admin",
-            Some(KeyRef::File(key_file.clone())),
-        );
-
-        let text = saved.to_json().expect("the paths are text");
-
-        assert!(text.contains(&format!("{}", key_file.display())));
-        assert!(!text.contains(MADE_UP_KEY));
-        assert!(!text.contains("sk-made-up"));
-    }
-
     /// Issue 20: a key given again under the same slot replaces the one
     /// before; other slots stay, and none removes the slot.
     #[test]
@@ -826,59 +649,6 @@ mod tests {
         );
     }
 
-    /// Spec Decision 2: the Found by OTTY report opens on the first start
-    /// only, so the file remembers it was shown.
-    #[test]
-    fn the_file_remembers_that_the_found_report_was_shown() {
-        let shown = SavedProfiles::default().with_found_report_shown();
-
-        let text = shown.to_json().expect("the paths are text");
-        let not_shown = SavedProfiles::default()
-            .to_json()
-            .expect("the paths are text");
-
-        assert!(text.contains(r#""found_report_shown": true"#), "{text}");
-        assert!(load(&text).is_found_report_shown());
-        assert!(!not_shown.contains("found_report"), "{not_shown}");
-        assert!(!load(&not_shown).is_found_report_shown());
-    }
-
-    /// Issue 07 of spec 2026-11-25-agents-review: the user allows the read
-    /// of the system keyring per plugin, and the file keeps the ids of
-    /// the plugins allowed, each once.
-    #[test]
-    fn the_file_remembers_which_plugins_may_read_the_keyring() {
-        let allowed = SavedProfiles::default()
-            .with_keyring_allowed_for("example")
-            .with_keyring_allowed_for("keeper")
-            .with_keyring_allowed_for("example");
-
-        let text = allowed.to_json().expect("the paths are text");
-        let loaded = load(&text);
-        let not_allowed = SavedProfiles::default()
-            .to_json()
-            .expect("the paths are text");
-
-        assert_eq!(loaded, allowed);
-        assert_eq!(text.matches(r#""example""#).count(), 1, "{text}");
-        assert!(loaded.is_keyring_allowed_for("example"));
-        assert!(loaded.is_keyring_allowed_for("keeper"));
-        assert!(!loaded.is_keyring_allowed_for("other"));
-        assert!(!not_allowed.contains("keyring"), "{not_allowed}");
-    }
-
-    #[test]
-    fn the_text_lists_the_plugins_that_may_read_the_keyring() {
-        let text = r#"{ "keyring_allowed_plugins": ["example", ""] }"#;
-
-        let loaded = load(text);
-
-        assert_eq!(
-            loaded,
-            SavedProfiles::default().with_keyring_allowed_for("example")
-        );
-    }
-
     /// Issue 07 of spec 2026-11-25-agents-review: removing a plugin
     /// forgets everything OTTY keeps for it: its accounts with their
     /// names, Hide and the places of the keys the user gave them, its own
@@ -889,20 +659,15 @@ mod tests {
         let of_plugin = |plugin: &str, id: &str| {
             Account::new(
                 plugin,
-                crate::provider::ProviderId::new("anthropic"),
+                ProviderId::new("anthropic"),
                 id,
                 "dev@example.com",
-                crate::account::AccountKind::Organization,
+                AccountKind::Organization,
                 Vec::new(),
             )
         };
         let own_login = |plugin: &str, id: &str| {
-            OwnLogin::new(
-                id,
-                plugin,
-                crate::provider::ProviderId::new("anthropic"),
-                claude_id(),
-            )
+            OwnLogin::new(id, plugin, ProviderId::new("anthropic"), claude_id())
         };
         let admin_key = || Some(KeyRef::EnvVar(String::from("ORG_KEY")));
         let others = || {
@@ -942,105 +707,6 @@ mod tests {
                 .is_empty()
         );
         assert!(!removed.is_keyring_allowed_for("anthropic"));
-    }
-
-    #[test]
-    fn an_empty_text_is_no_changes() {
-        assert_eq!(load(""), SavedProfiles::default());
-        assert_eq!(load("  \n"), SavedProfiles::default());
-        assert_eq!(load("{}"), SavedProfiles::default());
-    }
-
-    /// Spec 2026-11-19-agent-plugins, "`agents.json`": the entries of an
-    /// agent or a plugin no entry of the registry names, such as one that
-    /// is off, are kept and written back, so they come back with
-    /// the plugin; an unknown field is skipped.
-    #[test]
-    fn the_entries_of_an_unknown_agent_or_provider_are_kept() {
-        let text = r#"{
-            "default_profiles": {
-                "future-agent": { "name": "Future" },
-                "codex": { "name": "Codex (Home)", "colour": "blue" }
-            },
-            "added_profiles": [
-                {
-                    "agent": "future-agent",
-                    "name": "Future (Work)",
-                    "config_dir": "/home/user/.future-work"
-                },
-                {
-                    "agent": "claude-code",
-                    "name": "Claude Code (Work)",
-                    "config_dir": "/home/user/.claude-work",
-                    "colour": "blue"
-                }
-            ],
-            "accounts": [
-                { "plugin": "future", "id": "chatgpt:made-up", "hidden": true }
-            ],
-            "hidden_profiles": [
-                { "agent": "gone-agent", "config_dir": "/home/user/.config/gone-agent" }
-            ],
-            "theme": "dark"
-        }"#;
-        let future = AgentId::new("future-agent");
-        let gone = Profile::added(
-            AgentId::new("gone-agent"),
-            "Gone Agent",
-            PathBuf::from("/home/user/.config/gone-agent"),
-        );
-        let future_login = Account::new(
-            "future",
-            crate::provider::ProviderId::new("openai"),
-            "chatgpt:made-up",
-            "you@example.com",
-            crate::account::AccountKind::Subscription,
-            Vec::new(),
-        );
-
-        let loaded = load(text);
-
-        let changes = loaded.default_changes_of(&future);
-        assert_eq!(
-            changes.and_then(DefaultProfileChanges::name),
-            Some("Future")
-        );
-        let added: Vec<_> = loaded
-            .added()
-            .iter()
-            .map(|profile| profile.name())
-            .collect();
-        assert_eq!(added, ["Future (Work)", "Claude Code (Work)"]);
-        assert!(loaded.is_account_hidden(&future_login));
-        assert!(loaded.is_profile_hidden(&gone));
-        let written = loaded.to_json().expect("the paths are text");
-        assert_eq!(load(&written), loaded);
-        assert!(!written.contains("colour"), "{written}");
-    }
-
-    #[test]
-    fn a_text_that_is_not_this_layout_is_an_error() {
-        let broken = SavedProfiles::from_json("{ not json");
-        let wrong_type = SavedProfiles::from_json(r#"{"added_profiles":7}"#);
-
-        assert!(matches!(broken, Err(SavedProfilesError::Read(_))));
-        assert!(matches!(wrong_type, Err(SavedProfilesError::Read(_))));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_path_that_is_not_text_can_not_be_saved() {
-        use std::ffi::OsStr;
-        use std::os::unix::ffi::OsStrExt;
-
-        let path = PathBuf::from(OsStr::from_bytes(b"/home/user/.claude-\xff"));
-        let saved = SavedProfiles::default().with_added(Profile::added(
-            claude_id(),
-            "Claude Code (Work)",
-            path,
-        ));
-
-        assert!(matches!(saved.to_json(), Err(SavedProfilesError::Write(_))));
     }
 
     #[test]
@@ -1114,5 +780,45 @@ mod tests {
             )
         );
         assert_eq!(saved.default_changes_of(&claude_id()), None);
+    }
+
+    fn codex_login(id: &str) -> OwnLogin {
+        OwnLogin::new(
+            id,
+            "openai",
+            ProviderId::new("openai"),
+            AgentId::new("codex"),
+        )
+    }
+
+    /// Issue 13: a removed plugin takes its own logins with it, so their
+    /// entries leave; the own logins of other plugins stay.
+    #[test]
+    fn forgetting_the_own_logins_of_a_plugin_keeps_the_others() {
+        let claude = OwnLogin::new(
+            "b2",
+            "anthropic",
+            ProviderId::new("anthropic"),
+            AgentId::new("claude-code"),
+        );
+        let saved = SavedProfiles::default()
+            .with_own_login(codex_login("6f0c1e2a"))
+            .with_own_login(claude.clone())
+            .with_own_login(codex_login("7a1d2b3c"));
+
+        let forgotten = saved.without_plugin("openai");
+
+        assert_eq!(forgotten.own_logins(), [claude]);
+    }
+
+    #[test]
+    fn removing_an_own_login_forgets_its_entry_only() {
+        let saved = SavedProfiles::default()
+            .with_own_login(codex_login("6f0c1e2a"))
+            .with_own_login(codex_login("7a1d2b3c"));
+
+        let removed = saved.without_own_login("6f0c1e2a");
+
+        assert_eq!(removed.own_logins(), [codex_login("7a1d2b3c")]);
     }
 }

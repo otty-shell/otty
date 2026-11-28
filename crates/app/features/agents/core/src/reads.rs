@@ -278,7 +278,7 @@ mod tests {
             otty_agents::ProfileStatus,
             Vec<otty_agents::Account>,
         )],
-        saved: otty_agents::SavedProfiles,
+        saved: crate::SavedProfiles,
     ) -> AgentsIntent {
         let mut loaded = profiles_with_accounts_loaded(profiles, saved);
         if let AgentsIntent::ProfilesLoaded(profiles) = &mut loaded {
@@ -312,7 +312,7 @@ mod tests {
         let mut state =
             AgentsState::new(agents(), crate::testing::registry(), env());
         let shown = [(claude(), connected(), vec![claude_login()])];
-        let saved = otty_agents::SavedProfiles::default();
+        let saved = crate::SavedProfiles::default();
         let (profiles, read_at) = if is_fresh {
             (fresh_accounts_loaded(&shown, saved), SystemTime::now())
         } else {
@@ -362,7 +362,7 @@ mod tests {
                     (claude(), connected(), vec![claude_login()]),
                     (codex(), connected(), vec![chatgpt_login()]),
                 ],
-                otty_agents::SavedProfiles::default(),
+                crate::SavedProfiles::default(),
             ),
         );
         let sessions =
@@ -481,7 +481,7 @@ mod tests {
                     (codex_work(), connected(), vec![chatgpt_login()]),
                     (claude(), connected(), Vec::new()),
                 ],
-                otty_agents::SavedProfiles::default(),
+                crate::SavedProfiles::default(),
             ),
         );
         let _ = reduce(
@@ -515,7 +515,7 @@ mod tests {
             &mut state,
             profiles_with_accounts_loaded(
                 &one,
-                otty_agents::SavedProfiles::default(),
+                crate::SavedProfiles::default(),
             ),
         );
         let _ = reduce(&mut state, AgentsIntent::Refresh);
@@ -524,7 +524,7 @@ mod tests {
             &mut state,
             profiles_with_accounts_loaded(
                 &two,
-                otty_agents::SavedProfiles::default(),
+                crate::SavedProfiles::default(),
             ),
         );
 
@@ -860,7 +860,7 @@ mod tests {
             AgentsIntent::LoadInBackground,
             fresh_accounts_loaded(
                 &[(claude(), connected(), vec![claude_login()])],
-                otty_agents::SavedProfiles::default(),
+                crate::SavedProfiles::default(),
             ),
             sessions_loaded(&claude(), Vec::new()),
             good_prices(SystemTime::now()),
@@ -917,7 +917,7 @@ mod tests {
             &mut state,
             fresh_accounts_loaded(
                 &[(claude(), connected(), vec![claude_login()])],
-                otty_agents::SavedProfiles::default(),
+                crate::SavedProfiles::default(),
             ),
         );
 
@@ -971,7 +971,7 @@ mod tests {
             AgentsIntent::LoadInBackground,
             fresh_accounts_loaded(
                 &[(claude(), connected(), vec![claude_login()])],
-                otty_agents::SavedProfiles::default(),
+                crate::SavedProfiles::default(),
             ),
             sessions_loaded(&claude(), Vec::new()),
         ] {
@@ -1049,7 +1049,7 @@ mod tests {
                     (codex(), connected(), vec![chatgpt_login()]),
                     (coder(), connected(), vec![coder_login(&coder())]),
                 ],
-                otty_agents::SavedProfiles::default(),
+                crate::SavedProfiles::default(),
             ),
         );
         let again = reduce(&mut state, AgentsIntent::LimitsTick);
@@ -1097,7 +1097,7 @@ mod tests {
                     connected(),
                     vec![crate::testing::key_account(), of_fork],
                 )],
-                otty_agents::SavedProfiles::default(),
+                crate::SavedProfiles::default(),
             ),
         );
 
@@ -1126,7 +1126,7 @@ mod tests {
                     (codex(), connected(), vec![chatgpt_login()]),
                     (claude(), connected(), Vec::new()),
                 ],
-                otty_agents::SavedProfiles::default(),
+                crate::SavedProfiles::default(),
             ),
         );
 
@@ -1155,7 +1155,7 @@ mod tests {
                     (codex(), connected(), vec![chatgpt_login()]),
                     (claude(), connected(), vec![claude_login()]),
                 ],
-                otty_agents::SavedProfiles::default(),
+                crate::SavedProfiles::default(),
             ),
             usage_loaded(&chatgpt_login(), Err(down), SystemTime::now()),
             usage_loaded(
@@ -1256,7 +1256,7 @@ mod tests {
             &mut state,
             profiles_with_accounts_loaded(
                 &[(codex(), connected(), vec![unserved.clone()])],
-                otty_agents::SavedProfiles::default(),
+                crate::SavedProfiles::default(),
             ),
         );
 

@@ -348,8 +348,7 @@ mod tests {
     use std::sync::Arc;
 
     use otty_agents::{
-        AgentCommand, OwnLogin, ProviderId, Registry, SavedProfiles,
-        SourceError, Unavailable,
+        AgentCommand, OwnLogin, ProviderId, Registry, SourceError, Unavailable,
     };
     use otty_app_domain::plugins::PluginsPlace;
     use otty_app_i18n::{self as i18n, Key};
@@ -357,6 +356,7 @@ mod tests {
     use super::*;
     use crate::event::{AgentsIntent, AgentsOutcome};
     use crate::reducer::reduce as reduce_all;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         claude, claude_id, codex_id, connected, with_registry_and_profiles,
         with_saved_profiles,

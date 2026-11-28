@@ -38,8 +38,10 @@ deny = [
     # (otty-app-plugins and otty-app-plugins-io) calls the parts of any
     # domain through otty-plugin-host and must not depend on otty-agents.
     # The plugin process (otty-app-plugin-host) starts the plugins' programs
-    # and hidden terminals with the program traits of otty-agents.
-    { crate = "otty-agents", wrappers = ["otty-app-agents", "otty-app-agents-io", "otty-app-plugin-host", "otty"] },
+    # and hidden terminals with the traits of otty-plugin-host, so it does
+    # not depend on otty-agents either.
+    { crate = "otty-agents", wrappers = ["otty-app-agents", "otty-app-agents-io", "otty"] },
+
     # Crate dependency limits of the plugin crates (issue 04 of spec
     # 2026-11-27-agents-review-followups): the engine, the plugin process
     # and the installer are used only by the crates that run, call or

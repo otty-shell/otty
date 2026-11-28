@@ -64,11 +64,12 @@ pub(crate) fn act(
 
 #[cfg(test)]
 mod tests {
-    use otty_agents::{AgentCommand, SavedProfiles};
+    use otty_agents::AgentCommand;
 
     use super::*;
     use crate::event::AgentsIntent;
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         claude, codex, connected, open_fix_tab, organization,
         profiles_loaded_from, profiles_loaded_with_problem, with_accounts,

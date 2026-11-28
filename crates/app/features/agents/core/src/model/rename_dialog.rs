@@ -47,12 +47,11 @@ impl<'a> RenameDialogViewModel<'a> {
 
 #[cfg(test)]
 mod tests {
-    use otty_agents::SavedProfiles;
-
     use super::*;
     use crate::event::{AccountAction, AgentsIntent, ProfileAction};
     use crate::reducer::reduce;
     use crate::rename_dialog::RenameIntent;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         chatgpt_login, codex, connected, open_account_menu, open_profile_menu,
         with_accounts,

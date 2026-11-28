@@ -61,13 +61,14 @@ pub(crate) fn set_profile_hidden(
 
 #[cfg(test)]
 mod tests {
-    use otty_agents::{Account, Profile, SavedProfiles};
+    use otty_agents::{Account, Profile};
 
     use crate::event::{
         AccountAction, AgentsIntent, AgentsOutcome, ProfileAction,
     };
     use crate::model::LeftPanelViewModel;
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::state::AgentsState;
     use crate::testing::{
         agents, chatgpt_login, claude, codex, codex_work, connected, env, now,

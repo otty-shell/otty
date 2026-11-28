@@ -4,7 +4,9 @@
 
 use std::path::PathBuf;
 
-use otty_agents::{AgentId, Profile, SavedProfiles};
+use otty_agents::{AgentId, Profile};
+
+use crate::saved_profiles::SavedProfiles;
 
 /// What the profile dialog gives for an edited profile: its name and its
 /// config folder.

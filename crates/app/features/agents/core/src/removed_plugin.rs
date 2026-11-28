@@ -43,10 +43,11 @@ pub(crate) fn forget(
 
 #[cfg(test)]
 mod tests {
-    use otty_agents::{AgentId, OwnLogin, ProviderId, SavedProfiles};
+    use otty_agents::{AgentId, OwnLogin, ProviderId};
 
     use crate::event::{AgentsIntent, AgentsOutcome};
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::state::AgentsState;
     use crate::testing::{
         chatgpt_own_login, claude, codex_work, connected, load_bill,

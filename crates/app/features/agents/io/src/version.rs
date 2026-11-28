@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use iced::Task;
-use otty_agents::{AgentId, agent_of, version_in_output};
+use otty_agents::{AgentId, agent_of};
 use otty_app_agents::{AgentList, AgentsIntent, LoadedVersion};
 use otty_app_login_shell::{LoginEnvironment, output_with_limit};
 
@@ -93,6 +93,22 @@ fn program_version(
     version_in_output(&String::from_utf8_lossy(&output))
 }
 
+/// The version in `output`, what an agent's program printed for
+/// `--version`: its first word that starts with a digit, or with `v` and a
+/// digit, and has a dot, without the `v`, such as `0.169.0` of
+/// `coder-cli 0.169.0`. `None` when there is none.
+fn version_in_output(output: &str) -> Option<String> {
+    output
+        .split_whitespace()
+        .map(|word| word.strip_prefix('v').unwrap_or(word))
+        .map(|word| word.trim_end_matches([',', ';', ')']))
+        .find(|word| {
+            word.starts_with(|first: char| first.is_ascii_digit())
+                && word.contains('.')
+        })
+        .map(String::from)
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use otty_app_testing::temp_dir::TempDir;
@@ -149,6 +165,29 @@ mod tests {
             None
         );
         assert_eq!(program_version(&login_env, "otty-no-such-agent"), None);
+    }
+
+    #[test]
+    fn the_version_is_the_first_word_with_digits_and_a_dot() {
+        assert_eq!(
+            version_in_output("2.1.328 (Claude Code)"),
+            Some(String::from("2.1.328"))
+        );
+        assert_eq!(
+            version_in_output("codex-cli 0.169.0\n"),
+            Some(String::from("0.169.0"))
+        );
+        assert_eq!(
+            version_in_output("coder v1.12.0,"),
+            Some(String::from("1.12.0"))
+        );
+    }
+
+    #[test]
+    fn output_with_no_version_has_none() {
+        assert_eq!(version_in_output(""), None);
+        assert_eq!(version_in_output("command not found"), None);
+        assert_eq!(version_in_output("build 2026 ok"), None);
     }
 
     #[test]

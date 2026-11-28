@@ -172,13 +172,12 @@ mod tests {
 
     use std::path::PathBuf;
 
-    use otty_agents::SavedProfiles;
-
     use super::*;
     use crate::event::AgentsIntent;
     use crate::folder_field::FolderFieldIntent;
     use crate::profile_dialog::ProfileDialogIntent;
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         PLUGINS_FOLDER, claude, claude_id, codex, connected, folder_looked_up,
         folder_query, with_saved_profiles,

@@ -199,12 +199,12 @@ mod tests {
     use otty_agents::fixtures::format_change;
     use otty_agents::{
         Credits, DaySpend, Dollars, Limits, ModelTokens, MoneyTotal,
-        ProfileStatus, ProviderRef, SavedProfiles, SourceError, Spend,
-        TokenCount,
+        ProfileStatus, ProviderRef, SourceError, Spend, TokenCount,
     };
 
     use super::*;
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         at, bill_loaded, bill_of, chatgpt_login, chatgpt_login_in, claude,
         codex, codex_work, connected, five_hour_limits, input_money,

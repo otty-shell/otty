@@ -174,7 +174,7 @@ fn proposal(
 mod tests {
     use std::path::Path;
 
-    use otty_agents::{DefaultProfileChanges, ProfileStatus, SavedProfiles};
+    use otty_agents::{DefaultProfileChanges, ProfileStatus};
     use otty_app_i18n::{self as i18n, Key};
 
     use super::*;
@@ -182,6 +182,7 @@ mod tests {
     use crate::folder_field::FolderFieldIntent;
     use crate::profile_dialog::{FolderChoice, ProfileDialog};
     use crate::reducer::reduce as reduce_agents;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         claude, claude_id, claude_work, codex, codex_id, connected,
         folder_looked_up, folder_query, with_saved_profiles,

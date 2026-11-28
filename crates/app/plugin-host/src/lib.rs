@@ -17,7 +17,7 @@
 
 mod agent_program;
 mod hidden_terminal;
-mod plugin_programs;
+mod run_once;
 #[cfg(test)]
 mod testing;
 

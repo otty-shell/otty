@@ -4211,6 +4211,8 @@ dependencies = [
  "otty-plugin-process",
  "otty-plugin-releases",
  "otty-plugin-types",
+ "serde",
+ "serde_json",
  "thiserror 2.0.18",
 ]
 
@@ -4373,7 +4375,6 @@ version = "0.1.0"
 dependencies = [
  "log",
  "nix 0.31.2",
- "otty-agents",
  "otty-app-login-shell",
  "otty-app-testing",
  "otty-libterm",

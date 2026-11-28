@@ -965,7 +965,7 @@ mod tests {
         let save = AgentsIntent::read(
             &mut app,
             AgentsOutcome::SaveProfiles {
-                saved: otty_agents::SavedProfiles::default(),
+                saved: otty_app_agents::SavedProfiles::default(),
                 create_dir: None,
             },
         );

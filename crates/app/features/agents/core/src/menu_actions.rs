@@ -138,7 +138,6 @@ fn page_not_opened(error: &str) -> AgentsOutcome {
 mod tests {
     use std::path::PathBuf;
 
-    use otty_agents::SavedProfiles;
     use otty_app_domain::web_page::WebPageError;
 
     use super::*;
@@ -146,6 +145,7 @@ mod tests {
         AccountAction, AgentsIntent, AgentsOutcome, ProfileAction,
     };
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         chatgpt_login, codex, connected, open_account_menu, open_profile_menu,
         with_accounts,

@@ -21,7 +21,7 @@ use otty_app_plugins::{
 use otty_app_plugins_io::{self as plugins_io, WatchedPlugin};
 
 use super::{Delivery, deliver};
-use crate::app::{App, hidden_entries, installed_parts, read_variable};
+use crate::app::{App, hidden_entries, installed_parts};
 use crate::message::AppEvent;
 
 /// Plugins mode gets the pointer and the size of the main area for the
@@ -146,7 +146,6 @@ pub(crate) fn load_parts(
         installed_parts(parts),
         app.agents.env().home().to_path_buf(),
         agents_io::plugin_variables(),
-        read_variable,
         hidden_entries(),
     )
     .map(move |loaded| AppEvent::PluginsLoaded(load, loaded))
@@ -299,7 +298,8 @@ mod tests {
     fn a_removed_plugin_takes_its_own_logins_out_of_agents_mode() {
         use std::collections::BTreeMap;
 
-        use otty_agents::{AgentId, OwnLogin, ProviderId, SavedProfiles};
+        use otty_agents::{AgentId, OwnLogin, ProviderId};
+        use otty_app_agents::SavedProfiles;
 
         use crate::testing::agents::saved_loaded;
 
@@ -366,7 +366,6 @@ mod tests {
                 &[],
                 std::env::temp_dir(),
                 &[],
-                |_| None,
                 &[String::from("codex")],
             )
         };
@@ -403,7 +402,6 @@ mod tests {
             &[],
             std::env::temp_dir(),
             &[],
-            |_| None,
             &[String::from("codex")],
         );
 

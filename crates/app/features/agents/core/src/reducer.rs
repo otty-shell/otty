@@ -478,11 +478,12 @@ mod tests {
 
     use iced::{Point, Size};
     use jiff::tz::TimeZone;
-    use otty_agents::{AgentCommand, KeyRef, ProfileStatus, SavedProfiles};
+    use otty_agents::{AgentCommand, KeyRef, ProfileStatus};
     use otty_ui_kit::components::context_menu::MenuPlace;
 
     use super::*;
     use crate::project_filter::ProjectFilterChange;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         agents, at, bill_loaded, bill_of, chatgpt_login, claude, claude_login,
         claude_work, codex, codex_work, connected, env, five_hour_limits,
@@ -1271,7 +1272,7 @@ mod tests {
                     )),
                 }],
                 hidden_profiles: Vec::new(),
-                saved: Some(otty_agents::SavedProfiles::default()),
+                saved: Some(crate::SavedProfiles::default()),
                 problem: None,
                 time_zone: None,
                 read_at: at(0),

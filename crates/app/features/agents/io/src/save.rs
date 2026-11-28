@@ -5,8 +5,8 @@
 use std::path::{Path, PathBuf};
 
 use iced::Task;
-use otty_agents::{CreateConfigDirError, SavedProfiles};
-use otty_app_agents::AgentsIntent;
+use otty_agents::CreateConfigDirError;
+use otty_app_agents::{AgentsIntent, SavedProfiles};
 use otty_app_i18n::{self as i18n, Key};
 use thiserror::Error;
 

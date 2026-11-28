@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use otty_agents::{
     Account, AgentCommand, AgentId, GivenKey, LaunchError, OwnLogin, Profile,
-    ProviderId, SavedProfiles, SessionId,
+    ProviderId, SessionId,
 };
 use otty_app_domain::mode::Mode;
 use otty_app_domain::place::AppPlace;
@@ -25,6 +25,7 @@ use super::types::{
     PreparedOwnLogin,
 };
 use super::usage::{UsagePeriod, UsageTab};
+use crate::saved_profiles::SavedProfiles;
 
 /// What the agents feature is asked to do: a press in its views, or the
 /// answer of a read the binary ran for it.

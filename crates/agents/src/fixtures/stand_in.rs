@@ -18,21 +18,17 @@ use crate::launch_error::LaunchError;
 use crate::local_time::LocalNow;
 use crate::part_need::{PartNeed, PartNeedAction};
 use crate::profile::{Profile, ProfileStatus};
-use crate::session::{SessionId, SessionSource};
-use crate::source_id::SourceId;
-use crate::spend::SpendCounter;
-use crate::stats::{ProjectStats, SessionStats, StatsSource};
+use crate::session::{AgentSession, SessionId};
+use crate::spend::Spend;
+use crate::stats::{ProjectStats, SessionStats};
 
 /// A made-up icon, a circle, standing in for the icon of a plugin part.
 const CIRCLE_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></svg>"#;
 /// Another made-up icon, a square.
 const SQUARE_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12"/></svg>"#;
 
-/// The ids of the session sources of both: the plugin part.
-const SESSION_SOURCES: [SourceId; 1] = [SourceId::AgentPart];
-
 /// A stand-in: the entry, the config folder and the commands of an agent,
-/// statistics that are never there, and no source.
+/// and sessions, spend and statistics that are never there.
 struct StandIn {
     entry: AgentEntry,
     folder: ConfigFolder,
@@ -112,27 +108,26 @@ impl Agent for StandIn {
         Ok(command.with_arg(self.resume).with_arg(id.as_str()))
     }
 
-    fn session_sources(&self) -> Vec<Box<dyn SessionSource>> {
-        Vec::new()
+    fn sessions(
+        &self,
+        _profile: &Profile,
+    ) -> Result<Vec<AgentSession>, SourceError> {
+        Err(not_there())
     }
 
-    fn session_source_ids(&self) -> &'static [SourceId] {
-        &SESSION_SOURCES
+    fn spend(
+        &self,
+        _profile: &Profile,
+        _now: &LocalNow,
+        _prices: &Arc<ApiPrices>,
+    ) -> Result<Spend, SourceError> {
+        Err(not_there())
     }
 
-    fn spend_counter(&self) -> Option<Box<dyn SpendCounter>> {
-        None
+    fn has_stats(&self) -> bool {
+        true
     }
 
-    fn stats_source(&self) -> Option<Box<dyn StatsSource>> {
-        Some(Box::new(NotThere))
-    }
-}
-
-/// Statistics that are never there.
-struct NotThere;
-
-impl StatsSource for NotThere {
     fn session_stats(
         &self,
         _profile: &Profile,
@@ -140,7 +135,7 @@ impl StatsSource for NotThere {
         _now: &LocalNow,
         _prices: &Arc<ApiPrices>,
     ) -> Result<SessionStats, SourceError> {
-        Err(SourceError::NotAvailable(Unavailable::NoSessionFiles))
+        Err(not_there())
     }
 
     fn project_stats(
@@ -149,7 +144,7 @@ impl StatsSource for NotThere {
         _folder: &Path,
         _prices: &Arc<ApiPrices>,
     ) -> Result<ProjectStats, SourceError> {
-        Err(SourceError::NotAvailable(Unavailable::NoSessionFiles))
+        Err(not_there())
     }
 }
 
@@ -254,17 +249,19 @@ pub(crate) fn profile_command(
         .with_env(config_dir_variable, profile.config_dir().to_string_lossy())
 }
 
-/// The default config folder of `agent`: the folder the agent's own
-/// variable names in `env` when it is set, else the agent's config folder
-/// name in the home folder.
+/// The default config folder of `agent`: the agent's config folder name
+/// in the home folder.
 pub(crate) fn default_config_dir(
     agent: &ConfigFolder,
     env: &AgentEnv,
 ) -> PathBuf {
-    match env.config_dir_of(agent.variable()) {
-        Some(folder) => folder.to_path_buf(),
-        None => env.home().join(agent.name()),
-    }
+    env.home().join(agent.name())
+}
+
+/// Why the sessions, the spend and the statistics of a stand-in are never
+/// there: it has no session files.
+fn not_there() -> SourceError {
+    SourceError::NotAvailable(Unavailable::NoSessionFiles)
 }
 
 /// The Claude Code stand-in.

@@ -603,15 +603,14 @@ mod tests {
     use std::path::PathBuf;
 
     use otty_agents::fixtures::format_change;
-    use otty_agents::{
-        AgentInstall, FormatChange, ProfileStatus, SavedProfiles, SourceError,
-    };
+    use otty_agents::{AgentInstall, FormatChange, ProfileStatus, SourceError};
     use otty_plugin_types::{PluginFailureKind, PluginPart};
 
     use super::*;
     use crate::event::AgentsIntent;
     use crate::model::reset_time::date_time_text;
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         at, bill_loaded, chatgpt_login, claude, claude_work, codex, codex_work,
         connected, organization, registry_with_codex, saved_with_given_key,

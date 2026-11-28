@@ -41,7 +41,7 @@ use crate::plugin_bill::BillDays;
 use crate::plugin_sources::read_error;
 use crate::plugin_values::{credits_of, limits_of};
 use crate::profile::Profile;
-use crate::profile_list::is_program_file;
+use crate::program_place::is_program_file;
 use crate::provider::{LogInWith, ProviderEntry, ProviderId};
 use crate::source_id::SourceId;
 use crate::walk::Answer;

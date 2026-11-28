@@ -16,16 +16,15 @@ rust-version = { workspace = true }
 # no window, GPU or font code.
 [dependencies]
 log = { workspace = true }
-# The program and terminal starters are built on the traits of the
-# programs Agents mode starts.
-otty-agents = { path = "../../agents", version = "0.1.0" }
 # The environment of the user's login shell, which the plugins' programs
 # start with.
 otty-app-login-shell = { path = "../login-shell", version = "0.1.0" }
 # Runs an agent's program in a hidden pseudo-terminal and keeps its screen
 # with OTTY's own terminal engine, for a part that reads the screen.
 otty-libterm = { path = "../../libterm", version = "0.1.0" }
-otty-plugin-host = { path = "../../plugins/host", version = "0.1.0" }
+# The engine, and the traits of the programs and hidden terminals it
+# starts, which this crate implements.
+otty-plugin-host ={ path = "../../plugins/host", version = "0.1.0" }
 otty-plugin-process = { path = "../../plugins/process", version = "0.1.0" }
 
 # Asks an agent's program to stop with `SIGTERM` before it is killed, and

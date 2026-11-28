@@ -16,12 +16,13 @@
 //! profiles are then read again, and the keys the parts find in the
 //! keyring are listed with the others.
 
-use otty_agents::{Registry, SavedProfiles};
+use otty_agents::Registry;
 use otty_plugin_types::PluginPart;
 
 use super::event::AgentsOutcome;
 use super::profile_actions::{save, unread_file};
 use super::state::AgentsState;
+use crate::saved_profiles::SavedProfiles;
 
 /// The names of the parts of `registry` that name a service of the system
 /// keyring and whose plugins `saved` does not allow yet, such as "Coder,
@@ -170,7 +171,7 @@ fn give(state: &mut AgentsState, plugins: Vec<String>) -> Vec<AgentsOutcome> {
 mod tests {
     use std::sync::Arc;
 
-    use otty_agents::{AgentEntry, AgentId, SavedProfiles};
+    use otty_agents::{AgentEntry, AgentId};
     use otty_plugin_types::PluginPart;
 
     use super::*;
@@ -178,6 +179,7 @@ mod tests {
     use crate::model::{KeyringDialogViewModel, account_needs};
     use crate::need::NeedAction;
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         agents, claude, connected, env, profiles_loaded_from, save as saved,
     };

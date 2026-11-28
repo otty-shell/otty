@@ -57,11 +57,11 @@
 //! use std::sync::Arc;
 //!
 //! use otty_agents::{
-//!     AgentEnv, AgentId, FoundAccounts, Profile, ProfileStatus, SavedProfiles,
+//!     AgentEnv, AgentId, FoundAccounts, Profile, ProfileStatus,
 //! };
 //! use otty_app_agents::{
 //!     Agents, AgentsCtx, AgentsIntent, AgentsOutcome, LoadedPrices,
-//!     LoadedProfile, LoadedProfiles,
+//!     LoadedProfile, LoadedProfiles, SavedProfiles,
 //! };
 //! use otty_app_slots::Component;
 //!
@@ -153,6 +153,7 @@ mod real_failures;
 mod reducer;
 mod removed_plugin;
 mod rename_dialog;
+mod saved_profiles;
 mod session_actions;
 mod session_sort;
 mod sessions_table;
@@ -201,6 +202,7 @@ use profile_dialog::ProfileDialogViewModel;
 pub use profile_dialog::{FolderChoice, ProfileDialogIntent};
 pub use project_filter::ProjectFilterChange;
 pub use rename_dialog::RenameIntent;
+pub use saved_profiles::{HiddenProfile, SavedAccount, SavedProfiles};
 use state::AgentsState;
 pub use types::{
     AgentList, AgentReaders, CheckedOwnLogin, FolderAsker, FolderQuery,
@@ -668,11 +670,11 @@ mod tests {
     use std::path::PathBuf;
 
     use iced_test::simulator;
-    use otty_agents::SavedProfiles;
     use otty_app_i18n::{self as i18n, Key};
     use otty_app_theme::theme::AppTheme;
 
     use super::*;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         agents, claude, connected, env, profiles_loaded, profiles_loaded_from,
         session, sessions_loaded,

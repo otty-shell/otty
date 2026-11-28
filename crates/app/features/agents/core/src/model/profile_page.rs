@@ -225,8 +225,8 @@ mod tests {
     use std::path::PathBuf;
 
     use otty_agents::{
-        Account, DaySpend, ModelTokens, ProjectModelTokens, ProviderRef,
-        SavedProfiles, Spend, TokenCount,
+        Account, DaySpend, ModelTokens, ProjectModelTokens, ProviderRef, Spend,
+        TokenCount,
     };
 
     use super::*;
@@ -234,6 +234,7 @@ mod tests {
     use crate::model::NeedFixViewModel;
     use crate::need::NeedAction;
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         SESSION_VERSION, at_list_prices, chatgpt_login, claude, codex,
         connected, month_spend, not_logged_in, now, price_table, read, session,

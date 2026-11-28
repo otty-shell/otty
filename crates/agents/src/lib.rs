@@ -5,25 +5,24 @@
 //!
 //! Each agent implements [`Agent`]: it says how to find its default
 //! [`Profile`], whether a profile is connected, and how to start or continue
-//! a session. The data an agent can read comes from small sources:
-//! [`SessionSource`] and [`SpendCounter`]. An agent gives its sources of
-//! sessions best first, and [`read_sessions`] tries them in order until
-//! one answers. A source that asks the agent's own program starts it with
-//! the [`StartProgram`] the app gives, and a source that reads the
-//! program's screen starts it with the [`StartTerminal`] the app gives.
-//! [`projects`] groups the sessions of all profiles by their folder.
+//! a session, and it reads the sessions, the spend and the statistics of a
+//! profile from its files ([`Agent::sessions`], [`Agent::spend`],
+//! [`Agent::session_stats`]). [`projects`] groups the sessions of all
+//! profiles by their folder.
 //!
 //! [`profiles`] gives the list of profiles to show: the default profile of
-//! each agent and the profiles the user added, from the
-//! [`SavedProfiles`] of `agents.json`. OTTY looks for no other folder of
-//! an agent (spec 2026-11-23, Decision 4). An agent tells
-//! its version from its session files with [`Agent::version`], else the app
-//! asks its program and reads the answer with [`version_in_output`]. The
-//! dialog that adds a profile gets its folder from [`proposed_config_dir`]
-//! and [`create_config_dir`], and checks what the user typed with
-//! [`check_profile_name`] and [`check_profile_config_dir`].
+//! each agent with the changes the user saved, and the profiles the user
+//! added; the app keeps both in `agents.json`. OTTY looks for no other
+//! folder of an agent (spec 2026-11-23, Decision 4). [`find_program`] tells
+//! where an agent's program is, its name or one of its program places,
+//! and the app tells the agent with [`Agent::start_program_from`]. An agent
+//! tells its version from its session files with [`Agent::version`], else
+//! the app asks its program. The dialog that adds a profile gets its folder
+//! from [`proposed_config_dir`] and [`create_config_dir`], and checks what
+//! the user typed with [`check_profile_name`] and
+//! [`check_profile_config_dir`].
 //!
-//! A [`SpendCounter`] counts the tokens a profile spent from its session
+//! [`Agent::spend`] counts the tokens a profile spent from its session
 //! files into [`Spend`]: by day, project and model, by the days of the
 //! user's time zone that the app gives as a [`LocalNow`]. The money of a
 //! profile comes from its agent part (spec
@@ -40,8 +39,8 @@
 //! fails with [`SourceError::FormatChanged`], whose [`FormatChange`] names
 //! the agent's version and gives a report with no value of a record.
 //!
-//! An agent's [`StatsSource`] makes the [`SessionStats`] of one session and
-//! the [`ProjectStats`] of one project folder over the whole history: a
+//! An agent makes the [`SessionStats`] of one session and the
+//! [`ProjectStats`] of one project folder over the whole history: a
 //! plugin part gives the answers as rows, each naming its session and
 //! project with its money, and OTTY sums them with the same dedupe as the
 //! totals.
@@ -74,8 +73,8 @@
 //! whose login expired ([`Account::needs`]), or a read that waits for the
 //! user ([`SourceError::NeedsUser`]). A key a part asks for is a
 //! [`GivenKey`]: OTTY keeps only its [`KeyRef`], the file or the variable
-//! that holds it, saved for the account in [`SavedProfiles`], and gives it
-//! to the part's next reads under its slot.
+//! that holds it, which the app saves for the account in `agents.json`,
+//! and gives it to the part's next reads under its slot.
 //!
 //! Every command a part returns for a terminal tab the user sees, the
 //! [`Agent::launch`] of a session, the login of an [`OwnLogin`] and the
@@ -103,9 +102,8 @@
 //! `agents.agent` and `agents.provider` parts answer into its own types.
 //!
 //! The crate knows nothing about the window and reads no environment
-//! itself: the app passes in an [`AgentEnv`], built from the
-//! [`ConfigFolder`] of each agent, and runs the blocking calls on a
-//! background thread.
+//! itself: the app passes in an [`AgentEnv`] with the home folder, and runs
+//! the blocking calls on a background thread.
 //!
 //! The `fixtures` feature adds the module `fixtures`: values for the tests
 //! of the crates that use this one.
@@ -126,7 +124,6 @@ mod file_stamp;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
 mod given_key;
-mod hidden_terminal;
 mod https;
 mod launch_error;
 mod limits;
@@ -148,14 +145,12 @@ mod price_table;
 mod profile;
 mod profile_check;
 mod profile_list;
-mod program;
-mod program_version;
+mod program_place;
 mod project;
 mod provider;
 mod read_failure;
 mod record_format;
 mod registry;
-mod saved_profiles;
 mod session;
 mod session_files;
 mod source_id;
@@ -188,9 +183,6 @@ pub use crate::dollars::Dollars;
 pub use crate::env::AgentEnv;
 pub use crate::error::{SourceError, Unavailable, Unexpected};
 pub use crate::given_key::{GivenKey, KeyRef, KeySecret};
-pub use crate::hidden_terminal::{
-    RunningTerminal, ScreenOutput, StartTerminal,
-};
 pub use crate::launch_error::LaunchError;
 pub use crate::limits::{
     Billing, Credits, ExtraUsage, LimitWindow, Limits, UsageWindows, WindowId,
@@ -210,27 +202,22 @@ pub use crate::profile::{Profile, ProfileStatus};
 pub use crate::profile_check::{
     ProfileInputError, check_profile_config_dir, check_profile_name,
 };
-pub use crate::profile_list::{profile_status, profiles};
-pub use crate::program::{
-    ProgramError, ProgramOutput, RunningProgram, StartProgram,
+pub use crate::profile_list::{
+    DefaultProfileChanges, profile_status, profiles,
 };
-pub use crate::program_version::version_in_output;
+pub use crate::program_place::{ProgramPlace, find_program};
 pub use crate::project::{Project, ProjectSession, projects};
 pub use crate::provider::{LogInWith, ProviderEntry, ProviderId, ProviderRef};
 pub use crate::record_format::FormatChange;
 pub use crate::registry::Registry;
-pub use crate::saved_profiles::{
-    DefaultProfileChanges, SavedProfiles, SavedProfilesError,
-};
-pub use crate::session::{AgentSession, SessionId, SessionSource};
+pub use crate::session::{AgentSession, SessionId};
 pub use crate::source_id::SourceId;
 pub use crate::spend::{
     DaySpend, HourSpend, ModelTokens, ProjectModelTokens, ProjectTokens, Spend,
-    SpendCounter,
 };
 pub use crate::stats::{
-    LimitChange, ProjectStats, SessionStats, StatsSource, read_project_stats,
+    LimitChange, ProjectStats, SessionStats, read_project_stats,
     read_session_stats,
 };
 pub use crate::token_count::TokenCount;
-pub use crate::walk::{Answer, SourceFailure, read_sessions};
+pub use crate::walk::{Answer, SourceFailure};

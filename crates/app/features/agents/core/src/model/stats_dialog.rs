@@ -314,8 +314,8 @@ mod tests {
 
     use otty_agents::{
         DaySpend, Dollars, LimitChange, ModelPrice, ModelTokens, MoneyTotal,
-        PriceTable, ProjectModelTokens, ProviderRef, SavedProfiles, SessionId,
-        SourceError, Spend, TokenCount, TokenPrices, Unavailable, WindowId,
+        PriceTable, ProjectModelTokens, ProviderRef, SessionId, SourceError,
+        Spend, TokenCount, TokenPrices, Unavailable, WindowId,
     };
     use otty_app_i18n::Locale;
     use otty_app_testing::alone::is_alone;
@@ -324,6 +324,7 @@ mod tests {
     use crate::event::{AgentsIntent, SessionAction};
     use crate::model::{PeriodPicker, UsageTableRowViewModel};
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         at, chatgpt_login, claude, codex, connected, input_money, month_spend,
         now, organization, read, session, set_prices, spend_loaded,

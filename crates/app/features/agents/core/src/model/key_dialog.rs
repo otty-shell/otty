@@ -104,12 +104,11 @@ fn placeholder(provider: &str, slot: &str, choice: KeyPlaceChoice) -> String {
 
 #[cfg(test)]
 mod tests {
-    use otty_agents::SavedProfiles;
-
     use super::*;
     use crate::event::AgentsIntent;
     use crate::key_dialog::KeyDialogIntent;
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
 
     /// The state with the key dialog of the admin key of the organization
     /// open.

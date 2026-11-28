@@ -165,15 +165,14 @@ pub(crate) struct PasteKeyChoiceViewModel {
 mod tests {
     use std::sync::Arc;
 
-    use otty_agents::{
-        AgentCommand, OwnLogin, ProviderId, Registry, SavedProfiles,
-    };
+    use otty_agents::{AgentCommand, OwnLogin, ProviderId, Registry};
     use otty_app_i18n::{self as i18n, Key};
 
     use super::*;
     use crate::add_account_dialog::AddAccountIntent;
     use crate::event::AgentsIntent;
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::state::AgentsState;
     use crate::testing::{
         claude, claude_id, connected, provider_icon,

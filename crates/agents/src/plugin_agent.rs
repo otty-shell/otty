@@ -18,26 +18,24 @@ use otty_plugin_manifest::{AgentPart, PartRef, ProgramInstall};
 use otty_plugin_process::{CalledPart, RunningPlugin};
 
 use crate::agent::{Agent, AgentEntry, AgentId, AgentInstall, ConfigFolder};
+use crate::api_prices::ApiPrices;
 use crate::command::AgentCommand;
 use crate::env::AgentEnv;
+use crate::error::SourceError;
 use crate::launch_error::LaunchError;
+use crate::local_time::LocalNow;
 use crate::part_need::{PartNeed, command_to_start};
 use crate::plugin_sources::PluginSessions;
 use crate::plugin_spend::PluginSpend;
 use crate::plugin_values::part_profile;
 use crate::profile::{Profile, ProfileStatus};
-use crate::session::{SessionId, SessionSource};
-use crate::source_id::SourceId;
-use crate::spend::SpendCounter;
-use crate::stats::StatsSource;
+use crate::session::{AgentSession, SessionId};
+use crate::spend::Spend;
+use crate::stats::{ProjectStats, SessionStats};
 
-/// The ids of the one source of sessions a plugin agent has: its part.
-const PLUGIN_SOURCES: [SourceId; 1] = [SourceId::AgentPart];
-
-/// One agent part of a loaded plugin as an [`Agent`]. Its sources, spend
-/// counter and statistics call the same part; the app keeps one for the
-/// whole run, since its sessions and its spend counter remember what they
-/// read.
+/// One agent part of a loaded plugin as an [`Agent`]. Its sessions, spend
+/// and statistics call the same part; the app keeps one for the whole
+/// run, since its sessions and its spend remember what they read.
 pub struct PluginAgent {
     part: Arc<CalledPart>,
     entry: AgentEntry,
@@ -45,7 +43,7 @@ pub struct PluginAgent {
     default_folder: Option<PathBuf>,
     folder_variable: String,
     sessions: Arc<PluginSessions>,
-    spend: Arc<PluginSpend>,
+    spend: PluginSpend,
     writes_cost: Arc<AtomicBool>,
 }
 
@@ -97,12 +95,12 @@ impl PluginAgent {
         let writes_cost = Arc::new(AtomicBool::new(false));
         let tested_version = manifest_part.tested_version().map(String::from);
         let sessions = Arc::new(PluginSessions::new(Arc::clone(&part)));
-        let spend = Arc::new(PluginSpend::new(
+        let spend = PluginSpend::new(
             Arc::clone(&part),
             Arc::clone(&sessions),
             tested_version.clone(),
             Arc::clone(&writes_cost),
-        ));
+        );
 
         Some(Self {
             part,
@@ -218,20 +216,43 @@ impl Agent for PluginAgent {
         self.part.plugin().program_to_start(self.entry.program())
     }
 
-    fn session_sources(&self) -> Vec<Box<dyn SessionSource>> {
-        vec![Box::new(Arc::clone(&self.sessions))]
+    fn sessions(
+        &self,
+        profile: &Profile,
+    ) -> Result<Vec<AgentSession>, SourceError> {
+        self.sessions.sessions(profile)
     }
 
-    fn session_source_ids(&self) -> &'static [SourceId] {
-        &PLUGIN_SOURCES
+    fn spend(
+        &self,
+        profile: &Profile,
+        now: &LocalNow,
+        prices: &Arc<ApiPrices>,
+    ) -> Result<Spend, SourceError> {
+        self.spend.spend(profile, now, prices)
     }
 
-    fn spend_counter(&self) -> Option<Box<dyn SpendCounter>> {
-        Some(Box::new(Arc::clone(&self.spend)))
+    fn has_stats(&self) -> bool {
+        true
     }
 
-    fn stats_source(&self) -> Option<Box<dyn StatsSource>> {
-        Some(Box::new(Arc::clone(&self.spend)))
+    fn session_stats(
+        &self,
+        profile: &Profile,
+        session: &SessionId,
+        now: &LocalNow,
+        prices: &Arc<ApiPrices>,
+    ) -> Result<SessionStats, SourceError> {
+        self.spend.session_stats(profile, session, now, prices)
+    }
+
+    fn project_stats(
+        &self,
+        profile: &Profile,
+        folder: &Path,
+        prices: &Arc<ApiPrices>,
+    ) -> Result<ProjectStats, SourceError> {
+        self.spend.project_stats(profile, folder, prices)
     }
 }
 
@@ -275,7 +296,7 @@ mod tests {
     use super::*;
     use crate::part_need::PartNeedAction;
     use crate::profile_list::{profile_status, profiles};
-    use crate::saved_profiles::SavedProfiles;
+    use crate::program_place::{ProgramPlace, find_program};
     #[cfg(unix)]
     use crate::testing::write_program;
     use crate::testing::{
@@ -286,6 +307,19 @@ mod tests {
 
     fn agent(home: &TemplateHome) -> PluginAgent {
         PluginAgent::new(home.plugin(), AGENT).expect("the agent part")
+    }
+
+    /// Where the program of `agent` is, as the app finds it with
+    /// `is_found_by_name`, and tells the agent before it asks the state of
+    /// a profile.
+    fn found(
+        agent: &PluginAgent,
+        is_found_by_name: impl Fn(&str) -> bool,
+    ) -> ProgramPlace {
+        let program = find_program(agent, is_found_by_name);
+
+        agent.start_program_from(program.start_path());
+        program
     }
 
     #[test]
@@ -320,7 +354,7 @@ mod tests {
         let agents: Vec<Box<dyn Agent>> = vec![Box::new(agent(&home))];
         let env = AgentEnv::new(home.home().to_path_buf());
 
-        let list = profiles(&agents, &env, &SavedProfiles::default(), |_| true);
+        let list = profiles(&agents, &env, &[], &[], |_| true);
 
         let listed: Vec<_> = list
             .iter()
@@ -413,7 +447,8 @@ mod tests {
         let agent = agent(&home);
         let full_path = place.display().to_string();
 
-        let status = profile_status(&agent, &home.profile(), |_| false);
+        let program = found(&agent, |_| false);
+        let status = profile_status(&agent, &home.profile(), &program);
         let launch = agent.launch(&home.profile(), None).expect("allowed");
         let need = agent.detect(&work);
 
@@ -438,11 +473,10 @@ mod tests {
         let home = TemplateHome::new();
         write_program(&home.home().join(".example/bin/example-agent"));
         let agent = agent(&home);
-        let _ = profile_status(&agent, &home.profile(), |_| false);
+        let _ = found(&agent, |_| false);
 
-        let status = profile_status(&agent, &home.profile(), |program| {
-            program == "example-agent"
-        });
+        let program = found(&agent, |program| program == "example-agent");
+        let status = profile_status(&agent, &home.profile(), &program);
 
         assert!(matches!(status, ProfileStatus::Connected));
         let launch = agent.launch(&home.profile(), None).expect("allowed");
@@ -457,9 +491,11 @@ mod tests {
         let home = TemplateHome::new();
         let agent = agent(&home);
 
-        let status = profile_status(&agent, &home.profile(), |_| false);
+        let program = found(&agent, |_| false);
+        let status = profile_status(&agent, &home.profile(), &program);
 
         assert_eq!(status, ProfileStatus::ProgramNotFound);
+
         assert_eq!(agent.program_to_start(), AGENT);
     }
 
@@ -543,10 +579,8 @@ mod tests {
         );
         let agent = agent(&home);
 
-        let sources = agent.session_sources();
-        let sessions = sources[0].sessions(&home.profile()).expect("listed");
+        let sessions = agent.sessions(&home.profile()).expect("listed");
 
-        assert_eq!(sources[0].id(), SourceId::AgentPart);
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].id().as_str(), "s1");
         assert_eq!(
@@ -564,10 +598,9 @@ mod tests {
         home.write_session(".example-agent", "s1.jsonl", &lines("/p/one"), NOW);
         home.write_session(".example-agent", "s2.jsonl", &lines("/p/two"), NOW);
         let agent = agent(&home);
-        let sources = agent.session_sources();
         let folders = || {
-            let sessions =
-                sources[0].sessions(&home.profile()).expect("listed");
+            let sessions = agent.sessions(&home.profile()).expect("listed");
+
             sessions
                 .iter()
                 .map(|session| session.folder().display().to_string())

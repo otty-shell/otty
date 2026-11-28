@@ -241,12 +241,13 @@ mod tests {
     use std::path::PathBuf;
 
     use iced::{Point, Size};
-    use otty_agents::{Account, ProfileStatus, SavedProfiles};
+    use otty_agents::{Account, ProfileStatus};
 
     use super::*;
     use crate::event::{AgentsIntent, SessionAction};
     use crate::project_filter::ProjectFilterChange;
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         agents, chatgpt_login, claude, claude_id, claude_work, codex, codex_id,
         codex_work, connected, env, organization, profiles_with_hidden_loaded,

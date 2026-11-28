@@ -37,11 +37,11 @@ use crate::read_failure::read_failure;
 use crate::record_format::{RecordCounts, RecordFormat};
 use crate::session::SessionId;
 use crate::session_files::PanelFiles;
-use crate::spend::{Spend, SpendCounter};
+use crate::spend::Spend;
 use crate::spend_files::{
     CountedAnswer, FileSpend, count_spend, read_every_file,
 };
-use crate::stats::{ProjectStats, SessionStats, StatsSource};
+use crate::stats::{ProjectStats, SessionStats};
 use crate::stats_tally::{project_stats, session_stats};
 
 /// The name of the read of a part's spend in reports.
@@ -243,10 +243,11 @@ impl PluginSpend {
 
         self.part.failure(READ_SPEND, kind).into()
     }
-}
 
-impl SpendCounter for Arc<PluginSpend> {
-    fn spend(
+    /// The tokens `profile` spent up to `now`, by the days of the user's
+    /// time zone, each answer priced by the part at `prices` when the
+    /// agent did not write its cost.
+    pub(crate) fn spend(
         &self,
         profile: &Profile,
         now: &LocalNow,
@@ -261,10 +262,10 @@ impl SpendCounter for Arc<PluginSpend> {
             self.count(&mut calls, profile, now, &list)
         })?
     }
-}
 
-impl StatsSource for Arc<PluginSpend> {
-    fn session_stats(
+    /// The statistics of the session `session` of `profile`, its days
+    /// counted up to `now`, priced the same way.
+    pub(crate) fn session_stats(
         &self,
         profile: &Profile,
         session: &SessionId,
@@ -287,7 +288,9 @@ impl StatsSource for Arc<PluginSpend> {
         })?
     }
 
-    fn project_stats(
+    /// The statistics of every session of `profile` in the project
+    /// `folder`, over the whole history, priced the same way.
+    pub(crate) fn project_stats(
         &self,
         profile: &Profile,
         folder: &Path,
@@ -370,9 +373,7 @@ mod tests {
         home: &TemplateHome,
         prices: &Arc<ApiPrices>,
     ) -> Result<Spend, SourceError> {
-        let counter = agent.spend_counter().expect("a spend counter");
-
-        counter.spend(&home.profile(), &utc_now(), prices)
+        agent.spend(&home.profile(), &utc_now(), prices)
     }
 
     /// `example-large` at `input` micro-dollars per million input tokens
@@ -575,11 +576,11 @@ mod tests {
             long_ago,
         );
         let agent = agent(&home);
-        let source = agent.stats_source().expect("a statistics source");
 
         let prices = no_prices();
 
-        let session = source
+        assert!(agent.has_stats());
+        let session = agent
             .session_stats(
                 &home.profile(),
                 &SessionId::new("s1"),
@@ -587,14 +588,14 @@ mod tests {
                 &prices,
             )
             .expect("the session");
-        let shop = source
+        let shop = agent
             .project_stats(
                 &home.profile(),
                 Path::new("/home/dev/shop"),
                 &prices,
             )
             .expect("the project");
-        let blog = source
+        let blog = agent
             .project_stats(
                 &home.profile(),
                 Path::new("/home/dev/blog"),

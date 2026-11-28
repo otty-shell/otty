@@ -45,13 +45,14 @@ impl KeyringDialogViewModel {
 mod tests {
     use std::sync::Arc;
 
-    use otty_agents::{AgentEntry, AgentId, Registry, SavedProfiles};
+    use otty_agents::{AgentEntry, AgentId, Registry};
     use otty_plugin_types::PluginPart;
 
     use super::*;
     use crate::event::AgentsIntent;
     use crate::need::NeedAction;
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         agents, claude, connected, env, profiles_loaded_from,
     };

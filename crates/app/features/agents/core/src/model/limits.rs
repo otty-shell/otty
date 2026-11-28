@@ -278,13 +278,14 @@ mod tests {
     use std::time::Duration;
 
     use otty_agents::{
-        Account, Limits, Profile, SavedProfiles, SourceError, Unavailable,
-        UsageWindows, WindowId,
+        Account, Limits, Profile, SourceError, Unavailable, UsageWindows,
+        WindowId,
     };
 
     use super::*;
     use crate::model::reset_time::{DAY, HOUR, MINUTE};
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::state::AgentsState;
     use crate::testing::{
         chatgpt_login, claude, claude_login, codex, connected,

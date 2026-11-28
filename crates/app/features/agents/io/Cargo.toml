@@ -47,6 +47,9 @@ otty-plugin-process = { path = "../../../../plugins/process", version = "0.1.0" 
 # changed outside OTTY is not loaded (issue 23 of spec
 # 2026-11-25-agents-review).
 otty-plugin-releases = { path = "../../../../plugins/releases", version = "0.1.0" }
+# The text of `agents.json`: its layout, read and written as JSON.
+serde = { workspace = true }
+serde_json = { workspace = true }
 # The errors of reading and writing `agents.json`, with their text in the
 # user's language.
 thiserror = { workspace = true }

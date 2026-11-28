@@ -37,11 +37,10 @@ pub(crate) fn ask(state: &mut AgentsState) -> Vec<AgentsOutcome> {
 
 #[cfg(test)]
 mod tests {
-    use otty_agents::SavedProfiles;
-
     use super::*;
     use crate::event::AgentsIntent;
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         agents, claude, claude_work, codex, connected, env,
         profiles_loaded_from, with_versions,

@@ -18,16 +18,16 @@ use crate::api_prices::ApiPrices;
 use crate::command::AgentCommand;
 use crate::dollars::Dollars;
 use crate::env::AgentEnv;
+use crate::error::{SourceError, Unavailable};
 use crate::fixtures::stand_in::{default_config_dir, profile_command};
 use crate::launch_error::LaunchError;
 use crate::local_time::LocalNow;
 use crate::price_table::TokenPrices;
 use crate::profile::{Profile, ProfileStatus};
 use crate::provider::ProviderId;
-use crate::session::{AgentSession, SessionId, SessionSource};
-use crate::source_id::SourceId;
-use crate::spend::SpendCounter;
-use crate::stats::StatsSource;
+use crate::session::{AgentSession, SessionId};
+use crate::spend::Spend;
+use crate::stats::{ProjectStats, SessionStats};
 
 /// The "now" of the tests: 2026-11-16T10:00:00Z, in seconds since 1970.
 pub(crate) const NOW: u64 = 1_794_823_200;
@@ -59,10 +59,30 @@ mock! {
             profile: &Profile,
             session: Option<&'a SessionId>,
         ) -> Result<AgentCommand, LaunchError>;
-        fn session_sources(&self) -> Vec<Box<dyn SessionSource>>;
-        fn session_source_ids(&self) -> &'static [SourceId];
-        fn spend_counter(&self) -> Option<Box<dyn SpendCounter>>;
-        fn stats_source(&self) -> Option<Box<dyn StatsSource>>;
+        fn sessions(
+            &self,
+            profile: &Profile,
+        ) -> Result<Vec<AgentSession>, SourceError>;
+        fn spend(
+            &self,
+            profile: &Profile,
+            now: &LocalNow,
+            prices: &Arc<ApiPrices>,
+        ) -> Result<Spend, SourceError>;
+        fn has_stats(&self) -> bool;
+        fn session_stats(
+            &self,
+            profile: &Profile,
+            session: &SessionId,
+            now: &LocalNow,
+            prices: &Arc<ApiPrices>,
+        ) -> Result<SessionStats, SourceError>;
+        fn project_stats(
+            &self,
+            profile: &Profile,
+            folder: &Path,
+            prices: &Arc<ApiPrices>,
+        ) -> Result<ProjectStats, SourceError>;
     }
 }
 
@@ -220,8 +240,8 @@ pub(crate) fn edited(text: &str, from: &str, to: &str) -> String {
 
 /// A made-up agent, Coder: its config folder `~/.coder` moved by
 /// `CODER_HOME`, its commands, and only whether a folder holds a login
-/// file (`auth.json`) or a file in `sessions/`. It reads no file and has no
-/// source.
+/// file (`auth.json`) or a file in `sessions/`. It reads no file: its
+/// sessions and spend are never there, and it has no statistics.
 struct Coder {
     entry: AgentEntry,
 }
@@ -279,21 +299,51 @@ impl Agent for Coder {
         }
     }
 
-    fn session_sources(&self) -> Vec<Box<dyn SessionSource>> {
-        Vec::new()
+    fn sessions(
+        &self,
+        _profile: &Profile,
+    ) -> Result<Vec<AgentSession>, SourceError> {
+        Err(SourceError::NotAvailable(Unavailable::NoSessionFiles))
     }
 
-    fn session_source_ids(&self) -> &'static [SourceId] {
-        &[]
+    fn spend(
+        &self,
+        _profile: &Profile,
+        _now: &LocalNow,
+        _prices: &Arc<ApiPrices>,
+    ) -> Result<Spend, SourceError> {
+        Err(SourceError::NotAvailable(Unavailable::NoSessionFiles))
     }
 
-    fn spend_counter(&self) -> Option<Box<dyn SpendCounter>> {
-        None
+    fn has_stats(&self) -> bool {
+        false
     }
 
-    fn stats_source(&self) -> Option<Box<dyn StatsSource>> {
-        None
+    fn session_stats(
+        &self,
+        profile: &Profile,
+        _session: &SessionId,
+        _now: &LocalNow,
+        _prices: &Arc<ApiPrices>,
+    ) -> Result<SessionStats, SourceError> {
+        Err(no_statistics(profile))
     }
+
+    fn project_stats(
+        &self,
+        profile: &Profile,
+        _folder: &Path,
+        _prices: &Arc<ApiPrices>,
+    ) -> Result<ProjectStats, SourceError> {
+        Err(no_statistics(profile))
+    }
+}
+
+/// Why an agent that reads no statistics gives none for `profile`.
+fn no_statistics(profile: &Profile) -> SourceError {
+    SourceError::NotAvailable(Unavailable::NoStatistics(
+        profile.agent().clone(),
+    ))
 }
 
 /// The agents of the tests of this crate: [`Coder`], read by a made-up

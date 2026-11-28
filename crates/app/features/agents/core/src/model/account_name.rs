@@ -4,9 +4,10 @@
 //! 8). The left panel, whose rows show the logo of the provider, names an
 //! account without its provider.
 
-use otty_agents::{Account, Registry, SavedProfiles};
+use otty_agents::{Account, Registry};
 
 use super::super::state::account_provider_name;
+use crate::saved_profiles::SavedProfiles;
 
 /// The name of `account`: the one the user gave it in `saved`, the
 /// content of `agents.json`, else its own ([`own_account_name`]), with

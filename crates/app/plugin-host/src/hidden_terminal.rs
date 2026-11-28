@@ -1,11 +1,11 @@
-//! An agent's program started in a terminal no one sees, for a source that
-//! reads its screen, such as a usage panel: directly, with the environment
-//! of the user's login shell, the way the agent tab starts it, in a
-//! pseudo-terminal of `otty-pty`, with its output fed to OTTY's own
+//! A program of a plugin started in a terminal no one sees, for a part
+//! that reads its screen, such as a usage panel: directly, with the
+//! environment of the user's login shell, the way the agent tab starts it,
+//! in a pseudo-terminal of `otty-pty`, with its output fed to OTTY's own
 //! terminal engine so the screen can be read as text.
 //!
 //! The program is never left running: [`RunningTerminal::stop`], called by
-//! the source and again when the terminal is dropped, sends it `SIGHUP`, as
+//! the host and again when the terminal is dropped, sends it `SIGHUP`, as
 //! when a terminal window closes, and kills it when it does not end within
 //! a second.
 
@@ -14,9 +14,6 @@ use std::sync::Arc;
 #[cfg(unix)]
 use std::time::{Duration, Instant};
 
-#[cfg(unix)]
-use otty_agents::ScreenOutput;
-use otty_agents::{AgentCommand, ProgramError, RunningTerminal, StartTerminal};
 use otty_app_login_shell::LoginEnvironment;
 #[cfg(unix)]
 use otty_libterm::surface::{Flags, SnapshotOwned, Surface, SurfaceConfig};
@@ -24,6 +21,9 @@ use otty_libterm::surface::{Flags, SnapshotOwned, Surface, SurfaceConfig};
 use otty_libterm::{
     DefaultParser, TerminalEngine, TerminalEvent, TerminalEvents,
     TerminalHandle, TerminalOptions, TerminalRequest, TerminalSize, pty,
+};
+use otty_plugin_host::{
+    ProgramCommand, ProgramError, RunningTerminal, ScreenOutput, StartTerminal,
 };
 
 /// How long the screen must stay still after a change before it is given,
@@ -62,12 +62,13 @@ impl DirectTerminals {
 
     /// Checks what can be checked before anything starts: the working
     /// folder, created when it is missing.
+    #[cfg(unix)]
     fn check_start(&self) -> Result<(), ProgramError> {
         std::fs::create_dir_all(&self.working_dir).map_err(|err| {
-            ProgramError::FolderNotCreated {
-                folder: self.working_dir.clone(),
-                detail: err.to_string(),
-            }
+            ProgramError::NotStarted(format!(
+                "can not create the folder {}: {err}",
+                self.working_dir.display()
+            ))
         })
     }
 
@@ -76,9 +77,9 @@ impl DirectTerminals {
     /// arguments as they are, the terminal's variables and its own on top
     /// of the shell's.
     #[cfg(unix)]
-    pub(crate) fn start_terminal(
+    fn start_terminal(
         &self,
-        command: &AgentCommand,
+        command: &ProgramCommand,
         columns: u16,
         rows: u16,
     ) -> Result<PtyTerminal, ProgramError> {
@@ -114,9 +115,11 @@ impl DirectTerminals {
             session = session.with_env_remove(name);
         }
 
-        let session = session.spawn().map_err(|err| ProgramError::NotRun {
-            program: command.program().to_string(),
-            detail: err.to_string(),
+        let session = session.spawn().map_err(|err| {
+            ProgramError::NotStarted(format!(
+                "can not run the program {}: {err}",
+                command.program()
+            ))
         })?;
         let surface = Surface::new(SurfaceConfig::default(), &size);
         let (mut engine, handle, events) = TerminalEngine::new(
@@ -125,7 +128,11 @@ impl DirectTerminals {
             surface,
             TerminalOptions::default(),
         )
-        .map_err(|err| ProgramError::TerminalNotStarted(err.to_string()))?;
+        .map_err(|err| {
+            ProgramError::NotStarted(format!(
+                "can not start the terminal: {err}"
+            ))
+        })?;
         let mut terminal = PtyTerminal {
             engine: None,
             handle,
@@ -139,24 +146,26 @@ impl DirectTerminals {
 
         match resized {
             Ok(()) => Ok(terminal),
-            Err(err) => Err(ProgramError::TerminalNotStarted(err.to_string())),
+            Err(err) => Err(ProgramError::NotStarted(format!(
+                "can not start the terminal: {err}"
+            ))),
         }
     }
 }
 
 impl StartTerminal for DirectTerminals {
-    fn working_dir(&self) -> PathBuf {
+    fn working_folder(&self) -> PathBuf {
         self.working_dir.clone()
     }
 
     #[cfg(unix)]
     fn start(
         &self,
-        command: &AgentCommand,
-        columns: u16,
+        command: &ProgramCommand,
+        cols: u16,
         rows: u16,
     ) -> Result<Box<dyn RunningTerminal>, ProgramError> {
-        let terminal = self.start_terminal(command, columns, rows)?;
+        let terminal = self.start_terminal(command, cols, rows)?;
 
         Ok(Box::new(terminal))
     }
@@ -165,13 +174,13 @@ impl StartTerminal for DirectTerminals {
     #[cfg(not(unix))]
     fn start(
         &self,
-        _command: &AgentCommand,
-        _columns: u16,
+        _command: &ProgramCommand,
+        _cols: u16,
         _rows: u16,
     ) -> Result<Box<dyn RunningTerminal>, ProgramError> {
-        self.check_start()?;
-
-        Err(ProgramError::NeedsUnix)
+        Err(ProgramError::NotStarted(String::from(
+            "a hidden terminal needs a Unix system",
+        )))
     }
 }
 
@@ -224,7 +233,7 @@ impl PtyTerminal {
 
 #[cfg(unix)]
 impl RunningTerminal for PtyTerminal {
-    fn send(&mut self, keys: &str) -> Result<(), ProgramError> {
+    fn send_keys(&mut self, keys: &str) -> Result<(), ProgramError> {
         let Some(engine) = self.engine.as_mut().filter(|_| !self.has_ended)
         else {
             return Err(ProgramError::Ended);
@@ -314,13 +323,13 @@ mod tests {
     use otty_app_testing::temp_dir::TempDir;
 
     use super::*;
-    use crate::testing::{agent, is_running, login_env};
+    use crate::testing::{agent, is_running, login_env, named, with};
 
     fn terminals(folder: &TempDir) -> DirectTerminals {
         DirectTerminals::new(login_env(folder), &folder.path().join("probe"))
     }
 
-    fn start(folder: &TempDir, command: &AgentCommand) -> PtyTerminal {
+    fn start(folder: &TempDir, command: &ProgramCommand) -> PtyTerminal {
         terminals(folder)
             .start_terminal(command, 100, 40)
             .unwrap_or_else(|reason| panic!("the program starts: {reason}"))
@@ -328,7 +337,10 @@ mod tests {
 
     /// The screen once it shows `text`, or the last screen after five
     /// seconds.
-    fn screen_showing(terminal: &mut PtyTerminal, text: &str) -> String {
+    fn screen_showing(
+        terminal: &mut dyn RunningTerminal,
+        text: &str,
+    ) -> String {
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut screen = String::new();
 
@@ -359,22 +371,25 @@ mod tests {
         // such as the one macOS gives, wraps on the 100 column screen.
         let root = folder.path().canonicalize().expect("test folder");
         let probe = root.join("probe");
-        let command = agent(
-            &folder,
-            "if [ \"$(pwd -P)\" = \"$PROBE_FOLDER\" ]; \
-             then echo \"folder: probe\"; else echo \"folder: other\"; fi\n\
-             echo \"size: $(stty size)\"\n\
-             echo \"term: $TERM\"\n\
-             echo \"config: $CLAUDE_CONFIG_DIR\"\n\
-             echo \"args: $*\"\n\
-             echo ready\n\
-             exec sleep 30",
-        )
-        .with_arg("--allowed-tools")
-        .with_arg("")
-        .with_arg("--strict-mcp-config")
-        .with_env("CLAUDE_CONFIG_DIR", "/made/up/.claude-work")
-        .with_env("PROBE_FOLDER", probe.display().to_string());
+        let probe_folder = probe.display().to_string();
+        let command = with(
+            &agent(
+                &folder,
+                "if [ \"$(pwd -P)\" = \"$PROBE_FOLDER\" ]; \
+                 then echo \"folder: probe\"; else echo \"folder: other\"; fi\n\
+                 echo \"size: $(stty size)\"\n\
+                 echo \"term: $TERM\"\n\
+                 echo \"config: $CLAUDE_CONFIG_DIR\"\n\
+                 echo \"args: $*\"\n\
+                 echo ready\n\
+                 exec sleep 30",
+            ),
+            &["--allowed-tools", "", "--strict-mcp-config"],
+            &[
+                ("CLAUDE_CONFIG_DIR", "/made/up/.claude-work"),
+                ("PROBE_FOLDER", &probe_folder),
+            ],
+        );
         let mut terminal = start(&folder, &command);
 
         let screen = screen_showing(&mut terminal, "ready");
@@ -397,14 +412,18 @@ mod tests {
     fn the_program_sees_pwd_of_its_folder_and_no_oldpwd() {
         let folder = TempDir::new("terminal-pwd");
         let probe = folder.path().join("probe").display().to_string();
-        let pwd = AgentCommand::new("printenv").with_arg("PWD");
-        let oldpwd = agent(
-            &folder,
-            "echo \"old: [$(printenv OLDPWD)]\"\n\
-             echo ready\n\
-             exec sleep 30",
-        )
-        .with_env("OLDPWD", folder.path().display().to_string());
+        let old = folder.path().display().to_string();
+        let pwd = named("printenv", &["PWD"]);
+        let oldpwd = with(
+            &agent(
+                &folder,
+                "echo \"old: [$(printenv OLDPWD)]\"\n\
+                 echo ready\n\
+                 exec sleep 30",
+            ),
+            &[],
+            &[("OLDPWD", &old)],
+        );
         let mut pwd = start(&folder, &pwd);
         let mut oldpwd = start(&folder, &oldpwd);
 
@@ -431,7 +450,7 @@ mod tests {
         let mut terminal = start(&folder, &command);
         let _ = screen_showing(&mut terminal, "ready");
 
-        let sent = terminal.send("/usage\r");
+        let sent = terminal.send_keys("/usage\r");
         let screen = screen_showing(&mut terminal, "got: /usage");
         terminal.stop();
 
@@ -454,7 +473,7 @@ mod tests {
 
         assert!(screen.contains("bye"), "{screen}");
         assert_eq!(output, ScreenOutput::Ended);
-        assert!(terminal.send("x").is_err());
+        assert!(terminal.send_keys("x").is_err());
         terminal.stop();
     }
 
@@ -507,13 +526,13 @@ mod tests {
         let terminals = terminals(&folder);
 
         let result =
-            terminals.start(&AgentCommand::new("otty-no-such-agent"), 80, 24);
+            terminals.start_terminal(&named("otty-no-such-agent", &[]), 80, 24);
 
         assert!(
             matches!(
                 result.err(),
-                Some(ProgramError::NotRun { program, .. })
-                    if program == "otty-no-such-agent"
+                Some(ProgramError::NotStarted(reason))
+                    if reason.starts_with("can not run the program otty-no-such-agent")
             ),
             "the program is not found"
         );
@@ -525,10 +544,31 @@ mod tests {
         let terminals = terminals(&folder);
         let command = agent(&folder, "exit 0");
 
-        let started = terminals.start(&command, 80, 24);
+        let started = terminals.start_terminal(&command, 80, 24);
 
         assert!(started.is_ok());
         assert!(folder.path().join("probe").is_dir());
-        assert_eq!(terminals.working_dir(), folder.path().join("probe"));
+        assert_eq!(terminals.working_folder(), folder.path().join("probe"));
+    }
+
+    #[test]
+    fn a_hidden_terminal_shows_its_screen_and_takes_keys() {
+        let folder = TempDir::new("plugin-terminal");
+        let terminals = terminals(&folder);
+        let command = agent(
+            &folder,
+            "echo ready\nread line\necho \"got: $line\"\nexec sleep 30",
+        );
+
+        let mut terminal =
+            terminals.start(&command, 80, 24).expect("a terminal");
+        let ready = screen_showing(terminal.as_mut(), "ready");
+        let sent = terminal.send_keys("/usage\r");
+        let answered = screen_showing(terminal.as_mut(), "got: /usage");
+        terminal.stop();
+
+        assert!(ready.contains("ready"), "{ready}");
+        assert_eq!(sent, Ok(()));
+        assert!(answered.contains("got: /usage"), "{answered}");
     }
 }

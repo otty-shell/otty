@@ -136,11 +136,12 @@ impl FoundAccountRowViewModel {
 
 #[cfg(test)]
 mod tests {
-    use otty_agents::{AccountKind, SavedProfiles};
+    use otty_agents::AccountKind;
 
     use super::*;
     use crate::event::AgentsIntent;
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         agents, chatgpt_login_in, claude, codex, codex_work, connected, env,
         organization, profiles_with_accounts_loaded, with_accounts,

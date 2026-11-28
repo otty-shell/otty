@@ -1,7 +1,7 @@
 //! What the buttons of a profile do: log it in and remove it, and the
 //! answer of a save of `agents.json`.
 
-use otty_agents::{PartNeedAction, Profile, ProfileStatus, SavedProfiles};
+use otty_agents::{PartNeedAction, Profile, ProfileStatus};
 use otty_app_i18n::{self as i18n, Key};
 
 use super::event::AgentsOutcome;
@@ -9,6 +9,7 @@ use super::key_dialog::{self, KeyDialog};
 use super::profile_changes;
 use super::rename_dialog::{self, RenameDialog};
 use super::state::AgentsState;
+use crate::saved_profiles::SavedProfiles;
 
 /// The terminal tab that logs `profile` in, with the command the need of
 /// its agent part runs (spec 2026-11-19-agent-plugins, issue 20). A
@@ -123,12 +124,13 @@ pub(crate) fn unread_file() -> AgentsOutcome {
 mod tests {
     use std::path::PathBuf;
 
-    use otty_agents::{AgentCommand, ProfileStatus, SavedProfiles};
+    use otty_agents::{AgentCommand, ProfileStatus};
     use otty_app_i18n::{self as i18n, Key};
 
     use super::*;
     use crate::event::AgentsIntent;
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         claude, claude_work, codex, codex_work, connected, open_fix_tab,
         profiles_loaded_from, with_saved_profiles,

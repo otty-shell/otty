@@ -228,7 +228,6 @@ mod tests {
     use crate::env::AgentEnv;
     use crate::profile::Profile;
     use crate::profiles;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{made_up_part, test_agents};
 
     fn provider(id: &str, hosts: &[&str]) -> ProviderEntry {
@@ -480,8 +479,8 @@ mod tests {
     }
 
     /// Spec "What the UI shows": with no entry for an agent its profiles
-    /// leave the lists, while its saved name and hidden profile stay in
-    /// `agents.json` and come back with the entry.
+    /// leave the lists, while the profiles the user added stay saved and
+    /// come back with the entry.
     #[test]
     fn the_saved_profiles_of_an_agent_come_back_with_its_entry() {
         let agent = AgentId::new("coder");
@@ -495,14 +494,11 @@ mod tests {
             "Coder (Old)",
             PathBuf::from("/no/such/home/.coder-old"),
         );
-        let saved = SavedProfiles::default()
-            .with_added(work)
-            .with_added(old.clone())
-            .with_profile_hidden(&old, true);
+        let added = [work, old];
         let env = AgentEnv::new(PathBuf::from("/no/such/home"));
         let names = |registry: &Registry| {
             let agents = registry.listed_agents(test_agents());
-            profiles(&agents, &env, &saved, |_| true)
+            profiles(&agents, &env, &[], &added, |_| true)
                 .iter()
                 .filter(|profile| *profile.agent() == agent)
                 .map(|profile| profile.name().to_string())
@@ -512,7 +508,6 @@ mod tests {
         let without = registry().without_agent(&agent);
 
         assert!(names(&without).is_empty());
-        assert!(saved.is_profile_hidden(&old));
         assert_eq!(
             names(&registry()),
             ["Coder", "Coder (Work)", "Coder (Old)"]

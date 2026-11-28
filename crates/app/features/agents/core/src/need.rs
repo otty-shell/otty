@@ -74,12 +74,13 @@ pub(crate) fn act(
 
 #[cfg(test)]
 mod tests {
-    use otty_agents::{AgentCommand, SavedProfiles};
+    use otty_agents::AgentCommand;
 
     use super::*;
     use crate::event::AgentsIntent;
     use crate::model::{account_needs, profile_needs};
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         asks_usage_of, at, chatgpt_login, claude, codex, connected,
         five_hour_limits, key_ask, limits_usage, open_fix_tab, organization,

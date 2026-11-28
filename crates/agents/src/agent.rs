@@ -1,18 +1,21 @@
 //! A coding agent OTTY knows, and how it is told apart from the others.
 
 use std::borrow::Cow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use otty_plugin_types::PluginPart;
 
+use crate::api_prices::ApiPrices;
 use crate::command::AgentCommand;
 use crate::env::AgentEnv;
+use crate::error::SourceError;
 use crate::launch_error::LaunchError;
+use crate::local_time::LocalNow;
 use crate::profile::{Profile, ProfileStatus};
-use crate::session::{SessionId, SessionSource};
-use crate::source_id::SourceId;
-use crate::spend::SpendCounter;
-use crate::stats::StatsSource;
+use crate::session::{AgentSession, SessionId};
+use crate::spend::Spend;
+use crate::stats::{ProjectStats, SessionStats};
 
 /// The id of an agent, as the agent part of its plugin names it.
 ///
@@ -234,8 +237,7 @@ impl ConfigFolder {
     }
 
     /// The environment variable that points the agent's program at a
-    /// config folder, such as `CODER_HOME`. When the app found it
-    /// set, its folder is the one of the default profile, or holds it.
+    /// config folder, such as `CODER_HOME`.
     pub fn variable(&self) -> &str {
         &self.variable
     }
@@ -271,9 +273,8 @@ impl ConfigFolder {
 ///
 /// It is a trait because each agent part of a plugin is one
 /// ([`PluginAgent`](crate::PluginAgent)), and the tests of this crate and
-/// of the app give made-up agents in their place. What an agent can not do, it does not
-/// return: no source or no spend counter means the mode does not show that
-/// part for its profiles.
+/// of the app give made-up agents in their place. A read the agent can
+/// not do fails with why, such as no session files.
 ///
 /// All methods are plain blocking calls; the app runs them on a background
 /// thread, so an agent can be shared between threads.
@@ -306,7 +307,9 @@ pub trait Agent: Send + Sync {
 
     /// OTTY found the agent's program at `place`, one of its
     /// [`AgentEntry::program_places`], since the login shell does not find
-    /// it by its name; `None`: the shell finds it, or it is nowhere. An
+    /// it by its name; `None`: the shell finds it, or it is nowhere. The
+    /// app tells it what [`find_program`](crate::find_program) found
+    /// ([`ProgramPlace::start_path`](crate::ProgramPlace::start_path)). An
     /// agent that starts programs starts its own by that path from now on;
     /// by default it is not told.
     fn start_program_from(&self, _place: Option<PathBuf>) {}
@@ -329,26 +332,47 @@ pub trait Agent: Send + Sync {
         session: Option<&SessionId>,
     ) -> Result<AgentCommand, LaunchError>;
 
-    /// Ways to list sessions, best first. Empty: not supported.
-    fn session_sources(&self) -> Vec<Box<dyn SessionSource>>;
+    /// The sessions of `profile`, in any order, as the agent's part reads
+    /// them; its source is [`SourceId::AgentPart`](crate::SourceId).
+    fn sessions(
+        &self,
+        profile: &Profile,
+    ) -> Result<Vec<AgentSession>, SourceError>;
 
-    /// The ids of the sources [`Agent::session_sources`] gives, in the
-    /// same order, known without making the sources.
-    fn session_source_ids(&self) -> &'static [SourceId];
-
-    /// Counts the tokens spent from local files. `None`: not supported.
-    fn spend_counter(&self) -> Option<Box<dyn SpendCounter>>;
-
-    /// Reads the statistics of a session and of a project folder from
-    /// local files (spec Decision 14). `None`: not supported, and Show
-    /// statistics is off for the agent's sessions.
-    fn stats_source(&self) -> Option<Box<dyn StatsSource>>;
+    /// The tokens `profile` spent up to `now`, by the days of the user's
+    /// time zone, counted from its local files, each answer priced by the
+    /// agent part at `prices` when the agent did not write its cost.
+    fn spend(
+        &self,
+        profile: &Profile,
+        now: &LocalNow,
+        prices: &Arc<ApiPrices>,
+    ) -> Result<Spend, SourceError>;
 
     /// Whether the agent reads the statistics of a session and of a
-    /// project: its [`Agent::stats_source`] gives one (spec Decision 14).
-    fn has_stats(&self) -> bool {
-        self.stats_source().is_some()
-    }
+    /// project from local files (spec Decision 14). When it does not,
+    /// Show statistics is off for its sessions.
+    fn has_stats(&self) -> bool;
+
+    /// The statistics of the session `session` of `profile`, its days
+    /// counted up to `now` in the user's time zone, each answer priced by
+    /// the agent part at `prices` when the agent did not write its cost.
+    fn session_stats(
+        &self,
+        profile: &Profile,
+        session: &SessionId,
+        now: &LocalNow,
+        prices: &Arc<ApiPrices>,
+    ) -> Result<SessionStats, SourceError>;
+
+    /// The statistics of every session of `profile` in the project
+    /// `folder`, over the whole history, priced the same way.
+    fn project_stats(
+        &self,
+        profile: &Profile,
+        folder: &Path,
+        prices: &Arc<ApiPrices>,
+    ) -> Result<ProjectStats, SourceError>;
 }
 
 /// The agent of `agents` with the id `id`; `None` when it is not one of

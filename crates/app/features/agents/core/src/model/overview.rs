@@ -164,7 +164,6 @@ impl ProfileTableRowViewModel {
 
 #[cfg(test)]
 mod tests {
-    use otty_agents::SavedProfiles;
     use otty_app_i18n::{self as i18n, Key};
 
     use super::*;
@@ -172,6 +171,7 @@ mod tests {
     use crate::model::UNKNOWN;
     use crate::need::NeedAction;
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         agents, at, chatgpt_login, chatgpt_login_in, claude, codex, codex_work,
         connected, env, five_hour_limits, limits_usage, organization,

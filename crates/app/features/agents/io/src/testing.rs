@@ -125,7 +125,6 @@ fn readers_in(
         &plugins,
         home.to_path_buf(),
         &[],
-        |_| None,
         &[],
     )
 }

@@ -253,11 +253,10 @@ impl ProfileRowViewModel {
 
 #[cfg(test)]
 mod tests {
-    use otty_agents::SavedProfiles;
-
     use super::*;
     use crate::event::AgentsIntent;
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         agents, at, chatgpt_login, chatgpt_login_in, claude, codex, connected,
         env, five_hour_limits, limits_usage, now, organization, spend_loaded,

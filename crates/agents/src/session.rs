@@ -3,10 +3,6 @@
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use crate::error::SourceError;
-use crate::profile::Profile;
-use crate::source_id::SourceId;
-
 /// The id an agent gives a session; the agent continues a session by it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SessionId(String);
@@ -83,21 +79,4 @@ impl AgentSession {
             changed_at,
         }
     }
-}
-
-/// One way to list the sessions of a profile, such as "read the session
-/// files".
-///
-/// It is a trait because each agent keeps its sessions its own way, and
-/// reading them crosses into files or programs.
-#[cfg_attr(test, mockall::automock)]
-pub trait SessionSource: Send {
-    /// The id of the source, named on screen when it failed.
-    fn id(&self) -> SourceId;
-
-    /// The sessions of the profile, in any order.
-    fn sessions(
-        &self,
-        profile: &Profile,
-    ) -> Result<Vec<AgentSession>, SourceError>;
 }

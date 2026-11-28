@@ -2,13 +2,15 @@
 //! sessions of one profile. They read files and may ask the user's shell
 //! for its environment, so each runs on a thread of its own.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
 use iced::Task;
 use otty_agents::{
-    Agent, AgentEnv, AgentSession, PluginProvider, Profile, SourceId, agent_of,
+    Agent, AgentEnv, AgentId, AgentSession, PluginProvider, Profile,
+    ProgramPlace, SourceFailure, SourceId, agent_of,
 };
 use otty_app_agents::{
     AgentList, AgentsIntent, LoadedProfile, LoadedProfiles, LoadedSessions,
@@ -100,7 +102,7 @@ pub fn load_sessions(
     agents: &AgentList,
     profile: Profile,
 ) -> Task<AgentsIntent> {
-    let sources = session_source_ids(agents, &profile);
+    let is_known = agent_of(agents, profile.agent()).is_some();
     let task = format!("reading the sessions of {}", profile.name());
     let agents = Arc::clone(agents);
     let fallback = profile.clone();
@@ -108,7 +110,7 @@ pub fn load_sessions(
     on_own_thread(
         task,
         move || read_sessions(&agents, profile),
-        move || stopped_sessions(fallback, sources),
+        move || stopped_sessions(fallback, is_known),
         AgentsIntent::SessionsLoaded,
     )
 }
@@ -118,9 +120,11 @@ pub fn load_sessions(
 /// 2026-11-23-accounts-apart-from-profiles, Decision 5), the profiles the
 /// user hid, which are not checked and whose files are not read, and the
 /// user's time zone, which the dashboard writes its times in. A program is
-/// found on the `PATH` of the copy `login_env` keeps for the home folder;
-/// the own program of each provider part is found as the agents' programs
-/// are, so its login starts from where it is.
+/// found on the `PATH` of the copy `login_env` keeps for the home folder,
+/// else at a program place of its agent, and the agent starts it from
+/// there before its profiles are checked (issue 32); the own program of
+/// each provider part is found as the agents' programs are, so its login
+/// starts from where it is.
 fn read_profiles(
     agents: &[Box<dyn Agent>],
     providers: &[PluginProvider],
@@ -135,7 +139,14 @@ fn read_profiles(
     };
     let content = problem.is_none().then(|| saved.clone());
 
-    let found = otty_agents::profiles(agents, env, &saved, is_found);
+    let programs = find_programs(agents, is_found);
+    let found = otty_agents::profiles(
+        agents,
+        env,
+        saved.default_changes(),
+        saved.added(),
+        is_found,
+    );
     let (hidden_profiles, shown): (Vec<Profile>, Vec<Profile>) = found
         .into_iter()
         .partition(|profile| saved.is_profile_hidden(profile));
@@ -143,7 +154,8 @@ fn read_profiles(
         .into_iter()
         .filter_map(|profile| {
             let agent = agent_of(agents, profile.agent())?;
-            let status = otty_agents::profile_status(agent, &profile, is_found);
+            let program = programs.get(profile.agent())?;
+            let status = otty_agents::profile_status(agent, &profile, program);
             let version = agent.version(&profile);
             Some(LoadedProfile {
                 profile,
@@ -178,8 +190,26 @@ fn read_profiles(
     }
 }
 
-/// The sessions of `profile` from the first source of its agent that
-/// answers, and the folders of those sessions that no longer exist.
+/// Where the program of each of `agents` is, found by its name with
+/// `is_found_by_name` or at one of its program places. Each agent is told,
+/// so it starts its program from there from now on (issue 32).
+fn find_programs(
+    agents: &[Box<dyn Agent>],
+    is_found_by_name: impl Fn(&str) -> bool,
+) -> HashMap<AgentId, ProgramPlace> {
+    agents
+        .iter()
+        .map(|agent| {
+            let program =
+                otty_agents::find_program(agent.as_ref(), &is_found_by_name);
+            agent.start_program_from(program.start_path());
+            (agent.entry().id().clone(), program)
+        })
+        .collect()
+}
+
+/// The sessions of `profile` as its agent reads them, and the folders of
+/// those sessions that no longer exist.
 fn read_sessions(
     agents: &[Box<dyn Agent>],
     profile: Profile,
@@ -192,9 +222,13 @@ fn read_sessions(
         };
     };
 
-    let walk = otty_agents::read_sessions(&agent.session_sources(), &profile)
-        .map(|answer| answer.into_value());
-    let sessions = SessionsRead::from_walk(walk);
+    let sessions = match agent.sessions(&profile) {
+        Ok(sessions) => SessionsRead::Read(sessions),
+        Err(error) => SessionsRead::Failed(vec![SourceFailure::new(
+            SourceId::AgentPart,
+            error,
+        )]),
+    };
     let missing_folders = match &sessions {
         SessionsRead::Read(sessions) => missing_folders(sessions),
         _ => Vec::new(),
@@ -207,25 +241,21 @@ fn read_sessions(
     }
 }
 
-/// The ids of the session sources of the agent of `profile`, best first.
-/// An agent OTTY does not know has none.
-fn session_source_ids(
-    agents: &[Box<dyn Agent>],
-    profile: &Profile,
-) -> &'static [SourceId] {
-    agent_of(agents, profile.agent())
-        .map(|agent| agent.session_source_ids())
-        .unwrap_or_default()
-}
-
 /// What a read of the sessions of `profile` that stopped before it ended
-/// gives: each of `sources` failed because the read stopped, so the
-/// sessions read before stay and the user sees why. With no sources the
-/// profile has no way to read sessions.
-fn stopped_sessions(profile: Profile, sources: &[SourceId]) -> LoadedSessions {
+/// gives: when its agent is known (`is_known`), its part failed because
+/// the read stopped, so the sessions read before stay and the user sees
+/// why. A profile of an agent OTTY does not know has no way to read
+/// sessions.
+fn stopped_sessions(profile: Profile, is_known: bool) -> LoadedSessions {
+    let sessions = if is_known {
+        SessionsRead::Failed(failed_because_stopped(&[SourceId::AgentPart]))
+    } else {
+        SessionsRead::NoWay
+    };
+
     LoadedSessions {
         profile,
-        sessions: SessionsRead::from_walk(Err(failed_because_stopped(sources))),
+        sessions,
         missing_folders: Vec::new(),
     }
 }
@@ -914,11 +944,12 @@ mod tests {
             PathBuf::from("/home/user/.stranger"),
         );
 
-        let agents = vec![otty_agents::fixtures::codex_stand_in()];
-        let sources = session_source_ids(&agents, &profile);
-        let none = session_source_ids(&agents, &stranger);
+        let agents: AgentList =
+            Arc::from(vec![otty_agents::fixtures::codex_stand_in()]);
+        let known = agent_of(&agents, profile.agent()).is_some();
+        let none = agent_of(&agents, stranger.agent()).is_some();
 
-        let loaded = stopped_sessions(profile.clone(), sources);
+        let loaded = stopped_sessions(profile.clone(), known);
         let unknown = stopped_sessions(stranger, none);
 
         assert_eq!(loaded.profile, profile);

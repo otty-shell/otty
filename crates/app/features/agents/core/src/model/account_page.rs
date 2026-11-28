@@ -144,11 +144,12 @@ fn plan(state: &AgentsState, account: &Account) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use otty_agents::{AccountKind, ProviderId, SavedProfiles};
+    use otty_agents::{AccountKind, ProviderId};
 
     use super::*;
     use crate::need::NeedAction;
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         at, chatgpt_login, chatgpt_login_in, claude, codex, codex_work,
         connected, five_hour_limits, limits_usage, now, organization,

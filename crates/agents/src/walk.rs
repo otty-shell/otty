@@ -5,8 +5,6 @@
 //! the app can tell why no source answered.
 
 use crate::error::SourceError;
-use crate::profile::Profile;
-use crate::session::{AgentSession, SessionSource};
 use crate::source_id::SourceId;
 
 /// The answer of the first source that answered.
@@ -85,59 +83,9 @@ impl SourceFailure {
     }
 }
 
-/// Lists the sessions of `profile` from the first source that answers.
-///
-/// When no source answered, the error holds the failure of each source in
-/// order. It is empty when there were no sources, which means the agent can
-/// not list sessions.
-///
-/// ```
-/// use std::path::PathBuf;
-///
-/// use otty_agents::{
-///     AgentId, AgentSession, Profile, SessionSource, SourceError, SourceId,
-///     Unavailable, read_sessions,
-/// };
-///
-/// struct NoFiles;
-///
-/// impl SessionSource for NoFiles {
-///     fn id(&self) -> SourceId {
-///         SourceId::AgentPart
-///     }
-///
-///     fn sessions(
-///         &self,
-///         _profile: &Profile,
-///     ) -> Result<Vec<AgentSession>, SourceError> {
-///         Err(SourceError::NotAvailable(Unavailable::NoSessionFiles))
-///     }
-/// }
-///
-/// let profile = Profile::default_for(
-///     AgentId::new("coder"),
-///     "Coder",
-///     PathBuf::from("/home/user/.coder"),
-/// );
-/// let sources: Vec<Box<dyn SessionSource>> = vec![Box::new(NoFiles)];
-///
-/// let failures = read_sessions(&sources, &profile).unwrap_err();
-///
-/// assert_eq!(failures[0].source(), SourceId::AgentPart);
-/// ```
-pub fn read_sessions(
-    sources: &[Box<dyn SessionSource>],
-    profile: &Profile,
-) -> Result<Answer<Vec<AgentSession>>, Vec<SourceFailure>> {
-    let attempts = sources
-        .iter()
-        .map(|source| (source.id(), source.sessions(profile)));
-
-    walk(attempts)
-}
-
-/// Takes the attempts in order until one answers: the walk every kind of
-/// data goes through, such as the prices of a [`PriceSource`](crate::PriceSource).
+/// Takes the attempts in order until one answers: the walk of the prices
+/// of a [`PriceSource`](crate::PriceSource), from the LiteLLM price table,
+/// then from its kept copy.
 ///
 /// `attempts` is lazy: a source is asked only when its attempt is taken, so
 /// the sources after the one that answered are never asked.
@@ -165,45 +113,23 @@ pub(crate) fn walk<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::Agent;
     use crate::error::Unexpected;
-    use crate::session::MockSessionSource;
-    use crate::testing::{MockAgent, profile, session};
-
-    fn session_source(
-        id: SourceId,
-        answer: Result<Vec<AgentSession>, SourceError>,
-    ) -> MockSessionSource {
-        let mut source = MockSessionSource::new();
-        source.expect_id().return_const(id);
-        source
-            .expect_sessions()
-            .times(1)
-            .return_once(move |_| answer);
-        source
-    }
-
-    fn unused_session_source() -> MockSessionSource {
-        let mut source = MockSessionSource::new();
-        source.expect_id().return_const(SourceId::AgentPart);
-        source.expect_sessions().never();
-        source
-    }
 
     #[test]
-    fn the_first_source_answers_and_the_rest_are_not_asked() {
-        let sessions = vec![session("a1", "/work/otty", 10)];
-        let sources: Vec<Box<dyn SessionSource>> = vec![
-            Box::new(session_source(SourceId::AgentPart, Ok(sessions.clone()))),
-            Box::new(unused_session_source()),
-        ];
+    fn the_first_attempt_answers_and_the_rest_are_not_taken() {
+        let mut taken = Vec::new();
+        let attempts = [SourceId::LiteLlmPrices, SourceId::KeptPrices]
+            .into_iter()
+            .map(|source| {
+                taken.push(source);
+                (source, Ok::<_, SourceError>(source))
+            });
 
-        let answer = read_sessions(&sources, &profile("main"))
-            .expect("the first source answers");
+        let answer = walk(attempts).expect("the first answers");
 
-        assert_eq!(answer.source(), SourceId::AgentPart);
+        assert_eq!(answer.source(), SourceId::LiteLlmPrices);
         assert!(answer.earlier_failures().is_empty());
-        assert_eq!(answer.into_value(), sessions);
+        assert_eq!(taken, [SourceId::LiteLlmPrices]);
     }
 
     #[test]
@@ -257,16 +183,5 @@ mod tests {
                 (SourceId::KeptPrices, &unexpected)
             ]
         );
-    }
-
-    #[test]
-    fn an_agent_with_no_sources_gives_no_answer_and_no_failures() {
-        let mut agent = MockAgent::new();
-        agent.expect_session_sources().returning(Vec::new);
-        let profile = profile("main");
-
-        let sessions = read_sessions(&agent.session_sources(), &profile);
-
-        assert_eq!(sessions, Err(Vec::new()));
     }
 }

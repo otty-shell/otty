@@ -83,7 +83,7 @@ pub(crate) fn profiles_loaded(
 ) -> AgentsIntent {
     loaded(
         profiles,
-        otty_agents::SavedProfiles::default().with_found_report_shown(),
+        otty_app_agents::SavedProfiles::default().with_found_report_shown(),
     )
 }
 
@@ -92,11 +92,13 @@ pub(crate) fn profiles_loaded(
 pub(crate) fn first_start_profiles_loaded(
     profiles: Vec<(Profile, ProfileStatus)>,
 ) -> AgentsIntent {
-    loaded(profiles, otty_agents::SavedProfiles::default())
+    loaded(profiles, otty_app_agents::SavedProfiles::default())
 }
 
 /// The news that no profile was read, with `saved` in `agents.json`.
-pub(crate) fn saved_loaded(saved: otty_agents::SavedProfiles) -> AgentsIntent {
+pub(crate) fn saved_loaded(
+    saved: otty_app_agents::SavedProfiles,
+) -> AgentsIntent {
     loaded(Vec::new(), saved)
 }
 
@@ -168,7 +170,7 @@ pub(crate) fn show_codex_with_a_session(app: &mut App) {
 /// in `agents.json`.
 fn loaded(
     profiles: Vec<(Profile, ProfileStatus)>,
-    saved: otty_agents::SavedProfiles,
+    saved: otty_app_agents::SavedProfiles,
 ) -> AgentsIntent {
     let profiles = profiles
         .into_iter()

@@ -127,3 +127,5 @@ API).
   process crate into `plugin/`, so that issue 14 can cut Agents core off
   the engine (followup 04 left that path: Agents core → `otty-agents` →
   host and process).
+- 2026-11-29: steps 1–5 done (the shape of the API, first commit); steps
+  6–10 are next.

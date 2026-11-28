@@ -153,8 +153,7 @@ mod tests {
     #[test]
     fn a_refresh_keeps_the_usage_on_screen_until_new_ones_come() {
         let shown = [(codex(), connected(), vec![chatgpt_login()])];
-        let mut state =
-            with_accounts(&shown, otty_agents::SavedProfiles::default());
+        let mut state = with_accounts(&shown, crate::SavedProfiles::default());
         let _ = reduce(&mut state, limits_at(42.0, at(10)));
         let _ =
             reduce(&mut state, AgentsIntent::SelectAccount(chatgpt_login()));
@@ -166,7 +165,7 @@ mod tests {
             &mut state,
             profiles_with_accounts_loaded(
                 &shown,
-                otty_agents::SavedProfiles::default(),
+                crate::SavedProfiles::default(),
             ),
         );
         let profiles_read = account_page(&state);
@@ -290,7 +289,7 @@ mod tests {
                 (claude(), connected(), Vec::new()),
                 (codex(), connected(), vec![chatgpt_login()]),
             ],
-            otty_agents::SavedProfiles::default(),
+            crate::SavedProfiles::default(),
         );
         let _ =
             reduce(&mut state, AgentsIntent::SelectAccount(chatgpt_login()));
@@ -331,7 +330,7 @@ mod tests {
             crate::testing::profiles_with_hidden_loaded(
                 &[(codex(), connected(), Vec::new())],
                 &[crate::testing::codex_work()],
-                otty_agents::SavedProfiles::default()
+                crate::SavedProfiles::default()
                     .with_profile_hidden(&crate::testing::codex_work(), true),
             ),
         );
@@ -359,7 +358,7 @@ mod tests {
     fn a_hidden_account_page_has_no_usage_no_needs_and_says_so() {
         use otty_app_i18n::{self as i18n, Key};
 
-        let saved = otty_agents::SavedProfiles::default()
+        let saved = crate::SavedProfiles::default()
             .with_account_hidden(&crate::testing::organization(), true);
         let mut state = with_accounts(
             &[(

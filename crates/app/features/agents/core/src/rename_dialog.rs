@@ -220,7 +220,7 @@ fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
 mod tests {
     use std::path::PathBuf;
 
-    use otty_agents::{Profile, SavedProfiles};
+    use otty_agents::Profile;
     use otty_app_i18n::{self as i18n, Key};
 
     use super::*;
@@ -229,6 +229,7 @@ mod tests {
     };
     use crate::model::LeftPanelViewModel;
     use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
     use crate::state::AgentsState;
     use crate::testing::{
         chatgpt_login, claude, codex, codex_id, connected, now,

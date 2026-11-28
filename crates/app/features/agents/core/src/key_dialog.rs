@@ -193,12 +193,13 @@ fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
 
 #[cfg(test)]
 mod tests {
-    use otty_agents::{GivenKey, KeyRef, SavedProfiles};
+    use otty_agents::{GivenKey, KeyRef};
 
     use super::*;
     use crate::event::AgentsIntent;
     use crate::need::NeedAction;
     use crate::reducer::reduce as reduce_all;
+    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         bill_key_needed, claude, connected, key_ask, now, organization,
         profiles_with_accounts_loaded, with_accounts,

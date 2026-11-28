@@ -6,9 +6,11 @@ use jiff::tz::TimeZone;
 use otty_agents::{
     Account, AccountUsage, Agent, AgentCommand, AgentEnv, AgentId,
     AgentSession, Answer, Bill, FetchedPrices, FoundAccounts, GivenKey, Limits,
-    OwnLogin, Profile, ProfileStatus, ProjectStats, Registry, SavedProfiles,
-    SessionId, SessionStats, SourceError, SourceFailure, Spend,
+    OwnLogin, Profile, ProfileStatus, ProjectStats, Registry, SessionId,
+    SessionStats, SourceError, SourceFailure, Spend,
 };
+
+use crate::saved_profiles::SavedProfiles;
 
 /// The agents OTTY knows, shared by the feature and the reads that run on
 /// a background thread.
@@ -112,46 +114,14 @@ pub struct LoadedSessions {
 }
 
 /// What a read of the sessions of one profile gave.
-///
-/// # Example
-///
-/// A walk over no sources fails with no failure at all: the agent can not
-/// list sessions.
-///
-/// ```
-/// use otty_app_agents::SessionsRead;
-///
-/// assert_eq!(
-///     SessionsRead::from_walk(Err(Vec::new())),
-///     SessionsRead::NoWay
-/// );
-/// assert_eq!(
-///     SessionsRead::from_walk(Ok(Vec::new())),
-///     SessionsRead::Read(Vec::new())
-/// );
-/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub enum SessionsRead {
-    /// The sessions the first way that answered gave.
+    /// The sessions the agent's part gave.
     Read(Vec<AgentSession>),
-    /// Every way to read them failed, each with why.
+    /// The read failed, with why.
     Failed(Vec<SourceFailure>),
-    /// The agent has no way to list sessions: the profile has none.
+    /// OTTY does not know the agent of the profile: it has no sessions.
     NoWay,
-}
-
-impl SessionsRead {
-    /// What the walk over the session sources of an agent gave, `walk`:
-    /// no failures at all means the agent has no source.
-    pub fn from_walk(
-        walk: Result<Vec<AgentSession>, Vec<SourceFailure>>,
-    ) -> Self {
-        match walk {
-            Ok(sessions) => Self::Read(sessions),
-            Err(failures) if failures.is_empty() => Self::NoWay,
-            Err(failures) => Self::Failed(failures),
-        }
-    }
 }
 
 /// What a read of the limits of one subscription gave, as its account

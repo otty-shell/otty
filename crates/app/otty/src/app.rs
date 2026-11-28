@@ -404,12 +404,6 @@ impl PluginIo {
     }
 }
 
-/// The value of the environment variable `name`, as the plugins and the
-/// agents read it.
-pub(crate) fn read_variable(name: &str) -> Option<OsString> {
-    std::env::var_os(name)
-}
-
 /// The parts of the installed plugins to load, as Agents mode loads them.
 pub(crate) fn installed_parts(parts: Vec<PartsToLoad>) -> Vec<InstalledParts> {
     parts
