@@ -1,65 +1,107 @@
 # 10 View models: one rule, one place
 
-Status: needs-triage
+Status: ready-for-agent
 
 Moved from issue 21 of `specs/2026-11-25-agents-review`. Line
-numbers are at `3187214e`. Re-check it against ADR 0002 after
-`specs/2026-11-27-plugins-on-trust` issue 02: part of it may touch code
-that is gone, or be fixed by issue 01 there.
+numbers are at `06a5af23`.
 Severity: low to medium
 
 ## Problem
 
+Paths are under `crates/app/features/agents/core/src` unless they say
+otherwise.
+
 1. "Money spent this month = the bill, else the provider's count, else
-   sessions at API prices (`~`)" twice: `model/account_numbers.rs:216-283`,
-   `model/short_number.rs:167-191`.
-2. `model/read_by.rs:61-64` re-implements `ProviderEntry::serves_host` /
-   `is_host_of` (`agents/src/provider.rs:226`) without the trim and
-   lowercase.
-3. `model/account_numbers.rs:173-176` key-limit percent copies
-   `limits.rs::share_of`.
-4. Days per period twice (`usage_groups.rs:109-118`,
-   `usage_block.rs:411-420`); the `~` estimate prefix four times
-   (`breakdown.rs:97`, `money.rs:94`, `short_number.rs:186`,
-   `usage_block.rs:438`); the empty `MoneyViewModel` literal twice
-   (`account_numbers.rs:114, 239`); `view/money.rs:23` `NOT_KNOWN` repeats
-   `model::UNKNOWN`; `breakdown.rs:67` "input not written to the cache" is
-   a `TokenCount` meaning.
-5. Text outside i18n: money signs, digit grouping and K/M/B
-   (`model/numbers.rs`), list joins `", "` (`keyring_dialog.rs:24-25`,
-   `remove_dialog.rs:54`, `found_report.rs:132`, `needs.rs:440, 505`,
-   `stats_dialog.rs:217`), `left_panel.rs:138` `"{name}, {own_name}"`,
-   plugins `model/details.rs:306` `format!("{} ({reason})")`.
-6. `PluginFailureKind` text twice: agents `failure_text.rs:55`, plugins
-   `model/details.rs:328`. `size_text` twice: containers `format.rs:59`,
-   plugins `model/progress.rs:128` ("kB"/"MB" fixed).
-7. i18n keys: Plugins uses Agents keys (`AgentsSearchClear`,
-   `AgentsCopyReport`, `AgentsPluginFailure*`); same text, same meaning:
-   `button_remove` / `remove` / `plugins_remove`,
-   `tpl_agents_remove_title` / `tpl_plugins_remove_title`,
-   `agents_not_now` / `plugins_not_now`, `agents_review` / `plugins_review`;
-   new feature-named helpers (`agents_status_projects`,
-   `agents_status_sessions`, `agents_projects_match`, `agents_weekday`,
-   `agents_month`) next to the generic `filled` / `one_or_many`.
+   sessions at API prices (`~`)" twice: `model/account_usage.rs:217-284`,
+   `model/short_number.rs:173-196`.
+2. `model/read_by.rs:62-64` re-implements the host match of
+   `ProviderEntry::serves_host` / `is_host_of`
+   (`crates/agents/src/provider.rs:219, 328`); `is_host_of` is private, so
+   the view model can not use it.
+3. `model/account_usage.rs:174-177` key-limit percent copies
+   `model/limits.rs:267` `share_of`.
+4. Days per period twice (`model/usage_groups.rs:108-118`,
+   `model/usage_block.rs:411-420`); the `~` estimate prefix four times
+   (`model/breakdown.rs:97`, `model/money.rs:94`,
+   `model/short_number.rs:186`, `model/usage_block.rs:438`); the empty
+   `MoneyViewModel` literal twice (`model/account_usage.rs:116, 239`);
+   `view/money.rs:25` `NOT_KNOWN` repeats `model/mod.rs:102` `UNKNOWN`;
+   `model/breakdown.rs:63-66` "input not written to the cache" is a
+   `TokenCount` meaning.
+5. Text outside i18n:
+   - money signs, digit grouping and K/M/B (`model/numbers.rs:11, 36`);
+   - list joins `", "`: `model/keyring_dialog.rs:27-28`,
+     `model/remove_dialog.rs:54`, `model/found_report.rs:132`,
+     `model/needs.rs:400, 465`, `model/stats_dialog.rs:217`, and plugins
+     `model/details.rs:193`, `model/dialogs.rs:61` (authors);
+   - `model/left_panel.rs:138` `"{name}, {own_name}"`;
+   - plugins `model/details.rs:288` `format!("{} ({reason})")`;
+   - `InstallError::Disk` carries ready English sentences that Plugins
+     mode shows as they are: `crates/app/features/plugins/io/src/work.rs:242-246` `stopped()`
+     ("The work on the plugins stopped before it finished"),
+     `crates/plugins/releases/src/error.rs:136` `InstallError::disk`
+     ("OTTY could not {doing}: …") and the FIFO check of facc5c57
+     (`crates/plugins/releases/src/package.rs:316`, "… it is not a regular file").
+     Plugins `core/src/words.rs:83` sends `Disk` to the
+     `_ => error.to_string()` fallback, so these bypass i18n.
+6. `PluginFailureKind` text twice: agents `failure_text.rs:55-70`, plugins
+   `model/details.rs:307` `failure_kind_text`. `size_text` twice:
+   containers `core/src/format.rs:59`, plugins `model/progress.rs:128`
+   ("kB"/"MB" fixed).
+7. i18n keys:
+   - Plugins uses Agents keys: `AgentsCopyReport`
+     (`plugins/core/src/view/details.rs:384`), `AgentsSearchClear`
+     (`view/side_panel.rs:63`), `AgentsPluginFailure*`
+     (`model/details.rs:289` and the failure-kind text);
+   - same text, same meaning: `remove` / `button_remove` / `plugins_remove`
+     (`en.json:68, 424, 850`), `tpl_agents_remove_title` /
+     `tpl_plugins_remove_title`;
+   - feature-named helpers (`agents_status_projects`,
+     `agents_status_sessions`, `agents_projects_match`, `agents_weekday`,
+     `agents_month`: `i18n/src/lib.rs:322, 332, 444, 467, 488`) next to the
+     generic `filled` / `one_or_many`.
 8. Clones on every frame: `EntryIcon::of` (`model/entry_icon.rs:30`) clones
-   the SVG bytes for every row, then `svg::Handle::from_memory` copies them
-   again; plugins icons the same (`model/side_panel.rs:142`,
-   `model/details.rs:232`); `view/overview.rs:180-183, 215-218` clones every
-   `Account` / `Profile` three times; `left_panel.rs:79-89` clones view
-   models inside `responsive`; `view/project.rs:62` `vm.info.clone()`.
-   Everything is recomputed per frame (sorted sessions, 30-day
-   `group_usage`, `account_number` twice).
-9. `reset_time.rs` holds the general `date_text`, `date_time_text`,
-   `duration_text`.
+   the SVG bytes for every row, then `svg_or` (`:38`) copies them again
+   into `svg::Handle::from_memory`; plugins icons the same
+   (`model/side_panel.rs:169`, `model/details.rs:214`);
+   `view/overview.rs:179-181, 214-216` clones every `Account` / `Profile`
+   three times; `view/left_panel.rs:76-86` clones view models inside
+   `responsive`; `view/project.rs:64` `vm.info.clone()`. Everything is
+   recomputed per frame (sorted sessions, 30-day `group_usage`,
+   `account_number` twice).
+9. `model/reset_time.rs` holds the general `date_time_text`, `date_text`,
+   `duration_text` (`:86, 104, 115`), used by money, project, stats,
+   usage and needs.
 
 ## What to build
 
-One `spent_this_month` in core or otty-agents; use `is_host_of`,
-`share_of`, `UsagePeriod::days()`, one `estimate_text`, `Default`; a
-`TokenCount` method. Number, money, list and size helpers in
-`otty-app-i18n`; one failure-kind text; merge duplicate keys and move
-Plugins off Agents keys. Icons as `svg::Handle` or `Arc<[u8]>` built once;
-share accounts by reference; cache heavy view data after the reducer if it
-shows in profiling. Rename or split `reset_time.rs`.
+1. One `spent_this_month` in core or otty-agents.
+2. Use `is_host_of` (made public, or a `serves_host` on the off part),
+   `share_of`, `UsagePeriod::days()`, one `estimate_text`, `Default` for
+   the empty `MoneyViewModel`; a `TokenCount` method for the input not
+   written to the cache.
+3. Number, money, list and size helpers in `otty-app-i18n`; one
+   failure-kind text.
+4. `InstallError::Disk` carries what OTTY was doing and the system's
+   reason as data (or typed variants such as `Stopped` and
+   `NotRegularFile`); `words.rs` builds the sentence with i18n keys, so
+   no install error reaches the user through `to_string()`.
+5. Merge duplicate keys and move Plugins off Agents keys.
+6. Icons as `svg::Handle` or `Arc<[u8]>` built once; share accounts by
+   reference; cache heavy view data after the reducer if it shows in
+   profiling.
+7. Rename or split `reset_time.rs`.
 
 ## Comments
+
+- 2026-11-28: re-checked against 06a5af23 after plugins-on-trust 01, 02,
+  04, 06, 07.
+- Dropped the keys `agents_not_now` / `plugins_not_now` and
+  `agents_review` / `plugins_review` from point 7: gone with the
+  permission dialogs in 8db98c53 (only `agents_not_now` is left, with no
+  twin).
+- Point 2 reworded: `is_host_of` does no trim or lowercase either (that is
+  in `host_of`), so the copy is only a copy, not a weaker rule.
+- Added to point 5 the English sentences in `InstallError::Disk`, new
+  since facc5c57 for the FIFO check.
+- `model/account_numbers.rs` is `model/account_usage.rs` since 9a684adf.

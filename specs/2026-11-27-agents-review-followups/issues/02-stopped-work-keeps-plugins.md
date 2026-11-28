@@ -1,27 +1,34 @@
 # 02 Stopped plugin work keeps the plugin list
 
-Status: needs-triage
+Status: ready-for-agent
 
 Moved from issue 12 of `specs/2026-11-25-agents-review`. Line
-numbers are at `3187214e`. Re-check it against ADR 0002 after
-`specs/2026-11-27-plugins-on-trust` issue 02: part of it may touch code
-that is gone, or be fixed by issue 01 there.
+numbers are at `06a5af23`.
 Severity: medium (checked by the coordinator)
 
 ## Problem
 
-In `crates/app/features/plugins/io/src/work.rs:157, 188, 241` the fallback
-of reload, reinstall and the update check, used when the thread panics or
-can not start, answers with an empty plugin list (`Vec::new()`).
-`plugins/core/src/reducer.rs:456` (`take_plugins`) sees a changed list,
-empties Plugins mode and sends `LoadParts([])`: every agent and provider
-part unloads until restart. The hourly update check runs this path.
+In `crates/app/features/plugins/io/src/work.rs:148, 179, 232` reload,
+reinstall and the update check have a fallback for when their thread
+panics or can not start. That fallback answers with an empty plugin list
+(`Vec::new()`). `plugins/core/src/reducer.rs:431` (`take_plugins`) then
+sees a changed list (`:437`), empties Plugins mode and sends
+`LoadParts([])`. Every agent and provider part unloads until restart.
+The update check runs every hour (`plugins/core/src/lib.rs:100`). Its
+fallback (`work.rs:232`) gives the empty list even when no check was due.
 
-The same fallback carries an English sentence,
+Compiling a plugin now runs in the plugin process, so a panic in this
+thread is less likely than before. A panic or a thread that can not
+start still empties the list.
+
+The same fallback puts an English sentence,
 "The work on the plugins stopped before it finished", inside
-`InstallError::Disk` (`work.rs:251`); `words.rs:83` shows it untranslated
-in every language. Also `words.rs:89` (`needs_newer_otty`) gets its detail
-by splitting the English error text at parentheses.
+`InstallError::Disk` (`work.rs:241-246`). `words.rs:85` shows it through
+`_ => error.to_string()`, untranslated in every language. Also
+`words.rs:89-101` (`needs_newer_otty`) gets its detail by splitting the
+English error text at the parentheses: `InstallError::NeedsNewerOtty` is
+still a `String` (`crates/plugins/releases/src/error.rs:39`, made at
+`package.rs:257` and `installer/updates.rs:121`).
 
 ## What to build
 
@@ -32,3 +39,6 @@ by splitting the English error text at parentheses.
 3. Tests: a stopped reload keeps the list and the loaded parts.
 
 ## Comments
+
+- 2026-11-28: re-checked against 06a5af23 after plugins-on-trust 01, 02,
+  04, 06, 07. Every point still holds; only the line numbers changed.
