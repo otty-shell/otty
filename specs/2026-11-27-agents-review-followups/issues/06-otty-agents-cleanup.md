@@ -86,7 +86,14 @@ Severity: medium
    and let io set it.
 5. Move `SavedProfiles` to the Agents feature (core type, JSON in io) and
    `program_version` to agents io.
-6. Folders `prices/` and `plugin/`.
+6. Folders `prices/` and `plugin/`. `plugin/` holds every piece of
+   `otty-agents` that touches `otty-plugin-host` or `otty-plugin-process`:
+   the `plugin_*` adapters and `registry`, and also the plugin reads and
+   contract conversions that sit in other files today (`account_usage.rs`,
+   `bill.rs`, `own_login.rs`, `part_need.rs`, `api_prices.rs`,
+   `read_failure.rs`, `testing.rs`). After this, no file outside `plugin/`
+   imports the host or the process crate, so issue 14 can lift the folder
+   into a crate of its own.
 7. One `FileMemory::refresh` with a keep rule, taking the stamps from the
    listed items instead of `std::fs::metadata`.
 8. One https client with its size limit; no `headers` field while nothing
@@ -95,6 +102,10 @@ Severity: medium
 10. Delete the dead API of point 11.
 
 No behaviour change, existing tests stay green.
+
+Two commits (owner, 2026-11-29): first steps 1–5 (the shape of the API),
+then steps 6–10 (folders, one refresh, one client, one stand-in, dead
+API).
 
 ## Comments
 
@@ -112,3 +123,7 @@ No behaviour change, existing tests stay green.
   AGENTS.md.
 - The program and terminal implementations moved from agents io to
   `crates/app/plugin-host` in e7b1ba61; point 1 now names them there.
+- 2026-11-29, owner: step 6 also gathers every use of the host and the
+  process crate into `plugin/`, so that issue 14 can cut Agents core off
+  the engine (followup 04 left that path: Agents core → `otty-agents` →
+  host and process).
