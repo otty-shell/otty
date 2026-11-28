@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use otty_plugin_host::agents::agent::{
-    AnswerCost as PartCost, Answers, HostError, ReadError,
+    AnswerCost as PartCost, HostError, ReadError, Spend as PartSpend,
 };
 use otty_plugin_host::agents::prices::PriceList;
 use otty_plugin_host::{CallError, PluginFailureKind};
@@ -44,8 +44,8 @@ use crate::spend_files::{
 use crate::stats::{ProjectStats, SessionStats, StatsSource};
 use crate::stats_tally::{project_stats, session_stats};
 
-/// The name of the read of a part's answers in reports.
-const READ_ANSWERS: &str = "read-answers";
+/// The name of the read of a part's spend in reports.
+const READ_SPEND: &str = "read-spend";
 
 /// The spend counter and the statistics source of one agent part, with
 /// what each file told kept between refreshes and shared by both, and the
@@ -178,8 +178,8 @@ impl PluginSpend {
                 return Ok(FileSpend::default());
             };
 
-            match calls.read_answers(&asked, item, prices) {
-                Ok(Ok(answers)) => Ok(self.file_spend(answers)),
+            match calls.read_spend(&asked, item, prices) {
+                Ok(Ok(spend)) => Ok(self.file_spend(spend)),
                 Ok(Err(ReadError::Host(HostError::NotFound(_)))) => {
                     Ok(FileSpend::default())
                 },
@@ -187,7 +187,7 @@ impl PluginSpend {
                 Err(error) => {
                     let kind = PluginFailureKind::of_call(&error);
                     failed_call = Some(error);
-                    Err(self.part.failure(READ_ANSWERS, kind).into())
+                    Err(self.part.failure(READ_SPEND, kind).into())
                 },
             }
         });
@@ -198,10 +198,10 @@ impl PluginSpend {
         }
     }
 
-    /// What one file told, from the part's `answers`: each answer with
+    /// What one file told, from the part's `spend`: each answer with
     /// its own project, provider and money, and what the part saw.
-    fn file_spend(&self, answers: Answers) -> FileSpend {
-        let records = &answers.records;
+    fn file_spend(&self, spend: PartSpend) -> FileSpend {
+        let records = &spend.records;
         let records = RecordCounts::of_plugin(
             records.seen,
             records.understood,
@@ -210,7 +210,7 @@ impl PluginSpend {
             records.fields.clone(),
         );
 
-        let counted = answers
+        let counted = spend
             .answers
             .into_iter()
             .map(|answer| {
@@ -241,7 +241,7 @@ impl PluginSpend {
     fn could_not_read(&self, error: &ReadError) -> SourceError {
         let kind = read_failure(error);
 
-        self.part.failure(READ_ANSWERS, kind).into()
+        self.part.failure(READ_SPEND, kind).into()
     }
 }
 
@@ -255,7 +255,7 @@ impl SpendCounter for Arc<PluginSpend> {
         self.price_at(prices);
         let list: Arc<dyn PriceList> = Arc::clone(prices) as _;
 
-        self.part.read(READ_ANSWERS, |batch| {
+        self.part.read(READ_SPEND, |batch| {
             let mut calls = batch.agent()?;
 
             self.count(&mut calls, profile, now, &list)
@@ -278,7 +278,7 @@ impl StatsSource for Arc<PluginSpend> {
         self.price_at(prices);
         let list: Arc<dyn PriceList> = Arc::clone(prices) as _;
 
-        self.part.read(READ_ANSWERS, |batch| {
+        self.part.read(READ_SPEND, |batch| {
             let mut calls = batch.agent()?;
 
             self.read_history(&mut calls, profile, &files, &list, |files| {
@@ -300,7 +300,7 @@ impl StatsSource for Arc<PluginSpend> {
         self.price_at(prices);
         let list: Arc<dyn PriceList> = Arc::clone(prices) as _;
 
-        self.part.read(READ_ANSWERS, |batch| {
+        self.part.read(READ_SPEND, |batch| {
             let mut calls = batch.agent()?;
 
             self.read_history(&mut calls, profile, &files, &list, |files| {
@@ -684,7 +684,7 @@ mod tests {
         assert!(
             matches!(
                 &other_part,
-                Ok(crate::account_numbers::AccountNumbers::Balance(balance))
+                Ok(crate::account_usage::AccountUsage::Balance(balance))
                     if balance.left().is_none()
             ),
             "the provider part read and found no key: {other_part:?}"

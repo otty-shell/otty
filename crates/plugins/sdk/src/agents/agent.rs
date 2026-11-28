@@ -4,8 +4,8 @@ use std::marker::PhantomData;
 
 use crate::Command;
 use crate::agents::{
-    Answers, Place, PlaceItem, Profile, ProfilePlace, ProfileStatus, ReadError,
-    Session,
+    Place, PlaceItem, Profile, ProfilePlace, ProfileStatus, ReadError, Session,
+    Spend,
 };
 use crate::bindings::agents_agent::exports::otty::agents_agent::agent::Guest;
 
@@ -56,7 +56,7 @@ pub trait Agent {
         item: &PlaceItem,
     ) -> Result<Vec<Session>, ReadError>;
 
-    /// What holds the profile's answers. The host walks the files and asks
+    /// What holds the profile's spend. The host walks the files and asks
     /// again only for the ones that changed.
     fn spend_places(profile: &Profile) -> Vec<Place>;
 
@@ -65,10 +65,10 @@ pub trait Agent {
     /// its money: the cost the agent wrote, else its tokens at the API
     /// price OTTY gives, as [`answer_cost`](crate::agents::answer_cost)
     /// makes it.
-    fn read_answers(
+    fn read_spend(
         profile: &Profile,
         item: &PlaceItem,
-    ) -> Result<Answers, ReadError>;
+    ) -> Result<Spend, ReadError>;
 
     /// The command that starts a new session, or continues `session`.
     fn launch(profile: &Profile, session: Option<&str>) -> Command;
@@ -107,11 +107,11 @@ impl<T: Agent> Guest for AgentExport<T> {
         T::spend_places(&profile)
     }
 
-    fn read_answers(
+    fn read_spend(
         profile: Profile,
         item: PlaceItem,
-    ) -> Result<Answers, ReadError> {
-        T::read_answers(&profile, &item)
+    ) -> Result<Spend, ReadError> {
+        T::read_spend(&profile, &item)
     }
 
     fn launch(profile: Profile, session: Option<String>) -> Command {

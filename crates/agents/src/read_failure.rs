@@ -39,7 +39,7 @@ mod tests {
         ));
 
         let report =
-            PluginFailure::new(part, "read-answers", read_failure(&error))
+            PluginFailure::new(part, "read-spend", read_failure(&error))
                 .report();
 
         assert!(

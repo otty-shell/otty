@@ -14,8 +14,8 @@ use wasmtime::component::{HasSelf, InstancePre, Linker};
 
 /// The newest agent contract's types, which the rest of OTTY uses.
 pub use crate::agents::agent::v0_1::exports::otty::agents_agent::agent::{
-    Answer, AnswerCost, Answers, Place, PlaceItem, PlaceKind, Profile,
-    ProfilePlace, ProfileStatus, RecordCounts, Session, TokenCount,
+    Answer, AnswerCost, Place, PlaceItem, PlaceKind, Profile, ProfilePlace,
+    ProfileStatus, RecordCounts, Session, Spend, TokenCount,
 };
 use crate::agents::agent::v0_1::exports::otty::agents_agent::agent::{
     Guest, GuestIndices,
@@ -124,7 +124,7 @@ impl<'batch, 'plugin> AgentCalls<'batch, 'plugin> {
         })
     }
 
-    /// Where the profile's answers are.
+    /// Where the profile's spend is.
     pub fn spend_places(
         &mut self,
         profile: &Profile,
@@ -138,18 +138,18 @@ impl<'batch, 'plugin> AgentCalls<'batch, 'plugin> {
     /// by the part: the cost the agent wrote, else its tokens at the price
     /// `prices` gives when the part asks `prices.price-of` (spec
     /// 2026-11-23-accounts-apart-from-profiles, Decision 3).
-    pub fn read_answers(
+    pub fn read_spend(
         &mut self,
         profile: &Profile,
         item: &PlaceItem,
         prices: &Arc<dyn PriceList>,
-    ) -> Result<Result<Answers, ReadError>, CallError> {
+    ) -> Result<Result<Spend, ReadError>, CallError> {
         self.call(CallKind::Reading, |guest, store| {
             store.data_mut().set_prices(Some(Arc::clone(prices)));
-            let answers = guest.call_read_answers(&mut *store, profile, item);
+            let spend = guest.call_read_spend(&mut *store, profile, item);
             store.data_mut().set_prices(None);
 
-            answers
+            spend
         })
     }
 
@@ -519,14 +519,14 @@ mod tests {
             .returning(|_, _| Some(dollar_per_million_input()));
         let prices: Arc<dyn PriceList> = Arc::new(prices);
 
-        let answers = batch
+        let spend = batch
             .agent()
             .expect("an agent part")
-            .read_answers(&profile, &item, &prices)
+            .read_spend(&profile, &item, &prices)
             .expect("the call ran")
-            .expect("the answers");
+            .expect("the spend");
 
-        let costs: Vec<Option<(u64, u64, u64)>> = answers
+        let costs: Vec<Option<(u64, u64, u64)>> = spend
             .answers
             .iter()
             .map(|answer| match &answer.cost {
@@ -564,14 +564,14 @@ mod tests {
         prices.expect_price_of().returning(|_, _| None);
         let prices: Arc<dyn PriceList> = Arc::new(prices);
 
-        let answers = batch
+        let spend = batch
             .agent()
             .expect("an agent part")
-            .read_answers(&profile, &item, &prices)
+            .read_spend(&profile, &item, &prices)
             .expect("the call ran")
-            .expect("the answers");
+            .expect("the spend");
 
-        assert!(answers.answers.iter().all(|answer| answer.cost.is_none()));
+        assert!(spend.answers.iter().all(|answer| answer.cost.is_none()));
     }
 
     #[test]

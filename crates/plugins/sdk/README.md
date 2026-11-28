@@ -41,13 +41,13 @@ the profile folders of the agent parts its manifest names in `logins`
 text as any file. Each account has an id the part keeps
 stable, also after its tokens are renewed, a name, a kind, the folders it
 was found in and its needs. Where a number comes from is the plugin's
-business: `numbers` reads an account any way it can, only in the folders
+business: `read-usage` reads an account any way it can, only in the folders
 of `Account::found_in`, from the provider's server with the login there,
 or by asking the agent itself; the provider world imports files,
 programs and hidden terminals for that. With no way that works the part
-answers numbers with nothing in them, not an error. In tests,
+answers usage with nothing in it, not an error. In tests,
 `TestHost::as_provider` runs a call of a provider part. During
-`numbers` OTTY answers `agents::price_of` too, so a provider whose
+`read-usage` OTTY answers `agents::price_of` too, so a provider whose
 server tells nothing of what a key spent may count it from the agent's
 own sessions: `agents::MonthSpend` adds up the answers of the user's
 calendar month (`clock::local_offset_minutes`) kind by kind, given as
@@ -62,7 +62,7 @@ slot, open an `https` page, or copy a report). A part gives it in
 `ProfileStatus::NotLoggedIn` for a profile the agent can not log in
 with.
 OTTY shows it as it is, with the plugin's name. A key the user gave for
-an `ask-key` comes back to `Provider::numbers` and `Provider::read_bill`
+an `ask-key` comes back to `Provider::read_usage` and `Provider::read_bill`
 as a `GivenKey`, its text with its slot; `given_key(given, slot)` finds
 it, and its debug output never shows the key.
 

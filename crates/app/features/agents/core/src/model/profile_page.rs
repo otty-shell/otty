@@ -236,8 +236,8 @@ mod tests {
     use crate::reducer::reduce;
     use crate::testing::{
         SESSION_VERSION, at_list_prices, chatgpt_login, claude, codex,
-        connected, month_spend, not_logged_in, now, numbers_loaded,
-        price_table, read, session, set_prices, spend_loaded, with_accounts,
+        connected, month_spend, not_logged_in, now, price_table, read, session,
+        set_prices, spend_loaded, usage_loaded, with_accounts,
     };
     use crate::types::SpendCount;
     use crate::usage::{UsagePeriod, UsageTab};
@@ -336,7 +336,7 @@ mod tests {
     }
 
     /// Codex of `status` with no sessions, `accounts` found in its folder
-    /// and the numbers of each of them read and failed, selected.
+    /// and the usage of each of them read and failed, selected.
     fn unused_codex_with(
         status: ProfileStatus,
         accounts: Vec<Account>,
@@ -348,8 +348,7 @@ mod tests {
         read(&mut state, &codex(), Vec::new());
         for account in &accounts {
             let down = otty_agents::SourceError::Network(String::from("down"));
-            let _ =
-                reduce(&mut state, numbers_loaded(account, Err(down), now()));
+            let _ = reduce(&mut state, usage_loaded(account, Err(down), now()));
         }
         let _ = reduce(&mut state, AgentsIntent::SelectProfile(codex()));
 

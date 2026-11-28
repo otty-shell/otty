@@ -6,13 +6,13 @@
 // gives it, the profiles of the agent parts of its own plugin that its
 // manifest names in `logins`, and OTTY's own logins of the part (Decision
 // 6), and never sees another plugin's profiles. It reads an account's
-// numbers any way it can, only in the account's folders: from the
+// usage any way it can, only in the account's folders: from the
 // provider's server with the login there, or by asking the agent itself,
 // such as `claude /usage` or the limits Codex writes in its files. The
 // keys it finds and the keys the user gave are text. The values it shares
 // with the agent contract
 // come from `otty:agents-agent/types`, and OTTY's price list, which it asks
-// while it reads numbers, with the money it prices, from
+// while it reads usage, with the money it prices, from
 // `otty:agents-agent/prices`.
 package otty:agents-provider@0.1.0;
 
@@ -140,10 +140,10 @@ interface provider {
     currency: option<string>,
   }
 
-  /// The numbers of an account right now; each part is optional. A
+  /// The usage of an account right now; each part is optional. A
   /// subscription has windows, credits and extra usage; a key has the
   /// money left, its own limit, the money spent this month and credits.
-  record account-numbers {
+  record account-usage {
     windows: list<limit-window>,
     credits: option<credits>,
     extra-usage: option<extra-usage>,
@@ -154,8 +154,8 @@ interface provider {
     /// agent's sessions at API prices, with its `by-kind`.
     spent-this-month: option<money>,
     plan: option<string>,
-    /// When the numbers were true, for numbers read from an older record
-    /// such as a session file; none when they are true now.
+    /// When the usage was true, for usage read from an older record
+    /// such as a session file; none when it is true now.
     recorded-at-ms: option<s64>,
   }
 
@@ -179,16 +179,16 @@ interface provider {
   /// The accounts whose logins sit in `folders`. A part whose manifest
   /// names no `logins` gets no folder and finds none.
   accounts: func(provider: string, folders: list<login-folder>) -> found;
-  /// The numbers of `account` right now, read any way the part can, only
+  /// The usage of `account` right now, read any way the part can, only
   /// in the folders of its `found-in`: from the provider's server with
   /// the login there, or by asking the agent in one of them. `given`
   /// holds the keys the user gave for the account after a need of the
   /// part asked for them, each under its slot. With no way that works
-  /// the part answers numbers with nothing in them, not an error; a
+  /// the part answers usage with nothing in it, not an error; a
   /// refused or expired login is `needs-user` with the need that fixes
   /// it. During this call `prices.price-of` answers, so the part may
   /// price tokens, such as those of the agent's own sessions.
-  numbers: func(provider: string, account: account, given: list<given-key>) -> result<account-numbers, read-error>;
+  read-usage: func(provider: string, account: account, given: list<given-key>) -> result<account-usage, read-error>;
   /// The bill of the organization `account` over `days`, day by day. A
   /// part that needs a key it has not got answers `needs-user` with
   /// `ask-key`.

@@ -1,10 +1,10 @@
 //! The page of one account in the main area (spec 2026-11-19, Decisions 5
-//! and 6): what it needs from the user, its numbers block and its facts.
+//! and 6): what it needs from the user, its usage block and its facts.
 //! No budget, no line under the title, and no profiles: nothing links an
 //! account to a profile (spec 2026-11-23-accounts-apart-from-profiles,
 //! Decision 1).
 //! Where a number comes from is the plugin's business (issue 19 of spec
-//! 2026-11-19-agent-plugins): the page tells only how old the numbers are,
+//! 2026-11-19-agent-plugins): the page tells only how old the usage is,
 //! what to do, and which plugin reads them.
 
 use std::time::SystemTime;
@@ -16,7 +16,7 @@ use super::super::own_login_actions::has_own_login;
 use super::super::state::AgentsState;
 use super::FactViewModel;
 use super::account_name::short_account_name;
-use super::account_numbers::AccountNumbersViewModel;
+use super::account_usage::AccountUsageViewModel;
 use super::entry_icon::EntryIcon;
 use super::needs::{NeedViewModel, needs_of_account};
 use super::read_by::account_read_by;
@@ -37,11 +37,11 @@ pub(crate) struct AccountPageViewModel {
     /// there is any.
     pub(crate) needs: Vec<NeedViewModel>,
     /// The Limits, Credits or Money block, once anything is known.
-    pub(crate) numbers: Option<AccountNumbersViewModel>,
+    pub(crate) usage: Option<AccountUsageViewModel>,
     /// Account info: Provider, Name, Kind, Plan, Source and Read by.
     pub(crate) info: Vec<FactViewModel>,
     /// For an account the user hid, the line under the title that says
-    /// OTTY does not read it; its page then has no needs or numbers.
+    /// OTTY does not read it; its page then has no needs or usage.
     pub(crate) hidden_note: Option<String>,
     /// Whether the account has OTTY's own login: the header shows the mark
     /// "OTTY's own login" and Log in again (issue 09 of spec
@@ -52,7 +52,7 @@ pub(crate) struct AccountPageViewModel {
 impl AccountPageViewModel {
     /// Build the page of `account` at `now`, the time the ages and the
     /// reset times count from. A hidden account is not read, so its page
-    /// says so in place of its needs and numbers.
+    /// says so in place of its needs and usage.
     pub(crate) fn of(
         state: &AgentsState,
         account: Account,
@@ -62,7 +62,7 @@ impl AccountPageViewModel {
             name: short_account_name(state.profiles().saved(), &account),
             icon: state.account_icon(&account),
             needs: Vec::new(),
-            numbers: None,
+            usage: None,
             info: info(state, &account),
             hidden_note: None,
             has_own_login: has_own_login(state, &account),
@@ -78,7 +78,7 @@ impl AccountPageViewModel {
 
         Self {
             needs: needs_of_account(state, &page.account),
-            numbers: AccountNumbersViewModel::of(state, &page.account, now),
+            usage: AccountUsageViewModel::of(state, &page.account, now),
             ..page
         }
     }
@@ -151,8 +151,8 @@ mod tests {
     use crate::reducer::reduce;
     use crate::testing::{
         at, chatgpt_login, chatgpt_login_in, claude, codex, codex_work,
-        connected, five_hour_limits, limits_numbers, now, numbers_loaded,
-        organization, with_accounts,
+        connected, five_hour_limits, limits_usage, now, organization,
+        usage_loaded, with_accounts,
     };
 
     fn fact(key: Key, value: &str) -> FactViewModel {
@@ -188,9 +188,9 @@ mod tests {
         );
         let _ = reduce(
             &mut state,
-            numbers_loaded(
+            usage_loaded(
                 &chatgpt_login(),
-                Ok(limits_numbers(five_hour_limits(42.0))),
+                Ok(limits_usage(five_hour_limits(42.0))),
                 at(10),
             ),
         );
@@ -221,12 +221,12 @@ mod tests {
     }
 
     /// Spec 2026-11-23, Decision 1: the page of a login two profiles use
-    /// shows its numbers and its info, and no Used by. Spec
+    /// shows its usage and its info, and no Used by. Spec
     /// 2026-11-23-accounts-apart-from-profiles, "Account page": Account
     /// info is Provider, Name, Kind, Plan, Source, one line per folder,
     /// and Read by.
     #[test]
-    fn a_shared_login_shows_its_numbers_and_info() {
+    fn a_shared_login_shows_its_usage_and_info() {
         let state = shared_chatgpt();
 
         let page = page_of(&state, chatgpt_login());
@@ -234,10 +234,7 @@ mod tests {
         assert_eq!(page.name, "you@example.com", "the logo says OpenAI");
         assert_eq!(page.icon, crate::testing::provider_icon("openai"));
         assert!(page.needs.is_empty());
-        assert!(matches!(
-            page.numbers,
-            Some(AccountNumbersViewModel::Limits(_))
-        ));
+        assert!(matches!(page.usage, Some(AccountUsageViewModel::Limits(_))));
         assert_eq!(
             page.info,
             vec![
@@ -314,7 +311,7 @@ mod tests {
         let mut state = shared_chatgpt();
         let _ = reduce(
             &mut state,
-            numbers_loaded(
+            usage_loaded(
                 &chatgpt_login(),
                 Err(crate::testing::login_expired()),
                 at(20),
@@ -336,7 +333,7 @@ mod tests {
                 command: otty_agents::AgentCommand::new("codex"),
             }]
         );
-        let Some(AccountNumbersViewModel::Limits(limits)) = page.numbers else {
+        let Some(AccountUsageViewModel::Limits(limits)) = page.usage else {
             panic!("the limits block stays");
         };
         assert!(limits.is_stale);

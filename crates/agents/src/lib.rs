@@ -53,11 +53,11 @@
 //! folders of the shown profiles of the agent parts of its own plugin that
 //! its manifest names, and gives each a stable id ([`AccountKey`]). OTTY
 //! joins no accounts: two plugins that read one provider give two
-//! accounts (Decision 1). [`read_account_numbers`] reads the [`Balance`]
+//! accounts (Decision 1). [`read_account_usage`] reads the [`Balance`]
 //! of a key or the [`Limits`] of a subscription through the part that
 //! found it, in the folders it was found in, and [`read_bill`] reads the
 //! real [`Bill`] of an organization the same way. Where a part reads the
-//! numbers from is its business; with no way that works it answers
+//! usage from is its business; with no way that works it answers
 //! nothing. Nothing links the tokens of a profile to an account: an
 //! account's money is only what its provider tells. Accounts are not
 //! added by hand (Decision 10).
@@ -96,7 +96,7 @@
 //! walks the spend places it names, reads only the files that changed,
 //! counts an answer once and judges "format changed" from what the part
 //! saw. A [`PluginProvider`] finds the accounts of its part and reads
-//! their numbers, the part reading the logins itself. A
+//! their usage, the part reading the logins itself. A
 //! trap or a missed deadline fails that read only, as a `PluginFailure`
 //! of `otty-plugin-host`, which calls the parts of any domain; three in a
 //! row pause the part (`PartHealth`). This crate turns only what the
@@ -111,7 +111,7 @@
 //! of the crates that use this one.
 
 mod account;
-mod account_numbers;
+mod account_usage;
 mod agent;
 mod api_prices;
 mod balance;
@@ -171,8 +171,8 @@ mod token_count;
 mod walk;
 
 pub use crate::account::{Account, AccountKey, AccountKind, FoundIn};
-pub use crate::account_numbers::{
-    AccountNumbers, FoundAccounts, find_accounts, read_account_numbers,
+pub use crate::account_usage::{
+    AccountUsage, FoundAccounts, find_accounts, read_account_usage,
 };
 pub use crate::agent::{
     Agent, AgentEntry, AgentId, AgentInstall, ConfigFolder, agent_of,

@@ -114,7 +114,7 @@ mod tests {
     fn is_read(outcome: &AgentsOutcome) -> bool {
         matches!(
             outcome,
-            AgentsOutcome::LoadAccountNumbers { .. }
+            AgentsOutcome::LoadAccountUsage { .. }
                 | AgentsOutcome::LoadBill { .. }
         )
     }
@@ -153,10 +153,10 @@ mod tests {
         assert!(state.menu().is_none());
     }
 
-    /// Hidden means OTTY does not read it: no numbers and no bill are
+    /// Hidden means OTTY does not read it: no usage and no bill are
     /// asked for a hidden account, while its profiles are read as usual.
     #[test]
-    fn a_hidden_account_has_no_numbers_and_no_bill_read() {
+    fn a_hidden_account_has_no_usage_and_no_bill_read() {
         let first_read = |saved: SavedProfiles| {
             let mut state =
                 AgentsState::new(agents(), crate::testing::registry(), env());
@@ -279,7 +279,7 @@ mod tests {
         outcomes
             .into_iter()
             .filter_map(|outcome| match outcome {
-                AgentsOutcome::LoadAccountNumbers { account, .. } => {
+                AgentsOutcome::LoadAccountUsage { account, .. } => {
                     Some(account)
                 },
                 _ => None,

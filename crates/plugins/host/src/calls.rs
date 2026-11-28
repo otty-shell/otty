@@ -32,10 +32,10 @@ pub type WaitListener = Arc<dyn Fn(Duration) + Send + Sync>;
 pub enum CallKind {
     /// `detect`, `version`, `launch`, `profiles`: 2 s.
     Quick,
-    /// `read-answers` and `read-sessions`: 120 s.
+    /// `read-spend` and `read-sessions`: 120 s.
     Reading,
-    /// `read-limits` and the provider calls: 90 s.
-    Numbers,
+    /// `read-usage` and the other provider calls: 90 s.
+    Usage,
 }
 
 impl CallKind {
@@ -44,7 +44,7 @@ impl CallKind {
         match self {
             CallKind::Quick => Duration::from_secs(2),
             CallKind::Reading => Duration::from_secs(120),
-            CallKind::Numbers => Duration::from_secs(90),
+            CallKind::Usage => Duration::from_secs(90),
         }
     }
 }
@@ -125,7 +125,7 @@ impl CallState {
     }
 
     /// OTTY's price list the running call was given: only a read of
-    /// answers gets one.
+    /// spend or of usage gets one.
     pub(crate) fn prices(&self) -> Option<&dyn PriceList> {
         self.prices.as_deref()
     }
@@ -728,7 +728,7 @@ mod tests {
     fn deadlines_follow_the_kind_of_call() {
         assert_eq!(CallKind::Quick.deadline(), Duration::from_secs(2));
         assert_eq!(CallKind::Reading.deadline(), Duration::from_secs(120));
-        assert_eq!(CallKind::Numbers.deadline(), Duration::from_secs(90));
+        assert_eq!(CallKind::Usage.deadline(), Duration::from_secs(90));
         assert_eq!(ticks_for(CallKind::Quick.deadline()), 200);
         assert_eq!(ticks_for(Duration::ZERO), 1);
     }

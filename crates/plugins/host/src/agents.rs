@@ -4,7 +4,7 @@
 //! values, such as [`agent::ReadError`], are
 //! `otty:agents-agent/types`; the provider contract's bindings use them.
 //! An agent part prices the tokens of its answers itself, asking OTTY's
-//! [`prices::PriceList`] that the app gives each read of answers.
+//! [`prices::PriceList`] that the app gives each read of spend.
 //!
 //! Calling a part is no domain's business: the batch, the deadlines, the
 //! health of a part and the reports of its failures are at the crate

@@ -1,4 +1,4 @@
-//! The pace of the slow readings of an account's numbers: a reading that
+//! The pace of the slow readings of an account's usage: a reading that
 //! ran a program or a hidden terminal, such as `codex app-server` or
 //! Claude Code's `/usage` screen, runs at most once in the five minutes
 //! of the limits read, per provider part and account id. Within that time
@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use otty_plugin_manifest::PartRef;
 
 use crate::agents::agent::ReadError;
-use crate::agents::provider::AccountNumbers;
+use crate::agents::provider::AccountUsage;
 
 /// How long the answer of a reading is given again instead of starting
 /// the program anew. The app reads the limits every five minutes; a
@@ -21,9 +21,9 @@ use crate::agents::provider::AccountNumbers;
 /// a return to Agents mode in between gets the remembered answer.
 pub(crate) const PACE_GAP: Duration = Duration::from_secs(4 * 60 + 30);
 
-/// What a reading of an account's numbers gave: the numbers, or why the
+/// What a reading of an account's usage gave: the usage, or why the
 /// part could not read them.
-pub(crate) type NumbersAnswer = Result<AccountNumbers, ReadError>;
+pub(crate) type UsageAnswer = Result<AccountUsage, ReadError>;
 
 /// The last slow reading of each part and account of one plugin.
 #[derive(Default)]
@@ -40,7 +40,7 @@ impl LimitPacing {
         &self,
         key: &PaceKey,
         now: Instant,
-    ) -> Option<NumbersAnswer> {
+    ) -> Option<UsageAnswer> {
         let readings =
             self.readings.lock().unwrap_or_else(PoisonError::into_inner);
 
@@ -57,7 +57,7 @@ impl LimitPacing {
         &self,
         key: PaceKey,
         started_at: Instant,
-        answer: NumbersAnswer,
+        answer: UsageAnswer,
     ) {
         let mut readings =
             self.readings.lock().unwrap_or_else(PoisonError::into_inner);
@@ -87,7 +87,7 @@ impl PaceKey {
 /// One slow reading: when it started and what it answered.
 struct Reading {
     started_at: Instant,
-    answer: NumbersAnswer,
+    answer: UsageAnswer,
 }
 
 #[cfg(test)]
@@ -95,8 +95,8 @@ mod tests {
     use super::*;
     use crate::agents::provider::LimitWindow;
 
-    fn limits(percent_used: f64) -> AccountNumbers {
-        AccountNumbers {
+    fn limits(percent_used: f64) -> AccountUsage {
+        AccountUsage {
             windows: vec![LimitWindow {
                 length_minutes: Some(300),
                 model: None,
@@ -118,7 +118,7 @@ mod tests {
         PaceKey::new(&PartRef::provider("test-provider"), account)
     }
 
-    fn percent(answer: Option<NumbersAnswer>) -> Option<f64> {
+    fn percent(answer: Option<UsageAnswer>) -> Option<f64> {
         answer?.ok().map(|limits| limits.windows[0].percent_used)
     }
 

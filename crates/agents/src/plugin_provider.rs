@@ -1,7 +1,7 @@
 //! A provider read by a provider part of a plugin (spec
 //! 2026-11-23-accounts-apart-from-profiles, Decisions 5 and 8): the part
 //! finds its accounts in the folders of the shown profiles of the agent
-//! parts its manifest names in `logins`, and reads the numbers and the
+//! parts its manifest names in `logins`, and reads the usage and the
 //! bill of each of them in the folders it was found in. With each read it
 //! gets the keys the user gave for the account after a need of the part
 //! asked for them, each under its slot (spec 2026-11-19-agent-plugins,
@@ -14,15 +14,14 @@ use std::time::SystemTime;
 
 use otty_plugin_host::agents::prices::{PriceList, PricedCost};
 use otty_plugin_host::agents::provider::{
-    Account as PartAccount, AccountKind as PartKind,
-    AccountNumbers as PartNumbers, Bill as PartBill, DayRange, LoginFolder,
-    Money,
+    Account as PartAccount, AccountKind as PartKind, AccountUsage as PartUsage,
+    Bill as PartBill, DayRange, LoginFolder, Money,
 };
 use otty_plugin_host::{PartHealth, PartRef, PluginFailureKind};
 use otty_plugin_process::{CallBatch, CalledPart, GivenKey, RunningPlugin};
 
 use crate::account::{Account, AccountKind, FoundIn};
-use crate::account_numbers::AccountNumbers;
+use crate::account_usage::AccountUsage;
 use crate::agent::{Agent, AgentId, agent_of};
 use crate::api_prices::ApiPrices;
 use crate::balance::{Amount, Balance, KeyLimit};
@@ -47,8 +46,8 @@ use crate::walk::Answer;
 
 /// The name of the read of a part's accounts in reports.
 const READ_ACCOUNTS: &str = "accounts";
-/// The name of the read of an account's numbers in reports.
-const READ_NUMBERS: &str = "numbers";
+/// The name of the read of an account's usage in reports.
+const READ_USAGE: &str = "read-usage";
 /// The name of the read of a bill in reports.
 const READ_BILL: &str = "read-bill";
 /// The name of the call for the login command of an own login in
@@ -67,17 +66,17 @@ pub(crate) trait ProviderPartCalls: Send + Sync {
         folders: &[LoginFolder],
     ) -> Result<(Vec<Account>, Vec<PartNeed>), SourceError>;
 
-    /// The numbers of `account`, read in its folders with the keys of
+    /// The usage of `account`, read in its folders with the keys of
     /// `given` under their slots. The read starts the programs and hidden
     /// terminals the part declares only when `starts_programs`, and the
     /// part may price tokens at `prices` while it reads.
-    fn read_numbers(
+    fn read_usage(
         &self,
         account: &PartAccount,
         given: &[GivenKey],
         starts_programs: bool,
         prices: &Arc<dyn PriceList>,
-    ) -> Result<PartNumbers, SourceError>;
+    ) -> Result<PartUsage, SourceError>;
 
     /// The bill of the organization `account` over `days`, read in its
     /// folders with the keys of `given` under their slots.
@@ -269,7 +268,7 @@ impl PluginProvider {
         self.calls.accounts(&folders)
     }
 
-    /// The numbers of `account`, read once by the part in the folders it
+    /// The usage of `account`, read once by the part in the folders it
     /// was found in, with the keys the user gave for it (`given`): the
     /// money of a key or an organization, or the limits of a subscription,
     /// which the part may read any way it can. The part's programs and
@@ -279,7 +278,7 @@ impl PluginProvider {
     /// part does not read is not read.
     ///
     /// What the user must do, such as log in again, comes from the part
-    /// as its need. Numbers with nothing in them are the part's
+    /// as its need. Usage with nothing in it is the part's
     /// "nothing": limits with no window and no credits, or a balance with
     /// nothing in it.
     pub(crate) fn read(
@@ -288,7 +287,7 @@ impl PluginProvider {
         given: &[GivenSecret],
         starts_programs: bool,
         prices: &Arc<ApiPrices>,
-    ) -> Result<AccountNumbers, SourceError> {
+    ) -> Result<AccountUsage, SourceError> {
         if !self.reads(account) {
             return Err(SourceError::NotAvailable(
                 Unavailable::NoAccountSource,
@@ -297,7 +296,7 @@ impl PluginProvider {
 
         let given = given_keys(given)?;
         let prices: Arc<dyn PriceList> = Arc::clone(prices) as _;
-        let numbers = self.calls.read_numbers(
+        let usage = self.calls.read_usage(
             &part_account(account),
             &given,
             starts_programs,
@@ -306,17 +305,17 @@ impl PluginProvider {
 
         Ok(match account.kind() {
             AccountKind::Subscription => {
-                let plan = numbers
+                let plan = usage
                     .plan
                     .clone()
                     .or_else(|| account.plan().map(String::from));
-                let limits = subscription_limits(&numbers, plan);
-                AccountNumbers::Limits(Answer::first(
+                let limits = subscription_limits(&usage, plan);
+                AccountUsage::Limits(Answer::first(
                     limits,
                     SourceId::ProviderPart,
                 ))
             },
-            _ => AccountNumbers::Balance(balance_of(&numbers)),
+            _ => AccountUsage::Balance(balance_of(&usage)),
         })
     }
 
@@ -458,26 +457,26 @@ impl ProviderPartCalls for PartCalls {
         Ok((accounts, needs))
     }
 
-    fn read_numbers(
+    fn read_usage(
         &self,
         account: &PartAccount,
         given: &[GivenKey],
         starts_programs: bool,
         prices: &Arc<dyn PriceList>,
-    ) -> Result<PartNumbers, SourceError> {
+    ) -> Result<PartUsage, SourceError> {
         let read = |batch: &mut CallBatch<'_>| {
-            batch.provider()?.numbers(account, given, prices)
+            batch.provider()?.read_usage(account, given, prices)
         };
         let answer = match starts_programs {
-            true => self.part.read(READ_NUMBERS, read)?,
-            false => self.part.read_starting_nothing(READ_NUMBERS, read)?,
+            true => self.part.read(READ_USAGE, read)?,
+            false => self.part.read_starting_nothing(READ_USAGE, read)?,
         };
 
         answer.map_err(|error| {
             let not_supported =
                 SourceError::NotAvailable(Unavailable::NoAccountSource);
 
-            read_error(&self.part, READ_NUMBERS, &error, not_supported, None)
+            read_error(&self.part, READ_USAGE, &error, not_supported, None)
         })
     }
 
@@ -618,11 +617,11 @@ fn given_text(key: &KeySecret) -> Result<String, SourceError> {
     Ok(text.to_string())
 }
 
-/// What a key told in `numbers`: the money left, the key's own limit, the
+/// What a key told in `usage`: the money left, the key's own limit, the
 /// money spent this month, with its kinds when the part counted it at API
 /// prices, and the credits.
-fn balance_of(numbers: &PartNumbers) -> Balance {
-    let key_limit = numbers.key_limit.as_ref().and_then(|limit| {
+fn balance_of(usage: &PartUsage) -> Balance {
+    let key_limit = usage.key_limit.as_ref().and_then(|limit| {
         let used = amount_of(&limit.used)?;
         Some(KeyLimit::new(
             used,
@@ -630,18 +629,18 @@ fn balance_of(numbers: &PartNumbers) -> Balance {
         ))
     });
 
-    Balance::new(numbers.left.as_ref().and_then(amount_of), key_limit)
+    Balance::new(usage.left.as_ref().and_then(amount_of), key_limit)
         .with_spent_this_month(
-            numbers.spent_this_month.as_ref().and_then(amount_of),
+            usage.spent_this_month.as_ref().and_then(amount_of),
         )
         .with_spent_by_kind(
-            numbers
+            usage
                 .spent_this_month
                 .as_ref()
                 .and_then(|spent| spent.by_kind.as_ref())
                 .map(money_by_kind),
         )
-        .with_credits(numbers.credits.as_ref().map(credits_of))
+        .with_credits(usage.credits.as_ref().map(credits_of))
 }
 
 /// Money at API prices the part counted, kind by kind, as OTTY keeps it.
@@ -656,18 +655,18 @@ fn money_by_kind(cost: &PricedCost) -> MoneyByKind {
     )
 }
 
-/// The limits of a subscription in `numbers`: its windows with the extra
+/// The limits of a subscription in `usage`: its windows with the extra
 /// usage it may buy, else its credits, with the plan `plan` and the time
-/// the numbers were true.
-fn subscription_limits(numbers: &PartNumbers, plan: Option<String>) -> Limits {
-    let with_plan = PartNumbers {
+/// the usage was true.
+fn subscription_limits(usage: &PartUsage, plan: Option<String>) -> Limits {
+    let with_plan = PartUsage {
         plan,
-        ..numbers.clone()
+        ..usage.clone()
     };
     let limits = limits_of(&with_plan);
 
     let (Some(extra), Billing::UsageWindows(usage)) =
-        (&numbers.extra_usage, limits.billing())
+        (&usage.extra_usage, limits.billing())
     else {
         return limits;
     };
@@ -753,8 +752,8 @@ mod tests {
         )
     }
 
-    fn nothing() -> PartNumbers {
-        PartNumbers {
+    fn nothing() -> PartUsage {
+        PartUsage {
             windows: Vec::new(),
             credits: None,
             extra_usage: None,
@@ -1028,7 +1027,7 @@ mod tests {
     #[test]
     fn a_part_reads_no_account_of_another_plugin_or_provider() {
         let mut calls = MockProviderPartCalls::new();
-        calls.expect_read_numbers().never();
+        calls.expect_read_usage().never();
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
         let of_another_plugin = Account::new(
@@ -1063,7 +1062,7 @@ mod tests {
     fn a_subscription_is_read_in_its_folders_and_gives_its_limits() {
         let mut calls = MockProviderPartCalls::new();
         calls
-            .expect_read_numbers()
+            .expect_read_usage()
             .withf(|account, given, starts_programs, _| {
                 account.id == "chatgpt:made-up"
                     && folders_of(&account.found_in)
@@ -1073,7 +1072,7 @@ mod tests {
             })
             .times(1)
             .returning(|_, _, _, _| {
-                Ok(PartNumbers {
+                Ok(PartUsage {
                     windows: vec![
                         otty_plugin_host::agents::provider::LimitWindow {
                             length_minutes: Some(300),
@@ -1090,10 +1089,10 @@ mod tests {
             PluginProvider::made_up("example-cloud", &["coder"], calls);
         let account = subscription().with_plan(Some("Plus".into()));
 
-        let numbers = provider.read(&account, &[], false, &prices());
+        let usage = provider.read(&account, &[], false, &prices());
 
-        let Ok(AccountNumbers::Limits(limits)) = numbers else {
-            panic!("the limits: {numbers:?}");
+        let Ok(AccountUsage::Limits(limits)) = usage else {
+            panic!("the limits: {usage:?}");
         };
         assert_eq!(limits.value().plan(), Some("Plus"));
     }
@@ -1111,15 +1110,15 @@ mod tests {
         };
         let mut calls = MockProviderPartCalls::new();
         calls
-            .expect_read_numbers()
+            .expect_read_usage()
             .times(1)
             .returning(move |_, _, _, _| Err(SourceError::NeedsUser(need())));
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
 
-        let numbers = provider.read(&key(), &[], true, &prices());
+        let usage = provider.read(&key(), &[], true, &prices());
 
-        assert_eq!(numbers, Err(SourceError::NeedsUser(need())));
+        assert_eq!(usage, Err(SourceError::NeedsUser(need())));
     }
 
     /// Issue 20 and issue 02 of spec 2026-11-27-plugins-on-trust: the keys
@@ -1129,7 +1128,7 @@ mod tests {
     fn the_given_keys_reach_the_read_with_their_slots() {
         let mut calls = MockProviderPartCalls::new();
         calls
-            .expect_read_numbers()
+            .expect_read_usage()
             .withf(|_, given, _, _| {
                 matches!(given, [GivenKey { slot, key }]
                     if slot == "admin" && key == "sk-made-up-admin-1")
@@ -1140,12 +1139,9 @@ mod tests {
             PluginProvider::made_up("example-cloud", &["coder"], calls);
         let given = [GivenSecret::made_up("admin", " sk-made-up-admin-1\n")];
 
-        let numbers = provider.read(&key(), &given, true, &prices());
+        let usage = provider.read(&key(), &given, true, &prices());
 
-        assert!(
-            matches!(numbers, Ok(AccountNumbers::Balance(_))),
-            "{numbers:?}"
-        );
+        assert!(matches!(usage, Ok(AccountUsage::Balance(_))), "{usage:?}");
     }
 
     /// Issue 15: a key account shows the money spent this month and the
@@ -1153,8 +1149,8 @@ mod tests {
     #[test]
     fn a_key_gives_its_money_spent_this_month_and_its_credits() {
         let mut calls = MockProviderPartCalls::new();
-        calls.expect_read_numbers().returning(|_, _, _, _| {
-            Ok(PartNumbers {
+        calls.expect_read_usage().returning(|_, _, _, _| {
+            Ok(PartUsage {
                 spent_this_month: Some(usd(4.2)),
                 credits: Some(otty_plugin_host::agents::provider::Credits {
                     left: Some(80.0),
@@ -1169,10 +1165,10 @@ mod tests {
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
 
-        let numbers = provider.read(&key(), &[], true, &prices());
+        let usage = provider.read(&key(), &[], true, &prices());
 
-        let Ok(AccountNumbers::Balance(balance)) = numbers else {
-            panic!("a balance: {numbers:?}");
+        let Ok(AccountUsage::Balance(balance)) = usage else {
+            panic!("a balance: {usage:?}");
         };
         assert_eq!(balance.left(), None);
         assert_eq!(
@@ -1191,8 +1187,8 @@ mod tests {
     #[test]
     fn money_spent_at_api_prices_keeps_its_kinds() {
         let mut calls = MockProviderPartCalls::new();
-        calls.expect_read_numbers().returning(|_, _, _, _| {
-            Ok(PartNumbers {
+        calls.expect_read_usage().returning(|_, _, _, _| {
+            Ok(PartUsage {
                 spent_this_month: Some(Money {
                     by_kind: Some(PricedCost {
                         total: 73,
@@ -1209,10 +1205,10 @@ mod tests {
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
 
-        let numbers = provider.read(&key(), &[], true, &prices());
+        let usage = provider.read(&key(), &[], true, &prices());
 
-        let Ok(AccountNumbers::Balance(balance)) = numbers else {
-            panic!("a balance: {numbers:?}");
+        let Ok(AccountUsage::Balance(balance)) = usage else {
+            panic!("a balance: {usage:?}");
         };
         let micro = Dollars::from_micro_dollars;
         assert_eq!(
@@ -1231,7 +1227,7 @@ mod tests {
     fn the_read_gives_the_part_otty_s_prices() {
         let mut calls = MockProviderPartCalls::new();
         calls
-            .expect_read_numbers()
+            .expect_read_usage()
             .withf(|_, _, _, prices| prices.price_of("m", None).is_some())
             .times(1)
             .returning(|_, _, _, _| Ok(nothing()));
@@ -1243,17 +1239,17 @@ mod tests {
         )]);
         let prices = Arc::new(ApiPrices::new(table, Arc::default()));
 
-        let numbers = provider.read(&key(), &[], true, &prices);
+        let usage = provider.read(&key(), &[], true, &prices);
 
-        assert!(numbers.is_ok(), "{numbers:?}");
+        assert!(usage.is_ok(), "{usage:?}");
     }
 
     /// The extra usage of a Claude login is kept next to its windows.
     #[test]
     fn a_subscription_keeps_the_extra_usage_next_to_its_windows() {
         let mut calls = MockProviderPartCalls::new();
-        calls.expect_read_numbers().returning(|_, _, _, _| {
-            Ok(PartNumbers {
+        calls.expect_read_usage().returning(|_, _, _, _| {
+            Ok(PartUsage {
                 extra_usage: Some(
                     otty_plugin_host::agents::provider::ExtraUsage {
                         used: Some(8.3),
@@ -1267,10 +1263,10 @@ mod tests {
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
 
-        let numbers = provider.read(&subscription(), &[], true, &prices());
+        let usage = provider.read(&subscription(), &[], true, &prices());
 
-        let Ok(AccountNumbers::Limits(limits)) = numbers else {
-            panic!("the limits: {numbers:?}");
+        let Ok(AccountUsage::Limits(limits)) = usage else {
+            panic!("the limits: {usage:?}");
         };
         let Billing::UsageWindows(usage) = limits.value().billing() else {
             panic!("usage windows: {limits:?}");

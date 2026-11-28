@@ -7,7 +7,7 @@
 //!
 //! A profile or an account the user hid is not read (spec 2026-11-19,
 //! Decision 7): a hidden profile is kept apart from the shown ones with
-//! nothing read of it, and no numbers or bill are asked for a hidden
+//! nothing read of it, and no usage or bill are asked for a hidden
 //! account.
 //!
 //! The accounts come from the provider parts, each found by one part in
@@ -15,7 +15,7 @@
 //! (spec 2026-11-23-accounts-apart-from-profiles, Decisions 5 and 8). Two
 //! plugins that read one login give two accounts, which OTTY never joins.
 //! A profile and an account know nothing of each other (Decision 1): the
-//! numbers of each account, and the bill of an organization, are read by
+//! usage of each account, and the bill of an organization, are read by
 //! the provider part that found it, in the folders it was found in, once
 //! per account.
 
@@ -36,7 +36,7 @@ use super::limits::AccountLimits;
 use super::prices::ListPrices;
 use super::profile_state::ProfileState;
 use super::types::{
-    LoadedAccountNumbers, LoadedBill, LoadedPrices, LoadedProfile,
+    LoadedAccountUsage, LoadedBill, LoadedPrices, LoadedProfile,
     LoadedProfiles, LoadedSessions, LoadedSpend, LoadedVersion,
 };
 
@@ -593,7 +593,7 @@ impl Profiles {
     /// The prices the agent parts price at, from the latest prices read
     /// and the registry. When they changed, every shown profile wants a
     /// new count of its tokens, whose money follows the new prices, and
-    /// every account paid per token a new read of its numbers, whose part
+    /// every account paid per token a new read of its usage, whose part
     /// prices its sessions at them (issue 22).
     fn renew_api_prices(&mut self) {
         let table = self.prices.table().cloned().unwrap_or_default();
@@ -609,7 +609,7 @@ impl Profiles {
         self.account_reads.wait_for_prices();
     }
 
-    /// Start a read of the numbers of each account paid per token that
+    /// Start a read of the usage of each account paid per token that
     /// waits for new list prices and has none on its way, and return
     /// those accounts with the keys the user gave for them. Nothing starts
     /// while the first read of the prices is on its way. The read may
@@ -632,7 +632,7 @@ impl Profiles {
             .collect()
     }
 
-    /// Start a read of the numbers of each listed account a provider part
+    /// Start a read of the usage of each listed account a provider part
     /// reads that `which` picks and that has none on its way, and return
     /// those accounts with the keys the user gave for them. The read may
     /// start the agent's program when `may_start_programs`, while the mode
@@ -685,11 +685,8 @@ impl Profiles {
         self.account_reads.forget(account);
     }
 
-    /// Take the numbers of one account.
-    pub(crate) fn apply_account_numbers(
-        &mut self,
-        loaded: LoadedAccountNumbers,
-    ) {
+    /// Take the usage of one account.
+    pub(crate) fn apply_account_usage(&mut self, loaded: LoadedAccountUsage) {
         self.account_reads.apply(loaded);
     }
 
@@ -700,7 +697,7 @@ impl Profiles {
 
     /// Forget what was read of each account whose given keys are not the
     /// ones `earlier`, the content of `agents.json` before, held: another
-    /// key reads other numbers, or the bill of another organization.
+    /// key reads other usage, or the bill of another organization.
     fn forget_reads_with_other_keys(
         &mut self,
         earlier: Option<&SavedProfiles>,
@@ -723,7 +720,7 @@ impl Profiles {
         }
     }
 
-    /// The accounts not hidden whose numbers OTTY reads: each one a part
+    /// The accounts not hidden whose usage OTTY reads: each one a part
     /// in the registry found.
     fn read_accounts(&self) -> Vec<Account> {
         self.accounts()

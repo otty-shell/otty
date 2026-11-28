@@ -260,8 +260,8 @@ mod tests {
     use crate::reducer::reduce;
     use crate::testing::{
         agents, at, chatgpt_login, chatgpt_login_in, claude, codex, connected,
-        env, five_hour_limits, limits_numbers, now, numbers_loaded,
-        organization, spend_loaded, spend_of, with_accounts, with_profiles,
+        env, five_hour_limits, limits_usage, now, organization, spend_loaded,
+        spend_of, usage_loaded, with_accounts, with_profiles,
     };
     use crate::types::SpendCount;
 
@@ -281,9 +281,9 @@ mod tests {
         );
         let _ = reduce(
             &mut state,
-            numbers_loaded(
+            usage_loaded(
                 &chatgpt_login(),
-                Ok(limits_numbers(five_hour_limits(42.0))),
+                Ok(limits_usage(five_hour_limits(42.0))),
                 at(10),
             ),
         );

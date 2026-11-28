@@ -4,7 +4,7 @@ use std::time::SystemTime;
 
 use jiff::tz::TimeZone;
 use otty_agents::{
-    Account, AccountNumbers, Agent, AgentCommand, AgentEnv, AgentId,
+    Account, AccountUsage, Agent, AgentCommand, AgentEnv, AgentId,
     AgentSession, Answer, Bill, FetchedPrices, FoundAccounts, GivenKey, Limits,
     OwnLogin, Profile, ProfileStatus, ProjectStats, Registry, SavedProfiles,
     SessionId, SessionStats, SourceError, SourceFailure, Spend,
@@ -217,15 +217,15 @@ pub struct LoadedBill {
     pub read_at: SystemTime,
 }
 
-/// The answer of the read of the numbers of one account (spec
+/// The answer of the read of the usage of one account (spec
 /// 2026-11-23-accounts-apart-from-profiles, Decision 5): its money left,
 /// the limit of its key or the limits of its subscription.
 #[derive(Debug, Clone, PartialEq)]
-pub struct LoadedAccountNumbers {
-    /// The account the numbers belong to.
+pub struct LoadedAccountUsage {
+    /// The account the usage belongs to.
     pub account: Account,
-    /// The numbers, or why they could not be read.
-    pub numbers: Result<AccountNumbers, SourceError>,
+    /// The usage, or why it could not be read.
+    pub usage: Result<AccountUsage, SourceError>,
     /// When the read ended.
     pub read_at: SystemTime,
 }

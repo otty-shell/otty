@@ -6,7 +6,7 @@
 //! account with two places.
 
 use otty_plugin_sdk::agents::{
-    Account, AccountKind, AccountNumbers, Bill, DayCost, DayRange, Found,
+    Account, AccountKind, AccountUsage, Bill, DayCost, DayRange, Found,
     LoginFolder, Money, MonthSpend, Provider, ReadError,
 };
 use otty_plugin_sdk::http::{self, Request};
@@ -131,27 +131,27 @@ impl Provider for Example {
     /// The money left on the key of the account, read with the key of
     /// the first of its folders that still holds one, and what the
     /// sessions of its profile folders spent this month. With no key there
-    /// now, the agent is asked: see [`usage_numbers`].
-    fn numbers(
+    /// now, the agent is asked: see [`usage_from_the_agent`].
+    fn read_usage(
         _provider: &str,
         account: &Account,
         _given: &[GivenKey],
-    ) -> Result<AccountNumbers, ReadError> {
+    ) -> Result<AccountUsage, ReadError> {
         let Some(login) = account_login(account) else {
-            return Ok(usage_numbers(account));
+            return Ok(usage_from_the_agent(account));
         };
 
         let url = format!("{API}/balance");
         let balance: Balance = get_json(&url, &login.key, refused_key_need)?;
 
-        Ok(AccountNumbers {
+        Ok(AccountUsage {
             left: Some(Money {
                 amount: balance.balance,
                 currency: balance.currency,
                 by_kind: None,
             }),
             spent_this_month: session_spend(account),
-            ..no_numbers()
+            ..no_usage()
         })
     }
 
@@ -205,7 +205,7 @@ impl Provider for Example {
 
 /// What the made-up provider tells nothing of: what the example agent's
 /// sessions in the profile folders of `account` spent this month, each
-/// answer at the API price OTTY's price list gives during `numbers`,
+/// answer at the API price OTTY's price list gives during `read-usage`,
 /// kind by kind, marked at API prices by its kinds (issue 22 of spec
 /// 2026-11-23-accounts-apart-from-profiles). A provider that tells the
 /// spend of a key gives that instead. OTTY's own login folder holds no
@@ -231,7 +231,7 @@ fn session_spend(account: &Account) -> Option<Money> {
             let Ok(session) = SessionFile::read(&file.path) else {
                 continue;
             };
-            for answer in session.into_answers("").answers {
+            for answer in session.into_spend("").answers {
                 month.add(&answer);
             }
         }
@@ -240,28 +240,28 @@ fn session_spend(account: &Account) -> Option<Money> {
     month.money()
 }
 
-/// The numbers of an account none of whose folders holds a key: in the
+/// The usage of an account none of whose folders holds a key: in the
 /// first folder whose `auth.json` names no key, such as a login the agent
 /// keeps elsewhere, `example-agent usage` runs in a hidden terminal
 /// pointed at that folder, and its screen is the plan. OTTY starts the
 /// terminal only for a read the user sees. With no such folder, or no
 /// terminal, the part answers nothing and sends nothing.
-fn usage_numbers(account: &Account) -> AccountNumbers {
+fn usage_from_the_agent(account: &Account) -> AccountUsage {
     let Some(folder) = account
         .found_in
         .iter()
         .filter_map(agent_folder)
         .find(|folder| is_keyless(folder))
     else {
-        return no_numbers();
+        return no_usage();
     };
 
     match usage_screen(folder) {
-        Ok(screen) => AccountNumbers {
+        Ok(screen) => AccountUsage {
             plan: Some(screen.trim().to_string()),
-            ..no_numbers()
+            ..no_usage()
         },
-        Err(_) => no_numbers(),
+        Err(_) => no_usage(),
     }
 }
 
@@ -335,10 +335,10 @@ fn is_bill_key(key: &str) -> bool {
     key.starts_with(ADMIN_PREFIX)
 }
 
-/// Numbers with nothing in them: what the part answers when it has no way
+/// Usage with nothing in it: what the part answers when it has no way
 /// to read the account.
-fn no_numbers() -> AccountNumbers {
-    AccountNumbers {
+fn no_usage() -> AccountUsage {
+    AccountUsage {
         windows: Vec::new(),
         credits: None,
         extra_usage: None,

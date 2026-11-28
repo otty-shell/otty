@@ -1,6 +1,6 @@
 //! One shown profile with what was read of it: its sessions and the tokens
 //! it spent. Nothing of it depends on an account: no account is found in
-//! a profile as far as the profile knows, and the numbers and bills of the
+//! a profile as far as the profile knows, and the usage and bills of the
 //! accounts are read by themselves (spec
 //! 2026-11-23-accounts-apart-from-profiles, Decision 1).
 

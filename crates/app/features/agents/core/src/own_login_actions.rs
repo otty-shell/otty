@@ -2,7 +2,7 @@
 //! 2026-11-23-accounts-apart-from-profiles, Decisions 6, 7 and 9, issue
 //! 09). Log in again asks the provider part that made the own login for
 //! the agent's login command pointed at its folder and runs it in a
-//! terminal tab the feature watches, so the accounts and their numbers
+//! terminal tab the feature watches, so the accounts and their usage
 //! are read again once it closes. Remove asks first, then forgets the own
 //! login in `agents.json` and deletes its folder, never a profile folder.
 //! The account's name and Hide stay, and the next read shows the account
@@ -210,7 +210,7 @@ mod tests {
     }
 
     /// Issue 09: the login command runs in the same folder in a watched
-    /// terminal tab; once it closes, the accounts and their numbers are
+    /// terminal tab; once it closes, the accounts and their usage are
     /// read again.
     #[test]
     fn the_login_runs_in_a_watched_tab_that_reads_again_once_closed() {
@@ -445,7 +445,7 @@ mod tests {
         let outcomes = reduce(&mut state, AgentsIntent::ProfilesLoaded(loaded));
 
         assert!(
-            outcomes.contains(&AgentsOutcome::LoadAccountNumbers {
+            outcomes.contains(&AgentsOutcome::LoadAccountUsage {
                 account: chatgpt_own_login(),
                 given: Vec::new(),
                 may_start_programs: true,

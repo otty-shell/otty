@@ -68,7 +68,7 @@ interface agent {
   }
 
   /// Where some of the profile's records are, such as its sessions or its
-  /// answers: the host walks the files of `glob`, keeps what each file
+  /// spend: the host walks the files of `glob`, keeps what each file
   /// gave and asks again only for the files that are new or changed.
   record place {
     glob: string,
@@ -142,8 +142,9 @@ interface agent {
     fields: list<string>,
   }
 
-  /// What one read gives, and what it saw.
-  record answers {
+  /// The spend that one read gives: the model's answers, and what it
+  /// saw.
+  record spend {
     answers: list<answer>,
     records: record-counts,
   }
@@ -164,12 +165,12 @@ interface agent {
   /// What one file or database of a session place tells about its
   /// sessions.
   read-sessions: func(profile: profile, item: place-item) -> result<list<session>, read-error>;
-  /// Where the profile's answers are.
+  /// Where the profile's spend is.
   spend-places: func(profile: profile) -> list<place>;
   /// Every answer in one file or database of a spend place, each with
   /// its money: the cost the agent wrote, else its tokens at the price
   /// `prices.price-of` gives.
-  read-answers: func(profile: profile, item: place-item) -> result<answers, read-error>;
+  read-spend: func(profile: profile, item: place-item) -> result<spend, read-error>;
   /// The command that starts a new session, or continues `session`.
   launch: func(profile: profile, session: option<string>) -> command;
 }

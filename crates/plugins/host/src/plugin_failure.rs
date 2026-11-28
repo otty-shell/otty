@@ -76,7 +76,7 @@ impl PluginFailureKind {
 }
 
 /// A read of a plugin part that gave no answer: the part, the call that
-/// failed, such as `read-answers`, and the kind of error.
+/// failed, such as `read-spend`, and the kind of error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginFailure {
     part: PluginPart,
@@ -91,7 +91,7 @@ impl PluginFailure {
     }
 
     /// The call that failed, as the contract names it, such as
-    /// `read-answers`.
+    /// `read-spend`.
     pub fn call(&self) -> &'static str {
         self.call
     }
@@ -126,9 +126,9 @@ impl PluginFailure {
     ///     "coder",
     /// );
     /// let failure =
-    ///     PluginFailure::new(part, "read-answers", PluginFailureKind::TooSlow);
+    ///     PluginFailure::new(part, "read-spend", PluginFailureKind::TooSlow);
     ///
-    /// assert!(failure.report().contains("Call: read-answers"));
+    /// assert!(failure.report().contains("Call: read-spend"));
     /// ```
     pub fn report(&self) -> String {
         let mut lines = vec![
@@ -177,7 +177,7 @@ mod tests {
         );
         let failure = PluginFailure::new(
             part(),
-            "read-answers",
+            "read-spend",
             PluginFailureKind::of_host_error(&error),
         );
 
@@ -188,7 +188,7 @@ mod tests {
             "Plugin: example 0.1.0",
             "Repository: https://github.com/otty-shell/otty-plugin-example",
             "Part: example-agent",
-            "Call: read-answers",
+            "Call: read-spend",
             "Error: the plugin could not read what it needs (host error: \
              not found)",
         ] {

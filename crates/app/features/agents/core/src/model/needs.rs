@@ -118,7 +118,7 @@ pub(crate) fn needs_of_profile(
 
 /// The needs the provider part gives for `account`, each once: the ones
 /// it gave when it found the account, such as an expired login, and the
-/// ones of the latest read of its numbers and of the bill of the
+/// ones of the latest read of its usage and of the bill of the
 /// organization it is. A key a part asks for is given for the account.
 fn account_part_needs(
     state: &AgentsState,
@@ -126,11 +126,11 @@ fn account_part_needs(
 ) -> Vec<NeedViewModel> {
     let profiles = state.profiles();
     let read = profiles.account_reads().of(account);
-    let numbers = read.and_then(|read| need_in(read.failure()));
+    let usage = read.and_then(|read| need_in(read.failure()));
     let bill = read.and_then(|read| need_in(read.bill().failure()));
 
     let mut needs: Vec<&PartNeed> = Vec::new();
-    for need in account.needs().iter().chain(numbers).chain(bill) {
+    for need in account.needs().iter().chain(usage).chain(bill) {
         if !needs.iter().any(|shown| shown.is_same_need(need)) {
             needs.push(need);
         }
@@ -282,7 +282,7 @@ fn found_needs(state: &AgentsState) -> Vec<NeedViewModel> {
         .collect()
 }
 
-/// The need of an account whose numbers a provider part could not read.
+/// The need of an account whose usage a provider part could not read.
 fn account_plugin_failed_need(
     state: &AgentsState,
     account: &Account,
@@ -597,9 +597,9 @@ mod tests {
     use crate::reducer::reduce;
     use crate::testing::{
         at, bill_loaded, chatgpt_login, claude, claude_work, codex, codex_work,
-        connected, numbers_loaded, organization, registry_with_codex,
-        saved_with_given_key, spend_loaded, spend_of, with_accounts,
-        with_accounts_in, with_profiles, with_registry_and_profiles,
+        connected, organization, registry_with_codex, saved_with_given_key,
+        spend_loaded, spend_of, usage_loaded, with_accounts, with_accounts_in,
+        with_profiles, with_registry_and_profiles,
     };
     use crate::types::SpendCount;
 
@@ -897,7 +897,7 @@ mod tests {
         );
         let _ = reduce(
             &mut state,
-            numbers_loaded(
+            usage_loaded(
                 &chatgpt_login(),
                 Err(crate::testing::login_expired()),
                 at(10),
@@ -928,7 +928,7 @@ mod tests {
     }
 
     /// Issue 20: the same need of the same plugin, given when the part
-    /// found the account and again when it read its numbers, shows once.
+    /// found the account and again when it read its usage, shows once.
     #[test]
     fn the_same_need_from_the_find_and_the_read_shows_once() {
         let expired = chatgpt_login().with_needs(vec![expired_need()]);
@@ -938,7 +938,7 @@ mod tests {
         );
         let _ = reduce(
             &mut state,
-            crate::testing::numbers_loaded(
+            crate::testing::usage_loaded(
                 &chatgpt_login(),
                 Err(crate::testing::login_expired()),
                 at(10),
@@ -1187,7 +1187,7 @@ mod tests {
     /// With no version in the files and no good count yet, the need names
     /// the agent only and says no tokens are shown.
     #[test]
-    fn a_changed_format_with_no_version_and_no_numbers_says_so() {
+    fn a_changed_format_with_no_version_and_no_usage_says_so() {
         let mut state = with_profiles(&[(claude(), connected())]);
         let error =
             SourceError::FormatChanged(Box::new(format_change(None, 40, 0)));
@@ -1289,7 +1289,7 @@ mod tests {
     }
 
     /// Issue 11 of spec 2026-11-23-accounts-apart-from-profiles: a
-    /// provider part that could not read the numbers of an account found
+    /// provider part that could not read the usage of an account found
     /// in a profile asks on the account, never on the profile.
     #[test]
     fn a_part_that_could_not_read_an_account_asks_on_the_account_only() {
@@ -1299,15 +1299,11 @@ mod tests {
         );
         let part = PluginPart::new("openai", "OpenAI", "0.1.0", "", "openai");
         let failure =
-            PluginFailure::new(part, "numbers", PluginFailureKind::TooSlow);
+            PluginFailure::new(part, "read-usage", PluginFailureKind::TooSlow);
         let error = SourceError::PluginFailed(Box::new(failure));
         let _ = reduce(
             &mut state,
-            crate::testing::numbers_loaded(
-                &chatgpt_login(),
-                Err(error),
-                at(20),
-            ),
+            crate::testing::usage_loaded(&chatgpt_login(), Err(error), at(20)),
         );
 
         assert!(profile_needs(&state).is_empty());
@@ -1326,11 +1322,8 @@ mod tests {
             "https://github.com/otty-shell/otty-plugin-example",
             "example-agent",
         );
-        let failure = PluginFailure::new(
-            part,
-            "read-answers",
-            PluginFailureKind::TooSlow,
-        );
+        let failure =
+            PluginFailure::new(part, "read-spend", PluginFailureKind::TooSlow);
         let error = SourceError::PluginFailed(Box::new(failure.clone()));
         let _ = reduce(
             &mut state,

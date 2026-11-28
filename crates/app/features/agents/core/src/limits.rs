@@ -1,4 +1,4 @@
-//! The limits of one subscription, as the reads of its numbers left them
+//! The limits of one subscription, as the reads of its usage left them
 //! (spec Decision 5): the last good answer stays with its time when a
 //! later read fails. They belong to the account, never to a profile (spec
 //! 2026-11-23-accounts-apart-from-profiles, Decision 1).
@@ -106,12 +106,12 @@ mod tests {
     use otty_agents::SourceId;
 
     use super::*;
-    use crate::testing::{at, five_hour_limits, limits_numbers};
+    use crate::testing::{at, five_hour_limits, limits_usage};
 
     /// The limits the provider part answered with `percent` used.
     fn from_provider(percent: f64) -> LimitsRead {
-        let otty_agents::AccountNumbers::Limits(answer) =
-            limits_numbers(five_hour_limits(percent))
+        let otty_agents::AccountUsage::Limits(answer) =
+            limits_usage(five_hour_limits(percent))
         else {
             panic!("the part answers with limits");
         };

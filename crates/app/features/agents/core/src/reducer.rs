@@ -140,17 +140,17 @@ pub(super) fn reduce(
             outcomes.extend(reads::count_at_new_prices(state));
             outcomes
         },
-        AgentsIntent::AccountNumbersLoaded(loaded) => {
+        AgentsIntent::AccountUsageLoaded(loaded) => {
             let name = account_name(
                 state.registry(),
                 state.profiles().saved(),
                 &loaded.account,
             );
-            let check = real_failures::account_numbers(&loaded, &name);
-            state.profiles_mut().apply_account_numbers(loaded);
+            let check = real_failures::account_usage(&loaded, &name);
+            state.profiles_mut().apply_account_usage(loaded);
 
             let mut outcomes = state.told_mut().tell(vec![check]);
-            outcomes.extend(reads::after_account_numbers(state));
+            outcomes.extend(reads::after_account_usage(state));
             outcomes
         },
         AgentsIntent::LimitsTick => reads::on_tick(state),
@@ -486,11 +486,11 @@ mod tests {
     use crate::testing::{
         agents, at, bill_loaded, bill_of, chatgpt_login, claude, claude_login,
         claude_work, codex, codex_work, connected, env, five_hour_limits,
-        folders, limits_numbers, load_bill, no_files, now, numbers_loaded,
-        open_menu, open_tab, organization, profiles_loaded,
-        profiles_with_accounts_loaded, read, select_project, session,
-        sessions_loaded, spend_loaded, spend_of, two_agents_with_sessions,
-        with_accounts, with_billed_claude, with_profiles,
+        folders, limits_usage, load_bill, no_files, now, open_menu, open_tab,
+        organization, profiles_loaded, profiles_with_accounts_loaded, read,
+        select_project, session, sessions_loaded, spend_loaded, spend_of,
+        two_agents_with_sessions, usage_loaded, with_accounts,
+        with_billed_claude, with_profiles,
     };
     use crate::types::{LoadedProfile, LoadedProfiles, LoadedSessions};
 
@@ -835,7 +835,7 @@ mod tests {
         assert!(state.profiles().projects().is_empty());
     }
 
-    // Reading the numbers of the accounts.
+    // Reading the usage of the accounts.
 
     /// Claude Code with the Claude login, Codex with the ChatGPT login and
     /// a second Codex nobody is logged in with.
@@ -861,9 +861,9 @@ mod tests {
         let while_reading = reduce(&mut state, AgentsIntent::LimitsTick);
         let _ = reduce(
             &mut state,
-            numbers_loaded(
+            usage_loaded(
                 &claude_login(),
-                Ok(limits_numbers(five_hour_limits(42.0))),
+                Ok(limits_usage(five_hour_limits(42.0))),
                 at(10),
             ),
         );
@@ -872,7 +872,7 @@ mod tests {
         assert!(while_reading.is_empty(), "both reads are on their way");
         assert_eq!(
             after_one_answer,
-            vec![AgentsOutcome::LoadAccountNumbers {
+            vec![AgentsOutcome::LoadAccountUsage {
                 account: claude_login(),
                 given: Vec::new(),
                 may_start_programs: true,
@@ -881,13 +881,13 @@ mod tests {
     }
 
     #[test]
-    fn the_numbers_are_kept_by_their_account_and_survive_a_refresh() {
+    fn the_usage_are_kept_by_their_account_and_survive_a_refresh() {
         let mut state = with_two_logins();
         let _ = reduce(
             &mut state,
-            numbers_loaded(
+            usage_loaded(
                 &chatgpt_login(),
-                Ok(limits_numbers(five_hour_limits(42.0))),
+                Ok(limits_usage(five_hour_limits(42.0))),
                 at(10),
             ),
         );
@@ -913,11 +913,11 @@ mod tests {
         assert_eq!(read_at(&claude_login()), None);
         assert_eq!(read_at(&chatgpt_login()), Some(at(10)));
         assert!(
-            crate::testing::asks_numbers_of(&refreshed, &chatgpt_login()),
+            crate::testing::asks_usage_of(&refreshed, &chatgpt_login()),
             "Refresh reads the account again"
         );
         assert!(
-            !crate::testing::asks_numbers_of(&refreshed, &claude_login()),
+            !crate::testing::asks_usage_of(&refreshed, &claude_login()),
             "a read is still on its way"
         );
     }
@@ -1232,14 +1232,14 @@ mod tests {
     }
 
     #[test]
-    fn numbers_of_an_account_no_longer_listed_are_dropped() {
+    fn usage_of_an_account_no_longer_listed_are_dropped() {
         let mut state = with_profiles(&[(claude(), connected())]);
 
         let outcomes = reduce(
             &mut state,
-            numbers_loaded(
+            usage_loaded(
                 &chatgpt_login(),
-                Ok(limits_numbers(five_hour_limits(42.0))),
+                Ok(limits_usage(five_hour_limits(42.0))),
                 at(10),
             ),
         );

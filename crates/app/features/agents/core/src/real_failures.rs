@@ -3,11 +3,11 @@
 //!
 //! A real failure is one that is not an expected state: `agents.json` that
 //! can not be read, a config or session folder that is there but can not
-//! be read, a provider part that could not read the numbers of an account
+//! be read, a provider part that could not read the usage of an account
 //! from an answer OTTY does not expect (the agent probably changed), and a
 //! price table that is
 //! broken or not what OTTY expects. Not logged in, not available and a
-//! plan without numbers are expected and never told.
+//! plan without usage are expected and never told.
 //!
 //! Each answer of a read is checked: a problem that is there and was not
 //! told yet is told, as [`AgentsOutcome::Failed`]; a problem that is gone is
@@ -20,7 +20,7 @@ use otty_app_i18n::{self as i18n, Key};
 use super::event::AgentsOutcome;
 use super::failure_text::failure_reasons;
 use super::types::{
-    LoadedAccountNumbers, LoadedPrices, LoadedSessions, SessionsRead,
+    LoadedAccountUsage, LoadedPrices, LoadedSessions, SessionsRead,
 };
 
 /// The problems the user was told of and that are still there.
@@ -68,9 +68,9 @@ enum Problem {
     /// A config or session folder of the profile is there but could not
     /// be read.
     FolderUnreadable(Profile),
-    /// The provider part of the account could not read its numbers from
+    /// The provider part of the account could not read its usage from
     /// an answer OTTY does not expect.
-    NumbersChanged(AccountKey),
+    UsageChanged(AccountKey),
     /// The LiteLLM price table or its kept copy is broken or not what OTTY
     /// expects.
     PricesUnreadable,
@@ -122,13 +122,10 @@ pub(crate) fn sessions(loaded: &LoadedSessions) -> Check {
     }
 }
 
-/// The check of a read of the numbers of an account named `name`: its
+/// The check of a read of the usage of an account named `name`: its
 /// provider part failed with an answer OTTY does not expect.
-pub(crate) fn account_numbers(
-    loaded: &LoadedAccountNumbers,
-    name: &str,
-) -> Check {
-    let text = match &loaded.numbers {
+pub(crate) fn account_usage(loaded: &LoadedAccountUsage, name: &str) -> Check {
+    let text = match &loaded.usage {
         Err(error @ SourceError::UnexpectedAnswer(_)) => {
             let failure =
                 SourceFailure::new(SourceId::ProviderPart, error.clone());
@@ -142,7 +139,7 @@ pub(crate) fn account_numbers(
     };
 
     Check {
-        problem: Problem::NumbersChanged(loaded.account.key().clone()),
+        problem: Problem::UsageChanged(loaded.account.key().clone()),
         text,
     }
 }
@@ -208,9 +205,8 @@ mod tests {
     use crate::state::AgentsState;
     use crate::testing::{
         agents, at, chatgpt_login, claude, codex, connected, env,
-        numbers_loaded, prices_answer, prices_loaded,
-        profiles_loaded_with_problem, sessions_loaded, with_accounts,
-        with_profiles,
+        prices_answer, prices_loaded, profiles_loaded_with_problem,
+        sessions_loaded, usage_loaded, with_accounts, with_profiles,
     };
     use crate::types::LoadedSessions;
 
@@ -331,11 +327,11 @@ mod tests {
 
         let first = told(reduce(
             &mut state,
-            numbers_loaded(&chatgpt_login(), Err(unexpected()), at(10)),
+            usage_loaded(&chatgpt_login(), Err(unexpected()), at(10)),
         ));
         let again = told(reduce(
             &mut state,
-            numbers_loaded(&chatgpt_login(), Err(unexpected()), at(20)),
+            usage_loaded(&chatgpt_login(), Err(unexpected()), at(20)),
         ));
 
         assert_eq!(first.len(), 1);
@@ -355,7 +351,7 @@ mod tests {
 
         let logged_out = told(reduce(
             &mut state,
-            numbers_loaded(
+            usage_loaded(
                 &chatgpt_login(),
                 Err(crate::testing::login_expired()),
                 at(10),
@@ -363,7 +359,7 @@ mod tests {
         ));
         let not_read = told(reduce(
             &mut state,
-            numbers_loaded(&chatgpt_login(), Err(not_available()), at(20)),
+            usage_loaded(&chatgpt_login(), Err(not_available()), at(20)),
         ));
         let no_folder = told(reduce(
             &mut state,

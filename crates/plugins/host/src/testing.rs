@@ -10,7 +10,7 @@ use otty_plugin_manifest::{Environment, Manifest, PartRef};
 use crate::agents::agent::ReadError;
 use crate::agents::prices::{MockPriceList, PriceList};
 use crate::agents::provider::{
-    Account, AccountKind, AccountNumbers, LoginFolder,
+    Account, AccountKind, AccountUsage, LoginFolder,
 };
 use crate::calls::{CallBatch, CallKind, CallState};
 use crate::engine::PluginEngine;
@@ -229,7 +229,7 @@ pub(crate) fn in_call<T>(
 
 /// The manifest of the `programs` test plugin: the agent parts
 /// `test-agent` and `other-agent`, and the provider parts `test-provider`
-/// and `other-provider`, which read the numbers of an account by running
+/// and `other-provider`, which read the usage of an account by running
 /// a program (issue 29).
 pub(crate) const PROGRAMS_MANIFEST: &str = r#"
 [plugin]
@@ -273,7 +273,7 @@ pub(crate) fn assert_same<T: std::fmt::Debug>(actual: T, expected: T) {
     assert_eq!(format!("{actual:?}"), format!("{expected:?}"));
 }
 
-/// The numbers the provider part of `batch` of the `programs` test plugin
+/// The usage the provider part of `batch` of the `programs` test plugin
 /// reads for an account found in the profile in `folder`, the way `way`
 /// names, such as `run`: the test plugin takes the way from the account's
 /// name, and puts what the program answered in the plan. The account's id
@@ -284,11 +284,11 @@ pub(crate) fn read_by_way(
     batch: &mut CallBatch<'_>,
     folder: &str,
     way: &str,
-) -> Result<AccountNumbers, ReadError> {
+) -> Result<AccountUsage, ReadError> {
     read_in_profiles(batch, &[("test-agent", folder)], way)
 }
 
-/// The numbers the provider part of `batch` of the `programs` test plugin
+/// The usage the provider part of `batch` of the `programs` test plugin
 /// reads, the way `way` names, for an account found in `profiles`, each
 /// the id of its agent part and its folder. The test plugin reads in the
 /// first profile, or in no folder when there is none.
@@ -298,7 +298,7 @@ pub(crate) fn read_in_profiles(
     batch: &mut CallBatch<'_>,
     profiles: &[(&str, &str)],
     way: &str,
-) -> Result<AccountNumbers, ReadError> {
+) -> Result<AccountUsage, ReadError> {
     let found_in: Vec<LoginFolder> = profiles
         .iter()
         .map(|(agent, folder)| {
@@ -321,7 +321,7 @@ pub(crate) fn read_in_profiles(
     batch
         .provider()
         .expect("a provider part")
-        .numbers(&account, &[], &no_prices())
+        .read_usage(&account, &[], &no_prices())
         .expect("the call")
 }
 
@@ -338,10 +338,10 @@ pub(crate) fn no_prices() -> Arc<dyn PriceList> {
 // A `ReadError` may hold a need, a record the contract can not box.
 #[allow(clippy::result_large_err)]
 pub(crate) fn plan_of(
-    numbers: Result<AccountNumbers, ReadError>,
+    usage: Result<AccountUsage, ReadError>,
 ) -> Result<String, String> {
-    numbers
-        .map(|numbers| numbers.plan.unwrap_or_default())
+    usage
+        .map(|usage| usage.plan.unwrap_or_default())
         .map_err(|error| format!("{error:?}"))
 }
 

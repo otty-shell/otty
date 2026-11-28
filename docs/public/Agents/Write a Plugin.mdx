@@ -54,7 +54,7 @@ statistics always agree with the totals.
 
 **Profiles and accounts are apart.** An agent part gives profiles and what happens in them, and
 knows nothing of accounts. A provider part finds the accounts, from the logins in the profiles of
-its own plugin's agents and in OTTY's own logins, and reads their numbers. OTTY draws no line
+its own plugin's agents and in OTTY's own logins, and reads their usage. OTTY draws no line
 between a profile and an account, and joins no accounts of different plugins.
 
 ## Start from the template
@@ -237,14 +237,14 @@ of part may be exported without a part, except `language`, which belongs to the 
 | `version(profile)`                        | The version written in the newest files. `None` makes OTTY run `<program> --version`. |
 | `session_places(profile)`                 | File globs or a database that hold the sessions. OTTY re-reads only what changed. |
 | `read_sessions(profile, item)`            | What one file tells about its sessions: the id, and the folder and the title when the file names them. |
-| `spend_places(profile)`                   | File globs or a database that hold the answers. OTTY re-reads only what changed. |
-| `read_answers(profile, item)`             | Every answer of one file, of the whole history, with its tokens, its [money](#the-money-of-an-answer), an identity, and the session and the project it was given in, and the records seen and understood. OTTY makes the statistics of a session and of a project from these answers, reading for them only the files your session places tie to that session or project. |
+| `spend_places(profile)`                   | File globs or a database that hold the spend: the answers of the model. OTTY re-reads only what changed. |
+| `read_spend(profile, item)`               | Every answer of one file, of the whole history, with its tokens, its [money](#the-money-of-an-answer), an identity, and the session and the project it was given in, and the records seen and understood. OTTY makes the statistics of a session and of a project from these answers, reading for them only the files your session places tie to that session or project. |
 | `launch(profile, session)`                | The commands for New session and Continue.                          |
 
 | `Provider`                        | Gives OTTY                                                               |
 | --------------------------------- | ------------------------------------------------------------------------ |
 | `accounts(provider, folders)`     | The [accounts](#accounts) whose logins sit in `folders`, and the needs that belong to no account. Default: none. |
-| `numbers(provider, account, given)` | Limits, credits, extra usage, Left, Key limit, Spent this month, each optional. Read [any way you can](#numbers-any-way-you-can). |
+| `read_usage(provider, account, given)` | Limits, credits, extra usage, Left, Key limit, Spent this month, each optional, as `AccountUsage`. Read [any way you can](#usage-any-way-you-can). |
 | `read_bill(provider, account, given, days)` | Optional: the bill of an organization per UTC day.             |
 | `log_in(provider, folder)`        | Optional: the agent's official login command pointed at the folder of [OTTY's own login](#ottys-own-login). Default: none. |
 
@@ -269,9 +269,9 @@ A folder with no login gives no account and no need, since that need is the agen
 understand. A login your provider does not serve, such as a key the agent sends to another server,
 is no account of yours.
 
-### Numbers any way you can
+### Usage any way you can
 
-The provider part reads an account's numbers, however it can get them, only in the folders of
+The provider part reads an account's usage, however it can get it, only in the folders of
 `account.found_in`: from the provider's server with the login there, or by asking the agent itself
 there, such as `claude /usage` in a hidden terminal or the limits Codex writes in its session files.
 Start the agent with `folder_env` set to that folder. While Agents mode is not on screen no program starts, and the next read on
@@ -279,13 +279,13 @@ screen asks again. A reading that started a program runs at most once in about 5
 account, and OTTY gives its last answer in between.
 
 A key that is not at its place is a normal case, such as a Claude Code profile whose
-`.credentials.json` is `{}` while Claude Code still works. Try your other ways then. When no way works, answer numbers with nothing in
-them, not an error, and OTTY shows no limits.
+`.credentials.json` is `{}` while Claude Code still works. Try your other ways then. When no way works, answer usage with nothing in
+it, not an error, and OTTY shows no limits.
 
 When the provider tells nothing of what a key or an organization spent, the part may count it from
 the agent's own sessions in the account's folders: give it as `spent_this_month` with `by_kind`, a
 `PricedCost` in millionths of a US dollar, whose presence shows it as "Your spend this month" marked
-"at API prices", its kinds on hover. Money the provider told has no `by_kind`. During `numbers` OTTY
+"at API prices", its kinds on hover. Money the provider told has no `by_kind`. During `read_usage` OTTY
 answers `agents::price_of` as it does for an agent part. `agents::MonthSpend::this_month()` adds up
 the answers of the user's calendar month (it starts at midnight of the first day on the user's
 clock, `clock::local_offset_minutes`), kind by kind and each identity once, and
@@ -325,8 +325,8 @@ alone, as `LoginFolder::OwnLogin`, read with the rules of that entry. With no ac
 removes the folder.
 
 The folder is never a profile: no session or project of it is shown, so do not read its session
-files for numbers either. Keep its login fresh by running the agent there when you read the
-numbers, such as `codex app-server` with `CODEX_HOME` set to it, even when its token is past its
+files for usage either. Keep its login fresh by running the agent there when you read the
+usage, such as `codex app-server` with `CODEX_HOME` set to it, even when its token is past its
 time. The folder is OTTY's alone, and the agent renews its own login as it always does. Never renew
 a token yourself. A login the provider refuses there is the need "Log in again", running the same
 login command in that folder, shown on the account only.
@@ -430,7 +430,7 @@ again" with your `log_in` command for that folder.
 A provider part that needs a key the account does not have, such as an admin key for an
 organization's bill, answers `ReadError::NeedsUser` with an `AskKey` need. The user gives the key
 once. OTTY keeps only where the user keeps it (a file or a variable) and from then on passes it to
-`numbers` and `read_bill` in `given`, as text with its slot. `given_key(given, slot)` finds it:
+`read_usage` and `read_bill` in `given`, as text with its slot. `given_key(given, slot)` finds it:
 
 ```rust
 use otty_plugin_sdk::agents::{Account, Bill, DayRange, ReadError};
@@ -500,7 +500,7 @@ them checks what it reaches; each has its own limits of size and time.
 | `keyring::read`                                      | The text of one keyring entry, once the user allowed your plugin to read the keyring. |
 | `env::var`, `env::home`                              | A variable of OTTY's environment; the home folder.       |
 | `env::language`, `env::in_language`                  | The language OTTY shows now; one of your translations.   |
-| `agents::price_of`                                   | The API price of a model from OTTY's price list, while an agent part reads answers or a provider part reads numbers. |
+| `agents::price_of`                                   | The API price of a model from OTTY's price list, while an agent part reads spend or a provider part reads usage. |
 | `clock::now_ms`, `clock::local_offset_minutes`, `log::info` and the other levels | The time; how far the user's clock is from UTC at a time; a line in the plugin's log. |
 
 `keys` holds the key work every plugin shares: `keys::fingerprint(key)` is the SHA-256 of a key,
@@ -523,7 +523,7 @@ too, which also knows the user's offset from UTC.
 
 Each read gets a new instance of the plugin, so nothing is kept between calls. A call has 2 seconds
 for the quick functions (`profiles`, `detect`, `version`, the places, `launch`, `log_in`), 120
-seconds for reading answers and sessions, and 90 seconds for `accounts`, `numbers` and `read_bill`,
+seconds for reading spend and sessions, and 90 seconds for `accounts`, `read_usage` and `read_bill`,
 with at most 64 MiB of memory. A call that traps or runs out of time fails alone, and three failures in a row pause
 the part.
 
@@ -540,7 +540,7 @@ use otty_plugin_sdk::test_host::TestHost;
 use crate::Example;
 
 #[test]
-fn numbers_read_with_the_key_of_the_accounts_folder() {
+fn usage_read_with_the_key_of_the_accounts_folder() {
     let host = TestHost::new(env!("CARGO_MANIFEST_DIR"));
     host.answer(
         "GET",
@@ -555,13 +555,13 @@ fn numbers_read_with_the_key_of_the_accounts_folder() {
         Example::accounts("example-cloud", &folders)
     });
     let account = found.accounts.pop().expect("an account");
-    let numbers = host
+    let usage = host
         .as_provider("example-cloud", || {
-            Example::numbers("example-cloud", &account, &[])
+            Example::read_usage("example-cloud", &account, &[])
         })
-        .expect("the numbers");
+        .expect("the usage");
 
-    assert_eq!(numbers.left.map(|money| money.amount), Some(12.5));
+    assert_eq!(usage.left.map(|money| money.amount), Some(12.5));
     assert_eq!(
         host.requests()[0].header("authorization"),
         Some("Bearer ex-made-up-key-0001")
@@ -570,7 +570,7 @@ fn numbers_read_with_the_key_of_the_accounts_folder() {
 ```
 
 `place_items(part, &places)` lists the files of your places as OTTY does, to call
-`read_sessions` and `read_answers` with. `answer_run`, `answer_talk` and `answer_terminal` give the output of a program,
+`read_sessions` and `read_spend` with. `answer_run`, `answer_talk` and `answer_terminal` give the output of a program,
 `with_var` sets a variable, and `with_keyring_entry` with `with_keyring_allowed` makes up a keyring
 entry. `with_language` starts the host in another language, and `set_language` switches it between
 two calls. `GivenKey::new(slot, key)` makes up a key the user gave. `requests()`, `removed()`, `started()` and `log()` show what the plugin did. Keep only

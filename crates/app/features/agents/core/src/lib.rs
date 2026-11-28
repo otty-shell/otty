@@ -16,7 +16,7 @@
 //!
 //! What the mode shows is read when OTTY starts, with the mode away: the
 //! profiles first, then the sessions, the list prices of the money at API
-//! prices, the numbers of the accounts and the bills together, the tokens
+//! prices, the usage of the accounts and the bills together, the tokens
 //! once the first read of the prices answered, and never with
 //! the agent's program running, as is or in a hidden terminal. Until the
 //! first read of the profiles ends the main area shows a spinner; then the
@@ -204,10 +204,10 @@ pub use rename_dialog::RenameIntent;
 use state::AgentsState;
 pub use types::{
     AgentList, AgentReaders, CheckedOwnLogin, FolderAsker, FolderQuery,
-    LoadedAccountNumbers, LoadedBill, LoadedFolder, LoadedPrices,
-    LoadedProfile, LoadedProfiles, LoadedProjectStats, LoadedSessionStats,
-    LoadedSessions, LoadedSpend, LoadedVersion, PreparedOwnLogin,
-    ProjectStatsFailure, SessionsRead, SpendCount,
+    LoadedAccountUsage, LoadedBill, LoadedFolder, LoadedPrices, LoadedProfile,
+    LoadedProfiles, LoadedProjectStats, LoadedSessionStats, LoadedSessions,
+    LoadedSpend, LoadedVersion, PreparedOwnLogin, ProjectStatsFailure,
+    SessionsRead, SpendCount,
 };
 pub use usage::{UsagePeriod, UsageTab};
 use view::{

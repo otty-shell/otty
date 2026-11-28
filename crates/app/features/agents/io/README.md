@@ -3,7 +3,7 @@
 The I/O of Agents mode: it reads and writes the saved profiles in
 `agents.json` next to `modes.json`, finds whether each agent's program can be
 started, checks each profile's login, reads its sessions, asks each provider
-part for the accounts it finds and reads their numbers and bills (which may
+part for the accounts it finds and reads their usage and bills (which may
 ask the provider's server or start the agent), counts the tokens a profile
 spent by the days of the user's time zone, which it asks from the system,
 fetches the LiteLLM price table at most once a day and keeps it in OTTY's

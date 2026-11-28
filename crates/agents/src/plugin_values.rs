@@ -9,7 +9,7 @@ use otty_plugin_host::agents::agent::{
     TokenCount as PartTokenCount,
 };
 use otty_plugin_host::agents::provider::{
-    AccountNumbers as PartNumbers, Credits as PartCredits,
+    AccountUsage as PartUsage, Credits as PartCredits,
 };
 
 use crate::limits::{
@@ -54,10 +54,10 @@ pub(crate) fn provider_of(provider: &PartProviderRef) -> ProviderRef {
     }
 }
 
-/// The limits in the numbers a provider part read: its usage windows,
-/// else its credits; a plan and the time the numbers were true, when the
+/// The limits in the usage a provider part read: its usage windows,
+/// else its credits; a plan and the time the usage was true, when the
 /// part tells.
-pub(crate) fn limits_of(limits: &PartNumbers) -> Limits {
+pub(crate) fn limits_of(limits: &PartUsage) -> Limits {
     let windows: Vec<LimitWindow> = limits
         .windows
         .iter()
@@ -114,8 +114,8 @@ mod tests {
     fn part_limits(
         windows: Vec<PartWindow>,
         credits: Option<PartCredits>,
-    ) -> PartNumbers {
-        PartNumbers {
+    ) -> PartUsage {
+        PartUsage {
             windows,
             credits,
             extra_usage: None,

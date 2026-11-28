@@ -293,7 +293,7 @@ impl TestHost {
     }
 
     /// Runs `run` as the provider part `id`, as OTTY calls `accounts`,
-    /// `numbers` and `read-bill`.
+    /// `read-usage` and `read-bill`.
     ///
     /// # Panics
     ///

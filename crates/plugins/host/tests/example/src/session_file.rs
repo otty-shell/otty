@@ -4,7 +4,7 @@
 //! it is, else its tokens at the API price OTTY's price list gives.
 
 use otty_plugin_sdk::agents::{
-    Answer, Answers, ProviderRef, ReadError, RecordCounts, TokenCount,
+    Answer, Spend, ProviderRef, ReadError, RecordCounts, TokenCount,
     answer_cost,
 };
 use otty_plugin_sdk::files;
@@ -60,9 +60,9 @@ impl SessionFile {
         Ok(file)
     }
 
-    /// The answers, each in the session `session`, and what was seen, for
-    /// OTTY.
-    pub(crate) fn into_answers(self, session: &str) -> Answers {
+    /// The spend: the answers, each in the session `session`, and what
+    /// was seen, for OTTY.
+    pub(crate) fn into_spend(self, session: &str) -> Spend {
         let answers = self
             .answers
             .into_iter()
@@ -72,7 +72,7 @@ impl SessionFile {
             })
             .collect();
 
-        Answers {
+        Spend {
             answers,
             records: self.records,
         }

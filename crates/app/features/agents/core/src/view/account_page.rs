@@ -17,7 +17,7 @@ use otty_ui_kit::{size, spacing};
 
 use super::super::event::AgentsIntent;
 use super::super::model::{
-    AccountNumbersViewModel, AccountPageViewModel, LimitsViewModel,
+    AccountPageViewModel, AccountUsageViewModel, LimitsViewModel,
 };
 use super::profile_page::{PAGE_GAP, PAGE_PADDING_X};
 use super::{blocks, limits, money, needs, overview};
@@ -78,7 +78,7 @@ fn header<'a>(
 }
 
 /// The blocks under the header, in their order: the line of a hidden
-/// account, the needs when there are any, the numbers and its facts.
+/// account, the needs when there are any, the usage and its facts.
 fn page_blocks<'a>(
     vm: AccountPageViewModel,
     palette: &UiPalette,
@@ -96,8 +96,8 @@ fn page_blocks<'a>(
             palette,
         ));
     }
-    if let Some(numbers) = vm.numbers {
-        body = body.push(numbers_block(numbers, palette));
+    if let Some(usage) = vm.usage {
+        body = body.push(usage_block(usage, palette));
     }
     let info = blocks::facts(vm.info, palette);
     body.push(Card::new(info, palette).title(i18n::t(Key::AgentsAccountInfo)))
@@ -105,19 +105,19 @@ fn page_blocks<'a>(
 
 /// The Limits, Credits or Money card, named after what it shows. A
 /// subscription with credits and windows has two: Limits, then Credits.
-fn numbers_block<'a>(
-    numbers: AccountNumbersViewModel,
+fn usage_block<'a>(
+    usage: AccountUsageViewModel,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
-    let title = numbers.title();
+    let title = usage.title();
 
-    match numbers {
-        AccountNumbersViewModel::Money(vm) => money::view(vm, title, palette),
-        AccountNumbersViewModel::Credits(vm) if !vm.windows.is_empty() => {
+    match usage {
+        AccountUsageViewModel::Money(vm) => money::view(vm, title, palette),
+        AccountUsageViewModel::Credits(vm) if !vm.windows.is_empty() => {
             limits_and_credits(vm, palette)
         },
-        AccountNumbersViewModel::Limits(vm)
-        | AccountNumbersViewModel::Credits(vm) => {
+        AccountUsageViewModel::Limits(vm)
+        | AccountUsageViewModel::Credits(vm) => {
             limits::view(vm, title, palette)
         },
     }
@@ -165,9 +165,9 @@ mod tests {
 
     use super::*;
     use crate::model::{
-        AccountNumbersViewModel, FactViewModel, LimitsViewModel,
-        MoneyViewModel, NeedFixViewModel, NeedViewModel,
-        OrganizationBillViewModel, UsageRowViewModel,
+        AccountUsageViewModel, FactViewModel, LimitsViewModel, MoneyViewModel,
+        NeedFixViewModel, NeedViewModel, OrganizationBillViewModel,
+        UsageRowViewModel,
     };
     use crate::need::NeedAction;
 
@@ -184,7 +184,7 @@ mod tests {
             name: String::from("OpenAI (you@example.com)"),
             icon: crate::testing::provider_icon("openai"),
             needs: Vec::new(),
-            numbers: Some(AccountNumbersViewModel::Limits(LimitsViewModel {
+            usage: Some(AccountUsageViewModel::Limits(LimitsViewModel {
                 updated: Some(String::from("Updated 2 min ago")),
                 windows: vec![UsageRowViewModel {
                     name: String::from("5 hours"),
@@ -286,7 +286,7 @@ mod tests {
     #[test]
     fn a_money_account_shows_the_money_block() {
         let vm = AccountPageViewModel {
-            numbers: Some(AccountNumbersViewModel::Money(MoneyViewModel {
+            usage: Some(AccountUsageViewModel::Money(MoneyViewModel {
                 updated: None,
                 rows: Vec::new(),
                 spent: Some(String::from("$42.00")),
@@ -318,7 +318,7 @@ mod tests {
     #[test]
     fn a_key_shows_its_spend_at_api_prices_with_the_mark() {
         let vm = AccountPageViewModel {
-            numbers: Some(AccountNumbersViewModel::Money(MoneyViewModel {
+            usage: Some(AccountUsageViewModel::Money(MoneyViewModel {
                 updated: None,
                 rows: Vec::new(),
                 spent: None,
@@ -401,7 +401,7 @@ mod tests {
     #[test]
     fn a_hidden_account_says_so_under_its_title() {
         let vm = AccountPageViewModel {
-            numbers: None,
+            usage: None,
             hidden_note: Some(String::from("Hidden: OTTY does not read it.")),
             ..page()
         };
@@ -471,7 +471,7 @@ mod tests {
                 need_of("the real bill needs an admin key", &["Admin key…"]),
                 need_of("the login expired", &["Log in again", "Later"]),
             ],
-            numbers: Some(AccountNumbersViewModel::Money(MoneyViewModel {
+            usage: Some(AccountUsageViewModel::Money(MoneyViewModel {
                 updated: Some(String::from("Updated 2 min ago")),
                 rows: Vec::new(),
                 spent: None,
@@ -563,7 +563,7 @@ mod tests {
     #[test]
     fn limits_and_credits_are_two_cards_with_a_row_per_figure() {
         let vm = AccountPageViewModel {
-            numbers: Some(AccountNumbersViewModel::Credits(LimitsViewModel {
+            usage: Some(AccountUsageViewModel::Credits(LimitsViewModel {
                 updated: Some(String::from("Updated just now")),
                 windows: vec![UsageRowViewModel {
                     name: String::from("5 hours"),

@@ -18,17 +18,17 @@ use super::window_name::window_name;
 /// stays, greyed, when a later read fails.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LimitsViewModel {
-    /// When the numbers were read, such as "Updated 2 min ago".
+    /// When the usage was read, such as "Updated 2 min ago".
     pub(crate) updated: Option<String>,
     /// One bar for each usage window, then the extra usage, in the order
     /// of the answer.
     pub(crate) windows: Vec<UsageRowViewModel>,
     /// The credits of an account paid for by credits.
     pub(crate) credits: Option<CreditsViewModel>,
-    /// Whether the numbers are an older answer, drawn greyed, because the
+    /// Whether the usage is an older answer, drawn greyed, because the
     /// latest read failed.
     pub(crate) is_stale: bool,
-    /// How old the numbers are when the source read them from a record
+    /// How old the usage is when the source read it from a record
     /// in a session file rather than told them as they are now.
     pub(crate) recorded: Option<String>,
     /// Why the latest read failed: the limits are not available, or could
@@ -148,7 +148,7 @@ pub(crate) struct CreditsViewModel {
     pub(crate) note: Option<&'static str>,
 }
 
-/// When the numbers read at `read_at` were read, from `now`: "Updated 2
+/// When the usage read at `read_at` was read, from `now`: "Updated 2
 /// min ago".
 pub(crate) fn updated_text(now: SystemTime, read_at: SystemTime) -> String {
     i18n::filled(Key::TplAgentsUpdated, &[("time", &age_text(now, read_at))])
@@ -288,7 +288,7 @@ mod tests {
     use crate::state::AgentsState;
     use crate::testing::{
         chatgpt_login, claude, claude_login, codex, connected,
-        five_hour_limits, limits_numbers, moscow, now, numbers_loaded,
+        five_hour_limits, limits_usage, moscow, now, usage_loaded,
         with_accounts,
     };
 
@@ -309,10 +309,9 @@ mod tests {
         answer: Result<Limits, SourceError>,
         read_at: SystemTime,
     ) {
-        let numbers = answer.map(limits_numbers);
+        let usage = answer.map(limits_usage);
 
-        let _ =
-            reduce(state, numbers_loaded(&claude_login(), numbers, read_at));
+        let _ = reduce(state, usage_loaded(&claude_login(), usage, read_at));
     }
 
     /// The limits of the first account listed.
@@ -460,18 +459,14 @@ mod tests {
     }
 
     #[test]
-    fn numbers_from_a_session_file_say_how_old_they_are() {
+    fn usage_from_a_session_file_say_how_old_they_are() {
         let mut state = with_login(codex(), chatgpt_login());
         let half_an_hour_ago = now() - Duration::from_secs(30 * MINUTE);
         let recorded =
             five_hour_limits(42.0).with_recorded_at(half_an_hour_ago);
         let _ = reduce(
             &mut state,
-            numbers_loaded(
-                &chatgpt_login(),
-                Ok(limits_numbers(recorded)),
-                now(),
-            ),
+            usage_loaded(&chatgpt_login(), Ok(limits_usage(recorded)), now()),
         );
 
         let vm = limits_of(&state).expect("the limits show");
@@ -544,7 +539,7 @@ mod tests {
         let no_part = SourceError::NotAvailable(Unavailable::NoAccountSource);
         let _ = reduce(
             &mut unread,
-            numbers_loaded(&chatgpt_login(), Err(no_part), now()),
+            usage_loaded(&chatgpt_login(), Err(no_part), now()),
         );
 
         assert_eq!(limits_of(&before), None);
@@ -652,7 +647,7 @@ mod tests {
         );
         let _ = reduce(
             &mut state,
-            numbers_loaded(&chatgpt_login(), Ok(limits_numbers(pool)), now()),
+            usage_loaded(&chatgpt_login(), Ok(limits_usage(pool)), now()),
         );
 
         let vm = limits_of(&state).expect("the credits show");
@@ -688,7 +683,7 @@ mod tests {
         );
         let _ = reduce(
             &mut state,
-            numbers_loaded(&chatgpt_login(), Ok(limits_numbers(limits)), now()),
+            usage_loaded(&chatgpt_login(), Ok(limits_usage(limits)), now()),
         );
 
         let vm = limits_of(&state).expect("the credits show");

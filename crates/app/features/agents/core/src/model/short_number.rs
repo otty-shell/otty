@@ -14,7 +14,7 @@ use otty_ui_kit::components::session_row::SessionTone;
 
 use super::super::profile_state::ProfileState;
 use super::super::state::AgentsState;
-use super::account_numbers::amount_text;
+use super::account_usage::amount_text;
 use super::limits::credits_left;
 use super::numbers::{dollars_text, short_count};
 use super::user_need::UserNeed;
@@ -208,8 +208,8 @@ mod tests {
     use crate::testing::{
         at, bill_loaded, bill_of, chatgpt_login, chatgpt_login_in, claude,
         codex, codex_work, connected, five_hour_limits, input_money,
-        limits_numbers, numbers_loaded, organization, price_table, read,
-        saved_with_given_key, session, set_prices, spend_loaded, spend_of,
+        limits_usage, organization, price_table, read, saved_with_given_key,
+        session, set_prices, spend_loaded, spend_of, usage_loaded,
         with_accounts, with_profiles,
     };
     use crate::types::SpendCount;
@@ -241,11 +241,7 @@ mod tests {
         );
         let _ = reduce(
             &mut state,
-            numbers_loaded(
-                &chatgpt_login(),
-                Ok(limits_numbers(limits)),
-                at(10),
-            ),
+            usage_loaded(&chatgpt_login(), Ok(limits_usage(limits)), at(10)),
         );
 
         state
@@ -394,7 +390,7 @@ mod tests {
 
         let _ = reduce(
             &mut state,
-            numbers_loaded(
+            usage_loaded(
                 &chatgpt_login(),
                 Err(crate::testing::login_expired()),
                 at(20),
@@ -524,9 +520,9 @@ mod tests {
     /// left was read with its own key, "$12.30 used" for a key with a limit.
     #[test]
     fn a_key_shows_the_money_left_or_what_it_used() {
-        let number = |provider: &str, numbers| {
+        let number = |provider: &str, usage| {
             let account = crate::testing::found_key(provider);
-            let state = crate::testing::with_key_read(&account, Ok(numbers));
+            let state = crate::testing::with_key_read(&account, Ok(usage));
 
             number_of(&state, &account)
         };
@@ -543,11 +539,11 @@ mod tests {
         );
 
         assert_eq!(
-            number("tealcloud", otty_agents::AccountNumbers::Balance(left)),
+            number("tealcloud", otty_agents::AccountUsage::Balance(left)),
             muted(credits_left("¥110.00"))
         );
         assert_eq!(
-            number("hopway", otty_agents::AccountNumbers::Balance(used)),
+            number("hopway", otty_agents::AccountUsage::Balance(used)),
             muted(i18n::filled(
                 Key::TplAgentsAmountUsed,
                 &[("amount", "$12.30")]
@@ -565,7 +561,7 @@ mod tests {
 
         let state = crate::testing::with_key_read(
             &account,
-            Ok(otty_agents::AccountNumbers::Balance(spent)),
+            Ok(otty_agents::AccountUsage::Balance(spent)),
         );
 
         assert_eq!(
@@ -588,7 +584,7 @@ mod tests {
 
         let state = crate::testing::with_key_read(
             &account,
-            Ok(otty_agents::AccountNumbers::Balance(spent)),
+            Ok(otty_agents::AccountUsage::Balance(spent)),
         );
 
         assert_eq!(

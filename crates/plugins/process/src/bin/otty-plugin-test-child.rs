@@ -21,7 +21,7 @@
 //!   answers come in another order than the calls.
 //!
 //! Any other folder answers at once: `detect` that the profile is found,
-//! `version` the folder itself. `read-answers` asks OTTY the price of the
+//! `version` the folder itself. `read-spend` asks OTTY the price of the
 //! model `m` and answers it as the count of records seen. A plugin whose
 //! manifest names `crash-on-load` aborts the process while it loads. A
 //! call of a plugin it did not load is refused, so a test sees that a new
@@ -37,7 +37,7 @@ use std::thread;
 use std::time::Duration;
 
 use otty_plugin_host::agents::agent::{
-    Answers, Profile, ProfileStatus, ReadError, RecordCounts,
+    Profile, ProfileStatus, ReadError, RecordCounts, Spend,
 };
 use otty_plugin_host::agents::prices::ModelPrice;
 use otty_plugin_host::{CallError, LoadKind};
@@ -99,7 +99,7 @@ impl Answering {
             AgentCall::Version { .. } => serde_json::json!(Ok::<_, CallError>(
                 Some(profile.folder.clone())
             )),
-            AgentCall::ReadAnswers { .. } => self.priced_answers(id),
+            AgentCall::ReadSpend { .. } => self.priced_spend(id),
             _ => serde_json::json!(Ok::<_, CallError>(ProfileStatus::Found)),
         };
 
@@ -130,7 +130,7 @@ impl Answering {
 
     /// Asks OTTY the price of the model `m` while the call `id` runs, and
     /// gives its input price as the count of records seen.
-    fn priced_answers(&self, id: u64) -> serde_json::Value {
+    fn priced_spend(&self, id: u64) -> serde_json::Value {
         let (sender, answer) = mpsc::channel();
         self.prices
             .lock()
@@ -145,7 +145,7 @@ impl Answering {
         });
         let price = answer.recv().ok().flatten();
 
-        let answers = Answers {
+        let spend = Spend {
             answers: Vec::new(),
             records: RecordCounts {
                 seen: price.map_or(0, |price| price.standard.input),
@@ -155,7 +155,7 @@ impl Answering {
                 fields: Vec::new(),
             },
         };
-        serde_json::json!(Ok::<_, CallError>(Ok::<_, ReadError>(answers)))
+        serde_json::json!(Ok::<_, CallError>(Ok::<_, ReadError>(spend)))
     }
 }
 
@@ -235,7 +235,7 @@ fn main() {
                 let profile = match &call {
                     AgentCall::Detect { profile }
                     | AgentCall::Version { profile }
-                    | AgentCall::ReadAnswers { profile, .. } => profile.clone(),
+                    | AgentCall::ReadSpend { profile, .. } => profile.clone(),
                     _ => continue,
                 };
                 answering.begin(id);

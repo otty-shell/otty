@@ -1,6 +1,6 @@
 # 04 Contract names: `read-usage` and `read-spend`
 
-Status: ready-for-agent
+Status: done
 Blocked by: 02
 
 ## Why
@@ -27,3 +27,14 @@ model's answers are spend.
 - **Tests.** The existing tests, renamed. No new behaviour.
 
 ## Comments
+
+Report of the work, 2026-11-28 (plugin repos: anthropic 0.2.22,
+openai 0.2.21, opencode 0.1.15, template 0.1.15):
+
+- The record `spend` keeps its field `answers: list<answer>`: each item
+  is still one answer of the model.
+- Host and process: `CallKind::Usage`, `ProviderCall::ReadUsage`,
+  `AgentCall::ReadSpend`; `BUILD_ID` is `protocol-4`.
+- Kept on purpose: the i18n keys and UI texts that say "numbers" (such
+  as "last good numbers"), `model/numbers.rs` (number formatting), and
+  "answers" where it means the plugin process's replies.

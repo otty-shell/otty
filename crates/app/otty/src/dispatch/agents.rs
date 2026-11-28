@@ -151,11 +151,11 @@ impl Delivery for AgentsIntent {
             .map(AppEvent::Agents),
             // The list prices the provider part prices the sessions of a
             // key at.
-            AgentsOutcome::LoadAccountNumbers {
+            AgentsOutcome::LoadAccountUsage {
                 account,
                 given,
                 may_start_programs,
-            } => agents_io::load_account_numbers(
+            } => agents_io::load_account_usage(
                 &app.plugin_providers,
                 account,
                 given,
@@ -465,10 +465,10 @@ mod tests {
         assert_eq!(task.units(), 1);
     }
 
-    /// The numbers of an account are read by its part in the background;
+    /// The usage of an account is read by its part in the background;
     /// nothing is read here, the account is made up.
     #[test]
-    fn the_numbers_of_an_account_are_read_in_the_background() {
+    fn the_usage_of_an_account_are_read_in_the_background() {
         let mut app = app();
         let account = otty_agents::Account::new(
             "tealcloud",
@@ -486,7 +486,7 @@ mod tests {
             &mut app,
             // The list prices the provider part prices the sessions of a
             // key at.
-            AgentsOutcome::LoadAccountNumbers {
+            AgentsOutcome::LoadAccountUsage {
                 account,
                 given: Vec::new(),
                 may_start_programs: false,

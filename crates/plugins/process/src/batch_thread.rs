@@ -179,9 +179,9 @@ fn run_agent_call(
         AgentCall::SpendPlaces { profile } => {
             value_of(&calls.and_then(|mut calls| calls.spend_places(&profile)))
         },
-        AgentCall::ReadAnswers { profile, item } => {
+        AgentCall::ReadSpend { profile, item } => {
             value_of(&calls.and_then(|mut calls| {
-                calls.read_answers(&profile, &item, prices)
+                calls.read_spend(&profile, &item, prices)
             }))
         },
         AgentCall::Launch { profile, session } => {
@@ -203,13 +203,11 @@ fn run_provider_call(
         ProviderCall::Accounts { folders } => {
             value_of(&calls.and_then(|mut calls| calls.accounts(&folders)))
         },
-        ProviderCall::Numbers { account, given } => {
+        ProviderCall::ReadUsage { account, given } => {
             let given = given_keys(&given);
-            value_of(
-                &calls.and_then(|mut calls| {
-                    calls.numbers(&account, &given, prices)
-                }),
-            )
+            value_of(&calls.and_then(|mut calls| {
+                calls.read_usage(&account, &given, prices)
+            }))
         },
         ProviderCall::ReadBill {
             account,

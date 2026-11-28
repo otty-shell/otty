@@ -43,7 +43,7 @@ pub fn plugin_variables() -> Vec<(String, String)> {
 }
 
 /// What Agents mode reads with: the agents and the registry, the provider
-/// parts that read the numbers of the accounts, the plugins that run
+/// parts that read the usage of the accounts, the plugins that run
 /// with their logs and the health of their parts, and the plugins that did
 /// not load. A plain bag of shared values.
 #[derive(Clone)]

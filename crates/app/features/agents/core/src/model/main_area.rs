@@ -100,9 +100,9 @@ mod tests {
     use crate::reducer::reduce;
     use crate::testing::{
         agents, at, chatgpt_login, claude, codex, connected, env,
-        five_hour_limits, limits_numbers, no_agents, now, numbers_loaded,
-        profiles_loaded, profiles_with_accounts_loaded,
-        two_agents_with_sessions, with_accounts, with_profiles,
+        five_hour_limits, limits_usage, no_agents, now, profiles_loaded,
+        profiles_with_accounts_loaded, two_agents_with_sessions, usage_loaded,
+        with_accounts, with_profiles,
     };
 
     fn select(state: &mut AgentsState, folder: &str) {
@@ -151,7 +151,7 @@ mod tests {
     /// page. The page of the ChatGPT login shows the limits it showed until
     /// the new answer comes, then that answer.
     #[test]
-    fn a_refresh_keeps_the_numbers_on_screen_until_new_ones_come() {
+    fn a_refresh_keeps_the_usage_on_screen_until_new_ones_come() {
         let shown = [(codex(), connected(), vec![chatgpt_login()])];
         let mut state =
             with_accounts(&shown, otty_agents::SavedProfiles::default());
@@ -192,9 +192,9 @@ mod tests {
     /// The limits of the ChatGPT subscription with `percent` of five
     /// hours used, read at `read_at`.
     fn limits_at(percent: f64, read_at: SystemTime) -> AgentsIntent {
-        numbers_loaded(
+        usage_loaded(
             &crate::testing::chatgpt_login(),
-            Ok(limits_numbers(five_hour_limits(percent))),
+            Ok(limits_usage(five_hour_limits(percent))),
             read_at,
         )
     }
@@ -356,7 +356,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hidden_account_page_has_no_numbers_no_needs_and_says_so() {
+    fn a_hidden_account_page_has_no_usage_no_needs_and_says_so() {
         use otty_app_i18n::{self as i18n, Key};
 
         let saved = otty_agents::SavedProfiles::default()
@@ -383,7 +383,7 @@ mod tests {
             page.hidden_note.as_deref(),
             Some(i18n::t(Key::AgentsHiddenAccountNote))
         );
-        assert!(page.numbers.is_none());
+        assert!(page.usage.is_none());
         assert!(page.needs.is_empty());
     }
 }

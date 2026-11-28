@@ -3,11 +3,11 @@
 use std::marker::PhantomData;
 
 use crate::agents::{
-    Account, AccountNumbers, Bill, DayRange, Found, LoginFolder, ReadError,
+    Account, AccountUsage, Bill, DayRange, Found, LoginFolder, ReadError,
 };
 use crate::{Command, GivenKey};
 
-/// One company that sells model use: its accounts and their numbers. A
+/// One company that sells model use: its accounts and their usage. A
 /// plugin implements it once and serves each provider part its manifest
 /// lists; `provider` says which part is asked.
 ///
@@ -26,7 +26,7 @@ use crate::{Command, GivenKey};
 /// folder of that entry ([`LoginFolder::OwnLogin`]). That folder is never a
 /// profile: no session or project of it is shown.
 ///
-/// It reads an account's numbers any way it can, only in the folders the
+/// It reads an account's usage any way it can, only in the folders the
 /// account was found in ([`Account::found_in`]): from the provider's
 /// server with the login there through
 /// [`http::request`](crate::http::request), or by asking the agent
@@ -34,7 +34,7 @@ use crate::{Command, GivenKey};
 /// a need of the part asked for them; a part that needs a key it has not
 /// got answers [`ReadError::NeedsUser`] with an
 /// [`AskKey`](crate::NeedAction::AskKey) need. When no way works, the part
-/// answers numbers with nothing in them, not an error.
+/// answers usage with nothing in it, not an error.
 pub trait Provider {
     /// The accounts whose logins sit in `folders`, and the needs that
     /// belong to no account. Default: none, for a part whose manifest
@@ -46,13 +46,13 @@ pub trait Provider {
         }
     }
 
-    /// The account's numbers right now, read any way the part can. Each
+    /// The account's usage right now, read any way the part can. Each
     /// of them is optional.
-    fn numbers(
+    fn read_usage(
         provider: &str,
         account: &Account,
         given: &[GivenKey],
-    ) -> Result<AccountNumbers, ReadError>;
+    ) -> Result<AccountUsage, ReadError>;
 
     /// The bill of the organization `account` over `days`. Default: not
     /// supported.
@@ -84,7 +84,7 @@ pub struct ProviderExport<T>(PhantomData<T>);
 mod wasm {
     use super::{Provider, ProviderExport};
     use crate::agents::{
-        Account, AccountNumbers, Bill, DayRange, Found, LoginFolder,
+        Account, AccountUsage, Bill, DayRange, Found, LoginFolder,
         ReadError,
     };
     use crate::bindings::agents_provider::exports::otty::agents_provider::provider::{
@@ -97,12 +97,12 @@ mod wasm {
             T::accounts(&provider, &folders)
         }
 
-        fn numbers(
+        fn read_usage(
             provider: String,
             account: Account,
             given: Vec<WitGivenKey>,
-        ) -> Result<AccountNumbers, ReadError> {
-            T::numbers(&provider, &account, &given_keys(given))
+        ) -> Result<AccountUsage, ReadError> {
+            T::read_usage(&provider, &account, &given_keys(given))
         }
 
         fn read_bill(

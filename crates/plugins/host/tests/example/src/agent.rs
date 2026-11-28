@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use otty_plugin_sdk::agents::{
-    Agent, Answers, Place, PlaceItem, PlaceKind, Profile, ProfilePlace,
+    Agent, Spend, Place, PlaceItem, PlaceKind, Profile, ProfilePlace,
     ProfileStatus, ReadError, Session,
 };
 use otty_plugin_sdk::{Command, HostError, env, files, log};
@@ -116,14 +116,14 @@ impl Agent for Example {
     /// one session from the answers that name it. Each answer carries its
     /// money: the cost the agent wrote, else its tokens at the price
     /// OTTY's price list gives.
-    fn read_answers(
+    fn read_spend(
         _profile: &Profile,
         item: &PlaceItem,
-    ) -> Result<Answers, ReadError> {
+    ) -> Result<Spend, ReadError> {
         let session = session_id(&item.file.path);
 
         SessionFile::read(&item.file.path)
-            .map(|file| file.into_answers(&session))
+            .map(|file| file.into_spend(&session))
     }
 
     fn launch(profile: &Profile, session: Option<&str>) -> Command {

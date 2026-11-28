@@ -19,8 +19,8 @@ use super::profile_dialog::ProfileDialogIntent;
 use super::project_filter::ProjectFilterChange;
 use super::rename_dialog::RenameIntent;
 use super::types::{
-    AgentReaders, CheckedOwnLogin, FolderQuery, LoadedAccountNumbers,
-    LoadedBill, LoadedFolder, LoadedPrices, LoadedProfiles, LoadedProjectStats,
+    AgentReaders, CheckedOwnLogin, FolderQuery, LoadedAccountUsage, LoadedBill,
+    LoadedFolder, LoadedPrices, LoadedProfiles, LoadedProjectStats,
     LoadedSessionStats, LoadedSessions, LoadedSpend, LoadedVersion,
     PreparedOwnLogin,
 };
@@ -88,11 +88,11 @@ pub enum AgentsIntent {
     BillLoaded(LoadedBill),
     /// The list prices of the money at API prices were read.
     PricesLoaded(LoadedPrices),
-    /// The numbers of one account were read: its money left, the limit
+    /// The usage of one account was read: its money left, the limit
     /// of its key or the limits of its subscription.
-    AccountNumbersLoaded(LoadedAccountNumbers),
+    AccountUsageLoaded(LoadedAccountUsage),
     /// Five minutes passed while Agents mode is on screen: read the
-    /// numbers of the accounts and the bills of the organizations again.
+    /// usage of the accounts and the bills of the organizations again.
     LimitsTick,
     /// A project of the left panel was pressed: show its sessions.
     SelectProject(PathBuf),
@@ -359,13 +359,13 @@ pub enum AgentsOutcome {
         /// The keys the user gave for it, each under its slot.
         given: Vec<GivenKey>,
     },
-    /// Read the numbers of `account` through the provider part that
+    /// Read the usage of `account` through the provider part that
     /// found it, in the folders it was found in: the money of a key or an
     /// organization, or the limits of a subscription, which the part may
     /// read by starting the agent's program, as is or in a hidden
     /// terminal, while Agents mode is on screen. Answer
-    /// [`AgentsIntent::AccountNumbersLoaded`].
-    LoadAccountNumbers {
+    /// [`AgentsIntent::AccountUsageLoaded`].
+    LoadAccountUsage {
         /// The account to read.
         account: Account,
         /// The keys the user gave for it, each under its slot.

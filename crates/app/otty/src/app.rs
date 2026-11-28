@@ -87,7 +87,7 @@ pub(crate) struct App {
     /// kept for the whole run.
     pub(crate) agents: Agents,
     /// The provider parts of the plugins that are on, which read the
-    /// numbers of the accounts of their providers.
+    /// usage of the accounts of their providers.
     pub(crate) plugin_providers: ProviderList,
     /// The plugins that are on and export the language receiver: they are
     /// told when the user picks another language.

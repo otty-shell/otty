@@ -5,7 +5,7 @@ package otty:agents-agent@0.1.0;
 /// of a model when the agent did not write what an answer cost, prices
 /// the tokens itself and marks that money "at API prices" (spec
 /// 2026-11-23-accounts-apart-from-profiles, Decision 3). A provider part
-/// asks it while it reads the numbers of an account, to price what the
+/// asks it while it reads the usage of an account, to price what the
 /// agent's own sessions spent through it (issue 22). Both contracts share
 /// the money it prices, `priced-cost`.
 interface prices {
@@ -62,6 +62,6 @@ interface prices {
   /// The API price of `model`, as the provider names it, served by
   /// `provider`: that provider's price of the model, else its maker's.
   /// None when the list has no price for it, or OTTY has no list yet,
-  /// and outside a read of answers or of numbers.
+  /// and outside a read of spend or of usage.
   price-of: func(model: string, provider: option<provider-ref>) -> option<model-price>;
 }

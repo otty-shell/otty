@@ -17,7 +17,7 @@ use crate::agents::agent::ReadError;
 use crate::agents::prices::PriceList;
 /// The newest provider contract's types, which the rest of OTTY uses.
 pub use crate::agents::provider::v0_1::exports::otty::agents_provider::provider::{
-    Account, AccountKind, AccountNumbers, Bill, Credits, DayCost, DayRange,
+    Account, AccountKind, AccountUsage, Bill, Credits, DayCost, DayRange,
     ExtraUsage, Found, GivenKey, KeyLimit, LimitWindow, LoginFolder, Money,
 };
 use crate::agents::provider::v0_1::exports::otty::agents_provider::provider::{
@@ -54,7 +54,7 @@ impl ProviderExports {
 /// [`CallBatch`].
 ///
 /// Each call gives the part its login folders: the folders `accounts` is
-/// asked about, or the `found-in` of the account `numbers` and
+/// asked about, or the `found-in` of the account `read-usage` and
 /// `read-bill` read (spec 2026-11-23-accounts-apart-from-profiles,
 /// Decision 5); the caller gives only folders of profiles of the part's
 /// own plugin. The keys the user gave for an account after a need of the
@@ -85,7 +85,7 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
         })
     }
 
-    /// The numbers of `account` right now, read any way the part can in
+    /// The usage of `account` right now, read any way the part can in
     /// the folders it was found in, with the keys of `given`, each with
     /// its slot. A reading that ran a program or a hidden terminal is
     /// slow: it runs at most once in the five minutes of the limits read
@@ -94,12 +94,12 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
     /// at `prices` with `prices.price-of`, such as what the agent's own
     /// sessions spent through a key (issue 22 of spec
     /// 2026-11-23-accounts-apart-from-profiles).
-    pub fn numbers(
+    pub fn read_usage(
         &mut self,
         account: &Account,
         given: &[GivenKey],
         prices: &Arc<dyn PriceList>,
-    ) -> Result<Result<AccountNumbers, ReadError>, CallError> {
+    ) -> Result<Result<AccountUsage, ReadError>, CallError> {
         let provider = self.batch.part().id().to_string();
         let plugin = self.batch.plugin();
         let pace = PaceKey::new(self.batch.part(), &account.id);
@@ -111,7 +111,7 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
         let (answer, is_slow) = self.call_provider(|guest, store| {
             store.data_mut().set_prices(Some(Arc::clone(prices)));
             let answer =
-                guest.call_numbers(&mut *store, &provider, account, given);
+                guest.call_read_usage(&mut *store, &provider, account, given);
             store.data_mut().set_prices(None);
 
             Ok((answer?, store.data().has_started_programs()))
@@ -170,7 +170,7 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
         let exports = self.exports.clone();
 
         self.batch
-            .call(CallKind::Numbers, |store, instance| match &exports {
+            .call(CallKind::Usage, |store, instance| match &exports {
                 ProviderExports::V0_1(indices) => {
                     let guest = indices.load(&mut *store, instance)?;
 
@@ -281,26 +281,26 @@ mod tests {
         }
     }
 
-    /// The numbers the example's provider part reads of `account`.
+    /// The usage the example's provider part reads of `account`.
     /// `https` serves its requests.
     // A `ReadError` may hold a need, a record the contract can not box.
     #[allow(clippy::result_large_err)]
-    fn numbers_of(
+    fn usage_of(
         account: &Account,
         https: MockHttpsSend,
-    ) -> Result<AccountNumbers, ReadError> {
-        numbers_at_prices(account, https, no_prices())
+    ) -> Result<AccountUsage, ReadError> {
+        usage_at_prices(account, https, no_prices())
     }
 
-    /// The numbers the example's provider part reads of `account`, its
+    /// The usage the example's provider part reads of `account`, its
     /// tokens priced at `prices`. `https` serves its requests.
     // A `ReadError` may hold a need, a record the contract can not box.
     #[allow(clippy::result_large_err)]
-    fn numbers_at_prices(
+    fn usage_at_prices(
         account: &Account,
         https: MockHttpsSend,
         prices: Arc<dyn PriceList>,
-    ) -> Result<AccountNumbers, ReadError> {
+    ) -> Result<AccountUsage, ReadError> {
         let cache = TempDir::new();
         let engine = engine_with(&cache, https, MockKeyringRead::new());
         let plugin = load_example(&engine, &example_env());
@@ -311,7 +311,7 @@ mod tests {
         batch
             .provider()
             .expect("a provider part")
-            .numbers(account, &[], &prices)
+            .read_usage(account, &[], &prices)
             .expect("the call")
     }
 
@@ -495,44 +495,44 @@ mod tests {
     }
 
     /// Spec 2026-11-23-accounts-apart-from-profiles, Decision 5: the part
-    /// reads the numbers of an account with the login in its folder,
+    /// reads the usage of an account with the login in its folder,
     /// its key as a handle, also when no glob of the part names the
     /// folder.
     #[test]
-    fn numbers_read_with_the_login_in_the_folders_of_the_account() {
+    fn usage_read_with_the_login_in_the_folders_of_the_account() {
         let folder = login_folder();
         let account =
             account_in(AccountKind::Key, &[profile(AGENT, folder.path())]);
 
-        let numbers = numbers_of(&account, balance_answer(7.5));
+        let usage = usage_of(&account, balance_answer(7.5));
 
-        let Ok(numbers) = numbers else {
-            panic!("the part's answer: {numbers:?}");
+        let Ok(usage) = usage else {
+            panic!("the part's answer: {usage:?}");
         };
-        assert_eq!(numbers.left.map(|left| left.amount), Some(7.5));
+        assert_eq!(usage.left.map(|left| left.amount), Some(7.5));
     }
 
     /// Issue 22 of spec 2026-11-23-accounts-apart-from-profiles: a
     /// provider part asks OTTY's price list for the price of a model while
-    /// it reads the numbers of an account, as an agent part does while it
+    /// it reads the usage of an account, as an agent part does while it
     /// reads its answers. The example counts this month's spend of a key
     /// from the sessions of its folders, at API prices kind by kind.
     #[test]
-    fn a_provider_part_prices_tokens_while_it_reads_the_numbers() {
+    fn a_provider_part_prices_tokens_while_it_reads_the_usage() {
         let folder = login_folder_with_session();
         let account =
             account_in(AccountKind::Key, &[profile(AGENT, folder.path())]);
 
-        let numbers = numbers_at_prices(
+        let usage = usage_at_prices(
             &account,
             balance_answer(7.5),
             example_large_prices(),
         );
 
-        let Ok(numbers) = numbers else {
-            panic!("the part's answer: {numbers:?}");
+        let Ok(usage) = usage else {
+            panic!("the part's answer: {usage:?}");
         };
-        let spent = numbers.spent_this_month.expect("the spend of the key");
+        let spent = usage.spent_this_month.expect("the spend of the key");
         let by_kind = spent.by_kind.expect("money at API prices");
         // 2 000 input at $1 and 300 output at $10 per million tokens.
         assert_eq!(
@@ -550,13 +550,12 @@ mod tests {
         let account =
             account_in(AccountKind::Key, &[profile(AGENT, folder.path())]);
 
-        let numbers =
-            numbers_at_prices(&account, balance_answer(7.5), no_prices());
+        let usage = usage_at_prices(&account, balance_answer(7.5), no_prices());
 
-        let Ok(numbers) = numbers else {
-            panic!("the part's answer: {numbers:?}");
+        let Ok(usage) = usage else {
+            panic!("the part's answer: {usage:?}");
         };
-        assert!(numbers.spent_this_month.is_none());
+        assert!(usage.spent_this_month.is_none());
     }
 
     /// An account found in no folder gives the part no login: it reads
@@ -566,12 +565,12 @@ mod tests {
         let mut https = MockHttpsSend::new();
         https.expect_send().never();
 
-        let numbers = numbers_of(&account_in(AccountKind::Key, &[]), https);
+        let usage = usage_of(&account_in(AccountKind::Key, &[]), https);
 
-        let Ok(numbers) = numbers else {
-            panic!("the part's answer: {numbers:?}");
+        let Ok(usage) = usage else {
+            panic!("the part's answer: {usage:?}");
         };
-        assert!(numbers.left.is_none());
+        assert!(usage.left.is_none());
     }
 
     /// The bill the example's provider part reads of an organization

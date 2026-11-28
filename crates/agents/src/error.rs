@@ -92,7 +92,7 @@ pub enum Unavailable {
     /// The file or the variable of a key the user gave is empty.
     #[error("{}", key_empty_text(.0))]
     KeyEmpty(KeyRef),
-    /// OTTY reads nothing of the account by itself: its numbers come from
+    /// OTTY reads nothing of the account by itself: its usage comes from
     /// the profiles that use it.
     #[error("the account has no source of its own")]
     NoAccountSource,

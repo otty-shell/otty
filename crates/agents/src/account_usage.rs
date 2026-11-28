@@ -1,4 +1,4 @@
-//! The accounts the provider parts find, and the numbers of one of them
+//! The accounts the provider parts find, and the usage of one of them
 //! (spec 2026-11-23-accounts-apart-from-profiles, Decisions 5 and 8). Each
 //! provider part finds its accounts in the profiles of its own plugin and
 //! reads them itself, in the folders it found them in; OTTY joins no
@@ -29,7 +29,7 @@ use crate::walk::Answer;
 
 /// What OTTY read of an account.
 #[derive(Debug, Clone, PartialEq)]
-pub enum AccountNumbers {
+pub enum AccountUsage {
     /// What a key told of its money: the money left, the limit of the
     /// key, the money spent this month and the credits.
     Balance(Balance),
@@ -94,7 +94,7 @@ pub fn find_accounts(
     found
 }
 
-/// The numbers of `account`, read by the provider part of `providers` that
+/// The usage of `account`, read by the provider part of `providers` that
 /// found it, in the folders it was found in, with the keys the user gave
 /// for it (`given`), read now from their files or their variables
 /// (`env_var`). The part's programs and hidden terminals start only when
@@ -108,14 +108,14 @@ pub fn find_accounts(
 /// login that is not there now is the part's to tell, as nothing; what the
 /// user must do, such as log in again or give another key, is the part's
 /// need, [`SourceError::NeedsUser`].
-pub fn read_account_numbers(
+pub fn read_account_usage(
     providers: &[PluginProvider],
     account: &Account,
     given: &[GivenKey],
     starts_programs: bool,
     prices: &Arc<ApiPrices>,
     env_var: impl Fn(&str) -> Option<String>,
-) -> Result<AccountNumbers, SourceError> {
+) -> Result<AccountUsage, SourceError> {
     let provider = providers
         .iter()
         .find(|part| part.reads(account))
@@ -131,7 +131,7 @@ mod tests {
     use std::path::PathBuf;
 
     use otty_plugin_host::agents::provider::{
-        AccountNumbers as PartNumbers, Money,
+        AccountUsage as PartUsage, Money,
     };
 
     use super::*;
@@ -147,8 +147,8 @@ mod tests {
     }
 
     /// What a provider part reads of a key with 4.20 dollars left.
-    fn four_dollars_twenty() -> PartNumbers {
-        PartNumbers {
+    fn four_dollars_twenty() -> PartUsage {
+        PartUsage {
             windows: Vec::new(),
             credits: None,
             extra_usage: None,
@@ -284,14 +284,14 @@ mod tests {
     fn an_account_is_read_by_the_part_that_found_it() {
         let mut calls = MockProviderPartCalls::new();
         calls
-            .expect_read_numbers()
+            .expect_read_usage()
             .withf(|account, _, starts_programs, _| {
                 account.id == "key:made-up" && !*starts_programs
             })
             .times(1)
             .returning(|_, _, _, _| Ok(four_dollars_twenty()));
 
-        let numbers = read_account_numbers(
+        let usage = read_account_usage(
             &[example_cloud(calls)],
             &example_key(),
             &[],
@@ -300,10 +300,7 @@ mod tests {
             no_variables,
         );
 
-        assert!(
-            matches!(numbers, Ok(AccountNumbers::Balance(_))),
-            "{numbers:?}"
-        );
+        assert!(matches!(usage, Ok(AccountUsage::Balance(_))), "{usage:?}");
     }
 
     /// An account no provider part reads is not read: nothing is sent and
@@ -311,9 +308,9 @@ mod tests {
     #[test]
     fn an_account_no_part_reads_is_not_read() {
         let mut calls = MockProviderPartCalls::new();
-        calls.expect_read_numbers().never();
+        calls.expect_read_usage().never();
 
-        let numbers = read_account_numbers(
+        let usage = read_account_usage(
             &[example_cloud(calls)],
             &chatgpt_login("made-up"),
             &[],
@@ -323,7 +320,7 @@ mod tests {
         );
 
         assert_eq!(
-            numbers,
+            usage,
             Err(SourceError::NotAvailable(Unavailable::NoAccountSource))
         );
     }
@@ -335,7 +332,7 @@ mod tests {
     fn a_key_given_for_a_slot_reaches_the_read_under_its_slot() {
         let mut calls = MockProviderPartCalls::new();
         calls
-            .expect_read_numbers()
+            .expect_read_usage()
             .withf(|_, given, _, _| {
                 matches!(given, [otty_plugin_process::GivenKey { slot, key }]
                     if slot == "admin" && key == "sk-made-up-org")
@@ -347,7 +344,7 @@ mod tests {
             KeyRef::EnvVar(String::from("EXAMPLE_ORG_KEY")),
         )];
 
-        let numbers = read_account_numbers(
+        let usage = read_account_usage(
             &[example_cloud(calls)],
             &example_key(),
             &given,
@@ -359,10 +356,7 @@ mod tests {
             },
         );
 
-        assert!(
-            matches!(numbers, Ok(AccountNumbers::Balance(_))),
-            "{numbers:?}"
-        );
+        assert!(matches!(usage, Ok(AccountUsage::Balance(_))), "{usage:?}");
     }
 
     /// A key the user gave that is not where they keep it fails the read,
@@ -370,13 +364,13 @@ mod tests {
     #[test]
     fn a_missing_given_key_gives_the_part_nothing() {
         let mut calls = MockProviderPartCalls::new();
-        calls.expect_read_numbers().never();
+        calls.expect_read_usage().never();
         let given = [GivenKey::new(
             "admin",
             KeyRef::EnvVar(String::from("EXAMPLE_ORG_KEY")),
         )];
 
-        let numbers = read_account_numbers(
+        let usage = read_account_usage(
             &[example_cloud(calls)],
             &example_key(),
             &given,
@@ -386,7 +380,7 @@ mod tests {
         );
 
         assert_eq!(
-            numbers,
+            usage,
             Err(SourceError::NotAvailable(Unavailable::KeyMissing(
                 KeyRef::EnvVar(String::from("EXAMPLE_ORG_KEY"))
             )))

@@ -7,12 +7,12 @@
 use std::sync::Arc;
 
 use otty_plugin_host::agents::agent::{
-    Answers, Command, Place, PlaceItem, Profile, ProfilePlace, ProfileStatus,
-    ReadError, Session,
+    Command, Place, PlaceItem, Profile, ProfilePlace, ProfileStatus, ReadError,
+    Session, Spend,
 };
 use otty_plugin_host::agents::prices::PriceList;
 use otty_plugin_host::agents::provider::{
-    Account, AccountNumbers, Bill, DayRange, Found, LoginFolder,
+    Account, AccountUsage, Bill, DayRange, Found, LoginFolder,
 };
 use otty_plugin_host::{CallError, PartKind, PartRef};
 use serde::de::DeserializeOwned;
@@ -172,7 +172,7 @@ impl AgentCalls<'_, '_> {
         })
     }
 
-    /// Where the profile's answers are.
+    /// Where the profile's spend is.
     pub fn spend_places(
         &mut self,
         profile: &Profile,
@@ -185,13 +185,13 @@ impl AgentCalls<'_, '_> {
     /// Every answer in one file or database of a spend place, each priced
     /// by the part: the cost the agent wrote, else its tokens at the price
     /// `prices` gives when the part asks.
-    pub fn read_answers(
+    pub fn read_spend(
         &mut self,
         profile: &Profile,
         item: &PlaceItem,
         prices: &Arc<dyn PriceList>,
-    ) -> Result<Result<Answers, ReadError>, CallError> {
-        let call = PartCall::Agent(AgentCall::ReadAnswers {
+    ) -> Result<Result<Spend, ReadError>, CallError> {
+        let call = PartCall::Agent(AgentCall::ReadSpend {
             profile: profile.clone(),
             item: item.clone(),
         });
@@ -241,16 +241,16 @@ impl ProviderCalls<'_, '_> {
         )
     }
 
-    /// The numbers of `account` right now, read in the folders it was
+    /// The usage of `account` right now, read in the folders it was
     /// found in with the keys of `given`, each with its slot; the part may
     /// price tokens at `prices`. A slow reading is paced in the process.
-    pub fn numbers(
+    pub fn read_usage(
         &mut self,
         account: &Account,
         given: &[GivenKey],
         prices: &Arc<dyn PriceList>,
-    ) -> Result<Result<AccountNumbers, ReadError>, CallError> {
-        let call = ProviderCall::Numbers {
+    ) -> Result<Result<AccountUsage, ReadError>, CallError> {
+        let call = ProviderCall::ReadUsage {
             account: account.clone(),
             given: given.to_vec(),
         };

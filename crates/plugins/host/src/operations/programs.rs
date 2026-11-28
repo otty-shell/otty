@@ -121,7 +121,7 @@ mod tests {
     /// The folder of the profile the account of the tests was found in.
     const FOLDER: &str = "/home/test-user/.test-agent";
 
-    /// Issue 29: a provider part reads the numbers of an account by
+    /// Issue 29: a provider part reads the usage of an account by
     /// running the agent's program.
     #[test]
     fn what_a_program_wrote_reaches_the_plugin() {
@@ -147,9 +147,9 @@ mod tests {
             .start_calls(&PartRef::provider("test-provider"))
             .expect("a listed part");
 
-        let numbers = read_by_way(&mut batch, FOLDER, "run");
+        let usage = read_by_way(&mut batch, FOLDER, "run");
 
-        assert_same(plan_of(numbers), Ok("stand-in 1.2.3".to_string()));
+        assert_same(plan_of(usage), Ok("stand-in 1.2.3".to_string()));
     }
 
     #[test]

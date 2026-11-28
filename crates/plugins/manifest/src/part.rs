@@ -48,7 +48,7 @@ pub enum PartKind {
     /// An `[[agents.agent]]` part: reads an agent's profiles, sessions
     /// and tokens.
     Agent,
-    /// An `[[agents.provider]]` part: reads an account's numbers at a
+    /// An `[[agents.provider]]` part: reads an account's usage at a
     /// provider.
     Provider,
 }

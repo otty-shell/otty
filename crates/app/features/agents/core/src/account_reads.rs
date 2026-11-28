@@ -1,6 +1,6 @@
 //! What was read of each account (spec
 //! 2026-11-23-accounts-apart-from-profiles, Decisions 1, 5 and 8): its
-//! numbers, the limits of a subscription or the money of a key or an
+//! usage, the limits of a subscription or the money of a key or an
 //! organization, and the bill of an organization. The provider part that
 //! found the account reads them, in the folders it found it in; no profile
 //! takes part. Each account is read once, and the last good numbers stay,
@@ -9,20 +9,20 @@
 use std::time::SystemTime;
 
 use otty_agents::{
-    Account, AccountKind, AccountNumbers, Balance, SourceError, SourceFailure,
+    Account, AccountKind, AccountUsage, Balance, SourceError, SourceFailure,
     SourceId, Unavailable,
 };
 
 use super::bill::AccountBill;
 use super::freshness::{ReadState, Which};
 use super::limits::AccountLimits;
-use super::types::{LimitsRead, LoadedAccountNumbers, LoadedBill};
+use super::types::{LimitsRead, LoadedAccountUsage, LoadedBill};
 
 /// What was read of one account.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct AccountRead {
     account: Account,
-    last_good: Option<(AccountNumbers, SystemTime)>,
+    last_good: Option<(AccountUsage, SystemTime)>,
     failure: Option<SourceError>,
     reads: ReadState,
     may_start_programs: bool,
@@ -35,7 +35,7 @@ pub(crate) struct AccountRead {
 }
 
 impl AccountRead {
-    /// Why the latest read of the numbers failed, when it did.
+    /// Why the latest read of the usage failed, when it did.
     pub(crate) fn failure(&self) -> Option<&SourceError> {
         self.failure.as_ref()
     }
@@ -43,7 +43,7 @@ impl AccountRead {
     /// The last good money left or key limit and when it was read.
     pub(crate) fn balance(&self) -> Option<(&Balance, SystemTime)> {
         match &self.last_good {
-            Some((AccountNumbers::Balance(balance), read_at)) => {
+            Some((AccountUsage::Balance(balance), read_at)) => {
                 Some((balance, *read_at))
             },
             _ => None,
@@ -56,8 +56,7 @@ impl AccountRead {
     pub(crate) fn limits(&self) -> Option<AccountLimits> {
         let mut limits = AccountLimits::default();
 
-        if let Some((AccountNumbers::Limits(answer), read_at)) = &self.last_good
-        {
+        if let Some((AccountUsage::Limits(answer), read_at)) = &self.last_good {
             let read = match answer.value().is_nothing() {
                 true => LimitsRead::NoSources,
                 false => LimitsRead::Answered(answer.clone()),
@@ -100,8 +99,8 @@ impl AccountRead {
         }
     }
 
-    /// Whether the numbers need a read for `which`: unlike
-    /// [`ReadState::is_wanted`], numbers that wait for the agent's program
+    /// Whether the usage needs a read for `which`: unlike
+    /// [`ReadState::is_wanted`], usage that waits for the agent's program
     /// are stale whatever their time.
     fn is_wanted(&self, which: Which) -> bool {
         match which {
@@ -124,7 +123,7 @@ impl AccountRead {
         true
     }
 
-    /// Take the answer of a read that ended at `read_at`: numbers replace
+    /// Take the answer of a read that ended at `read_at`: usage replaces
     /// the last good ones, a failure keeps them and says why. A read that
     /// could not start the agent's program and gave nothing waits for it:
     /// the provider part may read by asking the agent, such as with
@@ -132,21 +131,21 @@ impl AccountRead {
     /// 2026-11-19-agent-plugins).
     fn apply(
         &mut self,
-        numbers: Result<AccountNumbers, SourceError>,
+        usage: Result<AccountUsage, SourceError>,
         read_at: SystemTime,
     ) {
-        let gave_something = match &numbers {
-            Ok(AccountNumbers::Limits(answer)) => !answer.value().is_nothing(),
-            Ok(AccountNumbers::Balance(_)) => true,
+        let gave_something = match &usage {
+            Ok(AccountUsage::Limits(answer)) => !answer.value().is_nothing(),
+            Ok(AccountUsage::Balance(_)) => true,
             Err(_) => false,
         };
 
         self.reads.end_at(read_at);
         self.waits_for_programs = !gave_something && !self.may_start_programs;
 
-        match numbers {
-            Ok(numbers) => {
-                self.last_good = Some((numbers, read_at));
+        match usage {
+            Ok(usage) => {
+                self.last_good = Some((usage, read_at));
                 self.failure = None;
             },
             Err(failure) => self.failure = Some(failure),
@@ -176,7 +175,7 @@ impl AccountReads {
             .find(|read| read.account.is_same_account(account))
     }
 
-    /// Start a read of the numbers of each account of `wanted` that
+    /// Start a read of the usage of each account of `wanted` that
     /// `which` picks and that has no read on its way, and return those.
     /// The read may start the agent's program when `may_start_programs`.
     /// What was read of an account no longer wanted, such as one hidden,
@@ -224,7 +223,7 @@ impl AccountReads {
         started
     }
 
-    /// The list prices changed: the numbers of each account paid per token
+    /// The list prices changed: the usage of each account paid per token
     /// that was read or is being read want a read at the new prices. The
     /// limits of a subscription have no price.
     pub(crate) fn wait_for_prices(&mut self) {
@@ -234,7 +233,7 @@ impl AccountReads {
         }
     }
 
-    /// Start a read of the numbers of each account that waits for new list
+    /// Start a read of the usage of each account that waits for new list
     /// prices and has no read on its way, and return those. The read may
     /// start the agent's program when `may_start_programs`.
     pub(crate) fn start_at_new_prices(
@@ -260,14 +259,14 @@ impl AccountReads {
             .retain(|read| !read.account.is_same_account(account));
     }
 
-    /// Take the answer of the read of the numbers of one account; an
+    /// Take the answer of the read of the usage of one account; an
     /// answer of an account no longer read is dropped.
-    pub(crate) fn apply(&mut self, loaded: LoadedAccountNumbers) {
+    pub(crate) fn apply(&mut self, loaded: LoadedAccountUsage) {
         let Some(read) = self.asked_mut(&loaded.account) else {
             return;
         };
 
-        read.apply(loaded.numbers, loaded.read_at);
+        read.apply(loaded.usage, loaded.read_at);
     }
 
     /// Take the answer of the read of the bill of one organization; an
@@ -312,7 +311,7 @@ mod tests {
 
     use super::*;
     use crate::testing::{
-        at, bill_of, chatgpt_login, five_hour_limits, limits_numbers,
+        at, bill_of, chatgpt_login, five_hour_limits, limits_usage,
         organization,
     };
 
@@ -321,18 +320,18 @@ mod tests {
         crate::testing::found_key("tealcloud")
     }
 
-    fn left(value: f64) -> AccountNumbers {
-        AccountNumbers::Balance(Balance::new(Amount::new(value, "CNY"), None))
+    fn left(value: f64) -> AccountUsage {
+        AccountUsage::Balance(Balance::new(Amount::new(value, "CNY"), None))
     }
 
     fn loaded(
         account: Account,
-        numbers: Result<AccountNumbers, SourceError>,
+        usage: Result<AccountUsage, SourceError>,
         read_at: SystemTime,
-    ) -> LoadedAccountNumbers {
-        LoadedAccountNumbers {
+    ) -> LoadedAccountUsage {
+        LoadedAccountUsage {
             account,
-            numbers,
+            usage,
             read_at,
         }
     }
@@ -395,7 +394,7 @@ mod tests {
         let _ = reads.start(vec![chatgpt_login()], Which::Every, true);
         reads.apply(loaded(
             chatgpt_login(),
-            Ok(limits_numbers(five_hour_limits(42.0))),
+            Ok(limits_usage(five_hour_limits(42.0))),
             at(10),
         ));
         let answered = reads.of(&chatgpt_login()).and_then(AccountRead::limits);
@@ -438,7 +437,7 @@ mod tests {
 
     /// A read while Agents mode was away did not start the agent's
     /// program; when it gave nothing, the program may answer on screen,
-    /// so the numbers wait for it although the read is fresh.
+    /// so the usage waits for it although the read is fresh.
     #[test]
     fn a_read_that_gave_nothing_without_programs_waits_for_them() {
         let mut reads = AccountReads::default();
@@ -470,22 +469,18 @@ mod tests {
         );
 
         let _ = reads.start(vec![chatgpt_login()], Which::Every, false);
-        reads.apply(loaded(
-            chatgpt_login(),
-            Ok(limits_numbers(nothing)),
-            at(10),
-        ));
+        reads.apply(loaded(chatgpt_login(), Ok(limits_usage(nothing)), at(10)));
         let waits =
             reads.start(vec![chatgpt_login()], Which::WaitingForPrograms, true);
         reads.apply(loaded(
             chatgpt_login(),
-            Ok(limits_numbers(five_hour_limits(10.0))),
+            Ok(limits_usage(five_hour_limits(10.0))),
             at(20),
         ));
         let _ = reads.start(vec![chatgpt_login()], Which::Every, false);
         reads.apply(loaded(
             chatgpt_login(),
-            Ok(limits_numbers(five_hour_limits(10.0))),
+            Ok(limits_usage(five_hour_limits(10.0))),
             at(30),
         ));
         let answered =

@@ -14,7 +14,7 @@
 //! 2026-11-23-accounts-apart-from-profiles, Decision 3): the cost the
 //! agent wrote as it is, else the tokens at the API price of the model
 //! that OTTY's price list gives, [`price_of`]; [`answer_cost`] does both.
-//! A provider part may ask the same list while it reads numbers, such as
+//! A provider part may ask the same list while it reads usage, such as
 //! to count what the agent's own sessions spent through a key this month
 //! ([`MonthSpend`], issue 22).
 //!
@@ -38,7 +38,7 @@ pub use crate::agents::provider::ProviderExport;
 pub use crate::agents::provider::Provider;
 /// The types of the agent contract.
 pub use crate::bindings::agents_agent::exports::otty::agents_agent::agent::{
-    Answer, AnswerCost, Answers, Place, PlaceItem, PlaceKind, Profile,
+    Answer, AnswerCost, Spend, Place, PlaceItem, PlaceKind, Profile,
     ProfilePlace, ProfileStatus, RecordCounts, Session, TokenCount,
 };
 /// OTTY's price list as a part asks it: who served an answer, the API
@@ -51,6 +51,6 @@ pub use crate::bindings::agents_agent::otty::agents_agent::prices::{
 pub use crate::bindings::agents_agent::otty::agents_agent::types::ReadError;
 /// The types of the provider contract.
 pub use crate::bindings::agents_provider::exports::otty::agents_provider::provider::{
-    Account, AccountKind, AccountNumbers, Bill, Credits, DayCost, DayRange,
+    Account, AccountKind, AccountUsage, Bill, Credits, DayCost, DayRange,
     ExtraUsage, Found, KeyLimit, LimitWindow, LoginFolder, Money,
 };

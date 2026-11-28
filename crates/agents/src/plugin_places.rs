@@ -1,5 +1,5 @@
 //! The files of the places an agent part names, such as where its
-//! sessions or its answers are (spec 2026-11-19-agent-plugins, Decision
+//! sessions or its spend is (spec 2026-11-19-agent-plugins, Decision
 //! 6): the host lists them, and asks the part to read each one that
 //! changed as the kind of its place.
 

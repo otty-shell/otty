@@ -4,7 +4,7 @@
 ///
 /// The id is stable and carries no text a person reads: the app turns it
 /// into a translated name, such as "LiteLLM prices", where it says why a
-/// read failed. Where a plugin part reads its numbers from is the part's
+/// read failed. Where a plugin part reads its usage from is the part's
 /// business (issue 19 of spec 2026-11-19-agent-plugins): OTTY knows only
 /// which part answered.
 ///
@@ -26,7 +26,7 @@ pub enum SourceId {
     /// limits the agent itself shows (spec 2026-11-19-agent-plugins). The
     /// registry names the plugin.
     AgentPart,
-    /// A provider part of a plugin: the numbers of an account, such as
+    /// A provider part of a plugin: the usage of an account, such as
     /// the limits of a subscription login, which it is asked for before
     /// the agent part (issue 15 of spec 2026-11-19-agent-plugins). The
     /// registry names the plugin.

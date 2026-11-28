@@ -3,20 +3,20 @@
 //!
 //! At the start of OTTY the mode is not on screen, yet it reads what it
 //! shows. The profiles come first, as every read needs them and the
-//! accounts found in them; then the sessions, the list prices, the numbers
+//! accounts found in them; then the sessions, the list prices, the usage
 //! of the accounts and the bills of the organizations are asked for
 //! together, so a slow read, such as the sessions of a large Codex folder,
 //! holds up no other. The first count of the tokens waits for the first
 //! read of the list prices, kept or fetched, so a start reads the session
 //! files once; with no prices at all it still counts, and counts again
 //! once prices arrive (issue 11 of spec
-//! 2026-11-23-accounts-apart-from-profiles). The numbers and the bills are
+//! 2026-11-23-accounts-apart-from-profiles). The usage and the bills are
 //! read once per account. The list prices are read at most once a day,
 //! and again after a failed fetch (spec Decision 16). The reads of the
 //! start never start the agent's program, neither as is nor in a hidden
 //! terminal. On screen, a read of the profiles asks for every kind at
 //! once, as the Refresh button does. Opening the mode reads again only
-//! what is older than the period of its timer, the numbers a read without
+//! what is older than the period of its timer, the usage a read without
 //! the program could not give, and the sessions of a profile the New
 //! session dialog started a session of. What a read gave stays on screen
 //! until the next read of its kind answers.
@@ -41,7 +41,7 @@ pub(crate) fn start_in_background(
 }
 
 /// Agents mode opened at `now`: what is older than the period is read
-/// again, as are the numbers that wait for the agent's program and the
+/// again, as is the usage that waits for the agent's program and the
 /// sessions of a profile a new session was started with.
 pub(crate) fn on_open(
     state: &mut AgentsState,
@@ -74,10 +74,10 @@ pub(crate) fn after_profiles(
     load_every_kind(state, Which::Every, now)
 }
 
-/// The numbers of an account were read: on screen, numbers that wait for
+/// The usage of an account was read: on screen, usage that waits for
 /// the agent's program, read while the mode was away, are read again with
 /// it.
-pub(crate) fn after_account_numbers(
+pub(crate) fn after_account_usage(
     state: &mut AgentsState,
 ) -> Vec<AgentsOutcome> {
     let mut outcomes = read_accounts_at_new_prices(state);
@@ -85,26 +85,26 @@ pub(crate) fn after_account_numbers(
         return outcomes;
     }
 
-    outcomes.extend(load_account_numbers(state, Which::WaitingForPrograms));
+    outcomes.extend(load_account_usage(state, Which::WaitingForPrograms));
     outcomes
 }
 
-/// The timer ticked: while the mode is on screen, read the numbers of the
+/// The timer ticked: while the mode is on screen, read the usage of the
 /// accounts and the bills of the organizations again.
 pub(crate) fn on_tick(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     if !state.is_active() {
         return Vec::new();
     }
 
-    let mut outcomes = load_account_numbers(state, Which::Every);
+    let mut outcomes = load_account_usage(state, Which::Every);
     outcomes.extend(load_bills(state, Which::Every));
     outcomes
 }
 
-/// Ask for the numbers of each account `which` picks, unless a read of it
+/// Ask for the usage of each account `which` picks, unless a read of it
 /// is on its way: with the agent's program while the mode is on screen,
 /// without it while the mode is away.
-pub(crate) fn load_account_numbers(
+pub(crate) fn load_account_usage(
     state: &mut AgentsState,
     which: Which,
 ) -> Vec<AgentsOutcome> {
@@ -114,7 +114,7 @@ pub(crate) fn load_account_numbers(
         .profiles_mut()
         .start_account_reads(which, may_start_programs)
         .into_iter()
-        .map(|(account, given)| AgentsOutcome::LoadAccountNumbers {
+        .map(|(account, given)| AgentsOutcome::LoadAccountUsage {
             account,
             given,
             may_start_programs,
@@ -150,7 +150,7 @@ pub(crate) fn count_at_new_prices(
     outcomes
 }
 
-/// Ask for the numbers of each account paid per token that waits for new
+/// Ask for the usage of each account paid per token that waits for new
 /// list prices, unless a read of it is on its way, which asks again once
 /// it ends: its provider part prices what the agent's sessions spent
 /// through it at them (issue 22 of spec
@@ -162,7 +162,7 @@ fn read_accounts_at_new_prices(state: &mut AgentsState) -> Vec<AgentsOutcome> {
         .profiles_mut()
         .start_account_reads_at_new_prices(may_start_programs)
         .into_iter()
-        .map(|(account, given)| AgentsOutcome::LoadAccountNumbers {
+        .map(|(account, given)| AgentsOutcome::LoadAccountUsage {
             account,
             given,
             may_start_programs,
@@ -172,7 +172,7 @@ fn read_accounts_at_new_prices(state: &mut AgentsState) -> Vec<AgentsOutcome> {
 
 /// Ask at once for every kind besides the profiles and the sessions that
 /// `which` wants at `now`: the list prices, then the tokens, which wait
-/// for the first read of the prices, the numbers of the accounts and the
+/// for the first read of the prices, the usage of the accounts and the
 /// bills.
 fn load_every_kind(
     state: &mut AgentsState,
@@ -181,7 +181,7 @@ fn load_every_kind(
 ) -> Vec<AgentsOutcome> {
     let mut outcomes = load_prices(state, which, now);
     outcomes.extend(load_spend(state, which));
-    outcomes.extend(load_account_numbers(state, which));
+    outcomes.extend(load_account_usage(state, which));
     outcomes.extend(load_bills(state, which));
     outcomes
 }
@@ -240,18 +240,17 @@ mod tests {
     use crate::testing::{
         agents, at, billed_claude_loaded, chatgpt_login, claude, claude_login,
         claude_work, codex, codex_work, connected, env, fetched_prices,
-        five_hour_limits, fresh_profiles_loaded, limits_numbers, load_bill,
-        numbers_loaded, organization, price_table, prices_answer,
-        prices_loaded, profiles_with_accounts_loaded, registry,
-        saved_with_given_key, sessions_loaded, spend_loaded, spend_of,
-        with_profiles,
+        five_hour_limits, fresh_profiles_loaded, limits_usage, load_bill,
+        organization, price_table, prices_answer, prices_loaded,
+        profiles_with_accounts_loaded, registry, saved_with_given_key,
+        sessions_loaded, spend_loaded, spend_of, usage_loaded, with_profiles,
     };
 
     /// The limits of the [`claude_login`] answered at `read_at`.
     fn login_answered(read_at: SystemTime) -> AgentsIntent {
-        numbers_loaded(
+        usage_loaded(
             &claude_login(),
-            Ok(limits_numbers(five_hour_limits(10.0))),
+            Ok(limits_usage(five_hour_limits(10.0))),
             read_at,
         )
     }
@@ -260,7 +259,7 @@ mod tests {
     fn login_failed(read_at: SystemTime) -> AgentsIntent {
         let down = SourceError::Network(String::from("down"));
 
-        numbers_loaded(&claude_login(), Err(down), read_at)
+        usage_loaded(&claude_login(), Err(down), read_at)
     }
 
     fn counted(profile: &otty_agents::Profile, at: SystemTime) -> AgentsIntent {
@@ -289,13 +288,13 @@ mod tests {
         loaded
     }
 
-    /// The read of the numbers of `account`, which may start the agent's
+    /// The read of the usage of `account`, which may start the agent's
     /// program when `may_start_programs`.
-    fn numbers_read(
+    fn usage_read(
         account: otty_agents::Account,
         may_start_programs: bool,
     ) -> AgentsOutcome {
-        AgentsOutcome::LoadAccountNumbers {
+        AgentsOutcome::LoadAccountUsage {
             account,
             given: Vec::new(),
             may_start_programs,
@@ -304,11 +303,11 @@ mod tests {
 
     /// Agents mode away, with the start read through to the end for the
     /// connected Claude Code profile with the [`claude_login`]: everything
-    /// read just now when `is_fresh`, else long ago; the numbers of the
-    /// login as `numbers` says.
+    /// read just now when `is_fresh`, else long ago; the usage of the
+    /// login as `usage` says.
     fn started(
         is_fresh: bool,
-        numbers: fn(SystemTime) -> AgentsIntent,
+        usage: fn(SystemTime) -> AgentsIntent,
     ) -> AgentsState {
         let mut state =
             AgentsState::new(agents(), crate::testing::registry(), env());
@@ -324,7 +323,7 @@ mod tests {
             profiles,
             sessions_loaded(&claude(), Vec::new()),
             good_prices(read_at),
-            numbers(read_at),
+            usage(read_at),
             counted(&claude(), read_at),
         ] {
             let _ = reduce(&mut state, intent);
@@ -347,7 +346,7 @@ mod tests {
     }
 
     /// Issue 24: the sessions of Codex take seconds to read, and the
-    /// prices and the numbers of the accounts do not need them, so they
+    /// prices and the usage of the accounts do not need them, so they
     /// are asked for with the sessions. The reads of the start never start
     /// the agent's program.
     #[test]
@@ -375,8 +374,8 @@ mod tests {
                 AgentsOutcome::LoadSessions(claude()),
                 AgentsOutcome::LoadSessions(codex()),
                 load_prices(false),
-                numbers_read(claude_login(), false),
-                numbers_read(chatgpt_login(), false),
+                usage_read(claude_login(), false),
+                usage_read(chatgpt_login(), false),
             ]
         );
         assert!(sessions.is_empty(), "{sessions:?}");
@@ -402,7 +401,7 @@ mod tests {
     }
 
     /// An organization is read at the start with everything else: the
-    /// list prices, its bill and its own numbers are asked for with the
+    /// list prices, its bill and its own usage are asked for with the
     /// sessions.
     #[test]
     fn at_start_an_organization_is_read_with_everything_else() {
@@ -418,7 +417,7 @@ mod tests {
 
         let (own, others): (Vec<_>, Vec<_>) =
             profiles.into_iter().partition(|outcome| {
-                matches!(outcome, AgentsOutcome::LoadAccountNumbers { .. })
+                matches!(outcome, AgentsOutcome::LoadAccountUsage { .. })
             });
         assert_eq!(
             others,
@@ -428,18 +427,18 @@ mod tests {
                 load_bill(),
             ]
         );
-        assert!(!own.is_empty(), "the organization's own numbers are read");
+        assert!(!own.is_empty(), "the organization's own usage is read");
         assert!(
             own.iter().all(|outcome| matches!(
                 outcome,
-                AgentsOutcome::LoadAccountNumbers { account, .. }
+                AgentsOutcome::LoadAccountUsage { account, .. }
                     if account.is_same_account(&organization())
             )),
             "{own:?}"
         );
     }
 
-    /// How many reads of the numbers of `account` `outcomes` ask for.
+    /// How many reads of the usage of `account` `outcomes` ask for.
     fn reads_of(
         outcomes: &[AgentsOutcome],
         account: &otty_agents::Account,
@@ -448,7 +447,7 @@ mod tests {
             .iter()
             .filter(|outcome| {
                 matches!(outcome,
-                AgentsOutcome::LoadAccountNumbers { account: read, .. }
+                AgentsOutcome::LoadAccountUsage { account: read, .. }
                     if read.is_same_account(account))
             })
             .count()
@@ -487,9 +486,9 @@ mod tests {
         );
         let _ = reduce(
             &mut state,
-            numbers_loaded(
+            usage_loaded(
                 &chatgpt_login(),
-                Ok(limits_numbers(five_hour_limits(10.0))),
+                Ok(limits_usage(five_hour_limits(10.0))),
                 at(20),
             ),
         );
@@ -604,28 +603,28 @@ mod tests {
 
     /// Issue 22 of spec 2026-11-23-accounts-apart-from-profiles: a part
     /// prices the sessions of an account paid per token while it reads its
-    /// numbers, so new list prices read those numbers again; a
+    /// usage, so new list prices read that usage again; a
     /// subscription's limits have no price, and the same prices read
     /// nothing.
     #[test]
-    fn new_prices_read_the_numbers_of_accounts_paid_per_token_again() {
+    fn new_prices_read_the_usage_of_accounts_paid_per_token_again() {
         let mut state = crate::testing::with_accounts(
             &[(claude(), connected(), vec![organization(), claude_login()])],
             saved_with_given_key(),
         );
-        let money = otty_agents::AccountNumbers::Balance(
+        let money = otty_agents::AccountUsage::Balance(
             otty_agents::Balance::new(None, None),
         );
         let _ = reduce(
             &mut state,
-            numbers_loaded(&organization(), Ok(money.clone()), at(10)),
+            usage_loaded(&organization(), Ok(money.clone()), at(10)),
         );
         let _ = reduce(&mut state, login_answered(at(10)));
 
         let new = reduce(&mut state, good_prices(at(20)));
         let _ = reduce(
             &mut state,
-            numbers_loaded(&organization(), Ok(money), at(30)),
+            usage_loaded(&organization(), Ok(money), at(30)),
         );
         let same = reduce(&mut state, good_prices(at(20)));
 
@@ -851,7 +850,7 @@ mod tests {
         assert_eq!(opened, vec![AgentsOutcome::LoadProfiles]);
     }
 
-    /// The profiles and the prices are fresh, the numbers and the tokens
+    /// The profiles and the prices are fresh, the usage and the tokens
     /// were read long ago.
     #[test]
     fn opening_the_mode_reads_again_what_is_older_than_the_period() {
@@ -877,7 +876,7 @@ mod tests {
             opened,
             vec![
                 AgentsOutcome::LoadSpend(claude()),
-                numbers_read(claude_login(), true),
+                usage_read(claude_login(), true),
             ]
         );
     }
@@ -928,7 +927,7 @@ mod tests {
             vec![
                 AgentsOutcome::LoadSessions(claude()),
                 load_prices(false),
-                numbers_read(claude_login(), true),
+                usage_read(claude_login(), true),
             ]
         );
     }
@@ -941,7 +940,7 @@ mod tests {
 
         let opened = reduce(&mut state, AgentsIntent::Enter);
 
-        assert_eq!(opened, vec![numbers_read(claude_login(), true)]);
+        assert_eq!(opened, vec![usage_read(claude_login(), true)]);
     }
 
     /// Issue 29: at the start `claude /usage` did not start, so the
@@ -956,16 +955,12 @@ mod tests {
                 ),
                 None,
             );
-            numbers_loaded(
-                &claude_login(),
-                Ok(limits_numbers(nothing)),
-                read_at,
-            )
+            usage_loaded(&claude_login(), Ok(limits_usage(nothing)), read_at)
         });
 
         let opened = reduce(&mut state, AgentsIntent::Enter);
 
-        assert_eq!(opened, vec![numbers_read(claude_login(), true)]);
+        assert_eq!(opened, vec![usage_read(claude_login(), true)]);
     }
 
     #[test]
@@ -989,7 +984,7 @@ mod tests {
             reduce(&mut state, login_failed(SystemTime::now()));
 
         assert!(opened.is_empty(), "the start's reads are on their way");
-        assert_eq!(failed, vec![numbers_read(claude_login(), true)]);
+        assert_eq!(failed, vec![usage_read(claude_login(), true)]);
         assert!(failed_on_screen.is_empty(), "the terminal had its chance");
     }
 
@@ -1030,7 +1025,7 @@ mod tests {
         outcomes
             .into_iter()
             .filter_map(|outcome| match outcome {
-                AgentsOutcome::LoadAccountNumbers { account, .. } => {
+                AgentsOutcome::LoadAccountUsage { account, .. } => {
                     Some(account)
                 },
                 _ => None,
@@ -1115,11 +1110,11 @@ mod tests {
     }
 
     /// Issue 11 of spec 2026-11-23-accounts-apart-from-profiles: the
-    /// limits of a subscription found in a profile are the numbers of its
+    /// limits of a subscription found in a profile are the usage of its
     /// account, read by its provider part in the folders it was found in,
     /// at the start without the agent's program.
     #[test]
-    fn a_subscription_is_read_as_the_numbers_of_its_account() {
+    fn a_subscription_is_read_as_the_usage_of_its_account() {
         let mut state =
             AgentsState::new(agents(), crate::testing::registry(), env());
         let _ = reduce(&mut state, AgentsIntent::LoadInBackground);
@@ -1135,7 +1130,7 @@ mod tests {
             ),
         );
 
-        let read = AgentsOutcome::LoadAccountNumbers {
+        let read = AgentsOutcome::LoadAccountUsage {
             account: chatgpt_login(),
             given: Vec::new(),
             may_start_programs: false,
@@ -1162,10 +1157,10 @@ mod tests {
                 ],
                 otty_agents::SavedProfiles::default(),
             ),
-            numbers_loaded(&chatgpt_login(), Err(down), SystemTime::now()),
-            numbers_loaded(
+            usage_loaded(&chatgpt_login(), Err(down), SystemTime::now()),
+            usage_loaded(
                 &claude_login(),
-                Ok(limits_numbers(five_hour_limits(10.0))),
+                Ok(limits_usage(five_hour_limits(10.0))),
                 SystemTime::now(),
             ),
         ] {
@@ -1174,7 +1169,7 @@ mod tests {
 
         let opened = reduce(&mut state, AgentsIntent::Enter);
 
-        let read = AgentsOutcome::LoadAccountNumbers {
+        let read = AgentsOutcome::LoadAccountUsage {
             account: chatgpt_login(),
             given: Vec::new(),
             may_start_programs: true,
@@ -1239,7 +1234,7 @@ mod tests {
     }
 
     /// Issue 17: an account of a provider no plugin part serves is listed
-    /// with the others, and its numbers are not read.
+    /// with the others, and its usage is not read.
     #[test]
     fn an_account_no_plugin_serves_is_listed_and_not_read() {
         let unserved = otty_agents::Account::new(

@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime};
 use jiff::ToSpan;
 use jiff::tz::TimeZone;
 use otty_agents::{
-    Account, AccountKind, AccountNumbers, AgentCommand, AgentEnv, AgentId,
+    Account, AccountKind, AccountUsage, AgentCommand, AgentEnv, AgentId,
     AgentSession, Answer, Bill, Billing, DayCost, DaySpend, Dollars,
     FetchedPrices, FoundAccounts, FoundIn, GivenKey, HourSpend, KeyRef,
     LimitWindow, Limits, LogInWith, ModelPrice, ModelTokens, MoneyByKind,
@@ -507,36 +507,36 @@ pub(crate) fn five_hour_limits(percent: f64) -> Limits {
     )
 }
 
-/// The numbers of a subscription whose provider part read `limits`.
-pub(crate) fn limits_numbers(limits: Limits) -> AccountNumbers {
+/// The usage of a subscription whose provider part read `limits`.
+pub(crate) fn limits_usage(limits: Limits) -> AccountUsage {
     let answer =
         otty_agents::fixtures::walked([(SourceId::ProviderPart, Ok(limits))])
             .expect("the provider part answered");
 
-    AccountNumbers::Limits(answer)
+    AccountUsage::Limits(answer)
 }
 
-/// The answer of a read of the numbers of `account` that ended at
+/// The answer of a read of the usage of `account` that ended at
 /// `read_at`.
-pub(crate) fn numbers_loaded(
+pub(crate) fn usage_loaded(
     account: &Account,
-    numbers: Result<AccountNumbers, SourceError>,
+    usage: Result<AccountUsage, SourceError>,
     read_at: SystemTime,
 ) -> AgentsIntent {
-    AgentsIntent::AccountNumbersLoaded(crate::types::LoadedAccountNumbers {
+    AgentsIntent::AccountUsageLoaded(crate::types::LoadedAccountUsage {
         account: account.clone(),
-        numbers,
+        usage,
         read_at,
     })
 }
 
-/// Whether `outcomes` ask for the numbers of `account`.
-pub(crate) fn asks_numbers_of(
+/// Whether `outcomes` ask for the usage of `account`.
+pub(crate) fn asks_usage_of(
     outcomes: &[AgentsOutcome],
     account: &Account,
 ) -> bool {
     outcomes.iter().any(|outcome| {
-        matches!(outcome, AgentsOutcome::LoadAccountNumbers { account: read, .. }
+        matches!(outcome, AgentsOutcome::LoadAccountUsage { account: read, .. }
             if read.is_same_account(account))
     })
 }
@@ -717,10 +717,10 @@ pub(crate) fn found_key(provider: &str) -> Account {
 }
 
 /// Claude Code with the key `account` found in it, whose own read
-/// answered `numbers` at `at(10)`.
+/// answered `usage` at `at(10)`.
 pub(crate) fn with_key_read(
     account: &Account,
-    numbers: Result<otty_agents::AccountNumbers, SourceError>,
+    usage: Result<otty_agents::AccountUsage, SourceError>,
 ) -> AgentsState {
     let mut state = with_accounts(
         &[(claude(), connected(), vec![account.clone()])],
@@ -728,13 +728,11 @@ pub(crate) fn with_key_read(
     );
     let _ = reduce(
         &mut state,
-        AgentsIntent::AccountNumbersLoaded(
-            crate::types::LoadedAccountNumbers {
-                account: account.clone(),
-                numbers,
-                read_at: at(10),
-            },
-        ),
+        AgentsIntent::AccountUsageLoaded(crate::types::LoadedAccountUsage {
+            account: account.clone(),
+            usage,
+            read_at: at(10),
+        }),
     );
 
     state

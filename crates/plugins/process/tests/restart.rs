@@ -435,16 +435,12 @@ fn a_price_asked_while_a_part_reads_comes_from_otty() {
     let mut batch = plugin
         .start_calls(&PartRef::agent("agent"))
         .expect("a listed part");
-    let answers = batch.agent().expect("an agent part").read_answers(
+    let spend = batch.agent().expect("an agent part").read_spend(
         &profile("agent", "home"),
         &item,
         &prices,
     );
 
-    let seen = answers
-        .expect("the call")
-        .expect("the answers")
-        .records
-        .seen;
+    let seen = spend.expect("the call").expect("the spend").records.seen;
     assert_eq!(seen, 1_250);
 }

@@ -1,4 +1,4 @@
-//! The numbers block of an account page (spec 2026-11-19, Decision 5),
+//! The usage block of an account page (spec 2026-11-19, Decision 5),
 //! named after what the account has: Limits (usage windows of a
 //! subscription), Credits, or Money (Left, the money left on the account;
 //! Key limit, of a key with a limit; Credits of a key's account; Spent this
@@ -27,9 +27,9 @@ use super::money::{
 };
 use super::numbers::{dollars_text, money_text};
 
-/// The numbers block of an account page.
+/// The usage block of an account page.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum AccountNumbersViewModel {
+pub(crate) enum AccountUsageViewModel {
     /// The usage windows of a subscription.
     Limits(LimitsViewModel),
     /// The credits of an account paid for by credits.
@@ -38,7 +38,7 @@ pub(crate) enum AccountNumbersViewModel {
     Money(MoneyViewModel),
 }
 
-impl AccountNumbersViewModel {
+impl AccountUsageViewModel {
     /// The title of the block: "Limits", "Credits" or "Money".
     pub(crate) fn title(&self) -> &'static str {
         match self {
@@ -48,7 +48,7 @@ impl AccountNumbersViewModel {
         }
     }
 
-    /// The numbers of `account` at `now`; `None` while nothing is known.
+    /// The usage of `account` at `now`; `None` while nothing is known.
     pub(crate) fn of(
         state: &AgentsState,
         account: &Account,
@@ -74,7 +74,7 @@ fn limits(
     state: &AgentsState,
     account: &Account,
     now: SystemTime,
-) -> Option<AccountNumbersViewModel> {
+) -> Option<AccountUsageViewModel> {
     let profiles = state.profiles();
     let account_limits = profiles.account_limits(account)?;
     let limits = LimitsViewModel::from_limits(
@@ -84,14 +84,14 @@ fn limits(
     )?;
 
     if limits.credits.is_some() {
-        return Some(AccountNumbersViewModel::Credits(limits));
+        return Some(AccountUsageViewModel::Credits(limits));
     }
-    Some(AccountNumbersViewModel::Limits(limits))
+    Some(AccountUsageViewModel::Limits(limits))
 }
 
 /// The money of an account paid per token: what its own key told, the
 /// money left on it and the limit of the key, then what it spent this
-/// month. The numbers its own key told stay, greyed, when a later read
+/// month. The usage its own key told stays, greyed, when a later read
 /// fails, with why.
 fn money(
     state: &AgentsState,
@@ -316,9 +316,9 @@ mod tests {
     use crate::reducer::reduce;
     use crate::testing::{
         at, bill_loaded, bill_of, chatgpt_login, claude, codex, connected,
-        five_hour_limits, kind_line, limits_numbers, now, numbers_loaded,
-        organization, price_table, saved_with_given_key, set_prices,
-        spend_loaded, with_accounts,
+        five_hour_limits, kind_line, limits_usage, now, organization,
+        price_table, saved_with_given_key, set_prices, spend_loaded,
+        usage_loaded, with_accounts,
     };
     use crate::types::SpendCount;
 
@@ -331,11 +331,7 @@ mod tests {
         );
         let _ = reduce(
             &mut state,
-            numbers_loaded(
-                &chatgpt_login(),
-                Ok(limits_numbers(limits)),
-                at(10),
-            ),
+            usage_loaded(&chatgpt_login(), Ok(limits_usage(limits)), at(10)),
         );
 
         state
@@ -366,10 +362,9 @@ mod tests {
     fn a_subscription_shows_its_windows_in_a_limits_block() {
         let state = chatgpt_with(five_hour_limits(42.0));
 
-        let numbers =
-            AccountNumbersViewModel::of(&state, &chatgpt_login(), now());
+        let usage = AccountUsageViewModel::of(&state, &chatgpt_login(), now());
 
-        let Some(AccountNumbersViewModel::Limits(limits)) = numbers else {
+        let Some(AccountUsageViewModel::Limits(limits)) = usage else {
             panic!("a subscription has limits");
         };
         assert_eq!(limits.windows.len(), 1);
@@ -388,17 +383,16 @@ mod tests {
         let mut state = chatgpt_with(five_hour_limits(42.0));
         let _ = reduce(
             &mut state,
-            numbers_loaded(
+            usage_loaded(
                 &chatgpt_login(),
                 Err(crate::testing::login_expired()),
                 at(20),
             ),
         );
 
-        let numbers =
-            AccountNumbersViewModel::of(&state, &chatgpt_login(), now());
+        let usage = AccountUsageViewModel::of(&state, &chatgpt_login(), now());
 
-        let Some(AccountNumbersViewModel::Limits(limits)) = numbers else {
+        let Some(AccountUsageViewModel::Limits(limits)) = usage else {
             panic!("the last limits stay");
         };
         assert!(limits.is_stale);
@@ -417,11 +411,10 @@ mod tests {
             None,
         ));
 
-        let numbers =
-            AccountNumbersViewModel::of(&state, &chatgpt_login(), now());
+        let usage = AccountUsageViewModel::of(&state, &chatgpt_login(), now());
 
-        let title = numbers.as_ref().map(AccountNumbersViewModel::title);
-        let Some(AccountNumbersViewModel::Credits(limits)) = numbers else {
+        let title = usage.as_ref().map(AccountUsageViewModel::title);
+        let Some(AccountUsageViewModel::Credits(limits)) = usage else {
             panic!("the account is paid for by credits");
         };
         let credits = limits.credits.expect("the credits show");
@@ -443,12 +436,11 @@ mod tests {
         );
         let _ = reduce(&mut state, bill_loaded(Ok(bill_of(40, 2))));
 
-        let numbers =
-            AccountNumbersViewModel::of(&state, &organization(), now());
+        let usage = AccountUsageViewModel::of(&state, &organization(), now());
 
         assert_eq!(
-            numbers,
-            Some(AccountNumbersViewModel::Money(MoneyViewModel {
+            usage,
+            Some(AccountUsageViewModel::Money(MoneyViewModel {
                 updated: Some(updated_text(now(), now())),
                 rows: Vec::new(),
                 spent: None,
@@ -486,15 +478,14 @@ mod tests {
     #[test]
     fn a_key_shows_its_spend_at_api_prices_from_its_sessions() {
         let key = crate::testing::found_key("anthropic");
-        let numbers =
-            otty_agents::AccountNumbers::Balance(spent_at_api_prices());
-        let mut state = crate::testing::with_key_read(&key, Ok(numbers));
+        let usage = otty_agents::AccountUsage::Balance(spent_at_api_prices());
+        let mut state = crate::testing::with_key_read(&key, Ok(usage));
         set_prices(&mut state, price_table());
 
-        let numbers = AccountNumbersViewModel::of(&state, &key, now());
+        let usage = AccountUsageViewModel::of(&state, &key, now());
 
-        let Some(AccountNumbersViewModel::Money(money)) = numbers else {
-            panic!("the money of the key: {numbers:?}");
+        let Some(AccountUsageViewModel::Money(money)) = usage else {
+            panic!("the money of the key: {usage:?}");
         };
         assert_eq!(money.spent, None, "no exact money");
         assert_eq!(money.organization_bill, None, "a key has no bill");
@@ -528,20 +519,18 @@ mod tests {
             &[(claude(), connected(), vec![organization()])],
             saved_with_given_key(),
         );
-        let numbers =
-            otty_agents::AccountNumbers::Balance(spent_at_api_prices());
+        let usage = otty_agents::AccountUsage::Balance(spent_at_api_prices());
         let _ = reduce(
             &mut state,
-            numbers_loaded(&organization(), Ok(numbers), at(10)),
+            usage_loaded(&organization(), Ok(usage), at(10)),
         );
         let _ = reduce(&mut state, bill_loaded(Ok(bill_of(40, 2))));
         set_prices(&mut state, price_table());
 
-        let numbers =
-            AccountNumbersViewModel::of(&state, &organization(), now());
+        let usage = AccountUsageViewModel::of(&state, &organization(), now());
 
-        let Some(AccountNumbersViewModel::Money(money)) = numbers else {
-            panic!("the money of the organization: {numbers:?}");
+        let Some(AccountUsageViewModel::Money(money)) = usage else {
+            panic!("the money of the organization: {usage:?}");
         };
         assert_eq!(money.spent, None);
         assert_eq!(
@@ -561,19 +550,17 @@ mod tests {
             &[(claude(), connected(), vec![organization()])],
             SavedProfiles::default(),
         );
-        let numbers =
-            otty_agents::AccountNumbers::Balance(spent_at_api_prices());
+        let usage = otty_agents::AccountUsage::Balance(spent_at_api_prices());
         let _ = reduce(
             &mut state,
-            numbers_loaded(&organization(), Ok(numbers), at(10)),
+            usage_loaded(&organization(), Ok(usage), at(10)),
         );
         set_prices(&mut state, price_table());
 
-        let numbers =
-            AccountNumbersViewModel::of(&state, &organization(), now());
+        let usage = AccountUsageViewModel::of(&state, &organization(), now());
 
-        let Some(AccountNumbersViewModel::Money(money)) = numbers else {
-            panic!("the money of the organization: {numbers:?}");
+        let Some(AccountUsageViewModel::Money(money)) = usage else {
+            panic!("the money of the organization: {usage:?}");
         };
         assert!(money.spent_at_api_prices.is_some(), "{money:?}");
         assert_eq!(
@@ -584,7 +571,7 @@ mod tests {
 
     /// Spec 2026-11-23, Decision 1: with no bill, the tokens of the
     /// profiles the organization was found in do not make its money: it
-    /// has no numbers, and no estimate.
+    /// has no usage, and no estimate.
     #[test]
     fn with_no_bill_the_tokens_of_its_profiles_make_no_money() {
         let mut state = with_accounts(
@@ -601,10 +588,9 @@ mod tests {
             ),
         );
 
-        let numbers =
-            AccountNumbersViewModel::of(&state, &organization(), now());
+        let usage = AccountUsageViewModel::of(&state, &organization(), now());
 
-        assert_eq!(numbers, None);
+        assert_eq!(usage, None);
     }
 
     /// Issue 19 of spec 2026-11-19-agent-plugins: a bill that could not be
@@ -620,11 +606,10 @@ mod tests {
             bill_loaded(Err(crate::testing::refused_key_need())),
         );
 
-        let numbers =
-            AccountNumbersViewModel::of(&state, &organization(), now());
+        let usage = AccountUsageViewModel::of(&state, &organization(), now());
 
-        let Some(AccountNumbersViewModel::Money(money)) = numbers else {
-            panic!("the failure: {numbers:?}");
+        let Some(AccountUsageViewModel::Money(money)) = usage else {
+            panic!("the failure: {usage:?}");
         };
         assert_eq!(money.spent, None);
         assert_eq!(
@@ -637,7 +622,7 @@ mod tests {
     }
 
     #[test]
-    fn an_account_with_nothing_read_has_no_numbers() {
+    fn an_account_with_nothing_read_has_no_usage() {
         let state = with_accounts(
             &[(codex(), connected(), vec![chatgpt_login()])],
             SavedProfiles::default(),
@@ -648,11 +633,11 @@ mod tests {
         );
 
         assert_eq!(
-            AccountNumbersViewModel::of(&state, &chatgpt_login(), now()),
+            AccountUsageViewModel::of(&state, &chatgpt_login(), now()),
             None
         );
         assert_eq!(
-            AccountNumbersViewModel::of(
+            AccountUsageViewModel::of(
                 &organization_state,
                 &organization(),
                 now()
@@ -664,8 +649,8 @@ mod tests {
     fn balance(
         left: Option<otty_agents::Amount>,
         key_limit: Option<otty_agents::KeyLimit>,
-    ) -> otty_agents::AccountNumbers {
-        otty_agents::AccountNumbers::Balance(Balance::new(left, key_limit))
+    ) -> otty_agents::AccountUsage {
+        otty_agents::AccountUsage::Balance(Balance::new(left, key_limit))
     }
 
     fn row(key: Key, used: &str, percent: Option<u8>) -> UsageRowViewModel {
@@ -686,11 +671,11 @@ mod tests {
             Ok(balance(Amount::new(110.0, "CNY"), None)),
         );
 
-        let numbers = AccountNumbersViewModel::of(&state, &tealcloud, now());
+        let usage = AccountUsageViewModel::of(&state, &tealcloud, now());
 
         assert_eq!(
-            numbers,
-            Some(AccountNumbersViewModel::Money(MoneyViewModel {
+            usage,
+            Some(AccountUsageViewModel::Money(MoneyViewModel {
                 updated: Some(updated_text(now(), at(10))),
                 rows: vec![row(Key::AgentsLeft, "¥110.00", None)],
                 spent: None,
@@ -714,10 +699,10 @@ mod tests {
             Ok(balance(None, Some(limited))),
         );
 
-        let numbers = AccountNumbersViewModel::of(&state, &hopway, now());
+        let usage = AccountUsageViewModel::of(&state, &hopway, now());
 
-        let Some(AccountNumbersViewModel::Money(money)) = numbers else {
-            panic!("the money of the key: {numbers:?}");
+        let Some(AccountUsageViewModel::Money(money)) = usage else {
+            panic!("the money of the key: {usage:?}");
         };
         let used = i18n::filled(
             Key::TplAgentsKeyLimitUsed,
@@ -734,10 +719,10 @@ mod tests {
             Err(crate::testing::refused_key_need()),
         );
 
-        let numbers = AccountNumbersViewModel::of(&state, &hopway, now());
+        let usage = AccountUsageViewModel::of(&state, &hopway, now());
 
-        let Some(AccountNumbersViewModel::Money(money)) = numbers else {
-            panic!("the failure: {numbers:?}");
+        let Some(AccountUsageViewModel::Money(money)) = usage else {
+            panic!("the failure: {usage:?}");
         };
         assert!(money.rows.is_empty());
         assert!(!money.is_stale, "nothing to grey");
@@ -756,7 +741,7 @@ mod tests {
     #[test]
     fn a_key_shows_the_money_spent_this_month_and_its_credits() {
         let tealcloud = crate::testing::found_key("tealcloud");
-        let numbers = otty_agents::AccountNumbers::Balance(
+        let usage = otty_agents::AccountUsage::Balance(
             Balance::new(Amount::new(110.0, "USD"), None)
                 .with_spent_this_month(Amount::new(4.2, "USD"))
                 .with_credits(Some(Credits::new(
@@ -766,12 +751,12 @@ mod tests {
                     None,
                 ))),
         );
-        let state = crate::testing::with_key_read(&tealcloud, Ok(numbers));
+        let state = crate::testing::with_key_read(&tealcloud, Ok(usage));
 
-        let numbers = AccountNumbersViewModel::of(&state, &tealcloud, now());
+        let usage = AccountUsageViewModel::of(&state, &tealcloud, now());
 
-        let Some(AccountNumbersViewModel::Money(money)) = numbers else {
-            panic!("the money of the key: {numbers:?}");
+        let Some(AccountUsageViewModel::Money(money)) = usage else {
+            panic!("the money of the key: {usage:?}");
         };
         let credits = crate::model::limits::credits_left(&Credits::new(
             Some(3760.0),

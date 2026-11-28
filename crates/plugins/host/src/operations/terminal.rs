@@ -119,7 +119,7 @@ mod tests {
     /// The folder of the profile the account of the tests was found in.
     const FOLDER: &str = "/home/test-user/.test-agent";
 
-    /// Issue 29: a provider part reads the numbers of an account from the
+    /// Issue 29: a provider part reads the usage of an account from the
     /// screen of the agent's program in a hidden terminal.
     #[test]
     fn a_hidden_terminals_screen_text_and_folder_reach_the_plugin() {
@@ -160,10 +160,10 @@ mod tests {
             .start_calls(&PartRef::provider("test-provider"))
             .expect("a listed part");
 
-        let numbers = read_by_way(&mut batch, FOLDER, "terminal");
+        let usage = read_by_way(&mut batch, FOLDER, "terminal");
 
         assert_eq!(
-            plan_of(numbers).ok().as_deref(),
+            plan_of(usage).ok().as_deref(),
             Some("Current session 29% used in /no/such/otty/agent-probe")
         );
         assert!(stopped.load(Ordering::SeqCst), "stopped with the call");

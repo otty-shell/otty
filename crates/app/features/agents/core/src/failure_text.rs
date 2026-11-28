@@ -123,7 +123,7 @@ pub(crate) fn unavailable_text(reason: &Unavailable) -> String {
 
 /// The name a person reads of the source `id`, such as "LiteLLM prices",
 /// in the user's language. Both parts of a plugin are "Plugin": where a
-/// part reads its numbers from is its own business, and "Read by" names
+/// part reads its usage from is its own business, and "Read by" names
 /// the plugin.
 pub(crate) fn source_name(id: SourceId) -> &'static str {
     let key = match id {
@@ -251,7 +251,7 @@ mod tests {
         );
 
         let failure =
-            otty_plugin_host::PluginFailure::new(part, "read-answers", kind);
+            otty_plugin_host::PluginFailure::new(part, "read-spend", kind);
 
         SourceError::PluginFailed(Box::new(failure))
     }

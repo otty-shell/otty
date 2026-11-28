@@ -233,12 +233,12 @@ mod tests {
         let part = called_part(&cache);
 
         for _ in 0..3 {
-            let _ = part.read("read-answers", trap);
+            let _ = part.read("read-spend", trap);
         }
         let _ = part.read("sessions", |_| Ok(()));
 
         let last = part.health().last_failure().expect("a failure");
-        assert_eq!(last.failure().call(), "read-answers");
+        assert_eq!(last.failure().call(), "read-spend");
         assert_eq!(last.failure().kind(), PluginFailureKind::Stopped);
         assert_eq!(last.failure().part().plugin(), "test-plugin");
         assert_eq!(last.failure().part().part(), "test-agent");

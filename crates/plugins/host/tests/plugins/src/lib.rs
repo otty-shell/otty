@@ -6,14 +6,14 @@
 //! `minimal` only that, `misbehave` also calls that never end or grab
 //! memory, `read-files` reads a file with the standard library, so it
 //! imports `wasi:filesystem`, and `programs` also exports the provider
-//! contract, whose parts read the numbers of an account by running,
+//! contract, whose parts read the usage of an account by running,
 //! talking to or starting in a hidden terminal the program `stand-in`.
 
 // A `ReadError` may hold a need, a record the contract can not box.
 #![allow(clippy::result_large_err)]
 
 use otty_plugin_sdk::agents::{
-    Agent, Answers, Place, PlaceItem, Profile, ProfilePlace, ProfileStatus,
+    Agent, Spend, Place, PlaceItem, Profile, ProfilePlace, ProfileStatus,
     ReadError, Session,
 };
 use otty_plugin_sdk::{Command, Need, NeedAction};
@@ -61,10 +61,10 @@ impl Agent for Plugin {
         Vec::new()
     }
 
-    fn read_answers(
+    fn read_spend(
         _profile: &Profile,
         _item: &PlaceItem,
-    ) -> Result<Answers, ReadError> {
+    ) -> Result<Spend, ReadError> {
         Err(ReadError::NotSupported)
     }
 
@@ -125,14 +125,14 @@ fn version() -> Option<String> {
 
 #[cfg(feature = "programs")]
 impl otty_plugin_sdk::agents::Provider for Plugin {
-    /// The numbers read the way the account's name says, such as `run`, in
+    /// The usage read the way the account's name says, such as `run`, in
     /// the first folder the account was found in: the tests choose the
     /// way with the account they pass.
-    fn numbers(
+    fn read_usage(
         _provider: &str,
         account: &otty_plugin_sdk::agents::Account,
         _given: &[otty_plugin_sdk::GivenKey],
-    ) -> Result<otty_plugin_sdk::agents::AccountNumbers, ReadError> {
+    ) -> Result<otty_plugin_sdk::agents::AccountUsage, ReadError> {
         use otty_plugin_sdk::agents::LoginFolder;
 
         let folder = account
@@ -146,7 +146,7 @@ impl otty_plugin_sdk::agents::Provider for Plugin {
 
         let plan = programs_plan(&folder, &account.name)?;
 
-        Ok(otty_plugin_sdk::agents::AccountNumbers {
+        Ok(otty_plugin_sdk::agents::AccountUsage {
             windows: Vec::new(),
             credits: None,
             extra_usage: None,

@@ -583,18 +583,21 @@ mod tests {
         let palette = UiPalette::otty_dark();
         let mut page = example();
         page.parts[0].last_failure = Some(LastFailureViewModel {
-            text: String::from("Last failure 5 min ago: numbers, failed"),
-            report: String::from("Call: numbers"),
+            text: String::from("Last failure 5 min ago: read-usage, failed"),
+            report: String::from("Call: read-usage"),
         });
         let mut ui = simulator(page_view(page, &palette));
 
-        assert!(ui.find("Last failure 5 min ago: numbers, failed").is_ok());
+        assert!(
+            ui.find("Last failure 5 min ago: read-usage, failed")
+                .is_ok()
+        );
         let _ = ui.click(i18n::t(Key::AgentsCopyReport));
 
         let sent: Vec<PluginsIntent> = ui.into_messages().collect();
         assert!(matches!(
             sent.as_slice(),
-            [PluginsIntent::CopyReport(report)] if report == "Call: numbers"
+            [PluginsIntent::CopyReport(report)] if report == "Call: read-usage"
         ));
     }
 

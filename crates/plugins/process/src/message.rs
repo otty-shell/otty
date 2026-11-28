@@ -26,7 +26,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// binary that was updated meanwhile is another build, and exits. It has
 /// no time in it, so a build can be reproduced.
 pub const BUILD_ID: &str = concat!(
-    "protocol-3/",
+    "protocol-4/",
     env!("CARGO_PKG_VERSION"),
     "/",
     env!("OTTY_PLUGIN_BUILD_COMMIT")
@@ -209,11 +209,11 @@ impl PartCall {
     pub fn kind(&self) -> CallKind {
         match self {
             PartCall::Agent(
-                AgentCall::ReadSessions { .. } | AgentCall::ReadAnswers { .. },
+                AgentCall::ReadSessions { .. } | AgentCall::ReadSpend { .. },
             ) => CallKind::Reading,
             PartCall::Agent(_)
             | PartCall::Provider(ProviderCall::LogIn { .. }) => CallKind::Quick,
-            PartCall::Provider(_) => CallKind::Numbers,
+            PartCall::Provider(_) => CallKind::Usage,
         }
     }
 }
@@ -250,8 +250,8 @@ pub enum AgentCall {
         /// The profile.
         profile: Profile,
     },
-    /// `read-answers`; the part asks OTTY its prices while it reads.
-    ReadAnswers {
+    /// `read-spend`; the part asks OTTY its prices while it reads.
+    ReadSpend {
         /// The profile.
         profile: Profile,
         /// The file or database.
@@ -274,8 +274,8 @@ pub enum ProviderCall {
         /// The login folders.
         folders: Vec<LoginFolder>,
     },
-    /// `numbers`; the part may ask OTTY its prices while it reads.
-    Numbers {
+    /// `read-usage`; the part may ask OTTY its prices while it reads.
+    ReadUsage {
         /// The account.
         account: Account,
         /// The keys the user gave, each with its slot.

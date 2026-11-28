@@ -1,5 +1,5 @@
 //! The I/O of Agents mode: reading the profiles, the sessions and the
-//! numbers of the accounts, and writing `agents.json`.
+//! usage of the accounts, and writing `agents.json`.
 //!
 //! The agents feature says what to read; this crate reads it on a thread of
 //! its own and answers with an [`AgentsIntent`](otty_app_agents::AgentsIntent).
@@ -16,7 +16,7 @@
 //! bill of an organization through the part that found it, with the admin
 //! key the user gave, read from its file or from a variable as the user's
 //! login shell sees it, and dropped right after the request.
-//! [`load_account_numbers`] reads the numbers of one account through the
+//! [`load_account_usage`] reads the usage of one account through the
 //! part that found it, in the folders it found it in: the money left, a
 //! key limit or the limits of a subscription, which may ask the
 //! provider's server, or start the agent's program and read its screen in
@@ -53,7 +53,7 @@
 //! the user picked and tells the ones with the language receiver.
 //! The binary only calls them and wraps the intent into its message.
 
-mod account_numbers;
+mod account_usage;
 mod background;
 mod bill;
 mod browser;
@@ -78,7 +78,7 @@ mod testing;
 mod time_zone;
 mod version;
 
-pub use account_numbers::load_account_numbers;
+pub use account_usage::load_account_usage;
 pub use bill::load_bill;
 pub use browser::open_page;
 pub use clipboard::{copy_command, copy_text};
