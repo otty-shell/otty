@@ -71,23 +71,40 @@ provider", but:
 
 ## What to build
 
-1. As `otty-containers` does with `client`: an `engine` feature in
-   `otty-plugin-host` (wasmtime, ureq, rusqlite, keyring, ruzstd and what
-   uses them) and a `server` feature in `otty-plugin-process`, so its
-   client builds without the engine. `otty-plugin-releases` still needs
-   `ExportedApi`, which reads the contracts of a `.wasm`, so the
-   contract check must stay outside `engine`, or the check moves behind
-   the `PluginCompiler` it already uses for compiling. Core crates and
-   `otty-agents` use `default-features = false`.
-2. Then drop the bans the compiler now enforces. Add the ones that
-   remain from the list above (otty-agents I/O, `Installer::reinstall`,
-   `PluginProcess` and `RunningPlugin`, jiff) to
-   `crates/app/features/clippy.toml`, and add the agents and plugins
-   bans to the binary where it should not call them.
-3. Move `pacing.rs`, `CallState.prices` and `program_paths` into the
-   host's `agents/` module, in one agents slot. Fix the README sentence
-   and drop the re-exports.
-4. Plant a violation to see each check fail (AGENTS.md).
+Decided with the owner on 2026-11-28; do it after 05, which leaves the
+Plugins core with plain values only.
+
+1. **A crate of plain plugin types, `otty-plugin-types`**
+   (`crates/plugins/types`, with a short README). It holds the plain
+   types the core crates use from the host, the plugin process and the
+   installer (such as `PluginPart`, `PartRef`, `PluginFailure`,
+   `PluginFailureKind`, `ProcessStop`, `InstalledPlugin`, `Source`,
+   `Trust`, `InstallPlan`, `InstallStep`, `InstallError`,
+   `UpdateOutcome`, `UpdateReport`), next to `otty-plugin-manifest` and
+   with no wasmtime, ureq, rusqlite, keyring or ruzstd. The host, the
+   process crate and the installer depend on it and use the same types.
+   Not Cargo features: a separate crate keeps the boundary even when the
+   whole workspace builds with the engine.
+2. **Plugins core** depends only on `otty-plugin-types` and
+   `otty-plugin-manifest`, no longer on `otty-plugin-host`,
+   `otty-plugin-process` or `otty-plugin-releases`. Its fixtures move
+   with the types.
+3. **Agents core** takes its three plugin types from `otty-plugin-types`
+   and drops its direct `otty-plugin-host` dependency. It still reaches
+   the engine through `otty-agents` (calls through `RunningPlugin`, and
+   contract types made by wasmtime's `bindgen!`); cutting that is issue
+   06. Say so in the agents core `Cargo.toml` comment.
+4. **Bans stay** as a second line: add the missing ones from the list
+   above (the I/O of `otty-agents`, `Installer::reinstall`, the
+   `PluginProcess` and `RunningPlugin` methods, jiff) to
+   `crates/app/features/clippy.toml`, and the agents and plugins bans to
+   the binary where it should not call them. Drop only bans whose path no
+   longer exists for the core crates.
+5. **Host:** move `pacing.rs`, `CallState.prices` and `program_paths`
+   into the host's `agents/` module, in one agents slot. Fix the README
+   sentence and drop the re-exports of manifest items and of
+   `wasmtime::Error`.
+6. Plant a violation to see each new check fail (AGENTS.md).
 
 ## Comments
 
@@ -98,3 +115,11 @@ provider", but:
   plugins-on-trust 02 (8db98c53) a plugin reads keys as text.
 - Renamed: `GivenKey::read` is now `KeyRef::read`, and
   `read_account_numbers` is now `read_account_usage` (9a684adf).
+- 2026-11-28, owner: a separate crate of plain types (as Zed keeps
+  `extension` apart from `extension_host`), not Cargo features, whose
+  unification would turn the engine back on in a workspace build. Plain
+  plugin types do not go into `otty-app-domain`: the plugin crates are
+  libraries below the app and must not depend on an app crate. Order:
+  05 first. The agents core path through `otty-agents` waits for 06. The
+  installer's contract check (`ExportedApi`) stays on the io side, so it
+  needs no change here.
