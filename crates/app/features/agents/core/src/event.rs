@@ -295,11 +295,12 @@ pub enum AgentsIntent {
     /// A tab of the usage block was pressed: its table lists the projects,
     /// the profiles or the models.
     ShowUsageTab(UsageTab),
-    /// A row of the table of the usage block was pressed, by its name:
-    /// light its part of every bar, or stop when it was lit.
+    /// A row of the table of the usage block was pressed, by its key (the
+    /// folder on By project, else its name): light its part of every bar,
+    /// or stop when it was lit.
     PickUsageRow(String),
     /// The pointer moved over a row of the table of the usage block, by
-    /// its name, or off the rows: light that row's part of every bar.
+    /// its key, or off the rows: light that row's part of every bar.
     HoverUsageRow(Option<String>),
     /// The search button of the Projects section was pressed: open the
     /// search field under the header, or close it.

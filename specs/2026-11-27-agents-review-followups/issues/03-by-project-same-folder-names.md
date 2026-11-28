@@ -1,6 +1,6 @@
 # 03 By project keeps folders with the same name apart
 
-Status: ready-for-agent
+Status: done
 
 Moved from issue 13 of `specs/2026-11-25-agents-review`. Line
 numbers are at `06a5af23`.
@@ -41,3 +41,8 @@ is meant to add up each model name.
   profile names are unique across all profiles.
 - Dropped: grouping By model by another key. That tab already groups by
   the model name, which is what it is meant to show.
+- 2026-11-28: done. Rows of By project are keyed by the folder path, and
+  hover and pick send that key. Folders of the same name get the folders
+  before it until the names differ (`a/otty`, `b/otty`; `~/otty` for a
+  folder right in the home; a folder outside the home written whole
+  starts with `/`), by `distinct_folder_names` in `otty-app-domain`.

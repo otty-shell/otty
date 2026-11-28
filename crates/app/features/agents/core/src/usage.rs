@@ -76,8 +76,8 @@ impl fmt::Display for UsageTab {
 }
 
 /// The choices of the usage block, the row of its table that is picked or
-/// under the pointer, by its name, and whether the list of the periods is
-/// open in a popup.
+/// under the pointer, by its key (the folder on By project, else its
+/// name), and whether the list of the periods is open in a popup.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct UsageChoice {
     period: UsagePeriod,
@@ -98,12 +98,12 @@ impl UsageChoice {
         self.tab
     }
 
-    /// The name of the row picked in the table.
+    /// The key of the row picked in the table.
     pub(crate) fn picked(&self) -> Option<&str> {
         self.picked.as_deref()
     }
 
-    /// The name of the row under the pointer.
+    /// The key of the row under the pointer.
     pub(crate) fn hovered(&self) -> Option<&str> {
         self.hovered.as_deref()
     }
@@ -131,18 +131,18 @@ impl UsageChoice {
         self.forget_rows();
     }
 
-    /// Pick the row `name`, or let it go when it is the picked one.
-    pub(crate) fn pick_row(&mut self, name: String) {
-        if self.picked.as_deref() == Some(name.as_str()) {
+    /// Pick the row `key`, or let it go when it is the picked one.
+    pub(crate) fn pick_row(&mut self, key: String) {
+        if self.picked.as_deref() == Some(key.as_str()) {
             self.picked = None;
         } else {
-            self.picked = Some(name);
+            self.picked = Some(key);
         }
     }
 
-    /// The pointer is over the row `name`, or over no row.
-    pub(crate) fn hover_row(&mut self, name: Option<String>) {
-        self.hovered = name;
+    /// The pointer is over the row `key`, or over no row.
+    pub(crate) fn hover_row(&mut self, key: Option<String>) {
+        self.hovered = key;
     }
 
     /// Forget the picked row and the row under the pointer, such as when

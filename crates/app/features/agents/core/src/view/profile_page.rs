@@ -352,6 +352,33 @@ mod tests {
         );
     }
 
+    /// Issue 03 of spec 2026-11-27: a row of By project is picked and lit
+    /// by its folder, not by the name it shows.
+    #[test]
+    fn a_project_row_sends_its_folder() {
+        let usage = usage_block();
+        let mut rows = usage.rows.clone();
+        rows[0].key = String::from("/home/user/a/otty");
+        rows[0].name = String::from("a/otty");
+        let vm = ProfilePageViewModel {
+            usage: Some(UsageBlockViewModel {
+                tab: UsageTab::ByProject,
+                rows,
+                ..usage
+            }),
+            ..page()
+        };
+
+        let row = sent(vm, "a/otty");
+
+        assert!(
+            row.contains(&AgentsIntent::PickUsageRow(String::from(
+                "/home/user/a/otty"
+            ))),
+            "{row:?}"
+        );
+    }
+
     #[test]
     fn the_pointer_over_a_row_lights_it_and_leaving_the_table_stops() {
         let themes = ThemeManager::new();

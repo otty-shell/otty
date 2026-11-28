@@ -103,10 +103,10 @@ impl UsageBlockViewModel {
         let total_money = points
             .iter()
             .fold(MoneyTotal::default(), |sum, point| sum + point.1);
-        let lit_name = choice.hovered().or(choice.picked());
+        let lit_key = choice.hovered().or(choice.picked());
         let lit = groups
             .iter()
-            .find(|group| Some(group.name.as_str()) == lit_name);
+            .find(|group| Some(group.key.as_str()) == lit_key);
 
         let money_kind = prices.map(|prices| {
             MoneyKind::at_prices(
@@ -120,11 +120,12 @@ impl UsageBlockViewModel {
             None => current_point(period, points.len(), now, subject.time_zone),
         };
         let picked = choice.picked().and_then(|picked| {
-            groups.iter().position(|group| group.name == picked)
+            groups.iter().position(|group| group.key == picked)
         });
         let rows = groups
             .iter()
             .map(|group| UsageTableRowViewModel {
+                key: group.key.clone(),
                 name: group.name.clone(),
                 tokens: short_count(group.total_tokens()),
                 money: money_cell_text(&group.total_money(), prices),
@@ -235,6 +236,9 @@ pub(crate) struct UsageBarViewModel {
 /// of the tokens of the period.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct UsageTableRowViewModel {
+    /// What a press or the pointer on the row sends: the folder of a
+    /// project, else its name.
+    pub(crate) key: String,
     /// The project, the profile or the model.
     pub(crate) name: String,
     /// Its tokens, such as "1.2M".
@@ -694,6 +698,60 @@ mod tests {
             )
         );
         assert_eq!(lit(&hovered), [0, 0, 0, 0, 0, 0, 100].map(Some).to_vec());
+        assert_eq!(hovered.picked, Some(1), "the pick stays in the table");
+    }
+
+    /// Issue 03 of spec 2026-11-27: By project picks and lights a row by
+    /// its folder, so of two folders of the same name only the one picked
+    /// lights, and the one under the pointer.
+    #[test]
+    fn of_two_folders_of_the_same_name_only_the_picked_one_lights() {
+        let spend = Spend::new(
+            vec![
+                DaySpend::new(jiff::civil::date(2026, 11, 16), Vec::new())
+                    .with_parts(vec![
+                        part("/home/user/a/otty", "opus", 30),
+                        part("/home/user/b/otty", "opus", 20),
+                    ]),
+            ],
+            Vec::new(),
+        );
+        let sources = [source(&spend)];
+        let mut choice = UsageChoice::default();
+        choice.show_tab(UsageTab::ByProject);
+        choice.pick_row(String::from("/home/user/b/otty"));
+
+        let picked = block(&subject(&sources, None), &choice);
+        choice.hover_row(Some(String::from("/home/user/a/otty")));
+        let hovered = block(&subject(&sources, None), &choice);
+
+        let rows: Vec<(&str, &str)> = picked
+            .rows
+            .iter()
+            .map(|row| (row.key.as_str(), row.name.as_str()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("/home/user/a/otty", "a/otty"),
+                ("/home/user/b/otty", "b/otty")
+            ]
+        );
+        assert_eq!(picked.picked, Some(1));
+        assert_eq!(picked.bars[0].lit, Some(20));
+        assert_eq!(
+            picked.bars[0].tip,
+            i18n::filled(
+                Key::TplAgentsBarTipLit,
+                &[
+                    ("point", "Nov 16"),
+                    ("amount", &both("50", "…")),
+                    ("name", "b/otty"),
+                    ("part", &both("20", "…")),
+                ]
+            )
+        );
+        assert_eq!(hovered.bars[0].lit, Some(30));
         assert_eq!(hovered.picked, Some(1), "the pick stays in the table");
     }
 

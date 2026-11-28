@@ -1,8 +1,9 @@
 //! A folder written short, as a terminal prompt writes it: the pane header
 //! of Terminal mode and the project screen of Agents mode show the same
-//! text for the same folder. Also how `~` stands for the home folder in a
-//! path written or typed by hand. These are rules of text only: nothing
-//! here looks at the disk.
+//! text for the same folder. Also how folders of the same name are told
+//! apart in a list, and how `~` stands for the home folder in a path
+//! written or typed by hand. These are rules of text only: nothing here
+//! looks at the disk.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -10,6 +11,13 @@ use std::path::{Component, Path, PathBuf};
 const SHORT_PATH_FOLDERS: usize = 3;
 /// Folders kept at the end of a longer path.
 const SHORT_PATH_TAIL: usize = 2;
+
+/// The names of the folders of a path, from the first to the last, `~`
+/// first for a path in the home folder.
+struct FolderParts {
+    names: Vec<String>,
+    is_in_home: bool,
+}
 
 /// Write `folder` short, as a terminal prompt does: the home folder `home`
 /// is `~`, and when more than three folders follow `~` (or `/` outside the
@@ -96,6 +104,68 @@ pub fn folder_name(folder: &Path, home: Option<&Path>) -> String {
     }
 }
 
+/// The names of `folders`, each as [`folder_name`] names it, with folders
+/// of the same name told apart, as the tabs of an editor tell files of the
+/// same name apart: such a folder gets as many folders before its name as
+/// it takes, and a folder in the home folder `home` starts from `~`.
+///
+/// # Example
+///
+/// ```
+/// use std::path::Path;
+///
+/// use otty_app_domain::folder_path::distinct_folder_names;
+///
+/// let home = Some(Path::new("/home/user"));
+/// let folders = [
+///     Path::new("/home/user/a/otty"),
+///     Path::new("/home/user/b/otty"),
+///     Path::new("/srv/docs"),
+/// ];
+///
+/// assert_eq!(
+///     distinct_folder_names(&folders, home),
+///     ["a/otty", "b/otty", "docs"]
+/// );
+/// ```
+pub fn distinct_folder_names(
+    folders: &[&Path],
+    home: Option<&Path>,
+) -> Vec<String> {
+    let parts: Vec<FolderParts> = folders
+        .iter()
+        .map(|folder| folder_parts(folder, home))
+        .collect();
+    let mut depths = vec![1; folders.len()];
+
+    loop {
+        let names: Vec<String> = folders
+            .iter()
+            .zip(&parts)
+            .zip(&depths)
+            .map(|((folder, parts), depth)| {
+                name_at_depth(folder, home, parts, *depth)
+            })
+            .collect();
+
+        let mut grown = false;
+        for (index, name) in names.iter().enumerate() {
+            let is_shared = names
+                .iter()
+                .enumerate()
+                .any(|(other, same)| other != index && same == name);
+            if is_shared && depths[index] < parts[index].names.len() {
+                depths[index] += 1;
+                grown = true;
+            }
+        }
+
+        if !grown {
+            return names;
+        }
+    }
+}
+
 /// Write `path` whole, with `~` for the home folder `home`: `~` for the
 /// home folder itself, `~/` and the rest for a path in it, else the path
 /// as it is.
@@ -165,6 +235,47 @@ pub fn expand_home(text: &str, home: &Path) -> Option<PathBuf> {
 /// ```
 pub fn is_written_from_home(text: &str) -> bool {
     rest_after_home(text).is_some()
+}
+
+/// The parts of `folder`, with `~` for the home folder `home`.
+fn folder_parts(folder: &Path, home: Option<&Path>) -> FolderParts {
+    let (rest, is_in_home) =
+        match home.and_then(|home| folder.strip_prefix(home).ok()) {
+            Some(rest) => (rest, true),
+            None => (folder, false),
+        };
+
+    let mut names = Vec::new();
+    if is_in_home {
+        names.push(String::from("~"));
+    }
+    names.extend(rest.components().filter_map(|component| match component {
+        Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+        _ => None,
+    }));
+
+    FolderParts { names, is_in_home }
+}
+
+/// The name of `folder` with its last `depth` folders: its own name for
+/// one, else those folders joined by `/`, and the whole path from `/`
+/// once they are all its folders outside the home folder.
+fn name_at_depth(
+    folder: &Path,
+    home: Option<&Path>,
+    parts: &FolderParts,
+    depth: usize,
+) -> String {
+    if depth <= 1 {
+        return folder_name(folder, home);
+    }
+
+    let first = parts.names.len().saturating_sub(depth);
+    let tail = parts.names[first..].join("/");
+    if first == 0 && !parts.is_in_home {
+        return format!("/{tail}");
+    }
+    tail
 }
 
 /// What follows `~/` in `text`, without the slashes; empty for `~` alone;
@@ -261,6 +372,55 @@ mod tests {
         assert_eq!(folder_name(Path::new("/home/user"), home), "~");
         assert_eq!(folder_name(Path::new("/home/user/"), home), "~");
         assert_eq!(folder_name(Path::new("/home/user"), None), "user");
+    }
+
+    fn distinct(folders: &[&str]) -> Vec<String> {
+        let folders: Vec<&Path> =
+            folders.iter().map(|folder| Path::new(*folder)).collect();
+
+        distinct_folder_names(&folders, Some(Path::new(HOME)))
+    }
+
+    #[test]
+    fn folders_with_other_names_keep_their_last_part() {
+        assert_eq!(
+            distinct(&["/home/user/otty", "/srv/docs", "/home/user", "/"]),
+            ["otty", "docs", "~", "/"]
+        );
+    }
+
+    /// As tabs of an editor tell files of the same name apart: only the
+    /// folders with the same name get the folder before it.
+    #[test]
+    fn folders_with_the_same_name_get_the_folders_that_tell_them_apart() {
+        assert_eq!(
+            distinct(&["/home/user/a/otty", "/home/user/b/otty", "/srv/docs"]),
+            ["a/otty", "b/otty", "docs"]
+        );
+        assert_eq!(
+            distinct(&["/work/x/a/otty", "/work/y/a/otty", "/work/b/otty"]),
+            ["x/a/otty", "y/a/otty", "b/otty"]
+        );
+    }
+
+    #[test]
+    fn a_folder_right_in_the_home_is_told_apart_by_the_tilde() {
+        assert_eq!(
+            distinct(&["/home/user/otty", "/home/user/work/otty"]),
+            ["~/otty", "work/otty"]
+        );
+    }
+
+    /// A folder with nothing before its name keeps it; the others get
+    /// the folders that tell them apart from it.
+    #[test]
+    fn a_folder_with_no_folder_before_it_keeps_its_name() {
+        assert_eq!(distinct(&["/otty", "/srv/otty"]), ["otty", "/srv/otty"]);
+        assert_eq!(
+            distinct(&["/srv/otty", "/srv/otty/"]),
+            ["/srv/otty", "/srv/otty"],
+            "the same folder twice is written whole, and stays the same"
+        );
     }
 
     #[test]

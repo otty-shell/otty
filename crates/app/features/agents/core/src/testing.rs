@@ -1291,6 +1291,7 @@ pub(crate) fn usage_block() -> UsageBlockViewModel {
         axis: Some((String::from("Nov 10"), String::from("Today"))),
         rows: vec![
             UsageTableRowViewModel {
+                key: String::from("gpt-5.5-codex"),
                 name: String::from("gpt-5.5-codex"),
                 tokens: String::from("100"),
                 money: String::from("$1.25"),
@@ -1298,6 +1299,7 @@ pub(crate) fn usage_block() -> UsageBlockViewModel {
                 breakdown: codex_kinds(),
             },
             UsageTableRowViewModel {
+                key: String::from("gpt-5.4"),
                 name: String::from("gpt-5.4"),
                 tokens: String::from("91"),
                 money: String::from("—"),

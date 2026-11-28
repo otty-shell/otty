@@ -13,7 +13,7 @@ use std::path::Path;
 use otty_agents::{
     DaySpend, HourSpend, MoneyTotal, ProjectModelTokens, Spend, TokenCount,
 };
-use otty_app_domain::folder_path::folder_name;
+use otty_app_domain::folder_path::distinct_folder_names;
 
 use super::super::usage::{UsagePeriod, UsageTab};
 use super::UNKNOWN;
@@ -27,7 +27,12 @@ const THIRTY_DAYS: usize = 30;
 /// model, with its tokens and their money at each point of the period.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct UsageGroup {
-    /// The name of the row, such as "otty" or "example-large".
+    /// What the row is told by, which picks and lights it: the folder of
+    /// a project, such as "/home/user/otty", else the name of the row.
+    pub(crate) key: String,
+    /// The name of the row, such as "otty" or "example-large"; a project
+    /// with the name of another gets the folders that tell them apart,
+    /// such as "a/otty".
     pub(crate) name: String,
     /// Its tokens at each point, oldest first, kind by kind, which the
     /// tooltips list (issue 16 of spec
@@ -58,10 +63,12 @@ impl UsageGroup {
             .fold(MoneyTotal::default(), |sum, money| sum + *money)
     }
 
-    /// A row of `count` points with nothing spent yet.
-    fn empty(name: String, count: usize) -> Self {
+    /// The row `key`, named by it, of `count` points with nothing spent
+    /// yet.
+    fn empty(key: String, count: usize) -> Self {
         Self {
-            name,
+            name: key.clone(),
+            key,
             tokens: vec![TokenCount::default(); count],
             money: vec![MoneyTotal::default(); count],
         }
@@ -140,7 +147,8 @@ pub(crate) fn point_count(
 /// The rows of `tab` over the points of `period` of every source of
 /// `input`, in its project, each with its tokens and their money at each
 /// point, the most tokens first; rows with as many by their name. A row
-/// with nothing in the period is left out.
+/// with nothing in the period is left out. By project has a row for each
+/// folder, two folders of the same name too.
 pub(crate) fn group_usage(
     input: &UsageInput<'_>,
     period: UsagePeriod,
@@ -159,10 +167,14 @@ pub(crate) fn group_usage(
                     continue;
                 }
 
-                let name = row_name(part, tab, source, input.home);
-                add_to(&mut groups, name, offset + index, part, count);
+                let key = row_key(part, tab, source);
+                add_to(&mut groups, key, offset + index, part, count);
             }
         }
+    }
+
+    if tab == UsageTab::ByProject {
+        name_projects(&mut groups, input.home);
     }
 
     groups.sort_by(|a, b| {
@@ -174,19 +186,19 @@ pub(crate) fn group_usage(
 }
 
 /// Adds the tokens and the money of `part` at the point `index` to the
-/// row `name` of `groups`, a new row of `count` points when there is none
+/// row `key` of `groups`, a new row of `count` points when there is none
 /// yet.
 fn add_to(
     groups: &mut Vec<UsageGroup>,
-    name: String,
+    key: String,
     index: usize,
     part: &ProjectModelTokens,
     count: usize,
 ) {
-    let position = match groups.iter().position(|group| group.name == name) {
+    let position = match groups.iter().position(|group| group.key == key) {
         Some(found) => found,
         None => {
-            groups.push(UsageGroup::empty(name, count));
+            groups.push(UsageGroup::empty(key, count));
             groups.len() - 1
         },
     };
@@ -207,19 +219,35 @@ fn is_in_project(part: &ProjectModelTokens, project: Option<&Path>) -> bool {
     project.is_none_or(|project| part.project() == Some(project))
 }
 
-/// The name of the row of `tab` that `part` of `source` counts in: its
-/// project folder, named as in `home`, its profile, or its model. A project
-/// or a model the files did not name is "—".
-fn row_name(
+/// Names the rows of By project, keyed by their folders, after those
+/// folders as in `home`, the folders of the same name told apart. The row
+/// of the tokens with no project keeps its "—".
+fn name_projects(groups: &mut [UsageGroup], home: &Path) {
+    let folders: Vec<&Path> = groups
+        .iter()
+        .filter(|group| group.key != UNKNOWN)
+        .map(|group| Path::new(group.key.as_str()))
+        .collect();
+    let names = distinct_folder_names(&folders, Some(home));
+
+    let projects = groups.iter_mut().filter(|group| group.key != UNKNOWN);
+    for (group, name) in projects.zip(names) {
+        group.name = name;
+    }
+}
+
+/// The key of the row of `tab` that `part` of `source` counts in: its
+/// project folder, its profile, or its model. A project or a model the
+/// files did not name is "—".
+fn row_key(
     part: &ProjectModelTokens,
     tab: UsageTab,
     source: &UsageSource<'_>,
-    home: &Path,
 ) -> String {
     match tab {
         UsageTab::ByProject => part.project().map_or_else(
             || String::from(UNKNOWN),
-            |folder| folder_name(folder, Some(home)),
+            |folder| folder.display().to_string(),
         ),
         UsageTab::ByProfile => source.name.to_string(),
         _ => part.tokens().model().unwrap_or(UNKNOWN).to_string(),
@@ -338,10 +366,11 @@ mod tests {
         )
     }
 
-    /// A row of `input` tokens at each point with no money: the tokens of
-    /// [`spend`] carry none.
+    /// A row of `input` tokens at each point with no money, keyed by its
+    /// name: the tokens of [`spend`] carry none.
     fn group(name: &str, input: &[u64]) -> UsageGroup {
         UsageGroup {
+            key: String::from(name),
             name: String::from(name),
             tokens: input
                 .iter()
@@ -408,12 +437,61 @@ mod tests {
             UsageTab::ByProject,
         );
 
-        let names: Vec<&str> =
-            groups.iter().map(|group| group.name.as_str()).collect();
-        assert_eq!(names, ["docs", "otty"]);
+        let rows: Vec<(&str, &str)> = groups
+            .iter()
+            .map(|group| (group.key.as_str(), group.name.as_str()))
+            .collect();
+        assert_eq!(
+            rows,
+            [("/home/user/docs", "docs"), ("/home/user/otty", "otty")]
+        );
         assert_eq!(groups[0].tokens[13].total(), 100);
         assert_eq!(groups[1].tokens[9].total(), 16);
         assert_eq!(groups[1].total_tokens(), 16);
+    }
+
+    /// Issue 03 of spec 2026-11-27: two folders of the same name are two
+    /// rows, each with its own tokens, keyed by its folder and named with
+    /// the folders that tell them apart.
+    #[test]
+    fn by_project_keeps_folders_of_the_same_name_apart() {
+        let spend = Spend::new(
+            vec![
+                DaySpend::new(jiff::civil::date(2026, 11, 16), Vec::new())
+                    .with_parts(vec![
+                        part(Some("/home/user/a/otty"), "opus", 30),
+                        part(Some("/home/user/b/otty"), "opus", 20),
+                        part(Some("/home/user/docs"), "opus", 10),
+                    ]),
+            ],
+            Vec::new(),
+        );
+        let sources = [source("Claude Code", &spend)];
+
+        let groups = group_usage(
+            &input(&sources),
+            UsagePeriod::SevenDays,
+            UsageTab::ByProject,
+        );
+
+        let rows: Vec<(&str, &str, u64)> = groups
+            .iter()
+            .map(|group| {
+                (
+                    group.key.as_str(),
+                    group.name.as_str(),
+                    group.total_tokens(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("/home/user/a/otty", "a/otty", 30),
+                ("/home/user/b/otty", "b/otty", 20),
+                ("/home/user/docs", "docs", 10),
+            ]
+        );
     }
 
     #[test]
@@ -564,11 +642,13 @@ mod tests {
             groups,
             [
                 UsageGroup {
+                    key: String::from("gpt-5"),
                     name: String::from("gpt-5"),
                     tokens: vec![TokenCount::new(1_000_000, 0, 0)],
                     money: vec![priced],
                 },
                 UsageGroup {
+                    key: String::from("mystery"),
                     name: String::from("mystery"),
                     tokens: vec![TokenCount::new(9, 0, 0)],
                     money: vec![MoneyTotal::unpriced(1)],

@@ -192,14 +192,14 @@ fn bars<'a>(
 }
 
 /// The table of the rows, as tall as its rows. A press on a row picks it;
-/// the pointer over a row lights it.
+/// the pointer over a row lights it. Both send the key of the row, which
+/// tells apart two projects of the same name.
 fn table<'a>(
     vm: &UsageBlockViewModel,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
-    let names: Vec<String> =
-        vm.rows.iter().map(|row| row.name.clone()).collect();
-    let pressed = names.clone();
+    let keys: Vec<String> = vm.rows.iter().map(|row| row.key.clone()).collect();
+    let pressed = keys.clone();
 
     let mut table = DataTable::new(columns(vm.tab), palette)
         .selected(vm.picked)
@@ -218,7 +218,7 @@ fn table<'a>(
     let hovered = mouse_area(blocks::rows_tall(table, rows))
         .on_move(move |point| {
             AgentsIntent::HoverUsageRow(
-                row_at(point).and_then(|index| names.get(index).cloned()),
+                row_at(point).and_then(|index| keys.get(index).cloned()),
             )
         })
         .on_exit(AgentsIntent::HoverUsageRow(None));
