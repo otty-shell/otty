@@ -28,7 +28,13 @@ pub(crate) fn error_text(error: &InstallError) -> String {
         InstallError::NoRelease => {
             i18n::t(Key::PluginsErrorNoRelease).to_string()
         },
-        InstallError::NeedsNewerOtty(reason) => needs_newer_otty(reason),
+        InstallError::NeedsNewerOtty { contract, version } => i18n::filled(
+            Key::TplPluginsErrorNeedsNewerOtty,
+            &[
+                ("contract", contract.key()),
+                ("version", &version.to_string()),
+            ],
+        ),
         InstallError::Manifest(error) => i18n::filled(
             Key::TplPluginsErrorManifest,
             &[("error", &error.to_string())],
@@ -80,24 +86,8 @@ pub(crate) fn error_text(error: &InstallError) -> String {
         InstallError::NotLocal(id) => {
             i18n::filled(Key::TplPluginsErrorNotLocal, &[("id", id)])
         },
+        InstallError::Stopped => i18n::t(Key::PluginsErrorStopped).to_string(),
         _ => error.to_string(),
-    }
-}
-
-/// "Needs a newer OTTY (agents.agent contract 0.2)", from the English reason
-/// the manifest gives, such as "Needs a newer OTTY (agents.agent contract 0.2)".
-pub(crate) fn needs_newer_otty(reason: &str) -> String {
-    let detail = reason
-        .split_once('(')
-        .and_then(|(_, rest)| rest.split_once(')'))
-        .map(|(detail, _)| detail);
-
-    match detail {
-        Some(detail) => i18n::filled(
-            Key::TplPluginsErrorNeedsNewerOtty,
-            &[("detail", detail)],
-        ),
-        None => i18n::t(Key::PluginsNeedsNewerOtty).to_string(),
     }
 }
 
@@ -130,19 +120,36 @@ pub(crate) fn trust_note(trust: Trust) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use otty_plugin_manifest::{Contract, ContractVersion};
+
     use super::*;
 
+    /// Issue 02 of spec 2026-11-27-agents-review-followups: "Needs a newer
+    /// OTTY" names the contract and its version from the error's data, not
+    /// from its English text.
     #[test]
-    fn needs_a_newer_otty_names_the_contract() {
-        let text =
-            needs_newer_otty("Needs a newer OTTY (agents.agent contract 0.2)");
+    fn needs_a_newer_otty_names_the_contract_and_its_version() {
+        let text = error_text(&InstallError::NeedsNewerOtty {
+            contract: Contract::Agent,
+            version: ContractVersion::new(0, 2),
+        });
 
         assert_eq!(
             text,
             i18n::filled(
                 Key::TplPluginsErrorNeedsNewerOtty,
-                &[("detail", "agents.agent contract 0.2")]
+                &[("contract", "agents.agent"), ("version", "0.2")]
             )
+        );
+    }
+
+    /// Issue 02: work on the plugins that stopped before it answered says
+    /// so in the user's language.
+    #[test]
+    fn stopped_work_is_said_in_the_users_language() {
+        assert_eq!(
+            error_text(&InstallError::Stopped),
+            i18n::t(Key::PluginsErrorStopped)
         );
     }
 

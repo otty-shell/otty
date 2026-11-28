@@ -1,7 +1,7 @@
 //! Why an install, an update or a change of a plugin did not happen, in
 //! plain words for Plugins mode.
 
-use otty_plugin_manifest::{ManifestError, PartRef};
+use otty_plugin_manifest::{Contract, ContractVersion, ManifestError, PartRef};
 
 use crate::icon::IconProblem;
 
@@ -35,8 +35,13 @@ pub enum InstallError {
     NoRelease,
     /// The `.wasm` exports a contract version this OTTY does not know:
     /// that of every release, or that of a folder.
-    #[error("{0}")]
-    NeedsNewerOtty(String),
+    #[error("Needs a newer OTTY ({contract} contract {version})")]
+    NeedsNewerOtty {
+        /// The contract.
+        contract: Contract,
+        /// The version the `.wasm` exports, without its patch.
+        version: ContractVersion,
+    },
     /// The manifest is refused.
     #[error("{0}")]
     Manifest(#[from] ManifestError),
@@ -128,6 +133,10 @@ pub enum InstallError {
     /// Reload is only for plugins installed from a folder.
     #[error("The plugin `{0}` was not installed from a folder")]
     NotLocal(String),
+    /// The work on the plugins stopped before it answered, such as when
+    /// its thread panicked or could not start.
+    #[error("The work on the plugins stopped before it finished")]
+    Stopped,
 }
 
 impl InstallError {

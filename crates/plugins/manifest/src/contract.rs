@@ -106,6 +106,18 @@ impl ContractVersion {
         self.minor
     }
 
+    /// The contract version `major.minor`, such as `0.2` for a plugin
+    /// that needs a newer OTTY.
+    ///
+    /// ```
+    /// use otty_plugin_manifest::ContractVersion;
+    ///
+    /// assert_eq!(ContractVersion::new(0, 2).to_string(), "0.2");
+    /// ```
+    pub fn new(major: u64, minor: u64) -> Self {
+        Self { major, minor }
+    }
+
     /// The contract version of an export of `version`, such as `0.1` of
     /// `otty:agents-agent/agent@0.1.3`.
     ///

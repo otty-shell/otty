@@ -4,7 +4,7 @@ use otty_app_domain::web_page::{PageOpenError, WebPage, WebPageError};
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_host::fixtures::paused_health;
 use otty_plugin_host::{PartHealth, PluginLog};
-use otty_plugin_manifest::PluginVersion;
+use otty_plugin_manifest::{Contract, ContractVersion, PluginVersion};
 use otty_plugin_releases::fixtures::{
     example_manifest, install_plan, report, with_part_on,
 };
@@ -94,6 +94,15 @@ fn version(text: &str) -> PluginVersion {
     PluginVersion::parse(text).expect("version")
 }
 
+/// Why a plugin that exports version 0.2 of the agent contract is
+/// refused.
+fn needs_agent_0_2() -> InstallError {
+    InstallError::NeedsNewerOtty {
+        contract: Contract::Agent,
+        version: ContractVersion::new(0, 2),
+    }
+}
+
 fn done(key: Key, values: &[(&str, &str)]) -> PluginsOutcome {
     PluginsOutcome::Done(i18n::filled(key, values))
 }
@@ -108,7 +117,7 @@ fn reloaded(
         PluginsIntent::Reloaded {
             plugin: String::from("example"),
             outcome,
-            plugins: vec![crate::testing::local_example()],
+            plugins: Some(vec![crate::testing::local_example()]),
         },
     )
 }
@@ -299,23 +308,10 @@ fn a_release_that_needs_a_newer_otty_says_so() {
     let _ = reduce(&mut state, PluginsIntent::UrlChanged(String::from("x")));
     let _ = reduce(&mut state, PluginsIntent::Find);
 
-    let _ = reduce(
-        &mut state,
-        PluginsIntent::Found(Err(InstallError::NeedsNewerOtty(String::from(
-            "Needs a newer OTTY (agents.agent contract 0.2)",
-        )))),
-    );
+    let _ = reduce(&mut state, PluginsIntent::Found(Err(needs_agent_0_2())));
 
     assert!(!state.is_busy());
-    assert_eq!(
-        state.error(),
-        Some(
-            crate::words::needs_newer_otty(
-                "Needs a newer OTTY (agents.agent contract 0.2)"
-            )
-            .as_str()
-        )
-    );
+    assert_eq!(state.error(), Some(error_text(&needs_agent_0_2()).as_str()));
     assert!(matches!(state.dialog(), Some(Dialog::AddUrl { .. })));
 }
 
@@ -505,14 +501,14 @@ fn the_checks_tell_updates() {
             from: version("0.1.0"),
             to: version("0.2.0"),
         }),
-        Some(("v0.3.0", "Needs a newer OTTY (agents.agent contract 0.2)")),
+        Some("v0.3.0"),
     );
 
     let told = reduce(
         &mut state,
         PluginsIntent::Checked {
             reports: vec![updated],
-            plugins: vec![plugin.clone()],
+            plugins: Some(vec![plugin.clone()]),
             asked: false,
         },
     );
@@ -550,7 +546,7 @@ fn only_a_check_the_user_asked_for_says_up_to_date() {
         &mut state,
         PluginsIntent::Checked {
             reports: vec![up_to_date()],
-            plugins: vec![released_example()],
+            plugins: Some(vec![released_example()]),
             asked: false,
         },
     );
@@ -558,7 +554,7 @@ fn only_a_check_the_user_asked_for_says_up_to_date() {
         &mut state,
         PluginsIntent::Checked {
             reports: vec![up_to_date()],
-            plugins: vec![released_example()],
+            plugins: Some(vec![released_example()]),
             asked: true,
         },
     );
@@ -589,7 +585,7 @@ fn a_failed_check_is_an_error_notification() {
                 Err(InstallError::RateLimited),
                 None,
             )],
-            plugins: vec![released_example()],
+            plugins: Some(vec![released_example()]),
             asked: true,
         },
     );
@@ -685,7 +681,7 @@ fn reinstalled(
         PluginsIntent::Reinstalled {
             plugin: String::from("example"),
             outcome,
-            plugins: vec![released_example()],
+            plugins: Some(vec![released_example()]),
         },
     )
 }
@@ -750,6 +746,109 @@ fn a_failed_reinstall_is_an_error_notification() {
         state.news_of("example"),
         Some(PluginNews::Failed(_))
     ));
+}
+
+/// Whether `outcomes` ask the binary to load other parts.
+fn loads_parts(outcomes: &[PluginsOutcome]) -> bool {
+    outcomes
+        .iter()
+        .any(|outcome| matches!(outcome, PluginsOutcome::LoadParts(_)))
+}
+
+/// Issue 02 of spec 2026-11-27-agents-review-followups: a reload whose
+/// work stopped before it answered keeps the plugins and the parts that
+/// are loaded, and says that the work stopped.
+#[test]
+fn a_stopped_reload_keeps_the_list_and_the_loaded_parts() {
+    let mut state = open_state(vec![crate::testing::local_example()]);
+    let _ = reduce(&mut state, PluginsIntent::Reload(String::from("example")));
+
+    let outcomes = reduce(
+        &mut state,
+        PluginsIntent::Reloaded {
+            plugin: String::from("example"),
+            outcome: Err(InstallError::Stopped),
+            plugins: None,
+        },
+    );
+
+    assert_eq!(state.plugins(), [crate::testing::local_example()]);
+    assert!(!loads_parts(&outcomes), "{outcomes:?}");
+    assert_eq!(
+        outcomes.last(),
+        Some(&PluginsOutcome::Failed(i18n::filled(
+            Key::TplPluginsReloadFailed,
+            &[
+                ("name", "Example"),
+                ("reason", i18n::t(Key::PluginsErrorStopped))
+            ]
+        )))
+    );
+    assert_eq!(state.working_on(), None);
+}
+
+/// Issue 02: a stopped Reinstall keeps the plugins and the loaded parts
+/// too.
+#[test]
+fn a_stopped_reinstall_keeps_the_list_and_the_loaded_parts() {
+    let mut state = open_state(vec![released_example()]);
+
+    let outcomes = reduce(
+        &mut state,
+        PluginsIntent::Reinstalled {
+            plugin: String::from("example"),
+            outcome: Err(InstallError::Stopped),
+            plugins: None,
+        },
+    );
+
+    assert_eq!(state.plugins(), [released_example()]);
+    assert!(!loads_parts(&outcomes), "{outcomes:?}");
+    assert!(matches!(outcomes.last(), Some(PluginsOutcome::Failed(_))));
+}
+
+/// Issue 02: the hourly update check whose work stopped keeps the
+/// plugins and the loaded parts and says nothing, as a check that was not
+/// due; a stopped Check for updates says it failed.
+#[test]
+fn a_stopped_update_check_keeps_the_list_and_the_loaded_parts() {
+    let mut state = open_state(vec![released_example()]);
+
+    let daily = reduce(
+        &mut state,
+        PluginsIntent::Checked {
+            reports: Vec::new(),
+            plugins: None,
+            asked: false,
+        },
+    );
+    let asked = reduce(
+        &mut state,
+        PluginsIntent::Checked {
+            reports: vec![report("example", Err(InstallError::Stopped), None)],
+            plugins: None,
+            asked: true,
+        },
+    );
+
+    assert_eq!(state.plugins(), [released_example()]);
+    assert!(!loads_parts(&daily), "{daily:?}");
+    assert!(
+        daily
+            .iter()
+            .all(|outcome| matches!(outcome, PluginsOutcome::Notes(_)))
+    );
+    assert!(!loads_parts(&asked), "{asked:?}");
+    assert_eq!(
+        asked.last(),
+        Some(&PluginsOutcome::Failed(i18n::filled(
+            Key::TplPluginsCheckFailed,
+            &[
+                ("name", "Example"),
+                ("reason", i18n::t(Key::PluginsErrorStopped))
+            ]
+        )))
+    );
 }
 
 /// Issue 17: the binary tells the mode which plugins it could not load,

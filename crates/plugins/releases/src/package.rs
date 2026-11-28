@@ -253,8 +253,8 @@ pub(crate) fn check_contracts(
 
     match checked {
         Ok(()) => Ok(()),
-        Err(error @ ContractError::NeedsNewerOtty { .. }) => {
-            Err(InstallError::NeedsNewerOtty(error.to_string()))
+        Err(ContractError::NeedsNewerOtty { contract, version }) => {
+            Err(InstallError::NeedsNewerOtty { contract, version })
         },
         Err(error) => Err(InstallError::Compile(error.to_string())),
     }
@@ -373,8 +373,8 @@ mod tests {
     #[cfg(unix)]
     use crate::testing::make_fifo;
     use crate::testing::{
-        TempDir, agent_only_wasm, example_files, wasm_with_agent_0_2,
-        write_folder,
+        TempDir, agent_only_wasm, example_files, needs_agent_0_2_error,
+        wasm_with_agent_0_2, write_folder,
     };
 
     /// A local folder the made-up plugin of a test comes from.
@@ -441,12 +441,7 @@ mod tests {
         let error =
             Package::of_folder(folder.path(), &|_| {}).expect_err("refused");
 
-        assert_eq!(
-            error,
-            InstallError::NeedsNewerOtty(
-                "Needs a newer OTTY (agents.agent contract 0.2)".to_string()
-            )
-        );
+        assert_eq!(error, needs_agent_0_2_error());
     }
 
     #[test]

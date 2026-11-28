@@ -1891,8 +1891,6 @@ pub enum Key {
     PluginsRemoveText,
     /// Button that goes back to the list of plugins.
     PluginsBack,
-    /// Error of a plugin that needs a newer OTTY.
-    PluginsNeedsNewerOtty,
     /// Error: {url}.
     TplPluginsErrorBadUrl,
     /// Error when GitHub refuses requests.
@@ -1905,7 +1903,8 @@ pub enum Key {
     TplPluginsErrorUnexpected,
     /// Error of a repository with no release OTTY can install.
     PluginsErrorNoRelease,
-    /// Error: {detail} names the contract, such as "agents.agent contract 0.2".
+    /// Error: {contract} and {version} name the contract and the version the
+    /// plugin exports, such as `agents.agent` and `0.2`.
     TplPluginsErrorNeedsNewerOtty,
     /// Error: {error}.
     TplPluginsErrorManifest,
@@ -1935,6 +1934,9 @@ pub enum Key {
     TplPluginsErrorNoSuchPart,
     /// Error: {id}.
     TplPluginsErrorNotLocal,
+    /// Error of work on the plugins, such as a reload, that stopped before
+    /// it answered.
+    PluginsErrorStopped,
     /// The last call of a plugin part that failed, on its card in Plugins mode. Placeholders: `{time}`, `{call}`, `{kind}`.
     TplPluginsLastFailure,
     /// Fact of Account info and Profile info: the plugin that reads it.
@@ -2902,7 +2904,6 @@ impl Key {
         Self::TplPluginsRemoveTitle,
         Self::PluginsRemoveText,
         Self::PluginsBack,
-        Self::PluginsNeedsNewerOtty,
         Self::TplPluginsErrorBadUrl,
         Self::PluginsErrorRateLimited,
         Self::TplPluginsErrorNotFound,
@@ -2924,6 +2925,7 @@ impl Key {
         Self::TplPluginsErrorNotInstalled,
         Self::TplPluginsErrorNoSuchPart,
         Self::TplPluginsErrorNotLocal,
+        Self::PluginsErrorStopped,
         Self::TplPluginsLastFailure,
         Self::AgentsFieldReadBy,
         Self::AgentsFieldName,

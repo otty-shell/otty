@@ -133,9 +133,7 @@ impl Installer {
 
         let Some(package) = picked.package else {
             return Err(match picked.too_new {
-                Some(skipped) => {
-                    InstallError::NeedsNewerOtty(skipped.reason().to_string())
-                },
+                Some(skipped) => skipped.needs_newer_otty(),
                 None => InstallError::NoRelease,
             });
         };

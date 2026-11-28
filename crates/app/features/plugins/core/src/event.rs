@@ -99,8 +99,9 @@ pub enum PluginsIntent {
     Checked {
         /// What each check did.
         reports: Vec<UpdateReport>,
-        /// The installed plugins after the checks.
-        plugins: Vec<ListedPlugin>,
+        /// The installed plugins after the checks; `None` when the work
+        /// stopped before it answered, and the mode keeps the list it has.
+        plugins: Option<Vec<ListedPlugin>>,
         /// Whether the user asked for the check: "Up to date" shows too.
         asked: bool,
     },
@@ -110,8 +111,9 @@ pub enum PluginsIntent {
         plugin: String,
         /// What it did, or why not.
         outcome: Result<UpdateOutcome, InstallError>,
-        /// The installed plugins after it.
-        plugins: Vec<ListedPlugin>,
+        /// The installed plugins after it; `None` when the work stopped
+        /// before it answered, and the mode keeps the list it has.
+        plugins: Option<Vec<ListedPlugin>>,
     },
     /// Reinstall of a broken plugin finished.
     Reinstalled {
@@ -119,8 +121,9 @@ pub enum PluginsIntent {
         plugin: String,
         /// What it did, or why not.
         outcome: Result<UpdateOutcome, InstallError>,
-        /// The installed plugins after it.
-        plugins: Vec<ListedPlugin>,
+        /// The installed plugins after it; `None` when the work stopped
+        /// before it answered, and the mode keeps the list it has.
+        plugins: Option<Vec<ListedPlugin>>,
     },
     /// The timer of the daily update check.
     UpdateTick,

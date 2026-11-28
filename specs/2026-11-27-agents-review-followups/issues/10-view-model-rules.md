@@ -37,9 +37,7 @@ otherwise.
    - `model/left_panel.rs:138` `"{name}, {own_name}"`;
    - plugins `model/details.rs:288` `format!("{} ({reason})")`;
    - `InstallError::Disk` carries ready English sentences that Plugins
-     mode shows as they are: `crates/app/features/plugins/io/src/work.rs:242-246` `stopped()`
-     ("The work on the plugins stopped before it finished"),
-     `crates/plugins/releases/src/error.rs:136` `InstallError::disk`
+     mode shows as they are: `crates/plugins/releases/src/error.rs:136` `InstallError::disk`
      ("OTTY could not {doing}: …") and the FIFO check of facc5c57
      (`crates/plugins/releases/src/package.rs:316`, "… it is not a regular file").
      Plugins `core/src/words.rs:83` sends `Disk` to the
@@ -105,3 +103,5 @@ otherwise.
 - Added to point 5 the English sentences in `InstallError::Disk`, new
   since facc5c57 for the FIFO check.
 - `model/account_numbers.rs` is `model/account_usage.rs` since 9a684adf.
+- 2026-11-28: the `stopped()` sentence of point 5 is gone: followup 02
+  made it `InstallError::Stopped`, translated.

@@ -9,9 +9,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use otty_plugin_manifest::{Contract, ContractVersion};
 use serde_json::json;
 
 use crate::compiler::MockPluginCompiler;
+use crate::error::InstallError;
 use crate::http::{HttpBody, HttpError, MockHttpClient, REPORT_EVERY};
 use crate::installer::{Installer, Places};
 use crate::package::MANIFEST_FILE;
@@ -192,6 +194,15 @@ impl FakeRelease {
 /// contract 0.2, which this OTTY does not know.
 pub(crate) fn needs_agent_0_2(release: FakeRelease) -> FakeRelease {
     release.with_file("example.wasm", &wasm_with_agent_0_2())
+}
+
+/// Why a plugin whose `.wasm` exports the `agents.agent` contract 0.2 is
+/// refused.
+pub(crate) fn needs_agent_0_2_error() -> InstallError {
+    InstallError::NeedsNewerOtty {
+        contract: Contract::Agent,
+        version: ContractVersion::new(0, 2),
+    }
 }
 
 /// The example's `.wasm` with the agent contract 0.2 in place of 0.1: the

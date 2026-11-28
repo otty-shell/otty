@@ -1,6 +1,6 @@
 # 02 Stopped plugin work keeps the plugin list
 
-Status: ready-for-agent
+Status: done
 
 Moved from issue 12 of `specs/2026-11-25-agents-review`. Line
 numbers are at `06a5af23`.
@@ -42,3 +42,12 @@ still a `String` (`crates/plugins/releases/src/error.rs:39`, made at
 
 - 2026-11-28: re-checked against 06a5af23 after plugins-on-trust 01, 02,
   04, 06, 07. Every point still holds; only the line numbers changed.
+- 2026-11-28: done. Reload, Reinstall and the update checks answer
+  `None` for the plugin list when their work stops (point 1, the
+  `Option`), and the mode keeps its list and loaded parts. A stopped
+  Check for updates says it failed; a stopped hourly check says nothing,
+  as one that was not due. `InstallError::Stopped` has the key
+  `plugins_error_stopped`. `NeedsNewerOtty` carries the contract and its
+  version, and `tpl_plugins_error_needs_newer_otty` takes `{contract}`
+  and `{version}`; `plugins_needs_newer_otty` was only the fallback of
+  the text split and is gone.

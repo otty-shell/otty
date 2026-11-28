@@ -417,7 +417,7 @@ fn changed(
     };
     state.close_dialog();
 
-    let mut outcomes = take_plugins(state, plugins);
+    let mut outcomes = take_plugins(state, Some(plugins));
     if installed.is_some() {
         state.select(installed);
     }
@@ -427,14 +427,18 @@ fn changed(
 }
 
 /// Keeps `plugins`: the parts to load when they changed, then the notes
-/// Agents mode shows of the plugins now.
+/// Agents mode shows of the plugins now. With no `plugins`, from work that
+/// stopped before it answered, the list and the loaded parts stay as they
+/// are (issue 02 of spec 2026-11-27-agents-review-followups).
 fn take_plugins(
     state: &mut PluginsState,
-    plugins: Vec<ListedPlugin>,
+    plugins: Option<Vec<ListedPlugin>>,
 ) -> Vec<PluginsOutcome> {
     let mut outcomes = Vec::new();
 
-    if state.plugins() != plugins.as_slice() {
+    if let Some(plugins) = plugins
+        && state.plugins() != plugins.as_slice()
+    {
         let parts = plugins.iter().map(ListedPlugin::parts_to_load).collect();
         state.set_plugins(plugins);
         outcomes.push(PluginsOutcome::LoadParts(parts));

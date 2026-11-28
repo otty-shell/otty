@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use otty_plugin_manifest::{Manifest, PartRef};
+use otty_plugin_manifest::{Contract, ContractVersion, Manifest, PartRef};
 
 use crate::choose::SkippedRelease;
 use crate::error::InstallError;
@@ -120,16 +120,18 @@ pub fn install_plan(manifest: &str, source: Source) -> InstallPlan {
     InstallPlan::new(package(manifest, source))
 }
 
-/// What a check of `plugin_id` did, with the newest release skipped for
-/// needing a newer OTTY, as its tag and reason.
+/// What a check of `plugin_id` did, with the tag of the newest release
+/// skipped for needing a newer OTTY: one that exports the `agents.agent`
+/// contract 0.2.
 pub fn report(
     plugin_id: &str,
     outcome: Result<UpdateOutcome, InstallError>,
-    too_new: Option<(&str, &str)>,
+    too_new: Option<&str>,
 ) -> UpdateReport {
-    let too_new = too_new.map(|(tag, reason)| SkippedRelease {
+    let too_new = too_new.map(|tag| SkippedRelease {
         tag: tag.to_string(),
-        reason: reason.to_string(),
+        contract: Contract::Agent,
+        version: ContractVersion::new(0, 2),
     });
 
     UpdateReport::new(plugin_id, outcome, too_new)

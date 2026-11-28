@@ -4,6 +4,8 @@
 //! no contract, so the `.wasm` of each release looked at is downloaded
 //! and read.
 
+use otty_plugin_manifest::{Contract, ContractVersion};
+
 use crate::error::InstallError;
 use crate::github::{Release, RepositoryUrl, releases_of};
 use crate::http::{HttpClient, HttpError};
@@ -24,7 +26,10 @@ const MOST_SKIPPED_RELEASES: u32 = 3;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkippedRelease {
     pub(crate) tag: String,
-    pub(crate) reason: String,
+    /// The contract whose exported version this OTTY does not know.
+    pub(crate) contract: Contract,
+    /// That version.
+    pub(crate) version: ContractVersion,
 }
 
 impl SkippedRelease {
@@ -33,9 +38,12 @@ impl SkippedRelease {
         &self.tag
     }
 
-    /// Why, such as "Needs a newer OTTY (agents.agent contract 0.2)".
-    pub fn reason(&self) -> &str {
-        &self.reason
+    /// Why it was skipped: it needs a newer OTTY.
+    pub(crate) fn needs_newer_otty(&self) -> InstallError {
+        InstallError::NeedsNewerOtty {
+            contract: self.contract,
+            version: self.version,
+        }
     }
 }
 
@@ -127,10 +135,11 @@ pub(crate) fn pick_release(
 
         report(InstallStep::Checking);
         match check_contracts(&manifest, &wasm) {
-            Err(InstallError::NeedsNewerOtty(reason)) => {
+            Err(InstallError::NeedsNewerOtty { contract, version }) => {
                 too_new.get_or_insert(SkippedRelease {
                     tag: release.tag().to_string(),
-                    reason,
+                    contract,
+                    version,
                 });
                 skipped += 1;
                 if skipped == MOST_SKIPPED_RELEASES {
@@ -186,6 +195,7 @@ mod tests {
     use super::*;
     use crate::testing::{
         FakeGithub, FakeRelease, agent_only_wasm, needs_agent_0_2,
+        needs_agent_0_2_error,
     };
 
     const REPO: &str = "someone/otty-plugin-example";
@@ -251,10 +261,7 @@ mod tests {
         assert_eq!(picked_tag(&picked), Some("v0.1.0"));
         let skipped = picked.too_new.expect("skipped");
         assert_eq!(skipped.tag(), "v0.2.0");
-        assert_eq!(
-            skipped.reason(),
-            "Needs a newer OTTY (agents.agent contract 0.2)"
-        );
+        assert_eq!(skipped.needs_newer_otty(), needs_agent_0_2_error());
     }
 
     /// Issue 07 of spec 2026-11-27-plugins-on-trust: each skipped release

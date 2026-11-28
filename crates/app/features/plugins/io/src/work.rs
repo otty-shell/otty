@@ -27,6 +27,14 @@ const WAITING_INTENTS: usize = 16;
 /// [`PluginsIntent::Progressed`].
 type Report = Box<dyn Fn(InstallStep) + Send>;
 
+/// What a reload or a reinstall gives: what it did, or why not, and the
+/// installed plugins after it; no plugins when it stopped before it
+/// answered.
+type RedoAnswer = (
+    Result<UpdateOutcome, InstallError>,
+    Option<Vec<ListedPlugin>>,
+);
+
 /// What the thread of a work sends: each step it reaches, then its answer.
 enum Sent<T> {
     Step(InstallStep),
@@ -111,23 +119,36 @@ pub fn check_update(
     shared: &SharedInstaller,
     plugin: String,
 ) -> Task<PluginsIntent> {
-    checks(shared, true, move |installer| {
-        vec![installer.check_update(&plugin)]
-    })
+    let stopped_plugin = plugin.clone();
+
+    checks(
+        shared,
+        true,
+        move |installer| vec![installer.check_update(&plugin)],
+        move || {
+            vec![UpdateReport::failed(&stopped_plugin, InstallError::Stopped)]
+        },
+    )
 }
 
 /// The daily update check of every plugin installed from releases, when a
 /// day has passed since the last one; answers [`PluginsIntent::Checked`],
-/// with no reports when it is not due.
+/// with no reports when it is not due. A check that stopped says nothing:
+/// the user did not ask for it.
 pub fn check_updates_if_due(shared: &SharedInstaller) -> Task<PluginsIntent> {
-    checks(shared, false, |installer| {
-        let now = SystemTime::now();
-        if !installer.is_update_check_due(now) {
-            return Vec::new();
-        }
+    checks(
+        shared,
+        false,
+        |installer| {
+            let now = SystemTime::now();
+            if !installer.is_update_check_due(now) {
+                return Vec::new();
+            }
 
-        installer.check_updates(now)
-    })
+            installer.check_updates(now)
+        },
+        Vec::new,
+    )
 }
 
 /// Reads the folder of the local plugin `plugin` again; answers
@@ -143,13 +164,10 @@ pub fn reload(shared: &SharedInstaller, plugin: String) -> Task<PluginsIntent> {
                     installer.reload_local(&plugin)
                 })
             });
-            (outcome, shared.plugins())
+            (outcome, Some(shared.plugins()))
         },
-        move || (stopped(), Vec::new()),
-        move |(outcome, plugins): (
-            Result<UpdateOutcome, InstallError>,
-            Vec<ListedPlugin>,
-        )| PluginsIntent::Reloaded {
+        stopped_redo,
+        move |(outcome, plugins): RedoAnswer| PluginsIntent::Reloaded {
             plugin: answer_plugin,
             outcome,
             plugins,
@@ -174,13 +192,10 @@ pub fn reinstall(
                     installer.reinstall(&plugin)
                 })
             });
-            (outcome, shared.plugins())
+            (outcome, Some(shared.plugins()))
         },
-        move || (stopped(), Vec::new()),
-        move |(outcome, plugins): (
-            Result<UpdateOutcome, InstallError>,
-            Vec<ListedPlugin>,
-        )| PluginsIntent::Reinstalled {
+        stopped_redo,
+        move |(outcome, plugins): RedoAnswer| PluginsIntent::Reinstalled {
             plugin: answer_plugin,
             outcome,
             plugins,
@@ -209,11 +224,14 @@ fn change(
 
 /// Runs the checks `work` and answers with their reports and the
 /// installed plugins after them; `asked` when the user asked for them.
-/// Only a check the user asked for sends its steps.
+/// Only a check the user asked for sends its steps. Checks that stopped
+/// before they answered give the reports of `stopped_reports` and no
+/// plugin list, so the mode keeps the one it has.
 fn checks(
     shared: &SharedInstaller,
     asked: bool,
     work: impl FnOnce(&mut Installer) -> Vec<UpdateReport> + Send + 'static,
+    stopped_reports: impl FnOnce() -> Vec<UpdateReport> + Send + 'static,
 ) -> Task<PluginsIntent> {
     let shared = shared.clone();
 
@@ -227,9 +245,9 @@ fn checks(
                     Ok(installer.with_steps(report, work))
                 })
                 .unwrap_or_default();
-            (reports, shared.plugins())
+            (reports, Some(shared.plugins()))
         },
-        || (Vec::new(), Vec::new()),
+        move || (stopped_reports(), None),
         move |(reports, plugins)| PluginsIntent::Checked {
             reports,
             plugins,
@@ -238,11 +256,17 @@ fn checks(
     )
 }
 
-/// What a change that stopped before it answered gives.
+/// What a work that stopped before it answered gives: why, in the user's
+/// language when the mode shows it.
 fn stopped<T>() -> Result<T, InstallError> {
-    Err(InstallError::Disk(String::from(
-        "The work on the plugins stopped before it finished",
-    )))
+    Err(InstallError::Stopped)
+}
+
+/// What a reload or a reinstall that stopped before it answered gives:
+/// why, and no plugin list, so the mode keeps the one it has (issue 02 of
+/// spec 2026-11-27-agents-review-followups).
+fn stopped_redo() -> RedoAnswer {
+    (stopped(), None)
 }
 
 /// Runs `work` on a thread of its own and sends each step it reports,
@@ -532,6 +556,7 @@ mod tests {
             panic!("reloaded: {reloaded:?}");
         };
         assert!(matches!(outcome, Ok(UpdateOutcome::Updated { .. })));
+        let plugins = plugins.expect("the plugins after the reload");
         assert!(plugins[0].manifest.is_ok());
         assert!(plugins[0].icon.is_some());
     }
@@ -549,8 +574,11 @@ mod tests {
 
         assert!(matches!(
             reinstalled,
-            PluginsIntent::Reinstalled { outcome: Ok(_), plugins, .. }
-                if plugins[0].manifest.is_ok()
+            PluginsIntent::Reinstalled {
+                outcome: Ok(_),
+                plugins: Some(plugins),
+                ..
+            } if plugins[0].manifest.is_ok()
         ));
         assert!(matches!(
             missing,
@@ -558,6 +586,23 @@ mod tests {
                 outcome: Err(_),
                 ..
             }
+        ));
+    }
+
+    /// Issue 02 of spec 2026-11-27-agents-review-followups: a work whose
+    /// thread ends without an answer, such as by a panic, answers what
+    /// `stopped` gives: here a change that says the work stopped.
+    #[test]
+    fn a_work_that_ends_without_an_answer_answers_what_stopped_gives() {
+        let answer = run(on_own_thread(
+            |_| -> ChangeAnswer { panic!("the work broke") },
+            stopped,
+            PluginsIntent::Changed,
+        ));
+
+        assert!(matches!(
+            answer,
+            PluginsIntent::Changed(Err(InstallError::Stopped))
         ));
     }
 
@@ -580,8 +625,11 @@ mod tests {
 
         assert!(matches!(
             checked,
-            PluginsIntent::Checked { reports, plugins, asked: false }
-                if reports.is_empty() && plugins.is_empty()
+            PluginsIntent::Checked {
+                reports,
+                plugins: Some(plugins),
+                asked: false,
+            } if reports.is_empty() && plugins.is_empty()
         ));
     }
 }

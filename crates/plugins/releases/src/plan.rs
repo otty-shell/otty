@@ -70,6 +70,12 @@ impl UpdateReport {
         self.too_new.as_ref()
     }
 
+    /// A check of `plugin_id` that failed with `error`, such as one whose
+    /// work stopped before it answered.
+    pub fn failed(plugin_id: &str, error: InstallError) -> Self {
+        Self::new(plugin_id, Err(error), None)
+    }
+
     pub(crate) fn new(
         plugin_id: &str,
         outcome: Result<UpdateOutcome, InstallError>,
