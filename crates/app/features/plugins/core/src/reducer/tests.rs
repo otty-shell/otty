@@ -3,11 +3,10 @@ use otty_app_domain::place::AppPlace;
 use otty_app_domain::web_page::{PageOpenError, WebPage, WebPageError};
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_manifest::{Contract, ContractVersion, PluginVersion};
-use otty_plugin_process::ProcessStop;
-use otty_plugin_releases::fixtures::{
+use otty_plugin_types::fixtures::{
     example_manifest, install_plan, report, with_part_on,
 };
-use otty_plugin_releases::{InstallPlan, InstallStep, Source};
+use otty_plugin_types::{InstallPlan, InstallStep, ProcessStop, Source};
 use otty_ui_kit::components::context_menu::MenuPlace;
 
 use super::*;

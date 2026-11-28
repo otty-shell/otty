@@ -5,8 +5,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use otty_plugin_host::CallError;
 use otty_plugin_host::agents::agent::{HostError, ReadError, Session};
-use otty_plugin_host::{CallError, PluginFailureKind};
 use otty_plugin_process::{AgentCalls, CalledPart};
 
 use crate::error::{SourceError, Unavailable};
@@ -98,7 +98,7 @@ impl PluginSessions {
                         Some(profile),
                     )),
                     Err(error) => {
-                        let kind = PluginFailureKind::of_call(&error);
+                        let kind = error.failure_kind();
                         failed_call = Some(error);
                         Err(self.part.failure(READ_SESSIONS, kind).into())
                     },

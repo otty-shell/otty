@@ -4,7 +4,7 @@
 //! spec 2026-11-23-accounts-apart-from-profiles).
 
 use otty_app_i18n::{self as i18n, Key};
-use otty_plugin_releases::InstallStep;
+use otty_plugin_types::InstallStep;
 
 use crate::state::PluginsState;
 

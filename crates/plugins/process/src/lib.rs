@@ -57,6 +57,6 @@ pub use crate::called_part::CalledPart;
 pub use crate::child::PARENT_PID_VARIABLE;
 pub use crate::client::{LoadError, PluginProcess, ProcessCommand};
 pub use crate::message::{BUILD_ID, EngineSetup, GivenKey};
-pub use crate::process_health::{ProcessHealth, ProcessStop};
+pub use crate::process_health::ProcessHealth;
 pub use crate::running_plugin::RunningPlugin;
 pub use crate::server::{Served, VERSION_MISMATCH_EXIT, serve};

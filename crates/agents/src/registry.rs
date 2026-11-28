@@ -16,7 +16,7 @@ use crate::provider::{ProviderEntry, ProviderId, ProviderRef};
 ///
 /// ```
 /// use otty_agents::{ProviderEntry, ProviderId, ProviderRef, Registry};
-/// use otty_plugin_host::PluginPart;
+/// use otty_plugin_types::PluginPart;
 ///
 /// let part = PluginPart::new("example", "Example", "0.1.0", "", "cloud");
 /// let cloud = ProviderEntry::new(ProviderId::new("cloud"), "Cloud", part)
@@ -222,7 +222,7 @@ impl Registry {
 mod tests {
     use std::path::PathBuf;
 
-    use otty_plugin_host::PluginPart;
+    use otty_plugin_types::PluginPart;
 
     use super::*;
     use crate::env::AgentEnv;

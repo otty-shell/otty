@@ -1,22 +1,16 @@
 //! `plugins.json`: what is installed, from where, with which file hashes,
 //! and which parts are on (spec 2026-11-19-agent-plugins, "Install and
-//! update flow", step 6). It is always written whole
+//! update flow", step 6). Each record is an `InstalledPlugin` of
+//! `otty-plugin-types`. It is always written whole
 //! through a temporary file, so a crash leaves the old file or the new
 //! one, never half of one.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use otty_plugin_manifest::{PartKind, PartRef, PluginVersion};
+use otty_plugin_types::{InstallError, InstalledPlugin};
 use serde::{Deserialize, Serialize};
-
-use crate::error::InstallError;
-use crate::github::RepositoryUrl;
-
-/// The SHA-256 (lowercase hex) of each file of one release, by file name.
-pub type FileHashes = BTreeMap<String, String>;
 
 /// The whole of `plugins.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,7 +73,7 @@ impl PluginsFile {
 
     /// The installed plugin `id`.
     pub(crate) fn plugin(&self, id: &str) -> Option<&InstalledPlugin> {
-        self.plugins.iter().find(|plugin| plugin.id == id)
+        self.plugins.iter().find(|plugin| plugin.id() == id)
     }
 
     /// The installed plugin `id`, to change.
@@ -87,181 +81,8 @@ impl PluginsFile {
         &mut self,
         id: &str,
     ) -> Option<&mut InstalledPlugin> {
-        self.plugins.iter_mut().find(|plugin| plugin.id == id)
+        self.plugins.iter_mut().find(|plugin| plugin.id() == id)
     }
-}
-
-/// One installed plugin.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InstalledPlugin {
-    pub(crate) id: String,
-    pub(crate) name: String,
-    pub(crate) source: Source,
-    #[serde(with = "version_text")]
-    pub(crate) version: PluginVersion,
-    pub(crate) tag: String,
-    pub(crate) wasm: String,
-    #[serde(default)]
-    pub(crate) hashes: BTreeMap<String, FileHashes>,
-    pub(crate) parts: Vec<InstalledPart>,
-}
-
-impl InstalledPlugin {
-    /// The plugin id.
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-
-    /// The plugin's name.
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// Where the plugin came from and updates from.
-    pub fn source(&self) -> &Source {
-        &self.source
-    }
-
-    /// The installed version.
-    pub fn version(&self) -> &PluginVersion {
-        &self.version
-    }
-
-    /// The release tag of the installed version, or the version itself
-    /// for a local plugin.
-    pub fn tag(&self) -> &str {
-        &self.tag
-    }
-
-    /// The file name of the plugin's `.wasm`.
-    pub fn wasm(&self) -> &str {
-        &self.wasm
-    }
-
-    /// The SHA-256 of each file, per release tag OTTY installed.
-    pub fn hashes(&self) -> &BTreeMap<String, FileHashes> {
-        &self.hashes
-    }
-
-    /// The parts, as the installed manifest lists them.
-    pub fn parts(&self) -> &[InstalledPart] {
-        &self.parts
-    }
-
-    /// The part `part`, if the plugin has it.
-    pub fn part(&self, part: &PartRef) -> Option<&InstalledPart> {
-        self.parts
-            .iter()
-            .find(|installed| installed.part() == *part)
-    }
-
-    /// "Official", "Community" or "Local".
-    pub fn trust(&self) -> Trust {
-        self.source.trust()
-    }
-
-    /// The SHA-256 of the installed `.wasm`.
-    pub fn wasm_sha256(&self) -> Option<&str> {
-        self.hashes
-            .get(&self.tag)
-            .and_then(|hashes| hashes.get(&self.wasm))
-            .map(String::as_str)
-    }
-
-    /// The part `part`, to change.
-    pub(crate) fn part_mut(
-        &mut self,
-        part: &PartRef,
-    ) -> Option<&mut InstalledPart> {
-        self.parts
-            .iter_mut()
-            .find(|installed| installed.part() == *part)
-    }
-}
-
-/// One part of an installed plugin.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InstalledPart {
-    #[serde(with = "kind_key")]
-    pub(crate) kind: PartKind,
-    pub(crate) id: String,
-    pub(crate) on: bool,
-    #[serde(default)]
-    pub(crate) hosts: Vec<String>,
-}
-
-impl InstalledPart {
-    /// The part's kind and id.
-    pub fn part(&self) -> PartRef {
-        match self.kind {
-            PartKind::Agent => PartRef::agent(&self.id),
-            PartKind::Provider => PartRef::provider(&self.id),
-        }
-    }
-
-    /// Whether the part is on: only parts that are on fill the registry.
-    pub fn is_on(&self) -> bool {
-        self.on
-    }
-
-    /// The hosts a provider part serves.
-    pub fn hosts(&self) -> &[String] {
-        &self.hosts
-    }
-}
-
-/// Where a plugin came from.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Source {
-    /// The GitHub releases of a repository; it updates from them.
-    Release {
-        /// The repository link.
-        url: String,
-    },
-    /// A local folder its author builds it in; it changes only on Reload.
-    Local {
-        /// The folder.
-        folder: PathBuf,
-    },
-}
-
-impl Source {
-    /// "Official", "Community" or "Local".
-    pub fn trust(&self) -> Trust {
-        match self {
-            Source::Release { url } => {
-                let official = RepositoryUrl::parse(url)
-                    .is_ok_and(|url| url.is_official());
-                if official {
-                    Trust::Official
-                } else {
-                    Trust::Community
-                }
-            },
-            Source::Local { .. } => Trust::Local,
-        }
-    }
-
-    /// Where the plugin came from, in words, for "already installed from".
-    pub(crate) fn origin(&self) -> String {
-        match self {
-            Source::Release { url } => url.clone(),
-            Source::Local { folder } => folder.display().to_string(),
-        }
-    }
-}
-
-/// How far a plugin is trusted, as Plugins mode marks it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Trust {
-    /// Its repository is under the official organization: reviewed by the
-    /// OTTY team.
-    Official,
-    /// Any other repository: reviewed by its author only.
-    Community,
-    /// Installed from a local folder.
-    Local,
 }
 
 /// The temporary file `plugins.json` is written to before the rename.
@@ -272,83 +93,25 @@ fn temporary_path(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
-/// A [`PluginVersion`] as its text in JSON.
-mod version_text {
-    use otty_plugin_manifest::PluginVersion;
-    use serde::{Deserialize, Deserializer, Serializer};
-
-    pub(super) fn serialize<S: Serializer>(
-        version: &PluginVersion,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&version.to_string())
-    }
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<PluginVersion, D::Error> {
-        let text = String::deserialize(deserializer)?;
-
-        PluginVersion::parse(&text).ok_or_else(|| {
-            serde::de::Error::custom(format!("`{text}` is not a version"))
-        })
-    }
-}
-
-/// A [`PartKind`] as its manifest key in JSON, `agents.agent` or
-/// `agents.provider`.
-mod kind_key {
-    use otty_plugin_manifest::PartKind;
-    use serde::{Deserialize, Deserializer, Serializer};
-
-    pub(super) fn serialize<S: Serializer>(
-        kind: &PartKind,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(kind.key())
-    }
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<PartKind, D::Error> {
-        let text = String::deserialize(deserializer)?;
-
-        PartKind::from_key(&text).ok_or_else(|| {
-            serde::de::Error::custom(format!("`{text}` is not a part kind"))
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use otty_plugin_types::fixtures::{example_manifest, installed};
+    use otty_plugin_types::{FileHashes, Source};
+
     use super::*;
     use crate::testing::TempDir;
 
     fn one_plugin() -> PluginsFile {
+        let source = Source::Release {
+            url: "https://github.com/someone/example".to_string(),
+        };
+        let mut plugin = installed(&example_manifest("1.0.0"), source);
+        let tag = plugin.tag().to_string();
+        let wasm = plugin.wasm().to_string();
+        plugin.record_hashes(&tag, FileHashes::from([(wasm, "ab".repeat(32))]));
+
         PluginsFile {
-            plugins: vec![InstalledPlugin {
-                id: "example".to_string(),
-                name: "Example".to_string(),
-                source: Source::Release {
-                    url: "https://github.com/someone/example".to_string(),
-                },
-                version: PluginVersion::parse("1.0.0").expect("version"),
-                tag: "v1.0.0".to_string(),
-                wasm: "example.wasm".to_string(),
-                hashes: BTreeMap::from([(
-                    "v1.0.0".to_string(),
-                    FileHashes::from([(
-                        "example.wasm".to_string(),
-                        "ab".repeat(32),
-                    )]),
-                )]),
-                parts: vec![InstalledPart {
-                    kind: PartKind::Provider,
-                    id: "example-cloud".to_string(),
-                    on: true,
-                    hosts: vec!["example.com".to_string()],
-                }],
-            }],
+            plugins: vec![plugin],
             last_update_check: Some(1_763_600_000),
         }
     }
@@ -407,32 +170,5 @@ mod tests {
 
         assert!(matches!(failed, Err(InstallError::Disk(_))));
         assert_eq!(PluginsFile::load(&path), Ok(one_plugin()));
-    }
-
-    #[test]
-    fn trust_follows_the_source() {
-        let release = |url: &str| Source::Release {
-            url: url.to_string(),
-        };
-        let official = format!(
-            "https://github.com/{}/x",
-            crate::github::OFFICIAL_ORGANIZATION
-        );
-
-        assert_eq!(release(&official).trust(), Trust::Official);
-        assert_eq!(
-            release("https://github.com/someone/x").trust(),
-            Trust::Community
-        );
-        assert_eq!(
-            Source::Local {
-                folder: PathBuf::from(format!(
-                    "/src/{}",
-                    crate::github::OFFICIAL_ORGANIZATION
-                )),
-            }
-            .trust(),
-            Trust::Local
-        );
     }
 }

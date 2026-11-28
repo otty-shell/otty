@@ -19,7 +19,7 @@ pub(crate) use details::{
 };
 pub(crate) use dialogs::{InstallDialogViewModel, InstallPartViewModel};
 use otty_app_i18n::{self as i18n, Key};
-use otty_plugin_releases::InstalledFilesError;
+use otty_plugin_types::InstalledFilesError;
 pub(crate) use plugin_menu::PluginMenuViewModel;
 pub(crate) use progress::ProgressViewModel;
 pub(crate) use recommended::RecommendedViewModel;

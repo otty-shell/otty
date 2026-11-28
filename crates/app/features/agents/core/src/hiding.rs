@@ -223,7 +223,7 @@ mod tests {
         let fork = otty_agents::ProviderEntry::new(
             otty_agents::ProviderId::new("tealcloud"),
             "Tealcloud",
-            otty_plugin_host::PluginPart::new(
+            otty_plugin_types::PluginPart::new(
                 "tealcloud-fork",
                 "Tealcloud Fork",
                 "0.1.0",

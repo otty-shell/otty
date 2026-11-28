@@ -23,7 +23,7 @@ use otty_app_domain::folder_path::tilde_path;
 use otty_app_domain::web_page::WebPage;
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_shell::command_line;
-use otty_plugin_host::PluginFailure;
+use otty_plugin_types::PluginFailure;
 
 use super::super::failure_text::source_error_text;
 use super::super::keyring::parts_to_allow;
@@ -606,7 +606,7 @@ mod tests {
     use otty_agents::{
         AgentInstall, FormatChange, ProfileStatus, SavedProfiles, SourceError,
     };
-    use otty_plugin_host::{PluginFailureKind, PluginPart};
+    use otty_plugin_types::{PluginFailureKind, PluginPart};
 
     use super::*;
     use crate::event::AgentsIntent;

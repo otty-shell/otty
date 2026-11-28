@@ -41,7 +41,6 @@ otty-app-terminal = { path = "../features/terminal", version = "0.1.0" }
 otty-app-theme = { path = "../theme", version = "0.1.0" }
 # The plugin process, `otty --plugin-host`, which runs every plugin.
 otty-app-plugin-host = { path = "../plugin-host", version = "0.1.0" }
-otty-plugin-host = { path = "../../plugins/host", version = "0.1.0" }
 # The client of the plugin process, shared by the installer and the parts
 # Agents mode reads with.
 otty-plugin-process = { path = "../../plugins/process", version = "0.1.0" }
@@ -68,6 +67,8 @@ otty-containers = { path = "../../containers", version = "0.1.0", features = ["f
 # `fixtures` gives a stand-in agent of an official plugin for the Agents
 # mode tests.
 otty-agents = { path = "../../agents", version = "0.1.0", features = ["fixtures"] }
+# The plugin part a made-up need of the Agents mode tests names.
+otty-plugin-types = { path = "../../plugins/types", version = "0.1.0" }
 
 [package.metadata.generate-rpm]
 maintainer = "Ilya Shvyryalkin <ilyashvy@gmail.com>"

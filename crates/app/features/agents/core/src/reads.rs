@@ -1066,7 +1066,7 @@ mod tests {
         let fork = otty_agents::ProviderEntry::new(
             otty_agents::ProviderId::new("openai"),
             "OpenAI Fork",
-            otty_plugin_host::PluginPart::new(
+            otty_plugin_types::PluginPart::new(
                 "openai-fork",
                 "OpenAI Fork",
                 "0.1.0",

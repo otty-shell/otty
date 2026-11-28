@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-use otty_plugin_host::PluginFailure;
+use otty_plugin_types::PluginFailure;
 
 use crate::agent::AgentId;
 use crate::given_key::KeyRef;

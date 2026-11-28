@@ -14,9 +14,16 @@ host starts no program itself: the app gives it the way to start
 programs and hidden terminals, and the host stops each one when the call
 that started it ends, and starts a program from where OTTY found it.
 
-It is a separate crate so that running plugin code stays in one place
-that knows no agent and no provider. It must not depend on `iced`, on any
-crate under `crates/app/`, or on `otty-agents`. It runs inside the plugin
+It is a separate crate so that running plugin code stays in one place.
+Its generic parts know no domain; what a domain needs is the module of
+that domain: `agents` holds the contracts of agents and providers, the
+price list a part prices its tokens with, the pace of the slow readings
+of an account's usage and where OTTY found the programs of the parts,
+each kept in one agents slot of the generic types. The plain values the
+app shows, such as a part and why a call into it failed, are in
+`otty-plugin-types`, so the app's core crates show them without building
+wasmtime. It must not depend on `iced`, on any crate under
+`crates/app/`, or on `otty-agents`. It runs inside the plugin
 process (`otty-plugin-process`, ADR 0002, point 3), never in OTTY's
 window: OTTY calls the parts through that crate's client, and the values
 of the contracts and the errors of a call are `serde` types so they cross
@@ -31,9 +38,10 @@ read of a part is one batch of calls; a trap or
 a missed deadline fails that read, and three failed reads in a row pause
 the part until Try again (`PartHealth`, counted by `CalledPart` of
 `otty-plugin-process`); the last failure is kept for the part's card in
-Plugins mode, and the report of a failure names the plugin, its version
-and repository, the part, the call and the kind of error, never a
-value. What a domain's parts answer is the domain's: `otty-agents`
+Plugins mode, and the report of a failure (`PluginFailure` of
+`otty-plugin-types`, whose kind the host gives a failed call) names the
+plugin, its version and repository, the part, the call and the kind of
+error, never a value. What a domain's parts answer is the domain's: `otty-agents`
 turns the `read-error` of the `agents` contracts into a short tag of the
 report. So Plugins mode lists the parts of any domain without
 knowing one.

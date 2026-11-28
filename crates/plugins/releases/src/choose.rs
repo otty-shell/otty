@@ -4,17 +4,17 @@
 //! no contract, so the `.wasm` of each release looked at is downloaded
 //! and read.
 
-use otty_plugin_manifest::{Contract, ContractVersion};
+use otty_plugin_types::{
+    InstallError, InstallPlan, InstallStep, InstalledPlugin, RepositoryUrl,
+    SkippedRelease, Source,
+};
 
-use crate::error::InstallError;
-use crate::github::{Release, RepositoryUrl, releases_of};
+use crate::github::{Release, releases_api, releases_of};
 use crate::http::{HttpClient, HttpError};
 use crate::package::{
-    MANIFEST_FILE, MAX_MANIFEST_BYTES, MAX_WASM_BYTES, Package,
-    check_contracts, download, parse_manifest, sha256_hex,
+    self, MANIFEST_FILE, MAX_MANIFEST_BYTES, MAX_WASM_BYTES, check_contracts,
+    download, parse_manifest, sha256_hex,
 };
-use crate::plugins_file::{InstalledPlugin, Source};
-use crate::progress::InstallStep;
 
 /// The largest releases list OTTY reads.
 const MAX_RELEASES_LIST_BYTES: u64 = 8 * 1024 * 1024;
@@ -22,36 +22,11 @@ const MAX_RELEASES_LIST_BYTES: u64 = 8 * 1024 * 1024;
 /// stops (issue 07 of spec 2026-11-27-plugins-on-trust).
 const MOST_SKIPPED_RELEASES: u32 = 3;
 
-/// A newer release this OTTY can not run, and why.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SkippedRelease {
-    pub(crate) tag: String,
-    /// The contract whose exported version this OTTY does not know.
-    pub(crate) contract: Contract,
-    /// That version.
-    pub(crate) version: ContractVersion,
-}
-
-impl SkippedRelease {
-    /// The release tag, such as `v0.6.0`.
-    pub fn tag(&self) -> &str {
-        &self.tag
-    }
-
-    /// Why it was skipped: it needs a newer OTTY.
-    pub(crate) fn needs_newer_otty(&self) -> InstallError {
-        InstallError::NeedsNewerOtty {
-            contract: self.contract,
-            version: self.version,
-        }
-    }
-}
-
 /// The release picked, if any, and the newest release skipped because it
 /// needs a newer OTTY.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Picked {
-    pub(crate) package: Option<Package>,
+    pub(crate) package: Option<InstallPlan>,
     pub(crate) too_new: Option<SkippedRelease>,
 }
 
@@ -65,7 +40,7 @@ pub(crate) fn list_releases(
     report(InstallStep::ListingReleases);
 
     let body = http
-        .get(&repository.releases_api())
+        .get(&releases_api(repository))
         .and_then(|body| body.read(MAX_RELEASES_LIST_BYTES, &|_, _| {}))
         .map_err(|error| match error {
             HttpError::RateLimited => InstallError::RateLimited,
@@ -136,11 +111,11 @@ pub(crate) fn pick_release(
         report(InstallStep::Checking);
         match check_contracts(&manifest, &wasm) {
             Err(InstallError::NeedsNewerOtty { contract, version }) => {
-                too_new.get_or_insert(SkippedRelease {
-                    tag: release.tag().to_string(),
+                too_new.get_or_insert(SkippedRelease::new(
+                    release.tag(),
                     contract,
                     version,
-                });
+                ));
                 skipped += 1;
                 if skipped == MOST_SKIPPED_RELEASES {
                     break;
@@ -154,7 +129,7 @@ pub(crate) fn pick_release(
             url: repository.to_string(),
         };
         let package =
-            Package::of_release(manifest, bytes, wasm, release, source);
+            package::of_release(manifest, bytes, wasm, release, source);
 
         return Ok(Picked {
             package: Some(package),
@@ -223,7 +198,7 @@ mod tests {
     }
 
     fn picked_tag(picked: &Picked) -> Option<&str> {
-        picked.package.as_ref().map(Package::tag)
+        picked.package.as_ref().map(InstallPlan::tag)
     }
 
     #[test]
@@ -391,7 +366,7 @@ mod tests {
     #[test]
     fn github_failures_are_plain_errors() {
         let github = FakeGithub::new();
-        let api = repository().releases_api();
+        let api = releases_api(&repository());
 
         github.fail(&api, HttpError::RateLimited);
         let rate_limited = pick(&github, false).expect_err("refused");

@@ -17,13 +17,13 @@ use otty_plugin_host::agents::agent::{
 use otty_plugin_host::agents::prices::{
     ModelPrice, PriceList, ProviderRef, TokenPrices,
 };
-use otty_plugin_host::{
-    CallError, Environment, FileInfo, Manifest, PartRef, PluginFailureKind,
-};
+use otty_plugin_host::{CallError, FileInfo};
+use otty_plugin_manifest::{Environment, Manifest, PartRef};
 use otty_plugin_process::{
     CalledPart, EngineSetup, LoadError, PluginProcess, ProcessCommand,
-    ProcessStop, RunningPlugin,
+    RunningPlugin,
 };
+use otty_plugin_types::{PluginFailureKind, ProcessStop};
 
 /// A price list that prices every model at `input` for its input.
 struct FixedPrices {

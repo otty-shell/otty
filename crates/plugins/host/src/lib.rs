@@ -2,7 +2,8 @@
 //! that teach OTTY about an agent or a provider (spec
 //! 2026-11-19-agent-plugins).
 //!
-//! A plugin is described by its [`Manifest`], `otty-plugin.toml`, read and
+//! A plugin is described by its
+//! [`Manifest`](otty_plugin_manifest::Manifest), `otty-plugin.toml`, read and
 //! checked by `otty-plugin-manifest`: the plugin and its parts. The
 //! contract versions are not in it: the component exports them, as the
 //! SDK it was built with decides, and [`ExportedApi`] reads them.
@@ -50,6 +51,7 @@ mod call_terminals;
 mod calls;
 mod contract;
 mod engine;
+mod failure_kind;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
 mod https;
@@ -58,26 +60,14 @@ pub mod language;
 mod memory_cap;
 pub mod operations;
 mod outside;
-mod pacing;
 mod part_health;
 mod plugin;
-mod plugin_failure;
 mod plugin_log;
-mod plugin_part;
-mod program_paths;
 mod programs;
 mod system_keyring;
 mod terminal;
 #[cfg(test)]
 mod testing;
-
-pub use otty_plugin_manifest::{
-    AgentPart, Contract, ContractVersion, Domain, Environment, LoginRule,
-    Manifest, ManifestError, PartKind, PartRef, PluginInfo, PluginVersion,
-    ProgramInstall, ProgramPlace, ProviderPart, is_plugin_page,
-};
-/// The error wasmtime gives inside a call.
-pub use wasmtime::Error;
 
 pub use crate::agents::agent::AgentCalls;
 pub use crate::agents::provider::ProviderCalls;
@@ -92,11 +82,9 @@ pub use crate::engine::{EngineError, LoadError, PluginEngine, TICK};
 pub use crate::memory_cap::MEMORY_CAP;
 /// A file `files.list` found: its path, size and change time.
 pub use crate::operations::v0_1::otty::host::files::FileInfo;
-pub use crate::part_health::{LastFailure, PAUSE_AFTER, PartHealth};
+pub use crate::part_health::{PAUSE_AFTER, PartHealth};
 pub use crate::plugin::LoadedPlugin;
-pub use crate::plugin_failure::{PluginFailure, PluginFailureKind};
 pub use crate::plugin_log::{LOG_CAP, LogListener, PluginLog};
-pub use crate::plugin_part::PluginPart;
 pub use crate::programs::{
     LineOutput, ProgramCommand, ProgramError, RunOutput, RunningProgram,
     StartProgram,

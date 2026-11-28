@@ -5,7 +5,7 @@
 
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_manifest::{PartKind, PartRef};
-use otty_plugin_releases::{InstallError, Trust};
+use otty_plugin_types::{InstallError, Trust};
 
 /// `error` in the user's language.
 pub(crate) fn error_text(error: &InstallError) -> String {

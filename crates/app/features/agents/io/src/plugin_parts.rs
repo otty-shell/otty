@@ -9,13 +9,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use otty_agents::{Agent, PluginAgent, PluginProvider, Registry};
-use otty_plugin_host::{
-    Environment, Manifest, PartHealth, PartKind, PartRef, PluginLog,
-};
+use otty_plugin_host::{PartHealth, PluginLog};
+use otty_plugin_manifest::{Environment, Manifest, PartKind, PartRef};
 use otty_plugin_process::{PluginProcess, RunningPlugin};
-use otty_plugin_releases::{
-    InstalledFiles, InstalledFilesError, InstalledPlugin,
-};
+use otty_plugin_releases::InstalledFiles;
+use otty_plugin_types::{InstalledFilesError, InstalledPlugin};
 
 use crate::plugin_language::LanguageReceivers;
 

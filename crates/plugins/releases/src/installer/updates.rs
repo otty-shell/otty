@@ -4,15 +4,14 @@
 
 use std::time::{Duration, SystemTime};
 
-use crate::choose::{SkippedRelease, list_releases, pick_release};
-use crate::error::InstallError;
-use crate::github::RepositoryUrl;
-use crate::installer::{
-    Installer, parts_of, remove_folder, version_folder, wasm_hash,
+use otty_plugin_types::{
+    FileHashes, InstallError, InstallPlan, InstalledPlugin, RepositoryUrl,
+    SkippedRelease, Source, UpdateOutcome, UpdateReport,
 };
-use crate::package::{Package, hashes_of};
-use crate::plan::{UpdateOutcome, UpdateReport};
-use crate::plugins_file::{FileHashes, InstalledPlugin, Source};
+
+use crate::choose::{list_releases, pick_release};
+use crate::installer::{Installer, remove_folder, version_folder, wasm_hash};
+use crate::package::{self, hashes_of};
 
 /// How often the update check runs on its own.
 pub const UPDATE_CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -82,7 +81,7 @@ impl Installer {
             return Err(InstallError::NotLocal(plugin_id.to_string()));
         };
 
-        let package = Package::of_folder(folder, &self.report)?;
+        let package = package::of_folder(folder, &self.report)?;
 
         self.update_to(plugin_id, &package)
     }
@@ -131,7 +130,8 @@ impl Installer {
     fn find_update(
         &self,
         plugin_id: &str,
-    ) -> Result<(Option<Package>, Option<SkippedRelease>), InstallError> {
+    ) -> Result<(Option<InstallPlan>, Option<SkippedRelease>), InstallError>
+    {
         let Some(installed) = self.file.plugin(plugin_id) else {
             return Err(InstallError::NotInstalled(plugin_id.to_string()));
         };
@@ -159,7 +159,7 @@ impl Installer {
     fn update_to(
         &mut self,
         plugin_id: &str,
-        package: &Package,
+        package: &InstallPlan,
     ) -> Result<UpdateOutcome, InstallError> {
         let Some(installed) = self.file.plugin(plugin_id) else {
             return Err(InstallError::NotInstalled(plugin_id.to_string()));
@@ -183,33 +183,20 @@ impl Installer {
     /// Installs `package` next to the installed version of its plugin,
     /// switches the record to it, then removes the old folder and compiled
     /// copy. Parts keep their on or off state; a new part is on.
-    fn switch_to(&mut self, package: &Package) -> Result<(), InstallError> {
+    fn switch_to(&mut self, package: &InstallPlan) -> Result<(), InstallError> {
         let id = package.id();
         let Some(old) = self.file.plugin(id).cloned() else {
             return Err(InstallError::NotInstalled(id.to_string()));
         };
         let manifest = package.manifest();
 
-        let files = package.fetch(self.http.as_ref(), &self.report)?;
+        let files = package::fetch(package, self.http.as_ref(), &self.report)?;
         let hashes = hashes_of(&files);
         check_same_files(&old, package, &hashes)?;
         self.put_in_place(package, &files)?;
 
-        let mut parts = parts_of(manifest);
-        for part in &mut parts {
-            if let Some(old_part) = old.part(&part.part()) {
-                part.on = old_part.is_on();
-            }
-        }
         if let Some(record) = self.file.plugin_mut(id) {
-            record.name = manifest.plugin().name().to_string();
-            record.version = manifest.plugin().version().clone();
-            record.tag = package.tag().to_string();
-            record.wasm = manifest.plugin().wasm().to_string();
-            record
-                .hashes
-                .insert(package.tag().to_string(), hashes.clone());
-            record.parts = parts;
+            record.switch_to(manifest, package.tag(), hashes.clone());
         }
         self.save()?;
 
@@ -235,7 +222,7 @@ impl Installer {
 /// changes on every rebuild, so it is not checked.
 fn check_same_files(
     installed: &InstalledPlugin,
-    package: &Package,
+    package: &InstallPlan,
     hashes: &FileHashes,
 ) -> Result<(), InstallError> {
     if !matches!(package.source(), Source::Release { .. }) {

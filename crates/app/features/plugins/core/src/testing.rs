@@ -4,12 +4,11 @@
 
 use std::path::PathBuf;
 
-use otty_plugin_host::LastFailure;
 use otty_plugin_manifest::{Manifest, PartRef};
-use otty_plugin_process::ProcessStop;
-use otty_plugin_releases::fixtures::{example_manifest, installed};
-use otty_plugin_releases::{
-    InstalledFilesError, OFFICIAL_ORGANIZATION, Source,
+use otty_plugin_types::fixtures::{example_manifest, installed};
+use otty_plugin_types::{
+    InstalledFilesError, LastFailure, OFFICIAL_ORGANIZATION, ProcessStop,
+    Source,
 };
 
 use crate::types::{

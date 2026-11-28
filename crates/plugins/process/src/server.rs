@@ -18,9 +18,8 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 use std::thread;
 
-use otty_plugin_host::{
-    EngineError, Environment, LoadedPlugin, Manifest, PluginEngine,
-};
+use otty_plugin_host::{EngineError, LoadedPlugin, PluginEngine};
+use otty_plugin_manifest::{Environment, Manifest};
 use serde::Serialize;
 
 use crate::batch_thread::{BatchWork, start_batch};

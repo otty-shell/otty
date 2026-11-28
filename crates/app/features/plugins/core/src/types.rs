@@ -4,10 +4,10 @@
 
 use std::path::PathBuf;
 
-use otty_plugin_host::LastFailure;
 use otty_plugin_manifest::{Manifest, PartKind, PartRef};
-use otty_plugin_process::ProcessStop;
-use otty_plugin_releases::{InstalledFilesError, InstalledPlugin, Source};
+use otty_plugin_types::{
+    InstalledFilesError, InstalledPlugin, LastFailure, ProcessStop, Source,
+};
 
 /// One installed plugin as the mode lists it: its record in
 /// `plugins.json`, the manifest of its installed version or why it can not

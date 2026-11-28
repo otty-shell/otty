@@ -8,10 +8,9 @@
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use otty_plugin_host::{
-    CallError, PartHealth, PartRef, PluginFailure, PluginFailureKind,
-    PluginPart,
-};
+use otty_plugin_host::{CallError, PartHealth};
+use otty_plugin_manifest::PartRef;
+use otty_plugin_types::{PluginFailure, PluginFailureKind, PluginPart};
 
 use crate::call_batch::CallBatch;
 use crate::running_plugin::RunningPlugin;
@@ -125,7 +124,7 @@ impl CalledPart {
                     self.part,
                     self.named.plugin()
                 );
-                let kind = PluginFailureKind::of_call(&error);
+                let kind = error.failure_kind();
 
                 // The process stopped because of another plugin, or could
                 // not be reached: the part did nothing wrong. Paused while

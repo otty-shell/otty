@@ -1,8 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use otty_plugin_process::ProcessStop;
-use otty_plugin_releases::{InstallPlan, InstallStep};
+use otty_plugin_types::{InstallPlan, InstallStep, ProcessStop};
 use otty_ui_kit::components::context_menu::MenuPlace;
 
 use crate::types::{

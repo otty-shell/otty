@@ -145,9 +145,12 @@ impl<'batch, 'plugin> AgentCalls<'batch, 'plugin> {
         prices: &Arc<dyn PriceList>,
     ) -> Result<Result<Spend, ReadError>, CallError> {
         self.call(CallKind::Reading, |guest, store| {
-            store.data_mut().set_prices(Some(Arc::clone(prices)));
+            store
+                .data_mut()
+                .agents_mut()
+                .set_prices(Some(Arc::clone(prices)));
             let spend = guest.call_read_spend(&mut *store, profile, item);
-            store.data_mut().set_prices(None);
+            store.data_mut().agents_mut().set_prices(None);
 
             spend
         })

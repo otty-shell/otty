@@ -1,7 +1,8 @@
-//! One version of a plugin, found and with a checked manifest, and its
-//! files: downloaded from a release or read from a local folder, each
-//! within its size limit and each icon checked. The contracts its `.wasm`
-//! exports are checked against the manifest's parts when it is found.
+//! One version of a plugin, found and with a checked manifest, as an
+//! `InstallPlan` of `otty-plugin-types`, and its files: downloaded from a
+//! release or read from a local folder, each within its size limit and
+//! each icon checked. The contracts its `.wasm` exports are checked
+//! against the manifest's parts when it is found.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -10,14 +11,15 @@ use std::path::Path;
 
 use otty_plugin_host::{ContractError, ExportedApi};
 use otty_plugin_manifest::Manifest;
+use otty_plugin_types::{
+    FileHashes, InstallError, InstallPlan, InstallStep, MAX_ICON_BYTES,
+    PlanFiles, ReleaseFile, Source,
+};
 use sha2::{Digest, Sha256};
 
-use crate::error::InstallError;
-use crate::github::{Release, ReleaseAsset};
+use crate::github::Release;
 use crate::http::{HttpClient, HttpError};
-use crate::icon::{MAX_ICON_BYTES, check_icon};
-use crate::plugins_file::{FileHashes, Source};
-use crate::progress::InstallStep;
+use crate::icon::check_icon;
 
 /// The manifest's file name in a release or a folder.
 pub const MANIFEST_FILE: &str = "otty-plugin.toml";
@@ -26,192 +28,140 @@ pub const MAX_WASM_BYTES: u64 = 20 * 1024 * 1024;
 /// The largest manifest OTTY reads.
 pub(crate) const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 
-/// One version of a plugin, ready to install.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Package {
+/// The release `release` of the repository `source`, whose manifest
+/// `manifest` was downloaded as `manifest_bytes` and whose `.wasm`,
+/// checked against it, as `wasm`.
+pub(crate) fn of_release(
     manifest: Manifest,
-    tag: String,
+    manifest_bytes: Vec<u8>,
+    wasm: Vec<u8>,
+    release: &Release,
     source: Source,
-    files: PackageFiles,
+) -> InstallPlan {
+    let files = PlanFiles::Release {
+        manifest: manifest_bytes,
+        wasm,
+        assets: release.assets().to_vec(),
+    };
+
+    InstallPlan::new(manifest, release.tag(), source, files)
 }
 
-impl Package {
-    /// The checked manifest.
-    pub(crate) fn manifest(&self) -> &Manifest {
-        &self.manifest
+/// The plugin made of `files`, by file name: a made-up plugin of the
+/// tests.
+#[cfg(test)]
+pub(crate) fn of_files(
+    files: BTreeMap<String, Vec<u8>>,
+    source: Source,
+) -> Result<InstallPlan, InstallError> {
+    let Some(text) = files.get(MANIFEST_FILE) else {
+        return Err(InstallError::MissingFile(MANIFEST_FILE.to_string()));
+    };
+    let manifest = parse_manifest(text)?;
+    let tag = manifest.plugin().version().to_string();
+
+    Ok(InstallPlan::new(
+        manifest,
+        &tag,
+        source,
+        PlanFiles::Ready(files),
+    ))
+}
+
+/// The plugin in the local folder `folder`: its manifest, its `.wasm`,
+/// whose contracts fit the manifest's parts, and its icons. `report`
+/// hears reading the folder, then the check.
+pub(crate) fn of_folder(
+    folder: &Path,
+    report: &dyn Fn(InstallStep),
+) -> Result<InstallPlan, InstallError> {
+    report(InstallStep::ReadingFolder);
+    let folder = fs::canonicalize(folder)
+        .map_err(|error| InstallError::disk("open the folder", &error))?;
+
+    let manifest_bytes =
+        read_limited(&folder, MANIFEST_FILE, MAX_MANIFEST_BYTES)?;
+    let manifest = parse_manifest(&manifest_bytes)?;
+    let mut files =
+        BTreeMap::from([(MANIFEST_FILE.to_string(), manifest_bytes)]);
+    for name in needed_files(&manifest) {
+        if name == MANIFEST_FILE {
+            continue;
+        }
+        let bytes = read_limited(&folder, &name, limit_of(&manifest, &name))?;
+        files.insert(name, bytes);
     }
 
-    /// The release tag, or the version for a folder.
-    pub(crate) fn tag(&self) -> &str {
-        &self.tag
-    }
+    let wasm_name = manifest.plugin().wasm();
+    let Some(wasm) = files.get(wasm_name) else {
+        return Err(InstallError::MissingFile(wasm_name.to_string()));
+    };
+    report(InstallStep::Checking);
+    check_contracts(&manifest, wasm)?;
 
-    /// Where it comes from.
-    pub(crate) fn source(&self) -> &Source {
-        &self.source
-    }
+    let tag = manifest.plugin().version().to_string();
+    Ok(InstallPlan::new(
+        manifest,
+        &tag,
+        Source::Local { folder },
+        PlanFiles::Ready(files),
+    ))
+}
 
-    /// The plugin id.
-    pub(crate) fn id(&self) -> &str {
-        self.manifest.plugin().id()
-    }
+/// The files the plugin of `plan` needs, by name: the manifest, the
+/// `.wasm` and the icons, downloaded when they come from a release. Each
+/// is within its size limit and each icon passed its check. `report`
+/// hears each download.
+pub(crate) fn fetch(
+    plan: &InstallPlan,
+    http: &dyn HttpClient,
+    report: &dyn Fn(InstallStep),
+) -> Result<BTreeMap<String, Vec<u8>>, InstallError> {
+    let manifest_of_plan = plan.manifest();
+    let mut files = BTreeMap::new();
 
-    /// The release `release` of the repository `source`, whose manifest
-    /// `manifest` was downloaded as `manifest_bytes` and whose `.wasm`,
-    /// checked against it, as `wasm`.
-    pub(crate) fn of_release(
-        manifest: Manifest,
-        manifest_bytes: Vec<u8>,
-        wasm: Vec<u8>,
-        release: &Release,
-        source: Source,
-    ) -> Self {
-        Self {
-            manifest,
-            tag: release.tag().to_string(),
-            source,
-            files: PackageFiles::Release {
-                manifest: manifest_bytes,
+    for name in needed_files(manifest_of_plan) {
+        let limit = limit_of(manifest_of_plan, &name);
+        let bytes = match plan.files() {
+            PlanFiles::Release {
+                manifest,
                 wasm,
-                assets: release.assets().to_vec(),
-            },
-        }
-    }
-
-    /// The plugin made of `files`, by file name: a made-up plugin of the
-    /// tests.
-    #[cfg(any(test, feature = "fixtures"))]
-    pub(crate) fn of_files(
-        files: BTreeMap<String, Vec<u8>>,
-        source: Source,
-    ) -> Result<Self, InstallError> {
-        let Some(text) = files.get(MANIFEST_FILE) else {
-            return Err(InstallError::MissingFile(MANIFEST_FILE.to_string()));
-        };
-        let manifest = parse_manifest(text)?;
-
-        Ok(Self {
-            tag: manifest.plugin().version().to_string(),
-            manifest,
-            source,
-            files: PackageFiles::Ready(files),
-        })
-    }
-
-    /// The plugin in the local folder `folder`: its manifest, its `.wasm`,
-    /// whose contracts fit the manifest's parts, and its icons. `report`
-    /// hears reading the folder, then the check.
-    pub(crate) fn of_folder(
-        folder: &Path,
-        report: &dyn Fn(InstallStep),
-    ) -> Result<Self, InstallError> {
-        report(InstallStep::ReadingFolder);
-        let folder = fs::canonicalize(folder)
-            .map_err(|error| InstallError::disk("open the folder", &error))?;
-
-        let manifest_bytes =
-            read_limited(&folder, MANIFEST_FILE, MAX_MANIFEST_BYTES)?;
-        let manifest = parse_manifest(&manifest_bytes)?;
-        let mut files =
-            BTreeMap::from([(MANIFEST_FILE.to_string(), manifest_bytes)]);
-        for name in needed_files(&manifest) {
-            if name == MANIFEST_FILE {
-                continue;
-            }
-            let bytes =
-                read_limited(&folder, &name, limit_of(&manifest, &name))?;
-            files.insert(name, bytes);
-        }
-
-        let wasm_name = manifest.plugin().wasm();
-        let Some(wasm) = files.get(wasm_name) else {
-            return Err(InstallError::MissingFile(wasm_name.to_string()));
-        };
-        report(InstallStep::Checking);
-        check_contracts(&manifest, wasm)?;
-
-        Ok(Self {
-            tag: manifest.plugin().version().to_string(),
-            manifest,
-            source: Source::Local { folder },
-            files: PackageFiles::Ready(files),
-        })
-    }
-
-    /// The files the plugin needs, by name: the manifest, the `.wasm` and
-    /// the icons, downloaded when they come from a release. Each is within
-    /// its size limit and each icon passed its check. `report` hears each
-    /// download.
-    pub(crate) fn fetch(
-        &self,
-        http: &dyn HttpClient,
-        report: &dyn Fn(InstallStep),
-    ) -> Result<BTreeMap<String, Vec<u8>>, InstallError> {
-        let mut files = BTreeMap::new();
-
-        for name in needed_files(&self.manifest) {
-            let limit = limit_of(&self.manifest, &name);
-            let bytes = match &self.files {
-                PackageFiles::Release {
-                    manifest,
-                    wasm,
-                    assets,
-                } => {
-                    if name == MANIFEST_FILE {
-                        manifest.clone()
-                    } else if name == self.manifest.plugin().wasm() {
-                        wasm.clone()
-                    } else {
-                        let Some(asset) =
-                            assets.iter().find(|asset| asset.name() == name)
-                        else {
-                            return Err(InstallError::MissingFile(name));
-                        };
-                        download(http, report, asset, limit)?
-                    }
-                },
-                PackageFiles::Ready(ready) => {
-                    let Some(bytes) = ready.get(&name) else {
+                assets,
+            } => {
+                if name == MANIFEST_FILE {
+                    manifest.clone()
+                } else if name == manifest_of_plan.plugin().wasm() {
+                    wasm.clone()
+                } else {
+                    let Some(asset) =
+                        assets.iter().find(|asset| asset.name() == name)
+                    else {
                         return Err(InstallError::MissingFile(name));
                     };
-                    bytes.clone()
-                },
-            };
+                    download(http, report, asset, limit)?
+                }
+            },
+            PlanFiles::Ready(ready) => {
+                let Some(bytes) = ready.get(&name) else {
+                    return Err(InstallError::MissingFile(name));
+                };
+                bytes.clone()
+            },
+        };
 
-            if bytes.len() as u64 > limit {
-                return Err(InstallError::TooLarge { name, limit });
-            }
-            if self.is_icon(&name) {
-                check_icon(&bytes).map_err(|problem| {
-                    InstallError::BadIcon {
-                        name: name.clone(),
-                        problem,
-                    }
-                })?;
-            }
-            files.insert(name, bytes);
+        if bytes.len() as u64 > limit {
+            return Err(InstallError::TooLarge { name, limit });
         }
-
-        Ok(files)
+        if is_icon(manifest_of_plan, &name) {
+            check_icon(&bytes).map_err(|problem| InstallError::BadIcon {
+                name: name.clone(),
+                problem,
+            })?;
+        }
+        files.insert(name, bytes);
     }
 
-    fn is_icon(&self, name: &str) -> bool {
-        name != MANIFEST_FILE && name != self.manifest.plugin().wasm()
-    }
-}
-
-/// Where the files of a package are.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum PackageFiles {
-    /// The manifest and the `.wasm` are downloaded already; the rest are
-    /// release assets.
-    Release {
-        manifest: Vec<u8>,
-        wasm: Vec<u8>,
-        assets: Vec<ReleaseAsset>,
-    },
-    /// Every file is here, by name.
-    Ready(BTreeMap<String, Vec<u8>>),
+    Ok(files)
 }
 
 /// The SHA-256 of `bytes` in lowercase hex.
@@ -265,7 +215,7 @@ pub(crate) fn check_contracts(
 pub(crate) fn download(
     http: &dyn HttpClient,
     report: &dyn Fn(InstallStep),
-    asset: &ReleaseAsset,
+    asset: &ReleaseFile,
     limit: u64,
 ) -> Result<Vec<u8>, InstallError> {
     let downloading = |received, total| {
@@ -336,6 +286,11 @@ pub(crate) fn read_limited(
     Ok(bytes)
 }
 
+/// Whether the file `name` of the plugin of `manifest` is an icon.
+fn is_icon(manifest: &Manifest, name: &str) -> bool {
+    name != MANIFEST_FILE && name != manifest.plugin().wasm()
+}
+
 /// The manifest, the `.wasm` and each icon the manifest names, once each.
 fn needed_files(manifest: &Manifest) -> Vec<String> {
     let mut names = vec![
@@ -391,11 +346,10 @@ mod tests {
         std::fs::write(folder.path().join("notes.txt"), b"not needed")
             .expect("write");
 
-        let package =
-            Package::of_folder(folder.path(), &|_| {}).expect("a plugin");
-        let files = package
-            .fetch(&crate::http::MockHttpClient::new(), &|_| {})
-            .expect("files");
+        let package = of_folder(folder.path(), &|_| {}).expect("a plugin");
+        let files =
+            fetch(&package, &crate::http::MockHttpClient::new(), &|_| {})
+                .expect("files");
 
         assert_eq!(package.id(), "example");
         assert_eq!(package.tag(), "0.1.0");
@@ -418,8 +372,7 @@ mod tests {
         files.remove("example-cloud.svg");
         write_folder(folder.path(), &files);
 
-        let error =
-            Package::of_folder(folder.path(), &|_| {}).expect_err("refused");
+        let error = of_folder(folder.path(), &|_| {}).expect_err("refused");
 
         assert_eq!(
             error,
@@ -438,8 +391,7 @@ mod tests {
         files.insert("example.wasm".to_string(), wasm_with_agent_0_2());
         write_folder(folder.path(), &files);
 
-        let error =
-            Package::of_folder(folder.path(), &|_| {}).expect_err("refused");
+        let error = of_folder(folder.path(), &|_| {}).expect_err("refused");
 
         assert_eq!(error, needs_agent_0_2_error());
     }
@@ -451,8 +403,7 @@ mod tests {
         files.insert("example.wasm".to_string(), agent_only_wasm());
         write_folder(folder.path(), &files);
 
-        let error =
-            Package::of_folder(folder.path(), &|_| {}).expect_err("refused");
+        let error = of_folder(folder.path(), &|_| {}).expect_err("refused");
 
         assert!(
             matches!(&error, InstallError::Compile(reason) if reason.contains("provider part `example-cloud`")),
@@ -472,8 +423,7 @@ mod tests {
         write_folder(folder.path(), &files);
         make_fifo(&folder.path().join("example-cloud.svg"));
 
-        let error =
-            Package::of_folder(folder.path(), &|_| {}).expect_err("refused");
+        let error = of_folder(folder.path(), &|_| {}).expect_err("refused");
 
         assert!(
             matches!(
@@ -511,12 +461,11 @@ mod tests {
     fn a_large_icon_is_refused() {
         let mut files = example_files("0.1.0");
         files.insert("example-agent.svg".to_string(), vec![b' '; 17 * 1024]);
-        let package =
-            Package::of_files(files, test_folder()).expect("a plugin");
+        let package = of_files(files, test_folder()).expect("a plugin");
 
-        let error = package
-            .fetch(&crate::http::MockHttpClient::new(), &|_| {})
-            .expect_err("refused");
+        let error =
+            fetch(&package, &crate::http::MockHttpClient::new(), &|_| {})
+                .expect_err("refused");
 
         assert_eq!(
             error,
@@ -534,12 +483,11 @@ mod tests {
             "example-cloud.svg".to_string(),
             br#"<svg xmlns="http://www.w3.org/2000/svg"><script>x()</script></svg>"#.to_vec(),
         );
-        let package =
-            Package::of_files(files, test_folder()).expect("a plugin");
+        let package = of_files(files, test_folder()).expect("a plugin");
 
-        let error = package
-            .fetch(&crate::http::MockHttpClient::new(), &|_| {})
-            .expect_err("refused");
+        let error =
+            fetch(&package, &crate::http::MockHttpClient::new(), &|_| {})
+                .expect_err("refused");
 
         assert!(matches!(error, InstallError::BadIcon { .. }), "{error}");
     }

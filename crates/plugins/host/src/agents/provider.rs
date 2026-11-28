@@ -26,7 +26,7 @@ use crate::agents::provider::v0_1::exports::otty::agents_provider::provider::{
 use crate::calls::{CallBatch, CallError, CallKind, CallState};
 use crate::contract::ProviderVersion;
 use crate::operations::v0_1::otty::host::types::Command;
-use crate::pacing::PaceKey;
+use crate::agents::pacing::PaceKey;
 
 /// The provider contract of one loaded plugin, in the version its
 /// component exports.
@@ -104,21 +104,28 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
         let plugin = self.batch.plugin();
         let pace = PaceKey::new(self.batch.part(), &account.id);
         let started_at = Instant::now();
-        if let Some(answer) = plugin.pacing().recent(&pace, started_at) {
+        if let Some(answer) = plugin.agents().pacing().recent(&pace, started_at)
+        {
             return Ok(answer);
         }
 
         let (answer, is_slow) = self.call_provider(|guest, store| {
-            store.data_mut().set_prices(Some(Arc::clone(prices)));
+            store
+                .data_mut()
+                .agents_mut()
+                .set_prices(Some(Arc::clone(prices)));
             let answer =
                 guest.call_read_usage(&mut *store, &provider, account, given);
-            store.data_mut().set_prices(None);
+            store.data_mut().agents_mut().set_prices(None);
 
             Ok((answer?, store.data().has_started_programs()))
         })?;
 
         if is_slow {
-            plugin.pacing().remember(pace, started_at, answer.clone());
+            plugin
+                .agents()
+                .pacing()
+                .remember(pace, started_at, answer.clone());
         }
         Ok(answer)
     }

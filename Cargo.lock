@@ -4143,8 +4143,8 @@ dependencies = [
  "otty-app-theme",
  "otty-containers",
  "otty-libterm",
- "otty-plugin-host",
  "otty-plugin-process",
+ "otty-plugin-types",
  "otty-ui-kit",
  "otty-ui-term",
  "serde_json",
@@ -4160,7 +4160,9 @@ dependencies = [
  "log",
  "mockall",
  "otty-plugin-host",
+ "otty-plugin-manifest",
  "otty-plugin-process",
+ "otty-plugin-types",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -4183,7 +4185,7 @@ dependencies = [
  "otty-app-slots",
  "otty-app-testing",
  "otty-app-theme",
- "otty-plugin-host",
+ "otty-plugin-types",
  "otty-ui-kit",
 ]
 
@@ -4205,8 +4207,10 @@ dependencies = [
  "otty-app-shell",
  "otty-app-testing",
  "otty-plugin-host",
+ "otty-plugin-manifest",
  "otty-plugin-process",
  "otty-plugin-releases",
+ "otty-plugin-types",
  "thiserror 2.0.18",
 ]
 
@@ -4388,10 +4392,8 @@ dependencies = [
  "otty-app-slots",
  "otty-app-testing",
  "otty-app-theme",
- "otty-plugin-host",
  "otty-plugin-manifest",
- "otty-plugin-process",
- "otty-plugin-releases",
+ "otty-plugin-types",
  "otty-ui-kit",
 ]
 
@@ -4410,6 +4412,7 @@ dependencies = [
  "otty-plugin-manifest",
  "otty-plugin-process",
  "otty-plugin-releases",
+ "otty-plugin-types",
 ]
 
 [[package]]
@@ -4614,6 +4617,7 @@ dependencies = [
  "memchr",
  "mockall",
  "otty-plugin-manifest",
+ "otty-plugin-types",
  "rusqlite",
  "ruzstd",
  "semver",
@@ -4645,6 +4649,8 @@ dependencies = [
  "log",
  "nix 0.31.2",
  "otty-plugin-host",
+ "otty-plugin-manifest",
+ "otty-plugin-types",
  "serde",
  "serde_json",
  "thiserror 2.0.18",
@@ -4658,6 +4664,7 @@ dependencies = [
  "mockall",
  "otty-plugin-host",
  "otty-plugin-manifest",
+ "otty-plugin-types",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -4678,6 +4685,15 @@ dependencies = [
  "ruzstd",
  "sha2 0.11.1",
  "wit-bindgen 0.57.1",
+]
+
+[[package]]
+name = "otty-plugin-types"
+version = "0.1.0"
+dependencies = [
+ "otty-plugin-manifest",
+ "serde",
+ "thiserror 2.0.18",
 ]
 
 [[package]]

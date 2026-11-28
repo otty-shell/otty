@@ -1,100 +1,11 @@
-//! GitHub: the link of a plugin's repository, the one constant naming the
-//! official organization, and the releases list of the REST API (spec
-//! 2026-11-19-agent-plugins, Decisions 9 and 10).
-
-use std::fmt;
+//! GitHub: the releases list of the REST API (spec
+//! 2026-11-19-agent-plugins, Decisions 9 and 10). The link of a plugin's
+//! repository and the official organization are `RepositoryUrl` and
+//! `OFFICIAL_ORGANIZATION` of `otty-plugin-types`.
 
 use otty_plugin_manifest::PluginVersion;
+use otty_plugin_types::{InstallError, ReleaseFile, RepositoryUrl};
 use serde::Deserialize;
-
-use crate::error::InstallError;
-
-/// The GitHub organization of the OTTY team. A plugin whose repository is
-/// under it is "Official". The organization may be renamed, so this is
-/// the only place that names it.
-pub const OFFICIAL_ORGANIZATION: &str = "otty-shell";
-
-/// A GitHub repository, `https://github.com/<owner>/<repo>`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RepositoryUrl {
-    owner: String,
-    repo: String,
-}
-
-impl RepositoryUrl {
-    /// The user or organization that owns the repository.
-    pub fn owner(&self) -> &str {
-        &self.owner
-    }
-
-    /// The repository's name.
-    pub fn repo(&self) -> &str {
-        &self.repo
-    }
-
-    /// The repository of a link the user pasted, with or without `.git` or
-    /// a trailing slash. Only GitHub links are accepted.
-    ///
-    /// ```
-    /// use otty_plugin_releases::RepositoryUrl;
-    ///
-    /// let url = RepositoryUrl::parse(
-    ///     "https://github.com/otty-shell/otty-plugin-opencode.git/",
-    /// )
-    /// .expect("a GitHub link");
-    ///
-    /// assert_eq!(url.owner(), "otty-shell");
-    /// assert_eq!(url.repo(), "otty-plugin-opencode");
-    /// assert!(url.is_official());
-    /// assert!(RepositoryUrl::parse("https://gitlab.com/a/b").is_err());
-    /// ```
-    pub fn parse(text: &str) -> Result<Self, InstallError> {
-        let bad_url = || InstallError::BadUrl(text.to_string());
-
-        let path = text
-            .trim()
-            .strip_prefix("https://github.com/")
-            .ok_or_else(bad_url)?;
-        let path = path.strip_suffix('/').unwrap_or(path);
-        let path = path.strip_suffix(".git").unwrap_or(path);
-
-        let Some((owner, repo)) = path.split_once('/') else {
-            return Err(bad_url());
-        };
-        if !is_github_name(owner) || !is_github_name(repo) {
-            return Err(bad_url());
-        }
-
-        Ok(Self {
-            owner: owner.to_string(),
-            repo: repo.to_string(),
-        })
-    }
-
-    /// Whether the repository is under [`OFFICIAL_ORGANIZATION`]. GitHub
-    /// names ignore case.
-    pub fn is_official(&self) -> bool {
-        self.owner.eq_ignore_ascii_case(OFFICIAL_ORGANIZATION)
-    }
-
-    /// The REST API address of the repository's releases, newest first,
-    /// as many as one page holds.
-    pub(crate) fn releases_api(&self) -> String {
-        let Self { owner, repo } = self;
-
-        format!(
-            "https://api.github.com/repos/{owner}/{repo}/releases?per_page=100"
-        )
-    }
-}
-
-impl fmt::Display for RepositoryUrl {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Self { owner, repo } = self;
-
-        write!(formatter, "https://github.com/{owner}/{repo}")
-    }
-}
 
 /// One GitHub release whose tag is a semver version.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,7 +13,7 @@ pub(crate) struct Release {
     tag: String,
     version: PluginVersion,
     prerelease: bool,
-    assets: Vec<ReleaseAsset>,
+    assets: Vec<ReleaseFile>,
 }
 
 impl Release {
@@ -123,33 +34,13 @@ impl Release {
     }
 
     /// The release's files.
-    pub(crate) fn assets(&self) -> &[ReleaseAsset] {
+    pub(crate) fn assets(&self) -> &[ReleaseFile] {
         &self.assets
     }
 
     /// The file `name` of the release.
-    pub(crate) fn asset(&self, name: &str) -> Option<&ReleaseAsset> {
-        self.assets.iter().find(|asset| asset.name == name)
-    }
-}
-
-/// One file of a release.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub(crate) struct ReleaseAsset {
-    name: String,
-    #[serde(rename = "browser_download_url")]
-    url: String,
-}
-
-impl ReleaseAsset {
-    /// The file name.
-    pub(crate) fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// Where the file is downloaded from.
-    pub(crate) fn url(&self) -> &str {
-        &self.url
+    pub(crate) fn asset(&self, name: &str) -> Option<&ReleaseFile> {
+        self.assets.iter().find(|asset| asset.name() == name)
     }
 }
 
@@ -174,7 +65,11 @@ pub(crate) fn releases_of(body: &[u8]) -> Result<Vec<Release>, InstallError> {
                 tag: release.tag_name,
                 version,
                 prerelease: release.prerelease,
-                assets: release.assets,
+                assets: release
+                    .assets
+                    .iter()
+                    .map(|asset| ReleaseFile::new(&asset.name, &asset.url))
+                    .collect(),
             })
         })
         .collect();
@@ -188,6 +83,15 @@ pub(crate) fn tag_version(tag: &str) -> Option<PluginVersion> {
     PluginVersion::parse(tag.strip_prefix('v').unwrap_or(tag))
 }
 
+/// The REST API address of the releases of `repository`, newest first,
+/// as many as one page holds.
+pub(crate) fn releases_api(repository: &RepositoryUrl) -> String {
+    let owner = repository.owner();
+    let repo = repository.repo();
+
+    format!("https://api.github.com/repos/{owner}/{repo}/releases?per_page=100")
+}
+
 /// One release as the REST API sends it.
 #[derive(Deserialize)]
 struct RawRelease {
@@ -197,76 +101,21 @@ struct RawRelease {
     #[serde(default)]
     prerelease: bool,
     #[serde(default)]
-    assets: Vec<ReleaseAsset>,
+    assets: Vec<RawAsset>,
 }
 
-/// Whether `name` can be a GitHub owner or repository name.
-fn is_github_name(name: &str) -> bool {
-    !name.is_empty()
-        && name != "."
-        && name != ".."
-        && name.chars().all(|character| {
-            character.is_ascii_alphanumeric()
-                || matches!(character, '-' | '_' | '.')
-        })
+/// One file of a release as the REST API sends it.
+#[derive(Deserialize)]
+struct RawAsset {
+    name: String,
+    #[serde(rename = "browser_download_url")]
+    url: String,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testing::releases_json;
-
-    #[test]
-    fn a_link_is_read_with_or_without_git_and_a_slash() {
-        for text in [
-            "https://github.com/someone/otty-plugin-x",
-            "https://github.com/someone/otty-plugin-x/",
-            "https://github.com/someone/otty-plugin-x.git",
-            " https://github.com/someone/otty-plugin-x.git/ ",
-        ] {
-            let url = RepositoryUrl::parse(text).expect("a GitHub link");
-
-            assert_eq!(url.owner(), "someone");
-            assert_eq!(url.repo(), "otty-plugin-x");
-            assert_eq!(
-                url.to_string(),
-                "https://github.com/someone/otty-plugin-x"
-            );
-        }
-    }
-
-    #[test]
-    fn other_links_are_refused() {
-        for text in [
-            "https://gitlab.com/someone/plugin",
-            "http://github.com/someone/plugin",
-            "https://github.com/someone",
-            "https://github.com/someone/plugin/releases",
-            "https://github.com/../plugin",
-            "github.com/someone/plugin",
-        ] {
-            let error = RepositoryUrl::parse(text).expect_err(text);
-
-            assert_eq!(error, InstallError::BadUrl(text.to_string()));
-        }
-    }
-
-    #[test]
-    fn official_follows_the_one_constant() {
-        let official = format!("https://github.com/{OFFICIAL_ORGANIZATION}/p");
-        let upper = format!(
-            "https://github.com/{}/p",
-            OFFICIAL_ORGANIZATION.to_uppercase()
-        );
-
-        assert!(RepositoryUrl::parse(&official).expect("url").is_official());
-        assert!(RepositoryUrl::parse(&upper).expect("url").is_official());
-        assert!(
-            !RepositoryUrl::parse("https://github.com/someone/p")
-                .expect("url")
-                .is_official()
-        );
-    }
 
     #[test]
     fn tags_that_are_not_semver_are_ignored_and_the_rest_ordered() {

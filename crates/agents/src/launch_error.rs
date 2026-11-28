@@ -2,7 +2,7 @@
 //! could not be reached to tell how to start its program (issue 01 of spec
 //! 2026-11-27-plugins-on-trust).
 
-use otty_plugin_host::PluginPart;
+use otty_plugin_types::PluginPart;
 
 /// Why a command a part returned, such as a new session or a login, does
 /// not start.

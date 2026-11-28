@@ -10,14 +10,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use otty_plugin_manifest::{Contract, ContractVersion};
+use otty_plugin_types::{InstallError, InstallStep};
 use serde_json::json;
 
 use crate::compiler::MockPluginCompiler;
-use crate::error::InstallError;
 use crate::http::{HttpBody, HttpError, MockHttpClient, REPORT_EVERY};
 use crate::installer::{Installer, Places};
 use crate::package::MANIFEST_FILE;
-use crate::progress::InstallStep;
 
 /// The built example test plugin of `otty-plugin-host`, as an installed
 /// plugin folder holds it: a copy of the plugin template.
@@ -277,7 +276,7 @@ pub(crate) fn releases_json(releases: &[(&str, bool, &[&str])]) -> Vec<u8> {
 
 /// The manifest of the example plugin with the version `version`.
 pub(crate) fn template_manifest(version: &str) -> String {
-    crate::fixtures::example_manifest(version)
+    otty_plugin_types::fixtures::example_manifest(version)
 }
 
 /// The files of the example plugin with the version `version`.

@@ -23,7 +23,7 @@ pub(crate) use otty_app_testing::scripts::executable_script;
 use otty_app_testing::scripts::{fake_otty, fake_shell};
 #[cfg(unix)]
 use otty_app_testing::temp_dir::TempDir;
-use otty_plugin_host::PartRef;
+use otty_plugin_manifest::PartRef;
 use otty_plugin_process::fixtures::in_thread_process_with;
 
 /// The agent part of the example plugin.

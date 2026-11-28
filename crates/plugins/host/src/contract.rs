@@ -173,7 +173,8 @@ impl ExportedApi {
     /// twice or with a version that is not semver.
     ///
     /// ```
-    /// use otty_plugin_host::{Contract, ExportedApi};
+    /// use otty_plugin_host::ExportedApi;
+    /// use otty_plugin_manifest::Contract;
     ///
     /// let exported = ExportedApi::of_exports(
     ///     ["otty:agents-agent/agent@0.1.3", "wasi:cli/run@0.2.0"].into_iter(),

@@ -30,8 +30,9 @@ mod unanswered;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use otty_plugin_host::PartHealth;
 use otty_plugin_host::agents::prices::PriceList;
-use otty_plugin_host::{Environment, Manifest, PartHealth, PartRef};
+use otty_plugin_manifest::{Environment, Manifest, PartRef};
 use serde::de::DeserializeOwned;
 
 use self::shared::Shared;

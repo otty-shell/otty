@@ -1,6 +1,6 @@
 # 04 Core crates build without wasmtime and the installer
 
-Status: ready-for-agent
+Status: done
 
 Moved from issue 14 of `specs/2026-11-25-agents-review`. Line
 numbers are at `06a5af23`.

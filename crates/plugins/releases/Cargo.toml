@@ -20,6 +20,9 @@ otty-plugin-host = { path = "../host", version = "0.1.0" }
 # The manifest, its contract versions and the plugin version (semver)
 # release tags are read as.
 otty-plugin-manifest = { path = "../manifest", version = "0.1.0" }
+# The plain values it records and reports: the installed plugins, the
+# install plan, the steps of an install and the report of an update check.
+otty-plugin-types = { path = "../types", version = "0.1.0" }
 serde = { workspace = true }
 # The GitHub releases list and `plugins.json`.
 serde_json = { workspace = true }
@@ -36,9 +39,12 @@ ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 usvg = { version = "0.45.1", default-features = false }
 
 [features]
-# `otty_plugin_releases::fixtures`: made-up plugin records for the tests
-# of the crates that use this one, such as Plugins mode.
+# `otty_plugin_releases::fixtures`: a made-up plugin folder as an install
+# records it, for the tests of the crates that use this one, such as
+# Agents mode.
 fixtures = []
 
 [dev-dependencies]
 mockall = { workspace = true }
+# The example manifest and made-up records of the tests.
+otty-plugin-types = { path = "../types", version = "0.1.0", features = ["fixtures"] }

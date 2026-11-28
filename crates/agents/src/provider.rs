@@ -6,7 +6,7 @@
 
 use std::borrow::Cow;
 
-use otty_plugin_host::PluginPart;
+use otty_plugin_types::PluginPart;
 
 use crate::account::AccountKind;
 use crate::agent::AgentId;
@@ -165,7 +165,7 @@ impl ProviderEntry {
     ///
     /// ```
     /// use otty_agents::{ProviderEntry, ProviderId};
-    /// use otty_plugin_host::PluginPart;
+    /// use otty_plugin_types::PluginPart;
     ///
     /// let part = PluginPart::new("example", "Example", "0.1.0", "", "google");
     /// let google = ProviderEntry::new(ProviderId::new("google"), "Google", part);
@@ -207,7 +207,7 @@ impl ProviderEntry {
     ///
     /// ```
     /// use otty_agents::{ProviderEntry, ProviderId};
-    /// use otty_plugin_host::PluginPart;
+    /// use otty_plugin_types::PluginPart;
     ///
     /// let part = PluginPart::new("example", "Example", "0.1.0", "", "cloud");
     /// let cloud = ProviderEntry::new(ProviderId::new("cloud"), "Cloud", part)

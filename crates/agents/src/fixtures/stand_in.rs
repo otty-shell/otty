@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use otty_plugin_host::PluginPart;
+use otty_plugin_types::PluginPart;
 
 use crate::agent::{Agent, AgentEntry, AgentId, ConfigFolder};
 use crate::api_prices::ApiPrices;

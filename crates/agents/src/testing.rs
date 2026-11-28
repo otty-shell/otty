@@ -7,9 +7,10 @@ use std::time::{Duration, SystemTime};
 
 use jiff::tz::TimeZone;
 use mockall::mock;
-use otty_plugin_host::{Environment, Manifest, PluginPart};
+use otty_plugin_manifest::{Environment, Manifest};
 use otty_plugin_process::RunningPlugin;
 use otty_plugin_process::fixtures::in_thread_process;
+use otty_plugin_types::PluginPart;
 
 use crate::account::{Account, AccountKind, FoundIn};
 use crate::agent::{Agent, AgentEntry, AgentId, ConfigFolder};

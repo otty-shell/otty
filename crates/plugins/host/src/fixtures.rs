@@ -26,7 +26,7 @@ pub fn paused_health() -> crate::part_health::PartHealth {
 /// use std::time::SystemTime;
 ///
 /// use otty_plugin_host::fixtures::failed_health;
-/// use otty_plugin_host::{PluginFailure, PluginFailureKind, PluginPart};
+/// use otty_plugin_types::{PluginFailure, PluginFailureKind, PluginPart};
 ///
 /// let part = PluginPart::new("example", "Example", "0.1.0", "", "coder");
 /// let failure =
@@ -40,7 +40,7 @@ pub fn paused_health() -> crate::part_health::PartHealth {
 /// );
 /// ```
 pub fn failed_health(
-    failure: &crate::plugin_failure::PluginFailure,
+    failure: &otty_plugin_types::PluginFailure,
     at: std::time::SystemTime,
 ) -> crate::part_health::PartHealth {
     let health = crate::part_health::PartHealth::default();

@@ -13,7 +13,7 @@ use otty_app_domain::plugins::PluginsPlace;
 use otty_app_domain::web_page::{PageOpenError, WebPage};
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_manifest::PartRef;
-use otty_plugin_releases::{InstallError, UpdateOutcome, UpdateReport};
+use otty_plugin_types::{InstallError, UpdateOutcome, UpdateReport};
 use otty_ui_kit::components::context_menu::MenuPlace;
 
 use crate::ctx::PluginsCtx;

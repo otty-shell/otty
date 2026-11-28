@@ -19,7 +19,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use otty_plugin_host::PluginPart;
+use otty_plugin_types::PluginPart;
 #[cfg(any(test, feature = "fixtures"))]
 use serde_json::Value;
 

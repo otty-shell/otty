@@ -8,7 +8,7 @@ pub(crate) mod stand_in;
 
 use std::path::{Path, PathBuf};
 
-use otty_plugin_host::PluginPart;
+use otty_plugin_types::PluginPart;
 
 pub use self::stand_in::{claude_code_stand_in, codex_stand_in, not_logged_in};
 use crate::command::AgentCommand;

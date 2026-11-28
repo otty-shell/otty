@@ -35,6 +35,10 @@ otty-app-i18n = { path = "../../../i18n", version = "0.1.0" }
 otty-app-login-shell = { path = "../../../login-shell", version = "0.1.0" }
 otty-app-shell = { path = "../../../shell", version = "0.1.0" }
 otty-plugin-host = { path = "../../../../plugins/host", version = "0.1.0" }
+# The parts of a plugin's manifest.
+otty-plugin-manifest = { path = "../../../../plugins/manifest", version = "0.1.0" }
+# The plain values of a plugin part and of the installed plugins.
+otty-plugin-types = { path = "../../../../plugins/types", version = "0.1.0" }
 # The plugin process the installed plugins are loaded in, and how its
 # engine is set up.
 otty-plugin-process = { path = "../../../../plugins/process", version = "0.1.0" }

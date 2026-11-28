@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use otty_plugin_host::CallError;
 use otty_plugin_host::agents::agent::{
     Command, Place, PlaceItem, Profile, ProfilePlace, ProfileStatus, ReadError,
     Session, Spend,
@@ -14,7 +15,7 @@ use otty_plugin_host::agents::prices::PriceList;
 use otty_plugin_host::agents::provider::{
     Account, AccountUsage, Bill, DayRange, Found, LoginFolder,
 };
-use otty_plugin_host::{CallError, PartKind, PartRef};
+use otty_plugin_manifest::{PartKind, PartRef};
 use serde::de::DeserializeOwned;
 
 use crate::message::{

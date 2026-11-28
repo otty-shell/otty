@@ -4,10 +4,11 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use otty_plugin_types::ProcessStop;
+
 use super::running::Pending;
 use super::unanswered::Unanswered;
 use crate::blame::Stop;
-use crate::process_health::ProcessStop;
 
 /// How a process ended.
 pub(super) enum Ending {

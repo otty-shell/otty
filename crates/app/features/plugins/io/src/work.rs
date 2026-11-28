@@ -12,9 +12,9 @@ use iced::futures::channel::mpsc;
 use iced::futures::{SinkExt, StreamExt};
 use otty_app_plugins::{ChangeAnswer, ListedPlugin, PluginsIntent};
 use otty_plugin_manifest::PartRef;
-use otty_plugin_releases::{
-    InstallError, InstallPlan, InstallStep, Installer, UpdateOutcome,
-    UpdateReport,
+use otty_plugin_releases::Installer;
+use otty_plugin_types::{
+    InstallError, InstallPlan, InstallStep, UpdateOutcome, UpdateReport,
 };
 
 use crate::installed::{SharedInstaller, listed};
@@ -326,7 +326,7 @@ mod tests {
     use iced_test::runtime::task::into_stream;
     use otty_app_testing::temp_dir::TempDir;
     use otty_plugin_process::fixtures::in_thread_process;
-    use otty_plugin_releases::InstalledFilesError;
+    use otty_plugin_types::InstalledFilesError;
 
     use super::*;
     use crate::installed::places;
@@ -445,7 +445,7 @@ mod tests {
         assert_eq!(plugins.len(), 1);
         assert_eq!(
             plugins[0].installed.trust(),
-            otty_plugin_releases::Trust::Local
+            otty_plugin_types::Trust::Local
         );
         assert!(plugins[0].manifest.is_ok());
         assert!(plugins[0].icon.is_some());

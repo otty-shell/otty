@@ -10,10 +10,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use otty_plugin_host::PartHealth;
 use otty_plugin_host::agents::agent::{
     Command as PartCommand, ProfilePlace, ProfileStatus as PartStatus,
 };
-use otty_plugin_host::{AgentPart, PartHealth, PartRef, ProgramInstall};
+use otty_plugin_manifest::{AgentPart, PartRef, ProgramInstall};
 use otty_plugin_process::{CalledPart, RunningPlugin};
 
 use crate::agent::{Agent, AgentEntry, AgentId, AgentInstall, ConfigFolder};

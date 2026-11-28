@@ -16,7 +16,8 @@ use base64::engine::general_purpose::STANDARD;
 use otty_plugin_host::agents::agent::{PlaceItem, Profile};
 use otty_plugin_host::agents::prices::{ModelPrice, ProviderRef};
 use otty_plugin_host::agents::provider::{Account, DayRange, LoginFolder};
-use otty_plugin_host::{CallKind, Environment, LoadKind, PartRef};
+use otty_plugin_host::{CallKind, LoadKind};
+use otty_plugin_manifest::{Environment, PartRef};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The build of OTTY and of the plugin process, which must be the same:

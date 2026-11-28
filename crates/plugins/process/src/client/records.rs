@@ -7,10 +7,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use otty_plugin_host::{
-    Manifest, PartHealth, PartRef, PluginFailure, PluginFailureKind, PluginLog,
-    PluginPart,
-};
+use otty_plugin_host::{PartHealth, PluginLog};
+use otty_plugin_manifest::{Manifest, PartRef};
+use otty_plugin_types::{PluginFailure, PluginFailureKind, PluginPart};
 
 use crate::message::{Bytes, PluginEnv, Request};
 

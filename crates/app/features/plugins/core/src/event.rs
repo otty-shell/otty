@@ -5,7 +5,7 @@ use otty_app_domain::place::AppPlace;
 use otty_app_domain::plugins::{PluginNotes, PluginsPlace};
 use otty_app_domain::web_page::{PageOpenError, WebPage};
 use otty_plugin_manifest::PartRef;
-use otty_plugin_releases::{
+use otty_plugin_types::{
     InstallError, InstallPlan, InstallStep, UpdateOutcome, UpdateReport,
 };
 

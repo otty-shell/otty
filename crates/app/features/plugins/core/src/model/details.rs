@@ -11,9 +11,8 @@
 use std::time::SystemTime;
 
 use otty_app_i18n::{self as i18n, Key};
-use otty_plugin_host::{LastFailure, PluginFailureKind};
 use otty_plugin_manifest::PartRef;
-use otty_plugin_releases::{Source, Trust};
+use otty_plugin_types::{LastFailure, PluginFailureKind, Source, Trust};
 
 use super::broken_reason;
 use super::progress::{ProgressViewModel, page_progress};
@@ -150,7 +149,7 @@ pub(crate) struct LastFailureViewModel {
 }
 
 /// The reason of `error` for the page of a plugin.
-pub(crate) fn failed(error: &otty_plugin_releases::InstallError) -> PluginNews {
+pub(crate) fn failed(error: &otty_plugin_types::InstallError) -> PluginNews {
     PluginNews::Failed(error_text(error))
 }
 
@@ -327,9 +326,9 @@ fn failure_kind_text(kind: PluginFailureKind) -> &'static str {
 mod tests {
     use std::time::Duration;
 
-    use otty_plugin_host::{PluginFailure, PluginPart};
     use otty_plugin_manifest::Manifest;
-    use otty_plugin_releases::fixtures::{example_manifest, with_part_on};
+    use otty_plugin_types::fixtures::{example_manifest, with_part_on};
+    use otty_plugin_types::{PluginFailure, PluginPart};
 
     use super::*;
     use crate::testing::{
@@ -631,7 +630,7 @@ mod tests {
     fn a_plugin_whose_files_changed_is_shown_broken() {
         let mut listed = released_example();
         listed.manifest =
-            Err(otty_plugin_releases::InstalledFilesError::Changed {
+            Err(otty_plugin_types::InstalledFilesError::Changed {
                 file: String::from("otty-plugin.toml"),
             });
         let mut loaded = selected(vec![released_example()]);

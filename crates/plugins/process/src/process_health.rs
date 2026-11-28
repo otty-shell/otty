@@ -4,16 +4,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-/// Why OTTY starts the plugin process no more.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProcessStop {
-    /// It stopped three times within five minutes with no plugin to
-    /// blame; Restart plugins starts it again.
-    TooOften,
-    /// The binary on disk is another build than the OTTY that runs, as
-    /// after an update; OTTY must be restarted.
-    OttyUpdated,
-}
+use otty_plugin_types::ProcessStop;
 
 /// The state of the plugin process, shared by OTTY's client and Plugins
 /// mode. Clones share it.

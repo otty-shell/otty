@@ -7,7 +7,7 @@
 use otty_agents::{Account, AgentId, ProviderRef};
 use otty_app_domain::plugins::{OffPart, PartSide};
 use otty_app_i18n::{self as i18n, Key};
-use otty_plugin_host::PluginPart;
+use otty_plugin_types::PluginPart;
 
 use super::super::state::AgentsState;
 use super::FactViewModel;
@@ -102,7 +102,7 @@ mod tests {
 
     use otty_agents::{AgentEntry, ProviderEntry, ProviderId, Registry};
     use otty_app_domain::plugins::PluginNotes;
-    use otty_plugin_host::PluginPart;
+    use otty_plugin_types::PluginPart;
 
     use super::*;
     use crate::event::AgentsIntent;

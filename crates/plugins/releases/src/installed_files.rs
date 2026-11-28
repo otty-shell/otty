@@ -8,12 +8,11 @@
 use std::path::Path;
 
 use otty_plugin_manifest::{Manifest, ManifestError};
+use otty_plugin_types::{InstallError, InstalledFilesError, InstalledPlugin};
 
-use crate::error::InstallError;
 use crate::package::{
     MANIFEST_FILE, MAX_MANIFEST_BYTES, MAX_WASM_BYTES, read_limited, sha256_hex,
 };
-use crate::plugins_file::InstalledPlugin;
 
 /// The manifest and the bytes of the `.wasm` of an installed plugin, each
 /// the file OTTY installed.
@@ -21,7 +20,8 @@ use crate::plugins_file::InstalledPlugin;
 /// ```no_run
 /// use std::path::Path;
 ///
-/// use otty_plugin_releases::{InstalledFiles, InstalledPlugin};
+/// use otty_plugin_releases::InstalledFiles;
+/// use otty_plugin_types::InstalledPlugin;
 ///
 /// fn load(folder: &Path, plugin: &InstalledPlugin) {
 ///     match InstalledFiles::read(folder, plugin) {
@@ -64,30 +64,6 @@ impl InstalledFiles {
     pub fn into_parts(self) -> (Manifest, Vec<u8>) {
         (self.manifest, self.wasm)
     }
-}
-
-/// Why the files of an installed plugin were not read. The plugin is not
-/// loaded and Plugins mode shows it broken.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum InstalledFilesError {
-    /// A file could not be read, as when the folder is gone.
-    #[error("{reason}")]
-    Unreadable {
-        /// The file name.
-        file: String,
-        /// Why, in plain words.
-        reason: String,
-    },
-    /// The manifest OTTY installed is not one this OTTY reads, such as
-    /// "unknown field `api`".
-    #[error("{0}")]
-    Manifest(String),
-    /// A file is not the one OTTY installed: it changed outside OTTY.
-    #[error("The file `{file}` changed after OTTY installed it")]
-    Changed {
-        /// The file name.
-        file: String,
-    },
 }
 
 /// The manifest and the `.wasm` of `plugin` in `folder`, each checked
@@ -161,10 +137,11 @@ fn parse(bytes: &[u8]) -> Result<Manifest, InstalledFilesError> {
 mod tests {
     use std::path::{Path, PathBuf};
 
+    use otty_plugin_types::FileHashes;
+
     use super::*;
     use crate::installer::Installer;
     use crate::package::MANIFEST_FILE;
-    use crate::plugins_file::InstalledPlugin;
     use crate::testing::{
         FakeGithub, TempDir, example_files, example_wasm, rebuilt_wasm,
         test_installer, write_folder,
@@ -273,7 +250,8 @@ mod tests {
         let local = TempDir::new();
         let (installer, folder) = installed_example(&data, &local);
         let mut plugin = record(&installer).clone();
-        plugin.hashes.clear();
+        let tag = plugin.tag().to_string();
+        plugin.record_hashes(&tag, FileHashes::new());
 
         let read = InstalledFiles::read(&folder, &plugin);
 
@@ -297,8 +275,9 @@ mod tests {
         let old = format!("{text}\n[api]\nlanguage = \"0.1\"\n");
         change(&manifest, old.as_bytes());
         let mut plugin = record(&installer).clone();
-        plugin.hashes.insert(
-            plugin.tag.clone(),
+        let tag = plugin.tag().to_string();
+        plugin.record_hashes(
+            &tag,
             crate::package::hashes_of(&std::collections::BTreeMap::from([
                 (MANIFEST_FILE.to_string(), old.into_bytes()),
                 ("example.wasm".to_string(), example_wasm()),

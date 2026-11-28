@@ -46,7 +46,7 @@ mod tests {
     use std::sync::Arc;
 
     use otty_agents::{AgentEntry, AgentId, Registry, SavedProfiles};
-    use otty_plugin_host::PluginPart;
+    use otty_plugin_types::PluginPart;
 
     use super::*;
     use crate::event::AgentsIntent;

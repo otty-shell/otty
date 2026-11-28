@@ -3,15 +3,15 @@
 //! `agents` contracts is the domain's, so the host's failure kinds know
 //! only that the part could not read.
 
-use otty_plugin_host::PluginFailureKind;
 use otty_plugin_host::agents::agent::ReadError;
+use otty_plugin_types::PluginFailureKind;
 
 /// The kind of failure of a read the part answered with `error`; a host
 /// operation that failed is named by the host's kind of its error.
 pub(crate) fn read_failure(error: &ReadError) -> PluginFailureKind {
     let reason = match error {
         ReadError::Host(error) => {
-            return PluginFailureKind::of_host_error(error);
+            return error.failure_kind();
         },
         ReadError::NotSupported => "the part does not read this",
         ReadError::Unexpected(_) => "unexpected shape",
@@ -25,7 +25,7 @@ pub(crate) fn read_failure(error: &ReadError) -> PluginFailureKind {
 #[cfg(test)]
 mod tests {
     use otty_plugin_host::agents::agent::HostError;
-    use otty_plugin_host::{PluginFailure, PluginPart};
+    use otty_plugin_types::{PluginFailure, PluginPart};
 
     use super::*;
 

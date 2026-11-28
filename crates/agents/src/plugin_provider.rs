@@ -12,13 +12,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use otty_plugin_host::PartHealth;
 use otty_plugin_host::agents::prices::{PriceList, PricedCost};
 use otty_plugin_host::agents::provider::{
     Account as PartAccount, AccountKind as PartKind, AccountUsage as PartUsage,
     Bill as PartBill, DayRange, LoginFolder, Money,
 };
-use otty_plugin_host::{PartHealth, PartRef, PluginFailureKind};
+use otty_plugin_manifest::PartRef;
 use otty_plugin_process::{CallBatch, CalledPart, GivenKey, RunningPlugin};
+use otty_plugin_types::PluginFailureKind;
 
 use crate::account::{Account, AccountKind, FoundIn};
 use crate::account_usage::AccountUsage;
@@ -405,7 +407,7 @@ impl PluginProvider {
         logins_of: &[&str],
         calls: MockProviderPartCalls,
     ) -> Self {
-        let part = otty_plugin_host::PluginPart::new(
+        let part = otty_plugin_types::PluginPart::new(
             "example",
             "Example",
             "0.1.0",
@@ -706,7 +708,7 @@ mod tests {
     /// The made-up agent part `coder` of the plugin `plugin`.
     fn coder_of(plugin: &str) -> Box<dyn Agent> {
         let mut agent = crate::testing::MockAgent::new();
-        let part = otty_plugin_host::PluginPart::new(
+        let part = otty_plugin_types::PluginPart::new(
             plugin, plugin, "0.1.0", "", "coder",
         );
         let entry = crate::agent::AgentEntry::new(

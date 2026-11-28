@@ -28,6 +28,9 @@ log = { workspace = true }
 memchr = "2.7.6"
 # The manifest of a plugin and its parts.
 otty-plugin-manifest = { path = "../manifest", version = "0.1.0" }
+# The plain values a call into a part reports: the part, why a call
+# failed, and the last failure a part's health keeps.
+otty-plugin-types = { path = "../types", version = "0.1.0" }
 # The read-only queries of `sqlite.query`, built as otty-agents builds
 # it: SQLite from its C source, no statement cache. `hooks` (approved by
 # the owner 2026-11-20) gives the authorizer that refuses `ATTACH`.

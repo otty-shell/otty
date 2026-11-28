@@ -9,8 +9,9 @@ use otty_app_plugins::ListedPlugin;
 use otty_plugin_manifest::{Manifest, PartKind};
 use otty_plugin_process::PluginProcess;
 use otty_plugin_releases::{
-    InstallError, InstalledFiles, Installer, Places, PluginCompiler, UreqClient,
+    InstalledFiles, Installer, Places, PluginCompiler, UreqClient,
 };
+use otty_plugin_types::InstallError;
 
 /// The file of the config folder that records the installed plugins.
 const PLUGINS_FILE: &str = "plugins.json";

@@ -5,10 +5,8 @@
 use std::path::PathBuf;
 
 use otty_plugin_host::agents::agent::HostError;
-use otty_plugin_host::{
-    CallError, Environment, FileInfo, LoadKind, Manifest, PartHealth, PartRef,
-    PluginLog,
-};
+use otty_plugin_host::{CallError, FileInfo, LoadKind, PartHealth, PluginLog};
+use otty_plugin_manifest::{Environment, Manifest, PartRef};
 
 use crate::call_batch::CallBatch;
 use crate::client::{PluginProcess, Unanswered};

@@ -16,11 +16,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use otty_plugin_host::CallError;
 use otty_plugin_host::agents::agent::{
     AnswerCost as PartCost, HostError, ReadError, Spend as PartSpend,
 };
 use otty_plugin_host::agents::prices::PriceList;
-use otty_plugin_host::{CallError, PluginFailureKind};
 use otty_plugin_process::{AgentCalls, CalledPart};
 
 use crate::api_prices::ApiPrices;
@@ -185,7 +185,7 @@ impl PluginSpend {
                 },
                 Ok(Err(error)) => Err(self.could_not_read(&error)),
                 Err(error) => {
-                    let kind = PluginFailureKind::of_call(&error);
+                    let kind = error.failure_kind();
                     failed_call = Some(error);
                     Err(self.part.failure(READ_SPEND, kind).into())
                 },
@@ -332,6 +332,8 @@ fn cost_of(cost: PartCost) -> AnswerCost {
 
 #[cfg(test)]
 mod tests {
+
+    use otty_plugin_types::PluginFailureKind;
 
     use super::*;
     use crate::account::{Account, AccountKind, FoundIn};

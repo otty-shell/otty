@@ -10,7 +10,7 @@ use otty_agents::{
     KeyRef, SourceError, SourceFailure, SourceId, Unavailable, Unexpected,
 };
 use otty_app_i18n::{self as i18n, Key};
-use otty_plugin_host::PluginFailureKind;
+use otty_plugin_types::PluginFailureKind;
 
 /// `error` in the user's language, such as "not available: no session
 /// files" or "network error: connection refused".
@@ -244,7 +244,7 @@ mod tests {
     }
 
     fn plugin_failed(kind: PluginFailureKind) -> SourceError {
-        let part = otty_plugin_host::PluginPart::new(
+        let part = otty_plugin_types::PluginPart::new(
             "example",
             "Example",
             "0.1.0",
@@ -253,7 +253,7 @@ mod tests {
         );
 
         let failure =
-            otty_plugin_host::PluginFailure::new(part, "read-spend", kind);
+            otty_plugin_types::PluginFailure::new(part, "read-spend", kind);
 
         SourceError::PluginFailed(Box::new(failure))
     }

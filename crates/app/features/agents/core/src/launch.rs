@@ -79,7 +79,7 @@ pub(crate) fn launched(
 #[cfg(test)]
 mod tests {
     use otty_agents::{AgentCommand, LaunchError, Profile};
-    use otty_plugin_host::PluginPart;
+    use otty_plugin_types::PluginPart;
 
     use super::*;
     use crate::testing::claude;

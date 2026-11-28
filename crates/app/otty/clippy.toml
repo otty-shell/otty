@@ -37,4 +37,48 @@ disallowed-methods = [
     { path = "std::path::Path::exists", reason = "in otty, files are read and written in an io crate or a helper crate" },
     { path = "std::path::Path::is_dir", reason = "in otty, files are read and written in an io crate or a helper crate" },
     { path = "std::path::Path::is_file", reason = "in otty, files are read and written in an io crate or a helper crate" },
+
+    # An agent is read in otty-app-agents-io, off the UI thread (issue 04 of
+    # spec 2026-11-27-agents-review-followups). `Agent::launch` is not
+    # here: the binary's tests build a launch of a made-up agent with it.
+    { path = "otty_agents::Agent::detect", reason = "in otty, agents are read in otty-app-agents-io" },
+    { path = "otty_agents::Agent::session_sources", reason = "in otty, agents are read in otty-app-agents-io" },
+    { path = "otty_agents::Agent::spend_counter", reason = "in otty, agents are read in otty-app-agents-io" },
+    { path = "otty_agents::Agent::stats_source", reason = "in otty, agents are read in otty-app-agents-io" },
+    { path = "otty_agents::profile_status", reason = "in otty, agents are read in otty-app-agents-io" },
+    { path = "otty_agents::profiles", reason = "in otty, agents are read in otty-app-agents-io" },
+    { path = "otty_agents::read_bill", reason = "in otty, agents are read in otty-app-agents-io" },
+    { path = "otty_agents::read_session_stats", reason = "in otty, agents are read in otty-app-agents-io" },
+    { path = "otty_agents::read_project_stats", reason = "in otty, agents are read in otty-app-agents-io" },
+    { path = "otty_agents::read_sessions", reason = "in otty, agents are read in otty-app-agents-io" },
+    { path = "otty_agents::create_config_dir", reason = "in otty, agents are read in otty-app-agents-io" },
+    { path = "otty_agents::KeyRef::read", reason = "in otty, agents are read in otty-app-agents-io" },
+    { path = "otty_agents::PriceSource::read", reason = "in otty, agents are read in otty-app-agents-io" },
+    { path = "otty_agents::find_accounts", reason = "in otty, the provider parts are asked in otty-app-agents-io" },
+    { path = "otty_agents::read_account_usage", reason = "in otty, the provider parts are asked in otty-app-agents-io" },
+    { path = "otty_agents::own_login_accounts", reason = "in otty, the provider parts are asked in otty-app-agents-io" },
+    { path = "otty_agents::log_in_command", reason = "in otty, the provider parts are asked in otty-app-agents-io" },
+
+    # Plugins are installed, loaded and called in the io crates. The binary
+    # starts the plugin process and tells it the language, the plugins
+    # allowed to read the keyring and Restart plugins; nothing else.
+    { path = "otty_plugin_releases::Installer::open", reason = "in otty, plugins are installed in otty-app-plugins-io" },
+    { path = "otty_plugin_releases::Installer::find_release", reason = "in otty, plugins are installed in otty-app-plugins-io" },
+    { path = "otty_plugin_releases::Installer::find_local", reason = "in otty, plugins are installed in otty-app-plugins-io" },
+    { path = "otty_plugin_releases::Installer::install", reason = "in otty, plugins are installed in otty-app-plugins-io" },
+    { path = "otty_plugin_releases::Installer::set_part_on", reason = "in otty, plugins are installed in otty-app-plugins-io" },
+    { path = "otty_plugin_releases::Installer::remove", reason = "in otty, plugins are installed in otty-app-plugins-io" },
+    { path = "otty_plugin_releases::Installer::check_update", reason = "in otty, plugins are installed in otty-app-plugins-io" },
+    { path = "otty_plugin_releases::Installer::check_updates", reason = "in otty, plugins are installed in otty-app-plugins-io" },
+    { path = "otty_plugin_releases::Installer::reload_local", reason = "in otty, plugins are installed in otty-app-plugins-io" },
+    { path = "otty_plugin_releases::Installer::reinstall", reason = "in otty, plugins are installed in otty-app-plugins-io" },
+    { path = "otty_plugin_host::PluginEngine::new", reason = "in otty, the engine runs in the plugin process" },
+    { path = "otty_plugin_host::PluginEngine::load", reason = "in otty, the engine runs in the plugin process" },
+    { path = "otty_plugin_process::PluginProcess::load_wasm", reason = "in otty, plugins are loaded in otty-app-agents-io" },
+    { path = "otty_plugin_process::PluginProcess::compile", reason = "in otty, plugins are compiled in otty-app-plugins-io" },
+    { path = "otty_plugin_process::PluginProcess::remove_compiled", reason = "in otty, plugins are removed in otty-app-plugins-io" },
+    { path = "otty_plugin_process::RunningPlugin::start_calls", reason = "in otty, the parts are called in an io crate, off the UI thread" },
+    { path = "otty_plugin_process::RunningPlugin::list_files", reason = "in otty, the parts are called in an io crate, off the UI thread" },
+    { path = "otty_plugin_process::RunningPlugin::language_changed", reason = "in otty, the plugins are told in otty-app-agents-io" },
+    { path = "otty_plugin_process::RunningPlugin::set_program_path", reason = "in otty, the plugins are told in otty-app-agents-io" },
 ]

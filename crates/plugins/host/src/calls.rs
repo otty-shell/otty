@@ -10,8 +10,8 @@ use wasmtime::{Store, StoreContextMut, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 use crate::agents::agent::AgentCalls;
-use crate::agents::prices::PriceList;
 use crate::agents::provider::ProviderCalls;
+use crate::agents::slot::CallAgents;
 use crate::call_programs::CallPrograms;
 use crate::call_terminals::CallTerminals;
 use crate::engine::TICK;
@@ -65,7 +65,7 @@ pub struct CallState {
     programs: CallPrograms,
     terminals: CallTerminals,
     zstd_cursor: ZstdCursor,
-    prices: Option<Arc<dyn PriceList>>,
+    agents: CallAgents,
     wait_listener: Option<WaitListener>,
 }
 
@@ -124,15 +124,15 @@ impl CallState {
         &mut self.zstd_cursor
     }
 
-    /// OTTY's price list the running call was given: only a read of
-    /// spend or of usage gets one.
-    pub(crate) fn prices(&self) -> Option<&dyn PriceList> {
-        self.prices.as_deref()
+    /// What the running call keeps for the `agents` domain: OTTY's price
+    /// list it was given.
+    pub(crate) fn agents(&self) -> &CallAgents {
+        &self.agents
     }
 
-    /// Gives the running call OTTY's price list, or takes it away.
-    pub(crate) fn set_prices(&mut self, prices: Option<Arc<dyn PriceList>>) {
-        self.prices = prices;
+    /// What the running call keeps for the `agents` domain, to change.
+    pub(crate) fn agents_mut(&mut self) -> &mut CallAgents {
+        &mut self.agents
     }
 
     /// Moves the running call's deadline later by `wait`: a host operation
@@ -307,14 +307,14 @@ impl<'plugin> CallBatch<'plugin> {
             deadline: Instant::now() + CallKind::Quick.deadline(),
             programs: CallPrograms::new(
                 programs,
-                Arc::clone(self.plugin.program_paths()),
+                Arc::clone(self.plugin.agents().program_paths()),
             ),
             terminals: CallTerminals::new(
                 terminals,
-                Arc::clone(self.plugin.program_paths()),
+                Arc::clone(self.plugin.agents().program_paths()),
             ),
             zstd_cursor: ZstdCursor::default(),
-            prices: None,
+            agents: CallAgents::default(),
             wait_listener: self.wait_listener.clone(),
         };
 

@@ -19,7 +19,7 @@ use otty_agents::{
 };
 use otty_app_domain::web_page::WebPage;
 use otty_app_i18n::{self as i18n, Key};
-use otty_plugin_host::PluginPart;
+use otty_plugin_types::PluginPart;
 use otty_ui_kit::components::context_menu::MenuPlace;
 
 use crate::event::{AgentsIntent, AgentsOutcome};
@@ -56,22 +56,6 @@ pub(crate) fn registry() -> Arc<Registry> {
 /// Position of the Title column of the sessions table, which production
 /// code reaches only as the fallback of the sort.
 pub(crate) const TITLE_COLUMN: usize = 0;
-
-/// A session source that never answers.
-struct NoFiles;
-
-impl otty_agents::SessionSource for NoFiles {
-    fn id(&self) -> SourceId {
-        SourceId::AgentPart
-    }
-
-    fn sessions(
-        &self,
-        _profile: &Profile,
-    ) -> Result<Vec<AgentSession>, SourceError> {
-        Err(SourceError::NotAvailable(Unavailable::NoSessionFiles))
-    }
-}
 
 /// The version of the agent the session files of the made-up profiles
 /// name, so no read asks a program for it.
@@ -375,13 +359,16 @@ pub(crate) fn titled_session(
     )
 }
 
-/// A failure of the session files of a profile.
+/// A failure of the session files of a profile: the plugin part that
+/// reads them finds none.
 pub(crate) fn no_files() -> SourceFailure {
-    let sources: Vec<Box<dyn otty_agents::SessionSource>> =
-        vec![Box::new(NoFiles)];
-    let profile = claude();
+    let no_sessions =
+        Err(SourceError::NotAvailable(Unavailable::NoSessionFiles));
 
-    match otty_agents::read_sessions(&sources, &profile) {
+    match otty_agents::fixtures::walked::<()>([(
+        SourceId::AgentPart,
+        no_sessions,
+    )]) {
         Err(failures) => failures.into_iter().next().expect("one failure"),
         Ok(_) => unreachable!("the source never answers"),
     }

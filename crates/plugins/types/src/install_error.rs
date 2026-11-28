@@ -3,10 +3,10 @@
 
 use otty_plugin_manifest::{Contract, ContractVersion, ManifestError, PartRef};
 
-use crate::icon::IconProblem;
+use crate::icon_problem::IconProblem;
 
 /// Why an install, an update, a reload or a change was refused. The text
-/// of each value is a plain reasin Plugins mode can show as it is.
+/// of each value is a plain reason Plugins mode can show as it is.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum InstallError {
     /// The pasted text is not a GitHub repository link.
@@ -140,8 +140,20 @@ pub enum InstallError {
 }
 
 impl InstallError {
-    /// A disk error, with what OTTY was doing.
-    pub(crate) fn disk(doing: &str, error: &std::io::Error) -> Self {
+    /// A disk error, with what OTTY was doing, such as "read
+    /// plugins.json".
+    ///
+    /// ```
+    /// use otty_plugin_types::InstallError;
+    ///
+    /// let error = std::io::Error::other("no space left");
+    ///
+    /// assert_eq!(
+    ///     InstallError::disk("write plugins.json", &error).to_string(),
+    ///     "OTTY could not write plugins.json: no space left"
+    /// );
+    /// ```
+    pub fn disk(doing: &str, error: &std::io::Error) -> Self {
         Self::Disk(format!("OTTY could not {doing}: {error}"))
     }
 }

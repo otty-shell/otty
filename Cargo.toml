@@ -12,6 +12,7 @@ members = [
     "crates/plugins/manifest",
     "crates/plugins/process",
     "crates/plugins/releases",
+    "crates/plugins/types",
     "crates/plugins/sdk",
     "crates/ui/*",
     "crates/app/browser",

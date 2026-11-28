@@ -44,7 +44,7 @@ impl PluginPart {
     /// from `repository`.
     ///
     /// ```
-    /// use otty_plugin_host::PluginPart;
+    /// use otty_plugin_types::PluginPart;
     ///
     /// let coder = PluginPart::new(
     ///     "example",

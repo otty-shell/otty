@@ -2,14 +2,14 @@ use std::time::{Duration, SystemTime};
 
 use otty_plugin_host::PluginEngine;
 use otty_plugin_manifest::{PartRef, PluginVersion};
+use otty_plugin_types::{
+    InstallStep, InstalledPart, OFFICIAL_ORGANIZATION, Source, Trust,
+    UpdateOutcome, UpdateReport,
+};
 
 use super::*;
 use crate::compiler::MockPluginCompiler;
-use crate::github::OFFICIAL_ORGANIZATION;
 use crate::package::{MANIFEST_FILE, sha256_hex};
-use crate::plan::{UpdateOutcome, UpdateReport};
-use crate::plugins_file::{Source, Trust};
-use crate::progress::InstallStep;
 use crate::testing::{
     FakeGithub, FakeRelease, TempDir, agent_only_wasm, download_steps,
     example_files, needs_agent_0_2, places_in, rebuilt_wasm, recorded,
@@ -560,8 +560,8 @@ fn a_changed_asset_of_a_recorded_tag_is_refused() {
     let mut installer = test_installer(folder.path(), &github);
     install_from(&mut installer, REPO);
     // OTTY recorded v0.2.0 with another `.wasm` before.
-    installer.file.plugins[0].hashes.insert(
-        "v0.2.0".to_string(),
+    installer.file.plugins[0].record_hashes(
+        "v0.2.0",
         FileHashes::from([(
             "example.wasm".to_string(),
             sha256_hex(b"the first build"),

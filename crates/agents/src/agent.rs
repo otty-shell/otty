@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 
-use otty_plugin_host::PluginPart;
+use otty_plugin_types::PluginPart;
 
 use crate::command::AgentCommand;
 use crate::env::AgentEnv;
@@ -114,7 +114,7 @@ impl AgentEntry {
     ///
     /// ```
     /// use otty_agents::{AgentEntry, AgentId};
-    /// use otty_plugin_host::PluginPart;
+    /// use otty_plugin_types::PluginPart;
     ///
     /// let part = PluginPart::new("example", "Example", "0.1.0", "", "coder");
     /// let coder = AgentEntry::new(

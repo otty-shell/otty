@@ -20,6 +20,11 @@ log = { workspace = true }
 # The engine the process runs the plugins with, and the values of the
 # contracts' calls.
 otty-plugin-host = { path = "../host", version = "0.1.0" }
+# The manifest of a plugin, its parts and the environment of its calls.
+otty-plugin-manifest = { path = "../manifest", version = "0.1.0" }
+# The plain values of a part's health and of why the process stopped,
+# which Plugins mode shows.
+otty-plugin-types = { path = "../types", version = "0.1.0" }
 # The messages of the channel, JSON with a 4-byte length.
 serde = { workspace = true }
 serde_json = { workspace = true }

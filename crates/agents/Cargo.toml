@@ -21,6 +21,10 @@ log = { workspace = true }
 # 2026-11-19-agent-plugins, Decision 4): `PluginAgent` and
 # `PluginProvider` call them, and the host serves their host operations.
 otty-plugin-host = { path = "../plugins/host", version = "0.1.0" }
+# The manifest of a plugin and its parts.
+otty-plugin-manifest = { path = "../plugins/manifest", version = "0.1.0" }
+# The plain values of a plugin part and of why a call into it failed.
+otty-plugin-types = { path = "../plugins/types", version = "0.1.0" }
 # The plugin parts run in the plugin process (issue 01 of spec
 # 2026-11-27-plugins-on-trust): `PluginAgent` and `PluginProvider` call
 # them through its client.

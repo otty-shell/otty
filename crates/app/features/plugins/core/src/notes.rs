@@ -59,7 +59,7 @@ fn side_of(kind: PartKind) -> PartSide {
 
 #[cfg(test)]
 mod tests {
-    use otty_plugin_releases::fixtures::with_part_on;
+    use otty_plugin_types::fixtures::with_part_on;
 
     use super::*;
     use crate::testing::{provider, released_example};

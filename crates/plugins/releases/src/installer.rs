@@ -8,19 +8,17 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use otty_plugin_manifest::{Manifest, PartKind, PartRef};
+use otty_plugin_manifest::{Manifest, PartRef};
+use otty_plugin_types::{
+    FileHashes, InstallError, InstallPlan, InstallStep, InstalledPlugin,
+    RepositoryUrl,
+};
 
 use crate::choose::{list_releases, pick_release};
 use crate::compiler::PluginCompiler;
-use crate::error::InstallError;
-use crate::github::RepositoryUrl;
 use crate::http::HttpClient;
-use crate::package::{Package, hashes_of, sha256_hex};
-use crate::plan::InstallPlan;
-use crate::plugins_file::{
-    FileHashes, InstalledPart, InstalledPlugin, PluginsFile,
-};
-use crate::progress::InstallStep;
+use crate::package::{self, hashes_of, sha256_hex};
+use crate::plugins_file::PluginsFile;
 
 /// Where the installed plugins live on disk.
 ///
@@ -88,7 +86,8 @@ impl Installer {
     /// nowhere.
     ///
     /// ```no_run
-    /// # use otty_plugin_releases::{InstallError, InstallStep, Installer};
+    /// # use otty_plugin_releases::Installer;
+    /// # use otty_plugin_types::{InstallError, InstallStep};
     /// # fn find(installer: &mut Installer) -> Result<(), InstallError> {
     /// let url = "https://github.com/someone/otty-plugin-example";
     /// let plan = installer.with_steps(
@@ -146,7 +145,7 @@ impl Installer {
         &self,
         folder: &Path,
     ) -> Result<InstallPlan, InstallError> {
-        let package = Package::of_folder(folder, &self.report)?;
+        let package = package::of_folder(folder, &self.report)?;
 
         self.plan_for(package)
     }
@@ -156,10 +155,9 @@ impl Installer {
     /// whose id or host another plugin serves too is on as well: both
     /// read (issue 29).
     pub fn install(&mut self, plan: &InstallPlan) -> Result<(), InstallError> {
-        let package = plan.package();
-        self.check_id_is_free(package)?;
+        self.check_id_is_free(plan)?;
 
-        self.install_package(package)
+        self.install_package(plan)
     }
 
     /// Turns the part `part` of the plugin `plugin_id` on or off; the
@@ -180,12 +178,8 @@ impl Installer {
             });
         }
 
-        if let Some(installed) = self
-            .file
-            .plugin_mut(plugin_id)
-            .and_then(|plugin| plugin.part_mut(part))
-        {
-            installed.on = on;
+        if let Some(plugin) = self.file.plugin_mut(plugin_id) {
+            plugin.set_part_on(part, on);
         }
 
         self.save()
@@ -215,15 +209,21 @@ impl Installer {
         Ok(())
     }
 
-    /// The install plan of `package`, refused when its id is taken.
-    fn plan_for(&self, package: Package) -> Result<InstallPlan, InstallError> {
+    /// The install plan `package`, refused when its id is taken.
+    fn plan_for(
+        &self,
+        package: InstallPlan,
+    ) -> Result<InstallPlan, InstallError> {
         self.check_id_is_free(&package)?;
 
-        Ok(InstallPlan::new(package))
+        Ok(package)
     }
 
     /// Refuses a plugin whose id is installed already.
-    fn check_id_is_free(&self, package: &Package) -> Result<(), InstallError> {
+    fn check_id_is_free(
+        &self,
+        package: &InstallPlan,
+    ) -> Result<(), InstallError> {
         let Some(installed) = self.file.plugin(package.id()) else {
             return Ok(());
         };
@@ -242,24 +242,19 @@ impl Installer {
     /// Installs `package` as a new plugin, every part on.
     fn install_package(
         &mut self,
-        package: &Package,
+        package: &InstallPlan,
     ) -> Result<(), InstallError> {
-        let files = package.fetch(self.http.as_ref(), &self.report)?;
+        let files = package::fetch(package, self.http.as_ref(), &self.report)?;
         let hashes = hashes_of(&files);
         self.put_in_place(package, &files)?;
 
-        let id = package.id();
-        let parts = parts_of(package.manifest());
-        self.file.plugins.push(InstalledPlugin {
-            id: id.to_string(),
-            name: package.manifest().plugin().name().to_string(),
-            source: package.source().clone(),
-            version: package.manifest().plugin().version().clone(),
-            tag: package.tag().to_string(),
-            wasm: package.manifest().plugin().wasm().to_string(),
-            hashes: BTreeMap::from([(package.tag().to_string(), hashes)]),
-            parts,
-        });
+        let mut plugin = InstalledPlugin::new(
+            package.manifest(),
+            package.source().clone(),
+            package.tag(),
+        );
+        plugin.record_hashes(package.tag(), hashes);
+        self.file.plugins.push(plugin);
 
         self.save()
     }
@@ -269,7 +264,7 @@ impl Installer {
     /// there already, as on a reload, is replaced.
     fn put_in_place(
         &self,
-        package: &Package,
+        package: &InstallPlan,
         files: &BTreeMap<String, Vec<u8>>,
     ) -> Result<(), InstallError> {
         let manifest = package.manifest();
@@ -329,32 +324,6 @@ impl Installer {
     fn save(&self) -> Result<(), InstallError> {
         self.file.save(&self.places.plugins_file)
     }
-}
-
-/// The parts of `manifest` as installed records: all on.
-pub(crate) fn parts_of(manifest: &Manifest) -> Vec<InstalledPart> {
-    manifest
-        .parts()
-        .into_iter()
-        .map(|part| {
-            let hosts = match part.kind() {
-                PartKind::Provider => manifest
-                    .providers()
-                    .iter()
-                    .find(|provider| provider.id() == part.id())
-                    .map(|provider| provider.hosts().to_vec())
-                    .unwrap_or_default(),
-                PartKind::Agent => Vec::new(),
-            };
-
-            InstalledPart {
-                kind: part.kind(),
-                id: part.id().to_string(),
-                on: true,
-                hosts,
-            }
-        })
-        .collect()
 }
 
 /// Where the steps go outside [`Installer::with_steps`]: nowhere.

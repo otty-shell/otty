@@ -5,7 +5,7 @@
 //! 2026-11-23-accounts-apart-from-profiles).
 
 use otty_app_i18n::{self as i18n, Key};
-use otty_plugin_process::ProcessStop;
+use otty_plugin_types::ProcessStop;
 use otty_ui_kit::components::session_row::SessionTone;
 
 use super::broken_reason;
@@ -199,7 +199,7 @@ fn sign(
 
 #[cfg(test)]
 mod tests {
-    use otty_plugin_releases::fixtures::with_part_on;
+    use otty_plugin_types::fixtures::with_part_on;
 
     use super::*;
     use crate::testing::{

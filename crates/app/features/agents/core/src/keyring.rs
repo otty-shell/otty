@@ -17,7 +17,7 @@
 //! keyring are listed with the others.
 
 use otty_agents::{Registry, SavedProfiles};
-use otty_plugin_host::PluginPart;
+use otty_plugin_types::PluginPart;
 
 use super::event::AgentsOutcome;
 use super::profile_actions::{save, unread_file};
@@ -171,7 +171,7 @@ mod tests {
     use std::sync::Arc;
 
     use otty_agents::{AgentEntry, AgentId, SavedProfiles};
-    use otty_plugin_host::PluginPart;
+    use otty_plugin_types::PluginPart;
 
     use super::*;
     use crate::event::AgentsIntent;

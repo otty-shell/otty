@@ -5,7 +5,7 @@
 //! A plugin comes from the GitHub releases of its repository
 //! ([`Installer::find_release`]) or from a local folder that holds a built
 //! copy ([`Installer::find_local`]); OTTY carries no plugin of its own. An
-//! [`InstallPlan`] holds what the
+//! [`InstallPlan`](otty_plugin_types::InstallPlan) holds what the
 //! install dialog shows: the manifest and "Official", "Community" or
 //! "Local". Two plugins may serve one id or host: every part that is on
 //! reads (issue 29), so nothing is asked. [`Installer::install`] downloads
@@ -18,10 +18,12 @@
 //! [`Installer::check_update`] on demand: a newer release installs on its
 //! own, with no question, since a plugin has full access and an update
 //! can do anything an install can (ADR 0002). The network is behind [`HttpClient`] and the compiler behind
-//! [`PluginCompiler`], so the rules are tested without either.
+//! [`PluginCompiler`], so the rules are tested without either. The plain
+//! values it records and reports, such as the installed plugins and the
+//! report of an update check, are in `otty-plugin-types`.
 //!
 //! Inside [`Installer::with_steps`] each work reports every
-//! [`InstallStep`] it reaches, a download with the bytes that came, so a
+//! [`InstallStep`](otty_plugin_types::InstallStep) it reaches, a download with the bytes that came, so a
 //! window can show how far it is.
 //!
 //! At every load the app reads an installed plugin with
@@ -31,7 +33,6 @@
 
 mod choose;
 mod compiler;
-mod error;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
 mod github;
@@ -40,26 +41,15 @@ mod icon;
 mod installed_files;
 mod installer;
 mod package;
-mod plan;
 mod plugins_file;
-mod progress;
 #[cfg(test)]
 mod testing;
 
-pub use crate::choose::SkippedRelease;
 pub use crate::compiler::PluginCompiler;
-pub use crate::error::InstallError;
-pub use crate::github::{OFFICIAL_ORGANIZATION, RepositoryUrl};
 pub use crate::http::{
     HttpBody, HttpClient, HttpError, USER_AGENT, UreqClient,
 };
-pub use crate::icon::{IconProblem, MAX_ICON_BYTES};
-pub use crate::installed_files::{InstalledFiles, InstalledFilesError};
+pub use crate::installed_files::InstalledFiles;
 pub use crate::installer::updates::UPDATE_CHECK_EVERY;
 pub use crate::installer::{Installer, Places};
 pub use crate::package::{MANIFEST_FILE, MAX_WASM_BYTES};
-pub use crate::plan::{InstallPlan, UpdateOutcome, UpdateReport};
-pub use crate::plugins_file::{
-    FileHashes, InstalledPart, InstalledPlugin, Source, Trust,
-};
-pub use crate::progress::InstallStep;

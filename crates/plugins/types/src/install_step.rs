@@ -15,7 +15,7 @@
 /// # Example
 ///
 /// ```
-/// use otty_plugin_releases::InstallStep;
+/// use otty_plugin_types::InstallStep;
 ///
 /// let step = InstallStep::Downloading {
 ///     name: String::from("example.wasm"),

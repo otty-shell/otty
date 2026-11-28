@@ -4,7 +4,7 @@
 //! and each part with what it does (issues 35, 36).
 
 use otty_app_i18n::{self as i18n, Key};
-use otty_plugin_releases::{InstallPlan, Trust};
+use otty_plugin_types::{InstallPlan, Trust};
 
 use super::progress::{ProgressViewModel, dialog_progress};
 use crate::state::PluginsState;
@@ -92,8 +92,8 @@ pub(crate) fn install_dialog(
 
 #[cfg(test)]
 mod tests {
-    use otty_plugin_releases::Source;
-    use otty_plugin_releases::fixtures::{example_manifest, install_plan};
+    use otty_plugin_types::Source;
+    use otty_plugin_types::fixtures::{example_manifest, install_plan};
 
     use super::*;
 

@@ -39,7 +39,7 @@ impl crate::agents::agent::v0_1::otty::agents_agent::prices::Host
         model: String,
         provider: Option<ProviderRef>,
     ) -> Option<ModelPrice> {
-        self.prices()?.price_of(&model, provider)
+        self.agents().prices()?.price_of(&model, provider)
     }
 }
 

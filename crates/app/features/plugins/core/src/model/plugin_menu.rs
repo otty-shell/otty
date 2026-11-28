@@ -3,7 +3,7 @@
 //! repository, Reinstall for a broken one from a repository, Show log and
 //! Remove….
 
-use otty_plugin_releases::Trust;
+use otty_plugin_types::Trust;
 use otty_ui_kit::components::context_menu::MenuPlace;
 
 use super::broken_reason;

@@ -4,7 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use otty_plugin_host::{Environment, Manifest, PluginEngine};
+use otty_plugin_host::PluginEngine;
+use otty_plugin_manifest::{Environment, Manifest};
 
 /// Checks a plugin's `.wasm` and keeps its compiled copy in the cache.
 ///

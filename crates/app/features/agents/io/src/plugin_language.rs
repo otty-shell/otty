@@ -64,7 +64,7 @@ mod tests {
 
     use otty_agents::{AgentId, Profile, ProfileStatus};
     use otty_app_testing::temp_dir::TempDir;
-    use otty_plugin_host::PartRef;
+    use otty_plugin_manifest::PartRef;
     use otty_plugin_process::fixtures::in_thread_process;
     use otty_plugin_releases::fixtures::installed_in;
 

@@ -12,6 +12,7 @@ use wasmtime_wasi::cli::OutputFile;
 
 use crate::agents::agent::AgentExports;
 use crate::agents::provider::ProviderExports;
+use crate::agents::slot::PluginAgents;
 use crate::cache::LoadKind;
 use crate::calls::{CallBatch, CallError, CallState};
 use crate::contract::ContractExports;
@@ -20,9 +21,7 @@ use crate::operations::list_files;
 use crate::operations::v0_1::otty::host::files::FileInfo;
 use crate::operations::v0_1::otty::host::types::HostError;
 use crate::outside::Outside;
-use crate::pacing::LimitPacing;
 use crate::plugin_log::PluginLog;
-use crate::program_paths::ProgramPaths;
 
 /// A plugin loaded by a [`PluginEngine`](crate::PluginEngine), ready to be
 /// called part by part.
@@ -36,8 +35,7 @@ pub struct LoadedPlugin {
     log: PluginLog,
     stderr: OutputFile,
     starters: Starters,
-    pacing: LimitPacing,
-    program_paths: Arc<ProgramPaths>,
+    agents: PluginAgents,
 }
 
 impl LoadedPlugin {
@@ -96,23 +94,20 @@ impl LoadedPlugin {
         &self.starters
     }
 
-    /// The last slow limit readings of the plugin's parts.
-    pub(crate) fn pacing(&self) -> &LimitPacing {
-        &self.pacing
-    }
-
-    /// The programs of the plugin's parts that start by a full path.
-    pub(crate) fn program_paths(&self) -> &Arc<ProgramPaths> {
-        &self.program_paths
+    /// What the plugin keeps for the `agents` domain: the pace of its
+    /// slow usage readings and where OTTY found its programs.
+    pub(crate) fn agents(&self) -> &PluginAgents {
+        &self.agents
     }
 
     /// How OTTY starts the program `program` for this plugin, which a part
     /// names by its name or by the full path it was found at: by that path
     /// (see [`Self::set_program_path`]), else by its name.
     pub fn program_to_start(&self, program: &str) -> String {
-        let name = self.program_paths.name_of(program);
+        let paths = self.agents.program_paths();
+        let name = paths.name_of(program);
 
-        self.program_paths.to_start(&name)
+        paths.to_start(&name)
     }
 
     pub(crate) fn new(
@@ -137,8 +132,7 @@ impl LoadedPlugin {
             log,
             stderr,
             starters,
-            pacing: LimitPacing::default(),
-            program_paths: Arc::new(ProgramPaths::default()),
+            agents: PluginAgents::default(),
         })
     }
 
@@ -148,7 +142,7 @@ impl LoadedPlugin {
     /// the shell finds it, or it is nowhere. From now on the plugin's calls
     /// start it by that path, whether they ask by its name or by the path.
     pub fn set_program_path(&self, program: &str, path: Option<PathBuf>) {
-        self.program_paths.set(program, path);
+        self.agents.program_paths().set(program, path);
     }
 
     /// Starts a batch of calls into the part `part` of the manifest.

@@ -190,10 +190,9 @@ mod tests {
     use std::time::SystemTime;
 
     use otty_plugin_host::fixtures::paused_health;
-    use otty_plugin_host::{
-        LastFailure, PluginFailure, PluginFailureKind, PluginPart,
+    use otty_plugin_types::{
+        LastFailure, PluginFailure, PluginFailureKind, PluginPart, ProcessStop,
     };
-    use otty_plugin_process::ProcessStop;
 
     use super::*;
 

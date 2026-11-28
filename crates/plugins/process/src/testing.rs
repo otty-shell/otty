@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use otty_plugin_host::{Environment, Manifest};
+use otty_plugin_manifest::{Environment, Manifest};
 
 use crate::client::PluginProcess;
 use crate::fixtures::in_thread_process;

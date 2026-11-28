@@ -9,8 +9,9 @@ use otty_plugin_host::agents::agent::{
     Command as PartCommand, KeyAsk as PartKeyAsk, Need,
     NeedAction as PartAction,
 };
-use otty_plugin_host::{PluginPart, is_plugin_page};
+use otty_plugin_manifest::is_plugin_page;
 use otty_plugin_process::CalledPart;
+use otty_plugin_types::PluginPart;
 
 use crate::command::AgentCommand;
 use crate::launch_error::LaunchError;
@@ -73,7 +74,7 @@ impl PartNeed {
     ///
     /// ```
     /// use otty_agents::{PartNeed, PartNeedAction};
-    /// use otty_plugin_host::PluginPart;
+    /// use otty_plugin_types::PluginPart;
     ///
     /// let part = PluginPart::new("example", "Example", "0.1.0", "", "coder");
     /// let need = PartNeed::new(
@@ -275,7 +276,7 @@ pub(crate) fn agent_command(command: &PartCommand) -> AgentCommand {
 
 #[cfg(test)]
 mod tests {
-    use otty_plugin_host::PartRef;
+    use otty_plugin_manifest::PartRef;
 
     use super::*;
     use crate::testing::TemplateHome;
