@@ -45,8 +45,10 @@ Severity: medium
 
 ## What to build
 
-1. One set of bags, in `otty-plugin-process` or `otty-app-plugin-host`
-   (whichever both features already depend on); delete both converters.
+1. One set of bags in `otty-app-domain` (what one feature hands to
+   another; it may use `otty-plugin-types`, which has no engine and no
+   I/O); delete both converters. Since 04 the core crates may not depend
+   on the process crate or `otty-app-plugin-host`.
 2. `Manifest::{part_name, part_description, part_icon}(&PartRef)` (or one
    `part(&PartRef)`), used by all the places of point 2.
 3. Read the installed files once per load and pass the manifest and icons
@@ -72,3 +74,16 @@ Severity: medium
 - Dropped "`App::new` repeats `dispatch::loaded_plugins`": gone, the
   plugins load in the background since e7b1ba61 (`app.rs:172`
   `load_parts`).
+- 2026-11-29, owner: the shared bags go into `otty-app-domain`; three
+  commits, no behaviour change:
+  a) points 1–3: one set of bags, one part lookup in `Manifest`, the
+     installed files read once per load;
+  b) points 4–5: `Overlay::Agents(AgentsOverlay)` with the dialog rules
+     in the feature, guard tests split by mode; one `mode_overlays` and
+     one empty `right_panel`;
+  c) points 6–7: one background-work helper that may stream steps, one
+     body for reload/reinstall, one `newest_package`, the host's
+     `wasm_hash(bytes)`.
+  Line numbers moved after 04, 05 (Plugins core keeps a plain
+  `PluginsSnapshot`, so part of point 1 may be gone), 06, 14, 15–17;
+  re-check each point first and say what no longer holds.
