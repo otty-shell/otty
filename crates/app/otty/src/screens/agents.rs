@@ -3,17 +3,16 @@
 //! the selected project, the page of the selected profile or account, or a
 //! card in the main area, the left side of the status bar, and the profile
 //! dialog, the remove dialog, the statistics dialog, the New session dialog
-//! and its menus as the mode overlays. The mode has no right panel (spec
-//! Decision 6): the frame hides it.
+//! and its menus as the mode overlays (`screens::mode_overlays`). The mode
+//! has no right panel (spec Decision 6): the frame hides it, and
+//! `screens::empty_right_panel` stands in for it.
 
-use iced::widget::{Space, mouse_area};
-use iced::{Element, Length};
-use otty_app_slots::{MainArea, OverlayKind, Overlays, StatusBar as _};
+use iced::Element;
+use otty_app_slots::{MainArea, StatusBar as _};
 use otty_app_theme::theme::ThemeProps;
 
-use super::{bar_with_sessions, over_main_area, overlay_layer};
+use super::bar_with_sessions;
 use crate::app::App;
-use crate::frame::sidebar::SidebarIntent;
 use crate::message::AppEvent;
 
 /// Left panel of Agents mode under the switcher: the profiles and the
@@ -35,12 +34,6 @@ pub(crate) fn main<'a>(
         .main_area(theme)
         .into_element(theme)
         .map(AppEvent::Agents)
-}
-
-/// Right panel of Agents mode: empty. The frame hides the panel in this
-/// mode, so it is drawn only if it is ever shown.
-pub(crate) fn right_panel<'a>() -> Element<'a, AppEvent> {
-    Space::new().width(Length::Fill).height(Length::Fill).into()
 }
 
 /// Status bar of Agents mode: the counts of the projects and their sessions
@@ -65,33 +58,6 @@ pub(crate) fn status_bar<'a>(
 #[cfg(any(not(target_os = "macos"), test))]
 pub(crate) fn has_overlay(app: &App) -> bool {
     crate::guards::agents_overlay(app).is_some()
-}
-
-/// Overlays of Agents mode: the profile dialog, the remove dialog, the
-/// statistics dialog, the New session dialog or a menu, whichever is on
-/// top. A dialog lies over the whole window; a menu opens at the pointer in
-/// the main area, where the pointer is measured.
-pub(crate) fn overlays<'a>(
-    app: &'a App,
-    theme: ThemeProps<'a>,
-) -> Vec<Element<'a, AppEvent>> {
-    let Some(overlay) = app.agents.overlay(theme) else {
-        return Vec::new();
-    };
-
-    let kind = overlay.kind();
-    let content = overlay_layer(overlay, AppEvent::Agents);
-    if kind == OverlayKind::Dialog {
-        return vec![content];
-    }
-
-    // The menu layer covers the main area, so it reports where the pointer
-    // is in place of the main area: the next menu opens at the right spot.
-    let layer = mouse_area(over_main_area(content)).on_move(|position| {
-        AppEvent::Sidebar(SidebarIntent::WorkspaceCursorMoved { position })
-    });
-
-    vec![layer.into()]
 }
 
 #[cfg(test)]
@@ -536,7 +502,7 @@ mod tests {
 
     #[test]
     fn the_right_panel_of_agents_mode_is_empty() {
-        let mut ui = simulator(right_panel());
+        let mut ui = simulator(crate::screens::empty_right_panel());
 
         assert!(ui.find(i18n::t(Key::AgentsContinue)).is_err());
     }

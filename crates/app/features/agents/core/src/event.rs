@@ -326,6 +326,36 @@ pub enum AgentsIntent {
     CloseMenu,
 }
 
+impl AgentsIntent {
+    /// Whether the intent opens a menu of the mode: a "⋯" of a session, a
+    /// profile, an account, All accounts or All profiles, the period
+    /// drop-down, the funnel of the projects or the chevron of New session.
+    /// Under another open menu one press on it closes that menu and opens
+    /// this one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use otty_app_agents::AgentsIntent;
+    ///
+    /// assert!(AgentsIntent::OpenFilterMenu.opens_menu());
+    /// assert!(!AgentsIntent::CloseMenu.opens_menu());
+    /// ```
+    pub fn opens_menu(&self) -> bool {
+        matches!(
+            self,
+            AgentsIntent::OpenSessionMenu(_)
+                | AgentsIntent::OpenProfileMenu(_)
+                | AgentsIntent::OpenAccountMenu(_)
+                | AgentsIntent::OpenAllAccountsMenu
+                | AgentsIntent::OpenAllProfilesMenu
+                | AgentsIntent::OpenPeriodMenu
+                | AgentsIntent::OpenFilterMenu
+                | AgentsIntent::OpenNewSessionMenu
+        )
+    }
+}
+
 /// What the agents feature reports to the binary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentsOutcome {
@@ -596,4 +626,57 @@ pub enum ProfileAction {
     Hide,
     /// Read the hidden profile again and bring it back to the lists.
     ShowAgain,
+}
+
+#[cfg(test)]
+mod tests {
+    use otty_agents::{AccountKind, AgentId};
+
+    use super::*;
+
+    /// The "⋯" of each row and section, the drop-downs and the funnel open
+    /// a menu; the items of a menu, its close and the openers of a dialog
+    /// do not.
+    #[test]
+    fn only_the_triggers_of_a_menu_open_one() {
+        let profile = Profile::added(
+            AgentId::new("codex"),
+            "Codex (Work)",
+            PathBuf::from("/home/user/.codex-work"),
+        );
+        let account = Account::new(
+            "openai",
+            ProviderId::new("openai"),
+            "you@example.com",
+            "You",
+            AccountKind::Subscription,
+            Vec::new(),
+        );
+        let triggers = [
+            AgentsIntent::OpenSessionMenu(0),
+            AgentsIntent::OpenProfileMenu(profile.clone()),
+            AgentsIntent::OpenAccountMenu(account),
+            AgentsIntent::OpenAllAccountsMenu,
+            AgentsIntent::OpenAllProfilesMenu,
+            AgentsIntent::OpenPeriodMenu,
+            AgentsIntent::OpenFilterMenu,
+            AgentsIntent::OpenNewSessionMenu,
+        ];
+        let others = [
+            AgentsIntent::CloseMenu,
+            AgentsIntent::PickPeriod(UsagePeriod::Today),
+            AgentsIntent::ProfileMenu(ProfileAction::Rename),
+            AgentsIntent::OpenAddProfile,
+            AgentsIntent::OpenNewSessionDialog(None),
+            AgentsIntent::RemoveProfile(profile),
+            AgentsIntent::Refresh,
+        ];
+
+        for intent in &triggers {
+            assert!(intent.opens_menu(), "{intent:?}");
+        }
+        for intent in &others {
+            assert!(!intent.opens_menu(), "{intent:?}");
+        }
+    }
 }

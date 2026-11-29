@@ -147,6 +147,7 @@ mod menu_actions;
 mod menus;
 mod model;
 mod need;
+mod overlay;
 mod prices;
 mod profiles;
 mod reads;
@@ -194,6 +195,7 @@ use otty_app_slots::{
 use otty_app_theme::theme::ThemeProps;
 use otty_ui_kit::components::context_menu::MenuPlace;
 use otty_ui_kit::components::status_bar::StatusItem;
+pub use overlay::AgentsOverlay;
 use profiles::profile_dialog;
 pub use profiles::profile_dialog::{FolderChoice, ProfileDialogIntent};
 pub use rename_dialog::RenameIntent;
@@ -621,34 +623,6 @@ impl StatusBar for Agents {
     fn status_bar(&self) -> Vec<StatusItem<AgentsIntent>> {
         status_bar::items(&StatusBarViewModel::from_state(&self.state))
     }
-}
-
-/// An overlay of Agents mode: a dialog or a menu that lies over the window
-/// and takes the user's input first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AgentsOverlay {
-    /// The dialog that adds or edits a profile.
-    ProfileDialog,
-    /// The dialog that adds an account by OTTY's own login.
-    AddAccountDialog,
-    /// The dialog of a key a plugin part asks for.
-    KeyDialog,
-    /// The dialog that names an account or a profile.
-    RenameDialog,
-    /// The dialog that asks before a profile is removed.
-    RemoveDialog,
-    /// The dialog that asks to allow the read of the system keyring.
-    KeyringDialog,
-    /// The statistics dialog of a session or a project.
-    StatsDialog,
-    /// The New session dialog.
-    NewSessionDialog,
-    /// The Found by OTTY report of the first start.
-    FoundReport,
-    /// A menu: the funnel menu of the projects, the profiles of New
-    /// session, the menu of a session, of a profile or of an account, or
-    /// the "⋯" of All accounts or All profiles.
-    Menu,
 }
 
 /// Which screen fills the main area of Agents mode.

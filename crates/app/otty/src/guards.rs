@@ -15,7 +15,9 @@
 //! A new dialog adds its answers to [`dialog_guard`]. A menu adds nothing:
 //! what it sends comes marked as sent from it (see `screens::overlay_layer`)
 //! and reaches it; a new kind of menu adds its trigger to
-//! [`menu_opened_by`].
+//! [`menu_opened_by`]. Agents mode keeps these rules for its own overlays
+//! in `AgentsOverlay` and `AgentsIntent::opens_menu`, and this module routes
+//! the input to them.
 
 use otty_app_agents::{AgentsIntent, AgentsOverlay};
 use otty_app_containers::{
@@ -77,30 +79,9 @@ pub(crate) enum Overlay {
     ContainersConfirm,
     /// The menu of a row in Containers mode.
     ContainersRowMenu,
-    /// The dialog of Agents mode that adds or edits a profile.
-    AgentsProfileDialog,
-    /// The dialog of Agents mode that adds an account by OTTY's own
-    /// login.
-    AgentsAddAccountDialog,
-    /// The dialog of Agents mode of a key a plugin part asks for.
-    AgentsKeyDialog,
-    /// The dialog of Agents mode that names an account or a profile.
-    AgentsRenameDialog,
-    /// The dialog of Agents mode that asks before a profile is removed.
-    AgentsRemoveDialog,
-    /// The dialog of Agents mode that asks to allow the read of the system
-    /// keyring.
-    AgentsKeyringDialog,
-    /// The statistics dialog of a session or a project in Agents mode.
-    AgentsStatsDialog,
-    /// The New session dialog of Agents mode.
-    AgentsNewSessionDialog,
-    /// The Found by OTTY report of the first start, in Agents mode.
-    AgentsFoundReport,
-    /// A menu of Agents mode: the funnel menu of the projects, the
-    /// profiles of New session, the menu of a session, of a profile or of
-    /// an account, or the "⋯" of All accounts or All profiles.
-    AgentsMenu,
+    /// A dialog or a menu of Agents mode: the feature says which input
+    /// answers it and what Esc sends.
+    Agents(AgentsOverlay),
     /// A dialog of Plugins mode: Add plugin…, the install or update
     /// dialog, the log of a plugin or the question before Remove.
     PluginsDialog,
@@ -122,15 +103,6 @@ impl Overlay {
             | Overlay::FilesDeleteDialog
             | Overlay::ContainersCreate
             | Overlay::ContainersConfirm
-            | Overlay::AgentsProfileDialog
-            | Overlay::AgentsAddAccountDialog
-            | Overlay::AgentsKeyDialog
-            | Overlay::AgentsRenameDialog
-            | Overlay::AgentsRemoveDialog
-            | Overlay::AgentsKeyringDialog
-            | Overlay::AgentsStatsDialog
-            | Overlay::AgentsNewSessionDialog
-            | Overlay::AgentsFoundReport
             | Overlay::PluginsDialog => Some(OverlayKind::Dialog),
             Overlay::NotificationsList
             | Overlay::Palette
@@ -140,8 +112,8 @@ impl Overlay {
             | Overlay::LaunchContextMenu
             | Overlay::FilesContextMenu
             | Overlay::ContainersRowMenu
-            | Overlay::AgentsMenu
             | Overlay::PluginsMenu => Some(OverlayKind::Menu),
+            Overlay::Agents(overlay) => Some(overlay.kind()),
             Overlay::InlineEdit | Overlay::FilesInlineEdit => None,
         }
     }
@@ -190,42 +162,9 @@ impl Overlay {
             Overlay::ContainersRowMenu => AppEvent::Containers(
                 ContainersIntent::Actions(ActionsIntent::CloseRowMenu),
             ),
-            Overlay::AgentsProfileDialog => {
-                AppEvent::Agents(AgentsIntent::Dialog(
-                    otty_app_agents::ProfileDialogIntent::Cancelled,
-                ))
+            Overlay::Agents(overlay) => {
+                AppEvent::Agents(overlay.escape_intent())
             },
-            Overlay::AgentsAddAccountDialog => {
-                AppEvent::Agents(AgentsIntent::AddAccount(
-                    otty_app_agents::AddAccountIntent::Cancelled,
-                ))
-            },
-            Overlay::AgentsKeyDialog => {
-                AppEvent::Agents(AgentsIntent::KeyDialog(
-                    otty_app_agents::KeyDialogIntent::Cancelled,
-                ))
-            },
-            Overlay::AgentsRenameDialog => AppEvent::Agents(
-                AgentsIntent::Rename(otty_app_agents::RenameIntent::Cancelled),
-            ),
-            Overlay::AgentsRemoveDialog => {
-                AppEvent::Agents(AgentsIntent::RemoveCancelled)
-            },
-            Overlay::AgentsKeyringDialog => {
-                AppEvent::Agents(AgentsIntent::KeyringNotNow)
-            },
-            Overlay::AgentsStatsDialog => {
-                AppEvent::Agents(AgentsIntent::CloseStats)
-            },
-            Overlay::AgentsNewSessionDialog => {
-                AppEvent::Agents(AgentsIntent::NewSessionDialog(
-                    otty_app_agents::NewSessionDialogIntent::Cancelled,
-                ))
-            },
-            Overlay::AgentsFoundReport => {
-                AppEvent::Agents(AgentsIntent::CloseFoundReport)
-            },
-            Overlay::AgentsMenu => AppEvent::Agents(AgentsIntent::CloseMenu),
             Overlay::PluginsDialog => AppEvent::Plugins(PluginsIntent::Back),
             Overlay::PluginsMenu => AppEvent::Plugins(PluginsIntent::CloseMenu),
         }
@@ -300,22 +239,15 @@ pub(crate) fn context_menu_guard(top: Overlay, event: &AppEvent) -> MenuGuard {
 }
 
 /// The menu `event` opens, when it is the trigger of a menu: a "⋯" or a
-/// drop-down of Agents mode, a right press on a row of a tree, a table or
-/// a pane, the chevron of a section header, the "⋯" of the modes, the bell
-/// or the palette button. A new menu adds its trigger here, or it needs a
-/// second press while another menu is open.
+/// drop-down of Agents mode (`AgentsIntent::opens_menu`), a right press on
+/// a row of a tree, a table or a pane, the chevron of a section header, the
+/// "⋯" of the modes, the bell or the palette button. A new menu adds its
+/// trigger here, or it needs a second press while another menu is open.
 pub(crate) fn menu_opened_by(event: &AppEvent) -> Option<Overlay> {
     let opened = match event {
-        AppEvent::Agents(
-            AgentsIntent::OpenSessionMenu(_)
-            | AgentsIntent::OpenProfileMenu(_)
-            | AgentsIntent::OpenAccountMenu(_)
-            | AgentsIntent::OpenAllAccountsMenu
-            | AgentsIntent::OpenAllProfilesMenu
-            | AgentsIntent::OpenPeriodMenu
-            | AgentsIntent::OpenFilterMenu
-            | AgentsIntent::OpenNewSessionMenu,
-        ) => Overlay::AgentsMenu,
+        AppEvent::Agents(intent) if intent.opens_menu() => {
+            Overlay::Agents(AgentsOverlay::Menu)
+        },
         AppEvent::Plugins(PluginsIntent::OpenMenu(_)) => Overlay::PluginsMenu,
         AppEvent::Containers(
             ContainersIntent::OpenRowMenu { .. }
@@ -527,20 +459,7 @@ fn plugins_overlay(app: &App) -> Option<Overlay> {
 /// The open overlay of Agents mode on top, as the agents feature stacks
 /// them.
 pub(crate) fn agents_overlay(app: &App) -> Option<Overlay> {
-    let overlay = match app.agents.top_overlay()? {
-        AgentsOverlay::ProfileDialog => Overlay::AgentsProfileDialog,
-        AgentsOverlay::AddAccountDialog => Overlay::AgentsAddAccountDialog,
-        AgentsOverlay::KeyDialog => Overlay::AgentsKeyDialog,
-        AgentsOverlay::RenameDialog => Overlay::AgentsRenameDialog,
-        AgentsOverlay::RemoveDialog => Overlay::AgentsRemoveDialog,
-        AgentsOverlay::KeyringDialog => Overlay::AgentsKeyringDialog,
-        AgentsOverlay::StatsDialog => Overlay::AgentsStatsDialog,
-        AgentsOverlay::NewSessionDialog => Overlay::AgentsNewSessionDialog,
-        AgentsOverlay::FoundReport => Overlay::AgentsFoundReport,
-        AgentsOverlay::Menu => Overlay::AgentsMenu,
-    };
-
-    Some(overlay)
+    app.agents.top_overlay().map(Overlay::Agents)
 }
 
 /// Whether `event` leaves a name being typed in a tree alone: a pointer
@@ -619,62 +538,9 @@ fn is_dialog_answer(dialog: Overlay, event: &AppEvent) -> bool {
                     | CreateIntent::Cancelled
             ))
         ),
-        // Every field, choice and button of the profile dialog.
-        Overlay::AgentsProfileDialog => {
-            matches!(event, AppEvent::Agents(AgentsIntent::Dialog(_)))
-        },
-        // The select, Continue, Cancel and Manage plugins… of the Add
-        // account dialog.
-        Overlay::AgentsAddAccountDialog => {
-            matches!(event, AppEvent::Agents(AgentsIntent::AddAccount(_)))
-        },
-        // Every field, choice and button of the key dialog.
-        Overlay::AgentsKeyDialog => {
-            matches!(event, AppEvent::Agents(AgentsIntent::KeyDialog(_)))
-        },
-        // The name field, Save, Cancel and Esc of the Rename dialog.
-        Overlay::AgentsRenameDialog => {
-            matches!(event, AppEvent::Agents(AgentsIntent::Rename(_)))
-        },
-        Overlay::AgentsRemoveDialog => matches!(
+        Overlay::Agents(overlay) => matches!(
             event,
-            AppEvent::Agents(
-                AgentsIntent::RemoveConfirmed | AgentsIntent::RemoveCancelled
-            )
-        ),
-        // Allow and Not now; the answer of the read arrives on its own.
-        Overlay::AgentsKeyringDialog => matches!(
-            event,
-            AppEvent::Agents(
-                AgentsIntent::AllowKeyring | AgentsIntent::KeyringNotNow
-            )
-        ),
-        // Close, the cross and everything of its usage block: the list of
-        // its period drop-down, its tabs and its rows. The answer of the read
-        // arrives on its own, so it does not pass here.
-        Overlay::AgentsStatsDialog => matches!(
-            event,
-            AppEvent::Agents(
-                AgentsIntent::CloseStats
-                    | AgentsIntent::OpenPeriodMenu
-                    | AgentsIntent::PickPeriod(_)
-                    | AgentsIntent::ShowUsageTab(_)
-                    | AgentsIntent::PickUsageRow(_)
-                    | AgentsIntent::HoverUsageRow(_)
-            )
-        ),
-        // Every field, suggestion and button of the New session dialog.
-        // The answer of the folder look-up arrives on its own.
-        Overlay::AgentsNewSessionDialog => {
-            matches!(event, AppEvent::Agents(AgentsIntent::NewSessionDialog(_)))
-        },
-        // Done and the button of each need.
-        Overlay::AgentsFoundReport => matches!(
-            event,
-            AppEvent::Agents(
-                AgentsIntent::CloseFoundReport
-                    | AgentsIntent::FoundReportNeed(_)
-            )
+            AppEvent::Agents(intent) if overlay.answers(intent)
         ),
         _ => false,
     }
@@ -756,15 +622,11 @@ fn is_terminal_input(event: &AppEvent) -> bool {
 mod tests {
     use iced::keyboard::Modifiers;
     use iced::keyboard::key::{Code, Physical};
-    use otty_app_agents::{
-        AddAccountIntent, AgentsCtx, FolderFieldIntent, KeyDialogIntent,
-        NewSessionDialogIntent, ProfileDialogIntent, RenameIntent, UsagePeriod,
-        UsageTab,
-    };
+    use otty_app_agents::{AgentsCtx, ProfileDialogIntent};
     use otty_app_domain::commands::AppCommand;
     use otty_app_explorer::ExplorerIntent;
     use otty_app_i18n as i18n;
-    use otty_app_slots::Component;
+    use otty_app_slots::{Component, Overlays};
     use otty_ui_term::BlockKey;
 
     use super::*;
@@ -820,33 +682,50 @@ mod tests {
     /// The openers of the overlays of Agents mode, with the overlay each
     /// one opens. They need the profile of [`agents_app_with_a_profile`].
     const AGENTS_OVERLAYS: [(Opener, Overlay); 10] = [
-        (open_profile_dialog, Overlay::AgentsProfileDialog),
-        (open_add_account_dialog, Overlay::AgentsAddAccountDialog),
-        (open_key_dialog, Overlay::AgentsKeyDialog),
-        (open_rename_dialog, Overlay::AgentsRenameDialog),
-        (open_remove_dialog, Overlay::AgentsRemoveDialog),
-        (open_keyring_dialog, Overlay::AgentsKeyringDialog),
-        (open_stats_dialog, Overlay::AgentsStatsDialog),
-        (open_new_session_dialog, Overlay::AgentsNewSessionDialog),
-        (open_found_report, Overlay::AgentsFoundReport),
-        (open_agents_menu, Overlay::AgentsMenu),
+        (
+            open_profile_dialog,
+            Overlay::Agents(AgentsOverlay::ProfileDialog),
+        ),
+        (
+            open_add_account_dialog,
+            Overlay::Agents(AgentsOverlay::AddAccountDialog),
+        ),
+        (open_key_dialog, Overlay::Agents(AgentsOverlay::KeyDialog)),
+        (
+            open_rename_dialog,
+            Overlay::Agents(AgentsOverlay::RenameDialog),
+        ),
+        (
+            open_remove_dialog,
+            Overlay::Agents(AgentsOverlay::RemoveDialog),
+        ),
+        (
+            open_keyring_dialog,
+            Overlay::Agents(AgentsOverlay::KeyringDialog),
+        ),
+        (
+            open_stats_dialog,
+            Overlay::Agents(AgentsOverlay::StatsDialog),
+        ),
+        (
+            open_new_session_dialog,
+            Overlay::Agents(AgentsOverlay::NewSessionDialog),
+        ),
+        (
+            open_found_report,
+            Overlay::Agents(AgentsOverlay::FoundReport),
+        ),
+        (open_agents_menu, Overlay::Agents(AgentsOverlay::Menu)),
     ];
 
-    /// The dialogs: they wait for their answer.
-    const DIALOGS: [Overlay; 13] = [
+    /// The dialogs of the frame and of Containers mode: they wait for
+    /// their answer. Which overlays of Agents mode are dialogs the feature
+    /// says.
+    const DIALOGS: [Overlay; 4] = [
         Overlay::SecretPrompt,
         Overlay::Settings,
         Overlay::ContainersCreate,
         Overlay::ContainersConfirm,
-        Overlay::AgentsProfileDialog,
-        Overlay::AgentsAddAccountDialog,
-        Overlay::AgentsKeyDialog,
-        Overlay::AgentsRenameDialog,
-        Overlay::AgentsRemoveDialog,
-        Overlay::AgentsKeyringDialog,
-        Overlay::AgentsStatsDialog,
-        Overlay::AgentsNewSessionDialog,
-        Overlay::AgentsFoundReport,
     ];
 
     #[test]
@@ -856,12 +735,11 @@ mod tests {
             .chain(CONTAINERS_OVERLAYS)
             .chain(AGENTS_OVERLAYS)
         {
-            let expected = if DIALOGS.contains(&overlay) {
-                Some(OverlayKind::Dialog)
-            } else if overlay == Overlay::InlineEdit {
-                None
-            } else {
-                Some(OverlayKind::Menu)
+            let expected = match overlay {
+                Overlay::Agents(agents) => Some(agents.kind()),
+                _ if DIALOGS.contains(&overlay) => Some(OverlayKind::Dialog),
+                Overlay::InlineEdit => None,
+                _ => Some(OverlayKind::Menu),
             };
 
             assert_eq!(overlay.kind(), expected, "{overlay:?}");
@@ -1027,7 +905,7 @@ mod tests {
 
     /// Each dialog with what the user answers it: typing, its choices, its
     /// buttons, the close cross and Esc in a field.
-    fn dialogs_with_answers() -> [(Overlay, Vec<AppEvent>); 13] {
+    fn dialogs_with_answers() -> [(Overlay, Vec<AppEvent>); 5] {
         use otty_app_containers::FormField;
         use otty_app_i18n::Locale;
         use otty_app_settings::LanguageSetting;
@@ -1090,150 +968,16 @@ mod tests {
                     create(CreateIntent::Cancelled),
                 ],
             ),
+            // The answers of each dialog of Agents mode are the feature's
+            // (`AgentsOverlay::answers`); one of them shows they reach it.
             (
-                Overlay::AgentsProfileDialog,
-                vec![
-                    profile_dialog(ProfileDialogIntent::NameChanged(
-                        String::from("Semrush"),
-                    )),
-                    profile_dialog(ProfileDialogIntent::FolderChoicePicked(
-                        otty_app_agents::FolderChoice::Typed,
-                    )),
-                    profile_folder(FolderFieldIntent::Changed(String::from(
-                        "~/.claude-semrush",
-                    ))),
-                    profile_folder(FolderFieldIntent::SuggestionPicked(0)),
-                    profile_folder(FolderFieldIntent::SuggestionHighlighted(
-                        Some(0),
-                    )),
-                    profile_folder(FolderFieldIntent::SuggestionsClosed),
-                    profile_dialog(ProfileDialogIntent::Submitted),
-                    profile_dialog(ProfileDialogIntent::Cancelled),
-                ],
-            ),
-            (
-                Overlay::AgentsAddAccountDialog,
-                vec![
-                    add_account(AddAccountIntent::ProviderListToggled),
-                    add_account(AddAccountIntent::ProviderPicked(0)),
-                    add_account(AddAccountIntent::Continued),
-                    add_account(AddAccountIntent::PluginsOpened),
-                    add_account(AddAccountIntent::Cancelled),
-                ],
-            ),
-            (
-                Overlay::AgentsKeyDialog,
-                vec![
-                    key_dialog(KeyDialogIntent::KeyChoicePicked(
-                        otty_app_agents::KeyPlaceChoice::Variable,
-                    )),
-                    key_dialog(KeyDialogIntent::KeyChanged(String::from(
-                        "EXAMPLE_ADMIN_KEY",
-                    ))),
-                    key_dialog(KeyDialogIntent::PageOpened),
-                    key_dialog(KeyDialogIntent::Submitted),
-                    key_dialog(KeyDialogIntent::Cancelled),
-                ],
-            ),
-            (
-                Overlay::AgentsRenameDialog,
-                vec![
-                    rename(RenameIntent::NameChanged(String::from("Work"))),
-                    rename(RenameIntent::Submitted),
-                    rename(RenameIntent::Cancelled),
-                ],
-            ),
-            (
-                Overlay::AgentsRemoveDialog,
+                Overlay::Agents(AgentsOverlay::RemoveDialog),
                 vec![
                     AppEvent::Agents(AgentsIntent::RemoveConfirmed),
                     AppEvent::Agents(AgentsIntent::RemoveCancelled),
                 ],
             ),
-            (
-                Overlay::AgentsKeyringDialog,
-                vec![
-                    AppEvent::Agents(AgentsIntent::AllowKeyring),
-                    AppEvent::Agents(AgentsIntent::KeyringNotNow),
-                ],
-            ),
-            (
-                Overlay::AgentsStatsDialog,
-                vec![
-                    AppEvent::Agents(AgentsIntent::CloseStats),
-                    AppEvent::Agents(AgentsIntent::OpenPeriodMenu),
-                    AppEvent::Agents(AgentsIntent::PickPeriod(
-                        UsagePeriod::Today,
-                    )),
-                    AppEvent::Agents(AgentsIntent::ShowUsageTab(
-                        UsageTab::ByProfile,
-                    )),
-                    AppEvent::Agents(AgentsIntent::PickUsageRow(String::from(
-                        "Codex",
-                    ))),
-                    AppEvent::Agents(AgentsIntent::HoverUsageRow(None)),
-                ],
-            ),
-            (
-                Overlay::AgentsNewSessionDialog,
-                vec![
-                    new_session_folder(FolderFieldIntent::Changed(
-                        String::from("~/projects"),
-                    )),
-                    new_session_folder(FolderFieldIntent::SuggestionPicked(0)),
-                    new_session_folder(
-                        FolderFieldIntent::SuggestionHighlighted(Some(0)),
-                    ),
-                    new_session_folder(FolderFieldIntent::SuggestionsClosed),
-                    new_session_dialog(NewSessionDialogIntent::ProfilePicked(
-                        work_profile(),
-                    )),
-                    new_session_dialog(NewSessionDialogIntent::Submitted),
-                    new_session_dialog(NewSessionDialogIntent::Cancelled),
-                ],
-            ),
-            (
-                Overlay::AgentsFoundReport,
-                vec![
-                    AppEvent::Agents(AgentsIntent::CloseFoundReport),
-                    AppEvent::Agents(AgentsIntent::FoundReportNeed(
-                        otty_app_agents::NeedAction::Run {
-                            title: String::from("Work"),
-                            command: otty_agents::AgentCommand::new("codex")
-                                .with_arg("login"),
-                        },
-                    )),
-                ],
-            ),
         ]
-    }
-
-    fn new_session_dialog(intent: NewSessionDialogIntent) -> AppEvent {
-        AppEvent::Agents(AgentsIntent::NewSessionDialog(intent))
-    }
-
-    fn profile_dialog(intent: ProfileDialogIntent) -> AppEvent {
-        AppEvent::Agents(AgentsIntent::Dialog(intent))
-    }
-
-    fn new_session_folder(intent: FolderFieldIntent) -> AppEvent {
-        new_session_dialog(NewSessionDialogIntent::Folder(intent))
-    }
-
-    fn add_account(intent: AddAccountIntent) -> AppEvent {
-        AppEvent::Agents(AgentsIntent::AddAccount(intent))
-    }
-
-    fn key_dialog(intent: KeyDialogIntent) -> AppEvent {
-        AppEvent::Agents(AgentsIntent::KeyDialog(intent))
-    }
-
-    fn rename(intent: RenameIntent) -> AppEvent {
-        AppEvent::Agents(AgentsIntent::Rename(intent))
-    }
-
-    fn profile_folder(intent: FolderFieldIntent) -> AppEvent {
-        profile_dialog(ProfileDialogIntent::Folder(intent))
     }
 
     /// An app in Agents mode with the added profile Codex (Work).
@@ -2038,7 +1782,10 @@ mod tests {
         let other_row = AppEvent::Agents(AgentsIntent::OpenSessionMenu(1));
 
         assert_eq!(
-            context_menu_guard(Overlay::AgentsMenu, &other_row),
+            context_menu_guard(
+                Overlay::Agents(AgentsOverlay::Menu),
+                &other_row
+            ),
             MenuGuard::Allow
         );
         assert_eq!(
@@ -2084,7 +1831,10 @@ mod tests {
     /// Open a menu of Agents mode with `intent`.
     fn open_agents_menu_with(app: &mut App, intent: AgentsIntent) {
         let _ = app.agents.reduce(intent, agents_menu_ctx());
-        assert_eq!(top_overlay(app), Some(Overlay::AgentsMenu));
+        assert_eq!(
+            top_overlay(app),
+            Some(Overlay::Agents(AgentsOverlay::Menu))
+        );
     }
 
     /// What a press on `label` in the open menu of Agents mode sends. Only
@@ -2092,11 +1842,11 @@ mod tests {
     /// panel or the main area under it.
     fn pressed_in_agents_menu(app: &App, label: &str) -> Vec<AppEvent> {
         let theme = otty_app_theme::theme::AppTheme::default();
+        let overlay = app
+            .agents
+            .overlay(otty_app_theme::theme::ThemeProps::new(&theme));
         let layer = iced::widget::Column::with_children(
-            crate::screens::agents::overlays(
-                app,
-                otty_app_theme::theme::ThemeProps::new(&theme),
-            ),
+            crate::screens::mode_overlays(overlay, AppEvent::Agents),
         );
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
@@ -2483,8 +2233,11 @@ mod tests {
         let hovered = top_overlay(window.app());
         window.click(iced::mouse::Button::Left);
 
-        assert_eq!(hovered, Some(Overlay::AgentsMenu));
-        assert_eq!(top_overlay(window.app()), Some(Overlay::AgentsMenu));
+        assert_eq!(hovered, Some(Overlay::Agents(AgentsOverlay::Menu)));
+        assert_eq!(
+            top_overlay(window.app()),
+            Some(Overlay::Agents(AgentsOverlay::Menu))
+        );
     }
 
     /// Owner, 2026-11-23: with the period menu of a profile page open, one
@@ -2566,14 +2319,19 @@ mod tests {
         let mut app = agents_app_with_a_session();
         open_agents_menu_with(&mut app, AgentsIntent::OpenAllProfilesMenu);
 
-        let guard =
-            context_menu_guard(Overlay::AgentsMenu, &AppEvent::PressedAway);
+        let guard = context_menu_guard(
+            Overlay::Agents(AgentsOverlay::Menu),
+            &AppEvent::PressedAway,
+        );
         let _ = crate::update::update_input(&mut app, AppEvent::PressedAway);
 
         assert_eq!(guard, MenuGuard::Dismiss);
         assert_eq!(top_overlay(&app), None);
         assert_eq!(
-            dialog_guard(Overlay::AgentsProfileDialog, &AppEvent::PressedAway),
+            dialog_guard(
+                Overlay::Agents(AgentsOverlay::ProfileDialog),
+                &AppEvent::PressedAway
+            ),
             MenuGuard::Ignore
         );
     }
@@ -2633,11 +2391,11 @@ mod tests {
         let palette = AppEvent::TitleBar(TitleBarIntent::OpenCommandPalette);
 
         assert_eq!(
-            context_menu_guard(Overlay::AgentsMenu, &bell),
+            context_menu_guard(Overlay::Agents(AgentsOverlay::Menu), &bell),
             MenuGuard::DismissAndRun
         );
         assert_eq!(
-            context_menu_guard(Overlay::AgentsMenu, &palette),
+            context_menu_guard(Overlay::Agents(AgentsOverlay::Menu), &palette),
             MenuGuard::DismissAndRun
         );
         assert_eq!(
@@ -2989,47 +2747,47 @@ mod tests {
         (
             agents_app_with_a_profile,
             open_profile_dialog,
-            Overlay::AgentsProfileDialog,
+            Overlay::Agents(AgentsOverlay::ProfileDialog),
         ),
         (
             agents_app_with_a_profile,
             open_add_account_dialog,
-            Overlay::AgentsAddAccountDialog,
+            Overlay::Agents(AgentsOverlay::AddAccountDialog),
         ),
         (
             agents_app_with_a_profile,
             open_key_dialog,
-            Overlay::AgentsKeyDialog,
+            Overlay::Agents(AgentsOverlay::KeyDialog),
         ),
         (
             agents_app_with_a_profile,
             open_rename_dialog,
-            Overlay::AgentsRenameDialog,
+            Overlay::Agents(AgentsOverlay::RenameDialog),
         ),
         (
             agents_app_with_a_profile,
             open_remove_dialog,
-            Overlay::AgentsRemoveDialog,
+            Overlay::Agents(AgentsOverlay::RemoveDialog),
         ),
         (
             agents_app_with_a_profile,
             open_keyring_dialog,
-            Overlay::AgentsKeyringDialog,
+            Overlay::Agents(AgentsOverlay::KeyringDialog),
         ),
         (
             agents_app_with_a_profile,
             open_stats_dialog,
-            Overlay::AgentsStatsDialog,
+            Overlay::Agents(AgentsOverlay::StatsDialog),
         ),
         (
             agents_app_with_a_profile,
             open_new_session_dialog,
-            Overlay::AgentsNewSessionDialog,
+            Overlay::Agents(AgentsOverlay::NewSessionDialog),
         ),
         (
             agents_app_with_a_profile,
             open_found_report,
-            Overlay::AgentsFoundReport,
+            Overlay::Agents(AgentsOverlay::FoundReport),
         ),
         (app, open_add_plugin, Overlay::PluginsDialog),
     ];
@@ -3052,29 +2810,31 @@ mod tests {
             Overlay::ContainersCreate => {
                 i18n::t(Key::ContainersPullImage).to_string()
             },
-            Overlay::AgentsProfileDialog => {
+            Overlay::Agents(AgentsOverlay::ProfileDialog) => {
                 i18n::t(Key::AgentsAddProfile).to_string()
             },
-            Overlay::AgentsAddAccountDialog => {
+            Overlay::Agents(AgentsOverlay::AddAccountDialog) => {
                 i18n::t(Key::AgentsAddAccountTitle).to_string()
             },
-            Overlay::AgentsKeyDialog => String::from("Admin key"),
-            Overlay::AgentsRenameDialog => {
+            Overlay::Agents(AgentsOverlay::KeyDialog) => {
+                String::from("Admin key")
+            },
+            Overlay::Agents(AgentsOverlay::RenameDialog) => {
                 i18n::t(Key::AgentsRenameProfileTitle).to_string()
             },
-            Overlay::AgentsRemoveDialog => i18n::filled(
+            Overlay::Agents(AgentsOverlay::RemoveDialog) => i18n::filled(
                 Key::TplAgentsRemoveTitle,
                 &[("name", "Codex (Work)")],
             ),
-            Overlay::AgentsKeyringDialog => {
+            Overlay::Agents(AgentsOverlay::KeyringDialog) => {
                 i18n::t(Key::AgentsKeyringDialogTitle).to_string()
             },
             // The folder name of the project.
-            Overlay::AgentsStatsDialog => String::from("otty"),
-            Overlay::AgentsNewSessionDialog => {
+            Overlay::Agents(AgentsOverlay::StatsDialog) => String::from("otty"),
+            Overlay::Agents(AgentsOverlay::NewSessionDialog) => {
                 i18n::t(Key::AgentsNewSession).to_string()
             },
-            Overlay::AgentsFoundReport => {
+            Overlay::Agents(AgentsOverlay::FoundReport) => {
                 i18n::t(Key::AgentsFoundTitle).to_string()
             },
             Overlay::PluginsDialog => {

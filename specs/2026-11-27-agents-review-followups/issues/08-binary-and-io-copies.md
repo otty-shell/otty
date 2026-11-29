@@ -94,3 +94,9 @@ Severity: medium
   live in `otty-app-domain`. The provider hosts lookup of `installer.rs`
   is gone. The `.wasm` is still read twice per load (the list checks its
   hash, the load reads the bytes); the manifest and the icons once.
+- 2026-11-29: part b (points 4–5) done. `Overlay::Agents(AgentsOverlay)`;
+  the rules are `AgentsOverlay::{kind, escape_intent, answers}` and
+  `AgentsIntent::opens_menu` in the feature, tested there; the binary keeps
+  its routing tests. One `screens::mode_overlays` and one
+  `screens::empty_right_panel` for Agents and Plugins; Containers keeps its
+  own overlays, which lay a menu over the whole window. No rule differed.

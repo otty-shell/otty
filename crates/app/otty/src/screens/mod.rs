@@ -11,7 +11,7 @@ pub(crate) mod plugins;
 pub(crate) mod start_card;
 pub(crate) mod terminal;
 
-use iced::widget::{container, mouse_area, responsive};
+use iced::widget::{Space, container, mouse_area, responsive};
 use iced::{Element, Length};
 use otty_app_domain::mode::Mode;
 use otty_app_i18n as i18n;
@@ -44,6 +44,39 @@ pub(crate) fn overlay_layer<'a, Message: 'a>(
         OverlayKind::Menu => content.map(AppEvent::from_menu),
         _ => content,
     }
+}
+
+/// The overlays of Agents mode or Plugins mode: `overlay`, the one on top,
+/// its messages turned into app events by `to_event`. A dialog lies over
+/// the whole window; a menu opens at the pointer in the main area, where
+/// the pointer is measured.
+pub(crate) fn mode_overlays<'a, Message: 'a>(
+    overlay: Option<Overlay<'a, Message>>,
+    to_event: impl Fn(Message) -> AppEvent + 'a,
+) -> Vec<Element<'a, AppEvent>> {
+    let Some(overlay) = overlay else {
+        return Vec::new();
+    };
+
+    let kind = overlay.kind();
+    let content = overlay_layer(overlay, to_event);
+    if kind == OverlayKind::Dialog {
+        return vec![content];
+    }
+
+    // The menu layer covers the main area, so it reports where the pointer
+    // is in place of the main area: the next menu opens at the right spot.
+    let layer = mouse_area(over_main_area(content)).on_move(|position| {
+        AppEvent::Sidebar(SidebarIntent::WorkspaceCursorMoved { position })
+    });
+
+    vec![layer.into()]
+}
+
+/// Right panel of Agents mode and Plugins mode: empty. The frame hides the
+/// panel in these modes, so it is drawn only if it is ever shown.
+pub(crate) fn empty_right_panel<'a>() -> Element<'a, AppEvent> {
+    Space::new().width(Length::Fill).height(Length::Fill).into()
 }
 
 /// Lay `overlay` out in the main area of a layer over the whole window:

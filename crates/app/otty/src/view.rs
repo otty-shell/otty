@@ -15,8 +15,8 @@ use crate::frame::sidebar::{SidebarIntent, SidebarViewModel};
 use crate::frame::title_bar::view as title_bar;
 use crate::message::AppEvent;
 use crate::screens::{
-    agents, containers, header_menu, over_main_area, overlay_layer, plugins,
-    terminal,
+    agents, containers, empty_right_panel, header_menu, mode_overlays,
+    over_main_area, overlay_layer, plugins, terminal,
 };
 
 /// Render the window: the window content and the overlays over it, in one
@@ -47,19 +47,22 @@ pub(crate) fn view(app: &App) -> Element<'_, AppEvent> {
     let mode = app.modes.active();
 
     let window_content = view_window_content(app, mode, sidebar_vm, theme);
-    let mode_overlays = match mode {
+    let overlays = match mode {
         Mode::Terminal => terminal::overlays(app, theme),
         Mode::Containers => containers::overlays(app, theme),
-        Mode::Agents => agents::overlays(app, theme),
-        Mode::Plugins => plugins::overlays(app, theme),
+        Mode::Agents => {
+            mode_overlays(app.agents.overlay(theme), AppEvent::Agents)
+        },
+        Mode::Plugins => {
+            mode_overlays(app.plugins.overlay(theme), AppEvent::Plugins)
+        },
     };
     // The mode overlays share one layer, so that one of them opening or
     // closing does not move the layers above it.
-    let mode_overlays: Element<'_, AppEvent> =
-        Stack::with_children(mode_overlays)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into();
+    let mode_overlays: Element<'_, AppEvent> = Stack::with_children(overlays)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into();
     let header_menu = view_header_menu(app, mode, sidebar_vm, theme);
     let modes_menu = view_modes_menu(app, theme);
     let palette = view_palette(app, theme);
@@ -118,8 +121,9 @@ fn view_window_content<'a>(
             (SidebarPane::Right, Mode::Containers) => {
                 containers::right_panel(app, theme)
             },
-            (SidebarPane::Right, Mode::Agents) => agents::right_panel(),
-            (SidebarPane::Right, Mode::Plugins) => plugins::right_panel(),
+            (SidebarPane::Right, Mode::Agents | Mode::Plugins) => {
+                empty_right_panel()
+            },
         },
         on_intent: AppEvent::Sidebar,
     });
