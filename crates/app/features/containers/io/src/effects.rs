@@ -493,8 +493,7 @@ fn inspector_intent(intent: InspectorIntent) -> ContainersIntent {
 mod tests {
     use std::time::Instant;
 
-    use iced_test::runtime::Action;
-    use iced_test::runtime::task::into_stream;
+    use otty_app_testing::task::task_outputs;
     use otty_containers::{EngineKind, fixtures};
 
     use super::*;
@@ -504,23 +503,10 @@ mod tests {
     fn run_waiting_task(
         task: Task<ContainersIntent>,
     ) -> (Vec<ContainersIntent>, Duration) {
-        let runtime = iced::executor::Default::new().expect("a tokio runtime");
-        let stream = into_stream(task).expect("a task");
-
         let started = Instant::now();
-        let actions: Vec<Action<ContainersIntent>> =
-            runtime.block_on(stream.collect());
-        let took = started.elapsed();
+        let intents = task_outputs(task);
 
-        let intents = actions
-            .into_iter()
-            .filter_map(|action| match action {
-                Action::Output(intent) => Some(intent),
-                _ => None,
-            })
-            .collect();
-
-        (intents, took)
+        (intents, started.elapsed())
     }
 
     /// A pull handle of a task that never runs.

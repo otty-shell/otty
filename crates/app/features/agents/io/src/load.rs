@@ -278,13 +278,14 @@ fn missing_folders(sessions: &[AgentSession]) -> Vec<PathBuf> {
 #[cfg(all(test, unix))]
 mod tests {
     use otty_agents::{AgentId, ProfileStatus, SourceFailure};
+    use otty_app_testing::task::task_outputs;
     use otty_app_testing::temp_dir::TempDir;
 
     use super::*;
     use crate::background::read_stopped;
     use crate::testing::{
         EXAMPLE_AGENT, agents_with_example, login_env_with,
-        providers_with_example, run, write,
+        providers_with_example, write,
     };
 
     const SESSION: &str = "3f1c2b7e-8d4a-4e6f-9b0c-1a2d3e4f5a6b";
@@ -906,7 +907,7 @@ mod tests {
         );
 
         let providers: ProviderList = Arc::from(Vec::new());
-        let profiles = run(load_profiles(
+        let profiles = task_outputs(load_profiles(
             &agents,
             &providers,
             &env,
@@ -914,7 +915,7 @@ mod tests {
             home.path(),
             &finds_nothing,
         ));
-        let sessions = run(load_sessions(&agents, profile.clone()));
+        let sessions = task_outputs(load_sessions(&agents, profile.clone()));
 
         assert!(matches!(
             profiles.as_slice(),

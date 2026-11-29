@@ -165,13 +165,10 @@ mod tests {
     use crate::reducer::reduce;
     use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
-        agents, claude, connected, env, profiles_loaded_from, save as saved,
+        agents, claude, connected, env, profiles_loaded_from, report_shown,
+        save as saved,
     };
     use crate::types::AgentReaders;
-
-    fn report_shown() -> SavedProfiles {
-        SavedProfiles::default().with_found_report_shown()
-    }
 
     /// The keyring allowed for the plugin `example` of the Keeper part.
     fn allowed() -> SavedProfiles {

@@ -64,11 +64,11 @@ fn folder_error(error: CreateConfigDirError) -> SaveError {
 #[cfg(test)]
 mod tests {
     use otty_agents::{AgentId, Profile};
+    use otty_app_testing::task::task_outputs;
     use otty_app_testing::temp_dir::TempDir;
 
     use super::*;
     use crate::profiles_file::read_saved;
-    use crate::testing::run;
 
     fn semrush(folder: &Path) -> SavedProfiles {
         SavedProfiles::default().with_added(Profile::added(
@@ -126,8 +126,11 @@ mod tests {
     fn the_save_runs_in_the_background_and_answers_with_an_intent() {
         let home = TempDir::new("agents-save-task");
 
-        let answers =
-            run(save_profiles(home.path(), SavedProfiles::default(), None));
+        let answers = task_outputs(save_profiles(
+            home.path(),
+            SavedProfiles::default(),
+            None,
+        ));
 
         assert_eq!(answers, [AgentsIntent::ProfilesSaved(Ok(()))]);
     }

@@ -426,6 +426,7 @@ mod tests {
     use iced_test::simulator;
     use otty_app_domain::mode::Mode;
     use otty_app_modes::ModesIntent;
+    use otty_app_testing::task::task_outputs;
     use otty_ui_term::settings::LocalSessionOptions;
 
     use super::*;
@@ -433,7 +434,6 @@ mod tests {
         PROJECT, SESSION_TITLE, show_codex_with_a_session,
     };
     use crate::testing::keyboard::enter_press;
-    use crate::testing::task_outputs::collect_outputs;
     use crate::testing::window::{app, app_with_scripted_terminals};
 
     fn codex_command() -> AgentCommand {
@@ -925,7 +925,7 @@ mod tests {
         );
         let building = crate::dispatch::dispatch(&mut app, answer);
         let waits_for_session = app.tabs.is_empty();
-        for event in collect_outputs(building) {
+        for event in task_outputs(building) {
             if matches!(event, AppEvent::AgentSessionBuilt(_)) {
                 let _ = crate::dispatch::dispatch(&mut app, event);
             }

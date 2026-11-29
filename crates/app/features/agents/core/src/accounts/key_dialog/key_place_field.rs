@@ -23,7 +23,19 @@ pub enum KeyPlaceChoice {
 
 /// A place of a key, shown by its word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct KeyPlaceChoiceOption(pub(crate) KeyPlaceChoice);
+pub(crate) struct KeyPlaceChoiceOption(KeyPlaceChoice);
+
+impl KeyPlaceChoiceOption {
+    /// The place `choice`.
+    pub(crate) fn choice(self) -> KeyPlaceChoice {
+        self.0
+    }
+
+    /// The option of the place `choice`.
+    pub(crate) const fn new(choice: KeyPlaceChoice) -> Self {
+        Self(choice)
+    }
+}
 
 impl fmt::Display for KeyPlaceChoiceOption {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

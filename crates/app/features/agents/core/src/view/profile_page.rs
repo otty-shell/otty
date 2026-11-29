@@ -66,7 +66,7 @@ fn page_blocks<'a>(
 mod tests {
     use std::path::PathBuf;
 
-    use iced::{Point, Rectangle, Size};
+    use iced::{Point, Size};
     use iced_test::Simulator;
     use otty_agents::{AgentId, Profile};
     use otty_app_theme::theme::ThemeManager;
@@ -79,7 +79,7 @@ mod tests {
         FactViewModel, NeedFixViewModel, NeedViewModel, UsageBlockViewModel,
     };
     use crate::need::NeedAction;
-    use crate::testing::usage_block;
+    use crate::testing::{text_at, usage_block};
     use crate::usage::UsageTab;
 
     /// A wide main area: a window of 1280 or more.
@@ -149,11 +149,6 @@ mod tests {
         )
     }
 
-    /// Where the text `label` is.
-    fn at(ui: &mut Simulator<'_, AgentsIntent>, label: &str) -> Rectangle {
-        ui.find(label).expect("the text should show").bounds()
-    }
-
     /// What a press on the text `label` sends.
     fn sent(vm: ProfilePageViewModel, label: &str) -> Vec<AgentsIntent> {
         let themes = ThemeManager::new();
@@ -182,13 +177,13 @@ mod tests {
             let mut ui = in_main_area(page(), width, &themes);
 
             let parts = [
-                at(&mut ui, "Codex (Work)"),
-                at(&mut ui, i18n::t(Key::AgentsNeedsFromYou)),
-                at(&mut ui, "Codex has no sessions yet."),
-                at(&mut ui, i18n::t(Key::AgentsUsage)),
-                at(&mut ui, "Nov 10"),
-                at(&mut ui, "gpt-5.5-codex"),
-                at(&mut ui, i18n::t(Key::AgentsProfileInfo)),
+                text_at(&mut ui, "Codex (Work)"),
+                text_at(&mut ui, i18n::t(Key::AgentsNeedsFromYou)),
+                text_at(&mut ui, "Codex has no sessions yet."),
+                text_at(&mut ui, i18n::t(Key::AgentsUsage)),
+                text_at(&mut ui, "Nov 10"),
+                text_at(&mut ui, "gpt-5.5-codex"),
+                text_at(&mut ui, i18n::t(Key::AgentsProfileInfo)),
             ];
 
             for pair in parts.windows(2) {
@@ -209,8 +204,8 @@ mod tests {
         let themes = ThemeManager::new();
         let mut ui = in_main_area(page(), NARROW, &themes);
 
-        let period = at(&mut ui, i18n::t(Key::AgentsSevenDays));
-        let usage = at(&mut ui, i18n::t(Key::AgentsUsage));
+        let period = text_at(&mut ui, i18n::t(Key::AgentsSevenDays));
+        let usage = text_at(&mut ui, i18n::t(Key::AgentsUsage));
         let right_end = NARROW.max(size::SCREEN_MIN) - PADDING_X;
 
         assert!(
@@ -229,8 +224,8 @@ mod tests {
         let themes = ThemeManager::new();
         let mut ui = in_main_area(page(), NARROW, &themes);
 
-        let money = at(&mut ui, i18n::t(Key::AgentsNumberMoney));
-        let share = at(&mut ui, i18n::t(Key::AgentsColumnShare));
+        let money = text_at(&mut ui, i18n::t(Key::AgentsNumberMoney));
+        let share = text_at(&mut ui, i18n::t(Key::AgentsColumnShare));
         let right_end = size::SCREEN_MIN - PADDING_X - spacing::SPACE_4;
 
         assert!(money.x + money.width < share.x, "{money:?} {share:?}");
@@ -251,10 +246,10 @@ mod tests {
         let left = (WIDE - size::FORM) / 2.0;
         let right = (WIDE + size::FORM) / 2.0;
 
-        let usage = at(&mut ui, i18n::t(Key::AgentsUsage));
-        let period = at(&mut ui, i18n::t(Key::AgentsSevenDays));
-        let row = at(&mut ui, "gpt-5.4");
-        let info = at(&mut ui, i18n::t(Key::AgentsProfileInfo));
+        let usage = text_at(&mut ui, i18n::t(Key::AgentsUsage));
+        let period = text_at(&mut ui, i18n::t(Key::AgentsSevenDays));
+        let row = text_at(&mut ui, "gpt-5.4");
+        let info = text_at(&mut ui, i18n::t(Key::AgentsProfileInfo));
 
         assert!(
             (usage.x - (left + spacing::SPACE_5)).abs() < 0.5,
@@ -320,7 +315,7 @@ mod tests {
     fn the_pointer_over_a_row_lights_it_and_leaving_the_table_stops() {
         let themes = ThemeManager::new();
         let mut ui = in_main_area(page(), WIDE, &themes);
-        let row = at(&mut ui, "gpt-5.4");
+        let row = text_at(&mut ui, "gpt-5.4");
 
         for position in [
             Point::new(row.center_x(), row.center_y()),
@@ -357,7 +352,7 @@ mod tests {
     fn refresh_and_the_more_button_end_the_line_of_the_name() {
         let themes = ThemeManager::new();
         let mut ui = in_main_area(page(), WIDE, &themes);
-        let name = at(&mut ui, "Codex (Work)");
+        let name = text_at(&mut ui, "Codex (Work)");
         let right_end = (WIDE + size::FORM) / 2.0;
         let more =
             Point::new(right_end - size::CONTROL_MD / 2.0, name.center_y());
@@ -403,8 +398,8 @@ mod tests {
         let themes = ThemeManager::new();
         let mut ui = in_main_area(vm, WIDE, &themes);
 
-        let last = at(&mut ui, last);
-        let info = at(&mut ui, i18n::t(Key::AgentsProfileInfo));
+        let last = text_at(&mut ui, last);
+        let info = text_at(&mut ui, i18n::t(Key::AgentsProfileInfo));
 
         assert!(last.height >= LINE_LEAST, "the row is whole: {last:?}");
         info.y - (last.center_y() + size::TABLE_ROW / 2.0 + size::LINE)

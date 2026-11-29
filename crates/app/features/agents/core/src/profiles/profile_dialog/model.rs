@@ -154,7 +154,19 @@ impl fmt::Display for AgentOption {
 
 /// A way to give the folder, shown by its word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct FolderChoiceOption(pub(crate) FolderChoice);
+pub(crate) struct FolderChoiceOption(FolderChoice);
+
+impl FolderChoiceOption {
+    /// The way `choice`.
+    pub(crate) fn choice(self) -> FolderChoice {
+        self.0
+    }
+
+    /// The option of the way `choice`.
+    pub(crate) const fn new(choice: FolderChoice) -> Self {
+        Self(choice)
+    }
+}
 
 impl fmt::Display for FolderChoiceOption {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -328,7 +340,7 @@ mod tests {
         assert_eq!(vm.submit_label, i18n::t(Key::ButtonSave));
         assert!(vm.can_submit);
         assert_eq!(
-            FolderChoiceOption(FolderChoice::Typed).to_string(),
+            FolderChoiceOption::new(FolderChoice::Typed).to_string(),
             i18n::t(Key::AgentsFolderTyped)
         );
     }

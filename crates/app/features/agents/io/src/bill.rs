@@ -126,11 +126,12 @@ mod tests {
         AccountKind, AgentId, FoundIn, KeyRef, ProviderId, SourceError,
         Unavailable,
     };
+    use otty_app_testing::task::task_outputs;
     use otty_app_testing::temp_dir::TempDir;
 
     use super::*;
     use crate::testing::{
-        EXAMPLE_AGENT, login_env_with, providers_with_example, run,
+        EXAMPLE_AGENT, login_env_with, providers_with_example,
     };
 
     /// A made-up organization the provider part `provider` of the plugin
@@ -209,7 +210,7 @@ mod tests {
             organization(home.path(), "example", "example-cloud");
         let providers = providers_with_example(home.path());
 
-        let answers = run(load_bill(
+        let answers = task_outputs(load_bill(
             &providers,
             organization.clone(),
             given(KeyRef::File(home.path().join("no-such-org-key"))),

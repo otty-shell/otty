@@ -26,14 +26,21 @@ pub(crate) const CONFIG_FOLDER_ID: Id = Id::new("agents_profile_path");
 
 /// The ways to give the folder of a new profile, in their order.
 const FOLDER_CHOICES: [FolderChoiceOption; 2] = [
-    FolderChoiceOption(FolderChoice::Typed),
-    FolderChoiceOption(FolderChoice::Create),
+    FolderChoiceOption::new(FolderChoice::Typed),
+    FolderChoiceOption::new(FolderChoice::Create),
 ];
 
 /// Props for the profile dialog.
 pub(crate) struct ProfileDialogProps<'a> {
     pub(crate) vm: ProfileDialogViewModel<'a>,
     pub(crate) theme: ThemeProps<'a>,
+}
+
+/// A text field of the dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Field {
+    Name,
+    Path,
 }
 
 /// Render the modal profile dialog. In the config folder field Esc closes
@@ -88,9 +95,9 @@ pub(crate) fn view(props: ProfileDialogProps<'_>) -> Element<'_, AgentsIntent> {
     if let Some(choice) = vm.folder_choice {
         body = body.push(segmented(
             &FOLDER_CHOICES,
-            &FolderChoiceOption(choice),
+            &FolderChoiceOption::new(choice),
             move |option| {
-                send(ProfileDialogIntent::FolderChoicePicked(option.0))
+                send(ProfileDialogIntent::FolderChoicePicked(option.choice()))
             },
             palette,
         ));
@@ -137,13 +144,6 @@ pub(crate) fn view(props: ProfileDialogProps<'_>) -> Element<'_, AgentsIntent> {
         .action(cancel)
         .action(submit)
         .into()
-}
-
-/// A text field of the dialog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Field {
-    Name,
-    Path,
 }
 
 /// Widget id of the text field `field`.

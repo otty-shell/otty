@@ -111,7 +111,7 @@ impl<'a> DialogViewModel<'a> {
                 Self::Install(dialogs::install_dialog(state, plan))
             },
             Dialog::Log(plugin) => {
-                let name = state.plugin(plugin)?.installed.name();
+                let name = state.plugin(plugin)?.installed().name();
                 Self::Log {
                     title: i18n::filled(
                         Key::TplPluginsLogTitle,
@@ -123,7 +123,7 @@ impl<'a> DialogViewModel<'a> {
             Dialog::Remove { plugin, own_logins } => Self::Remove {
                 title: i18n::filled(
                     Key::TplPluginsRemoveTitle,
-                    &[("name", state.plugin(plugin)?.installed.name())],
+                    &[("name", state.plugin(plugin)?.installed().name())],
                 ),
                 own_logins: (*own_logins > 0).then(|| {
                     i18n::filled(
@@ -150,13 +150,13 @@ pub(crate) fn broken_reason(
     state: &PluginsState,
     plugin: &ListedPlugin,
 ) -> Option<String> {
-    if let Err(error) = &plugin.manifest {
+    if let Some(error) = plugin.manifest_error() {
         let reason = match error {
             InstalledFilesError::Changed { .. } => files_changed_text(plugin),
             _ => i18n::filled(
                 Key::TplPluginsManifestUnreadable,
                 &[
-                    ("version", &plugin.installed.version().to_string()),
+                    ("version", &plugin.installed().version().to_string()),
                     ("reason", &error.to_string()),
                 ],
             ),
@@ -179,6 +179,6 @@ pub(crate) fn broken_reason(
 pub(crate) fn files_changed_text(plugin: &ListedPlugin) -> String {
     i18n::filled(
         Key::TplPluginsFilesChanged,
-        &[("name", plugin.installed.name())],
+        &[("name", plugin.installed().name())],
     )
 }

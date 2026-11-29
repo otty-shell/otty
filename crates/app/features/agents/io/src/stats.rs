@@ -191,11 +191,12 @@ fn part(
 mod tests {
 
     use otty_agents::{AgentId, SourceError, TokenCount, Unavailable};
+    use otty_app_testing::task::task_outputs;
     use otty_app_testing::temp_dir::TempDir;
 
     use super::*;
     use crate::testing::{
-        EXAMPLE_AGENT, agents_with_example, no_prices, run, write,
+        EXAMPLE_AGENT, agents_with_example, no_prices, write,
     };
 
     fn utc_now() -> LocalNow {
@@ -368,13 +369,13 @@ mod tests {
         let profile = example_test(&home);
         let agents = agents_with_example(home.path());
 
-        let session = run(load_session_stats(
+        let session = task_outputs(load_session_stats(
             &agents,
             profile.clone(),
             SessionId::new("c1"),
             &no_prices(),
         ));
-        let project = run(load_project_stats(
+        let project = task_outputs(load_project_stats(
             &agents,
             PathBuf::from("/work/otty"),
             vec![profile],

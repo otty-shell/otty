@@ -22,8 +22,8 @@ use crate::event::AgentsIntent;
 
 /// The places of the key, in their order.
 const KEY_CHOICES: [KeyPlaceChoiceOption; 2] = [
-    KeyPlaceChoiceOption(KeyPlaceChoice::File),
-    KeyPlaceChoiceOption(KeyPlaceChoice::Variable),
+    KeyPlaceChoiceOption::new(KeyPlaceChoice::File),
+    KeyPlaceChoiceOption::new(KeyPlaceChoice::Variable),
 ];
 
 /// Props for the key dialog.
@@ -69,8 +69,10 @@ pub(crate) fn view(props: KeyDialogProps<'_>) -> Element<'_, AgentsIntent> {
             small_text(i18n::t(Key::AgentsFieldKey), palette.text_muted()),
             segmented(
                 &KEY_CHOICES,
-                &KeyPlaceChoiceOption(vm.key_choice),
-                move |option| send(KeyDialogIntent::KeyChoicePicked(option.0)),
+                &KeyPlaceChoiceOption::new(vm.key_choice),
+                move |option| send(KeyDialogIntent::KeyChoicePicked(
+                    option.choice()
+                )),
                 palette,
             ),
         ]

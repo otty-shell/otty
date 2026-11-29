@@ -123,12 +123,7 @@ pub(crate) fn listed(installer: &Installer) -> Vec<ListedPlugin> {
                 .map(|manifest| part_icons(manifest, &folder))
                 .unwrap_or_default();
 
-            ListedPlugin {
-                installed: plugin.clone(),
-                manifest,
-                folder,
-                icons,
-            }
+            ListedPlugin::new(plugin.clone(), manifest, folder, icons)
         })
         .collect()
 }

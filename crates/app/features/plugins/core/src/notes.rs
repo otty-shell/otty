@@ -13,7 +13,7 @@ use crate::state::PluginsState;
 pub(crate) fn notes(state: &PluginsState) -> PluginNotes {
     let mut off_parts = Vec::new();
     for plugin in state.plugins() {
-        let installed = &plugin.installed;
+        let installed = &plugin.installed();
         for part in installed.parts().iter().filter(|part| !part.is_on()) {
             let reference = part.part();
             off_parts.push(OffPart {
@@ -33,7 +33,7 @@ pub(crate) fn notes(state: &PluginsState) -> PluginNotes {
         .iter()
         .filter(|plugin| broken_reason(state, plugin).is_some())
         .flat_map(|plugin| {
-            let installed = &plugin.installed;
+            let installed = &plugin.installed();
             installed.parts().iter().map(|part| BrokenPart {
                 plugin: installed.id().to_string(),
                 plugin_name: installed.name().to_string(),
@@ -67,7 +67,9 @@ mod tests {
     #[test]
     fn a_part_that_is_off_is_noted_with_its_plugin_and_hosts() {
         let mut plugin = released_example();
-        plugin.installed = with_part_on(plugin.installed, &provider(), false);
+        let installed =
+            with_part_on(plugin.installed().clone(), &provider(), false);
+        plugin = plugin.with_installed(installed);
         let state = PluginsState::new(vec![plugin]);
 
         let notes = notes(&state);

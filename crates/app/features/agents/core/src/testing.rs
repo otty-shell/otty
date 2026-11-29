@@ -1227,6 +1227,28 @@ pub(crate) fn open_profile_menu(state: &mut AgentsState, profile: Profile) {
     let _ = reduce(state, AgentsIntent::OpenProfileMenu(profile));
 }
 
+/// Saved profiles whose found report was already shown, so no report
+/// opens over the window.
+pub(crate) fn report_shown() -> SavedProfiles {
+    SavedProfiles::default().with_found_report_shown()
+}
+
+/// "{tokens} tokens, {money}", as a usage line shows the two.
+pub(crate) fn tokens_and_money(tokens: &str, money: &str) -> String {
+    i18n::filled(
+        Key::TplAgentsTokensAndMoney,
+        &[("tokens", tokens), ("money", money)],
+    )
+}
+
+/// Where the text `label` shows in `ui`.
+pub(crate) fn text_at(
+    ui: &mut iced_test::Simulator<'_, AgentsIntent>,
+    label: &str,
+) -> iced::Rectangle {
+    ui.find(label).expect("the text should show").bounds()
+}
+
 /// The outcome that writes `saved` to `agents.json`.
 pub(crate) fn save(saved: SavedProfiles) -> AgentsOutcome {
     AgentsOutcome::SaveProfiles {

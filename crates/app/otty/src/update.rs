@@ -274,15 +274,14 @@ mod tests {
     use otty_app_settings::SettingsIntent;
     use otty_app_slots::Component;
     use otty_app_tabs::TabsIntent;
+    use otty_app_testing::task::task_outputs;
     use otty_ui_kit::components::command_palette::{PaletteAction, input_id};
 
     use super::*;
     use crate::frame::sidebar::types::HeaderMenu;
     use crate::frame::title_bar::TitleBarIntent;
     use crate::testing::keyboard::{escape_press, key_press, shortcut_press};
-    use crate::testing::task_outputs::{
-        collect_outputs, focuses_widget, runs_widget_operation,
-    };
+    use crate::testing::task_outputs::{focuses_widget, runs_widget_operation};
     use crate::testing::window::{
         app, containers_app_with_lists, edit_the_shell, open_confirm,
         open_create_dialog, open_files_delete_dialog, open_files_menu,
@@ -481,7 +480,7 @@ mod tests {
     fn esc_with_nothing_open_changes_nothing() {
         let mut app = app();
 
-        let events = collect_outputs(update_input(&mut app, escape()));
+        let events = task_outputs(update_input(&mut app, escape()));
 
         assert!(events.is_empty());
         assert_eq!(top_overlay(&app), None);
@@ -731,7 +730,7 @@ mod tests {
         // Without tabs Close session can not run.
         let mut app = app_with_open_header_menu();
 
-        let events = collect_outputs(update_input(
+        let events = task_outputs(update_input(
             &mut app,
             AppEvent::Keyboard(shortcut_press(AppShortcut::CloseSession)),
         ));
@@ -1474,7 +1473,7 @@ mod tests {
 
         // The typed password was taken: Connect closes the prompt and runs
         // the launch again, which is checked in the background.
-        assert!(collect_outputs(typed).is_empty());
+        assert!(task_outputs(typed).is_empty());
         assert!(!app.quick_launch.has_secret_prompt());
         assert!(app.quick_launch.subscription().units() == 1);
         assert!(app.sidebar.has_header_menu_open());

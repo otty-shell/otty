@@ -26,5 +26,5 @@ otty-containers = { path = "../../../../containers", version = "0.1.0" }
 
 # `fixtures` gives engines and pull progress to test with.
 [dev-dependencies]
-iced_test = "0.14"
+otty-app-testing = { path = "../../../testing", version = "0.1.0" }
 otty-containers = { path = "../../../../containers", version = "0.1.0", features = ["fixtures"] }

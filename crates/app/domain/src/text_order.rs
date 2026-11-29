@@ -9,6 +9,10 @@ use std::cmp::Ordering;
 /// between rebuilds. Nothing is allocated: tables are long and rebuilt
 /// often.
 ///
+/// `compare_text` of `otty-containers` is a forced copy of it: that
+/// library outside the app depends on no app crate, and this crate does
+/// not depend on the Docker client. Change both together.
+///
 /// # Example
 ///
 /// ```

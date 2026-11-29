@@ -117,6 +117,13 @@ pub(crate) fn needs_of_profile(
         .collect()
 }
 
+/// The label of a button that opens `page`: "Open" and the host the
+/// browser opens, such as "Open console.example.com" (issue 06 of spec
+/// 2026-11-25-agents-review).
+pub(crate) fn open_page_label(page: &WebPage) -> String {
+    i18n::filled(Key::TplAgentsNeedOpenPage, &[("host", page.host())])
+}
+
 /// The needs the provider part gives for `account`, each once: the ones
 /// it gave when it found the account, such as an expired login, and the
 /// ones of the latest read of its usage and of the bill of the
@@ -245,13 +252,6 @@ fn run_line(text: &str, command: &AgentCommand, shell: &str) -> String {
         i18n::filled(Key::TplAgentsNeedRunsCommand, &[("command", &line)]);
 
     format!("{text} {runs}")
-}
-
-/// The label of a button that opens `page`: "Open" and the host the
-/// browser opens, such as "Open console.example.com" (issue 06 of spec
-/// 2026-11-25-agents-review).
-pub(crate) fn open_page_label(page: &WebPage) -> String {
-    i18n::filled(Key::TplAgentsNeedOpenPage, &[("host", page.host())])
 }
 
 /// The button that opens `page`, a page a plugin named: "Open" and its

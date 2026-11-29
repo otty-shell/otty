@@ -12,11 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use iced::Task;
-use iced::futures::StreamExt;
-use iced::futures::executor::block_on;
-use iced_test::runtime::Action;
-use iced_test::runtime::task::into_stream;
-use otty_app_agents::{AgentList, AgentsIntent};
+use otty_app_agents::AgentList;
 use otty_app_domain::plugin_load::PartsToLoad;
 #[cfg(unix)]
 use otty_app_login_shell::{LoginEnvironment, marked_env};
@@ -24,6 +20,7 @@ use otty_app_login_shell::{LoginEnvironment, marked_env};
 pub(crate) use otty_app_testing::scripts::executable_script;
 #[cfg(unix)]
 use otty_app_testing::scripts::{fake_otty, fake_shell};
+use otty_app_testing::task::task_outputs;
 #[cfg(unix)]
 use otty_app_testing::temp_dir::TempDir;
 use otty_plugin_manifest::{Manifest, PartRef};
@@ -197,28 +194,9 @@ pub(crate) fn login_env_with(
     Arc::new(LoginEnvironment::new(&shell, &binary, folder.path()))
 }
 
-/// Run `task` to its end and return the intents it answers with.
-pub(crate) fn run(task: Task<AgentsIntent>) -> Vec<AgentsIntent> {
-    run_all(task)
-}
-
 /// Run `task`, which answers once, to its end and return its answer.
-pub(crate) fn run_task<T: Send + 'static>(task: Task<T>) -> T {
-    run_all(task).pop().expect("an answer")
-}
-
-/// Run `task` to its end and return what it answers with.
-fn run_all<T: Send + 'static>(task: Task<T>) -> Vec<T> {
-    let stream = into_stream(task).expect("a task");
-    let actions: Vec<Action<T>> = block_on(stream.collect());
-
-    actions
-        .into_iter()
-        .filter_map(|action| match action {
-            Action::Output(intent) => Some(intent),
-            _ => None,
-        })
-        .collect()
+pub(crate) fn run_task<T>(task: Task<T>) -> T {
+    task_outputs(task).pop().expect("an answer")
 }
 
 /// Write `text` to the file at `path`, making its folders.

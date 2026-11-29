@@ -206,7 +206,6 @@ fn actions<'a>(
 
 #[cfg(test)]
 mod tests {
-    use iced::Rectangle;
     use iced::widget::container;
     use iced_test::{Simulator, simulator};
     use otty_app_theme::theme::ThemeManager;
@@ -215,6 +214,7 @@ mod tests {
 
     use super::*;
     use crate::model::NeedFixViewModel;
+    use crate::testing::text_at;
 
     /// A wide card.
     const WIDE: f32 = 900.0;
@@ -264,10 +264,6 @@ mod tests {
         simulator(container(list).width(width))
     }
 
-    fn bounds(ui: &mut Simulator<'_, AgentsIntent>, text: &str) -> Rectangle {
-        ui.find(text).expect("the text should show").bounds()
-    }
-
     fn heading_of(title: &str) -> String {
         i18n::filled(
             Key::TplAgentsNeedHeading,
@@ -284,10 +280,10 @@ mod tests {
         for width in [WIDE, NARROW] {
             let mut ui = needs_in(width, vec![need_of(PLUGIN)]);
 
-            let heading = bounds(&mut ui, &heading_of(TITLE));
-            let line = bounds(&mut ui, LINE);
-            let label = bounds(&mut ui, PLUGIN);
-            let button = bounds(&mut ui, BUTTON);
+            let heading = text_at(&mut ui, &heading_of(TITLE));
+            let line = text_at(&mut ui, LINE);
+            let label = text_at(&mut ui, PLUGIN);
+            let button = text_at(&mut ui, BUTTON);
 
             let text_end = line.y + line.height;
             assert!(label.y >= text_end, "at {width}: {label:?} {line:?}");
@@ -314,7 +310,7 @@ mod tests {
     fn the_text_of_a_need_takes_the_whole_width() {
         let mut ui = needs_in(NARROW, vec![need_of(PLUGIN)]);
 
-        let line = bounds(&mut ui, LINE);
+        let line = text_at(&mut ui, LINE);
 
         assert!(
             line.width > NARROW - 2.0 * spacing::SPACE_6,
@@ -331,8 +327,8 @@ mod tests {
         let long = "A plugin with a rather long name plugin";
         let mut ui = needs_in(TINY, vec![need_of(long)]);
 
-        let label = bounds(&mut ui, long);
-        let button = bounds(&mut ui, BUTTON);
+        let label = text_at(&mut ui, long);
+        let button = text_at(&mut ui, BUTTON);
 
         assert!(label.height <= small.line_height(), "one line: {label:?}");
         let whole = text_width(long, small.size(), fonts::UI);
@@ -360,7 +356,7 @@ mod tests {
             .find(BUTTON)
             .expect("the first button should show")
             .bounds();
-        let next = bounds(&mut ui, &heading_of("has a login that expired"));
+        let next = text_at(&mut ui, &heading_of("has a login that expired"));
 
         assert!(
             next.y >= button.y + button.height + spacing::SPACE_4,

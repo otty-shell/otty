@@ -60,7 +60,6 @@ thiserror = { workspace = true }
 # `fixtures` tells where the price source keeps its copy, in the test
 # build only.
 [dev-dependencies]
-iced_test = "0.14"
 otty-agents = { path = "../../../../agents", version = "0.1.0", features = ["fixtures"] }
 otty-app-testing = { path = "../../../testing", version = "0.1.0" }
 # The engine of the plugin process, run on threads of the tests with

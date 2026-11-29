@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
+use otty_app_domain::folder_path::expand_home;
 use otty_app_domain::place::AppPlace;
 use otty_app_domain::plugin_load::{LoadFailure, PluginLoadFailure};
 use otty_app_domain::plugins::PluginsPlace;
@@ -568,7 +569,7 @@ fn updated(
 fn plugin_name(state: &PluginsState, plugin: &str) -> String {
     state
         .plugin(plugin)
-        .map(|listed| listed.installed.name().to_string())
+        .map(|listed| listed.installed().name().to_string())
         .unwrap_or_else(|| plugin.to_string())
 }
 
@@ -604,14 +605,7 @@ fn page_not_opened(error: &str) -> PluginsOutcome {
 
 /// A folder as the user typed it, `~` standing for `home`.
 fn typed_folder(typed: &str, home: &Path) -> PathBuf {
-    if typed == "~" {
-        return home.to_path_buf();
-    }
-
-    match typed.strip_prefix("~/") {
-        Some(rest) => home.join(rest),
-        None => PathBuf::from(typed),
-    }
+    expand_home(typed, home).unwrap_or_else(|| PathBuf::from(typed))
 }
 
 #[cfg(test)]

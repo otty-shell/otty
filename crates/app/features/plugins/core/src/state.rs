@@ -407,8 +407,8 @@ mod tests {
     /// only when the list changes.
     #[test]
     fn the_icon_of_a_plugin_is_made_when_the_list_comes() {
-        let mut with_icon = official_example();
-        with_icon.icons.insert(agent(), b"<svg/>".to_vec());
+        let with_icon =
+            official_example().with_icon(agent(), b"<svg/>".to_vec());
         let mut state = PluginsState::new(vec![with_icon, local_example()]);
         let first = state.icon("example").cloned();
 

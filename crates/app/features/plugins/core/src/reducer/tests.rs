@@ -88,7 +88,7 @@ fn fork_plan() -> InstallPlan {
         &example_manifest("0.1.0")
             .replace("id = \"example\"", "id = \"example-fork\"")
             .replace("name = \"Example\"", "name = \"Example Fork\""),
-        fork.installed.source().clone(),
+        fork.installed().source().clone(),
     )
 }
 
@@ -284,21 +284,24 @@ fn next_under_a_link_looks_for_its_release() {
 
 #[test]
 fn a_folder_with_a_tilde_is_in_the_home_folder() {
-    let mut state = open_state(Vec::new());
-    let _ = reduce(&mut state, PluginsIntent::AddFromFolder);
-    let _ = reduce(
-        &mut state,
-        PluginsIntent::FolderChanged(String::from("~/work/plugin/target")),
-    );
+    for typed in ["~/work/plugin/target", "~//work/plugin/target"] {
+        let mut state = open_state(Vec::new());
+        let _ = reduce(&mut state, PluginsIntent::AddFromFolder);
+        let _ = reduce(
+            &mut state,
+            PluginsIntent::FolderChanged(String::from(typed)),
+        );
 
-    let outcomes = reduce(&mut state, PluginsIntent::Find);
+        let outcomes = reduce(&mut state, PluginsIntent::Find);
 
-    assert_eq!(
-        outcomes,
-        [PluginsOutcome::FindLocal(PathBuf::from(
-            "/home/user/work/plugin/target"
-        ))]
-    );
+        assert_eq!(
+            outcomes,
+            [PluginsOutcome::FindLocal(PathBuf::from(
+                "/home/user/work/plugin/target"
+            ))],
+            "{typed}"
+        );
+    }
 }
 
 /// Errors in plain words: a repository whose releases all need a newer
@@ -342,11 +345,14 @@ fn a_finished_install_loads_the_parts_that_are_on() {
     let mut state = open_state(vec![official_example()]);
     let _ = reduce(&mut state, PluginsIntent::Found(Ok(Box::new(fork_plan()))));
     let _ = reduce(&mut state, PluginsIntent::Install);
-    let mut example = official_example();
-    example.installed = with_part_on(example.installed, &provider(), false);
-    let mut installed_fork = fork();
-    installed_fork.installed =
-        with_part_on(installed_fork.installed, &agent(), false);
+    let example = official_example();
+    let installed =
+        with_part_on(example.installed().clone(), &provider(), false);
+    let example = example.with_installed(installed);
+    let installed_fork = fork();
+    let installed =
+        with_part_on(installed_fork.installed().clone(), &agent(), false);
+    let installed_fork = installed_fork.with_installed(installed);
     let now = vec![example.clone(), installed_fork.clone()];
 
     let outcomes = reduce(&mut state, PluginsIntent::Changed(Ok(now)));
@@ -379,8 +385,9 @@ fn turning_one_part_off_leaves_the_others_on() {
             on: false,
         },
     );
-    let mut example = official_example();
-    example.installed = with_part_on(example.installed, &agent(), false);
+    let example = official_example();
+    let installed = with_part_on(example.installed().clone(), &agent(), false);
+    let example = example.with_installed(installed);
     let _ = reduce(&mut state, PluginsIntent::Changed(Ok(vec![example])));
 
     assert_eq!(

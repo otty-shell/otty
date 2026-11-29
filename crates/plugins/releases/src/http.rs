@@ -10,9 +10,8 @@
 use std::io::{ErrorKind, Read};
 use std::time::Duration;
 
-/// The `User-Agent` of every request: OTTY and its version, nothing about
-/// the user.
-pub const USER_AGENT: &str = concat!("OTTY/", env!("CARGO_PKG_VERSION"));
+use otty_plugin_host::USER_AGENT;
+
 /// How many more bytes of a body come between two reports of how much
 /// came, so a large file does not send a report for each read.
 pub(crate) const REPORT_EVERY: u64 = 64 * 1024;

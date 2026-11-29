@@ -354,7 +354,8 @@ mod tests {
 
     /// The profile and the account of the rows, which the rows borrow.
     static CODEX: LazyLock<Profile> = LazyLock::new(codex);
-    static CHATGPT: LazyLock<Account> = LazyLock::new(chatgpt);
+    static CHATGPT: LazyLock<Account> =
+        LazyLock::new(crate::testing::chatgpt_login);
 
     fn codex() -> Profile {
         Profile::default_for(
@@ -362,10 +363,6 @@ mod tests {
             "Codex",
             PathBuf::from("/home/user/.codex"),
         )
-    }
-
-    fn chatgpt() -> Account {
-        crate::testing::chatgpt_login()
     }
 
     fn accounts() -> AccountsSectionViewModel<'static> {
@@ -530,7 +527,12 @@ mod tests {
         let _ = ui.simulate(right_click());
 
         let intents: Vec<AgentsIntent> = ui.into_messages().collect();
-        assert_eq!(intents, vec![AgentsIntent::OpenAccountMenu(chatgpt())]);
+        assert_eq!(
+            intents,
+            vec![AgentsIntent::OpenAccountMenu(
+                crate::testing::chatgpt_login()
+            )]
+        );
     }
 
     /// Spec Decision 1: the Accounts section starts with All accounts,
@@ -544,7 +546,10 @@ mod tests {
 
         ui.find("42 % used").expect("the number should show");
         assert_eq!(all, vec![AgentsIntent::SelectAllAccounts]);
-        assert_eq!(account, vec![AgentsIntent::SelectAccount(chatgpt())]);
+        assert_eq!(
+            account,
+            vec![AgentsIntent::SelectAccount(crate::testing::chatgpt_login())]
+        );
     }
 
     /// Issue 09 of spec 2026-11-23-accounts-apart-from-profiles: the row

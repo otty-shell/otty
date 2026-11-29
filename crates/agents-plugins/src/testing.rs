@@ -106,8 +106,8 @@ impl Drop for TempDir {
 
 /// A made-up home folder with the files of the example plugin's agent,
 /// `~/.example-agent`, and the example test plugin of `otty-plugin-host`,
-/// a copy of the plugin template (issue 03), loaded for it from its built
-/// copy.
+/// a test plugin based on the plugin template (issue 03), loaded for it
+/// from its built copy.
 pub(crate) struct TemplateHome {
     home: TempDir,
     cache: TempDir,

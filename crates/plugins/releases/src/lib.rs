@@ -47,9 +47,7 @@ mod plugins_file;
 mod testing;
 
 pub use crate::compiler::PluginCompiler;
-pub use crate::http::{
-    HttpBody, HttpClient, HttpError, USER_AGENT, UreqClient,
-};
+pub use crate::http::{HttpBody, HttpClient, HttpError, UreqClient};
 pub use crate::installed_files::InstalledFiles;
 pub use crate::installer::updates::UPDATE_CHECK_EVERY;
 pub use crate::installer::{Installer, Places};

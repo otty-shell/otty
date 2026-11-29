@@ -232,7 +232,8 @@ mod tests {
 
     /// The profile and the account of the rows, which the rows borrow.
     static CODEX: LazyLock<Profile> = LazyLock::new(codex);
-    static CHATGPT: LazyLock<Account> = LazyLock::new(chatgpt);
+    static CHATGPT: LazyLock<Account> =
+        LazyLock::new(crate::testing::chatgpt_login);
 
     fn codex() -> Profile {
         Profile::default_for(
@@ -240,10 +241,6 @@ mod tests {
             "Codex",
             PathBuf::from("/home/user/.codex"),
         )
-    }
-
-    fn chatgpt() -> Account {
-        crate::testing::chatgpt_login()
     }
 
     fn log_in_need() -> NeedViewModel {
@@ -311,7 +308,10 @@ mod tests {
         ui.click("OpenAI").expect("the provider should show");
 
         let intents: Vec<AgentsIntent> = ui.into_messages().collect();
-        assert_eq!(intents, vec![AgentsIntent::SelectAccount(chatgpt())]);
+        assert_eq!(
+            intents,
+            vec![AgentsIntent::SelectAccount(crate::testing::chatgpt_login())]
+        );
     }
 
     #[test]
@@ -452,7 +452,12 @@ mod tests {
         let profile =
             right_click_on(all_profiles(profiles_page(), palette), "0.169.0");
 
-        assert_eq!(account, vec![AgentsIntent::OpenAccountMenu(chatgpt())]);
+        assert_eq!(
+            account,
+            vec![AgentsIntent::OpenAccountMenu(
+                crate::testing::chatgpt_login()
+            )]
+        );
         assert_eq!(profile, vec![AgentsIntent::OpenProfileMenu(codex())]);
     }
 

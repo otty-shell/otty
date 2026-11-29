@@ -1,5 +1,5 @@
-//! The example test plugin of `otty-plugin-host`: the plugin template of
-//! the `otty-plugin-template` repository, one agent part over a made-up
+//! The example test plugin of `otty-plugin-host`, based on the plugin
+//! template of the `otty-plugin-template` repository: one agent part over a made-up
 //! coding agent that keeps its files in `~/.example-agent/` and one
 //! provider part that reads the balance of a made-up provider, plus the
 //! `/usage` read of a login with no key in a hidden terminal. Its texts

@@ -200,7 +200,7 @@ fn page(
     plugin: &ListedPlugin,
     now: SystemTime,
 ) -> PluginPageViewModel {
-    let installed = &plugin.installed;
+    let installed = &plugin.installed();
     let id = plugin.id();
     let manifest = plugin.manifest();
     let broken = broken_reason(state, plugin);
@@ -543,8 +543,8 @@ mod tests {
             "description = \"Finds Example Agent sessions, tokens and their money.\"\n",
             "",
         );
-        let mut plugin = official_example();
-        plugin.manifest = Ok(Manifest::parse(&text).expect("valid"));
+        let plugin = official_example()
+            .with_manifest(Ok(Manifest::parse(&text).expect("valid")));
         let state = selected(vec![plugin]);
 
         let page = page_of(&state, SystemTime::now());
@@ -574,7 +574,9 @@ mod tests {
     #[test]
     fn a_part_that_is_off_shows_its_switch_off() {
         let mut plugin = official_example();
-        plugin.installed = with_part_on(plugin.installed, &agent(), false);
+        let installed =
+            with_part_on(plugin.installed().clone(), &agent(), false);
+        plugin = plugin.with_installed(installed);
         let state = selected(vec![plugin]);
 
         let page = page_of(&state, SystemTime::now());
@@ -696,11 +698,11 @@ mod tests {
     /// it.
     #[test]
     fn a_plugin_whose_files_changed_is_shown_broken() {
-        let mut listed = released_example();
-        listed.manifest =
-            Err(otty_plugin_types::InstalledFilesError::Changed {
+        let listed = released_example().with_manifest(Err(
+            otty_plugin_types::InstalledFilesError::Changed {
                 file: String::from("otty-plugin.toml"),
-            });
+            },
+        ));
         let mut loaded = selected(vec![released_example()]);
         loaded
             .set_load_failures(vec![crate::testing::files_changed("example")]);
@@ -719,7 +721,9 @@ mod tests {
     #[test]
     fn a_plugin_that_failed_to_load_is_shown_broken() {
         let mut plugin = official_example();
-        plugin.installed = with_part_on(plugin.installed, &agent(), false);
+        let installed =
+            with_part_on(plugin.installed().clone(), &agent(), false);
+        plugin = plugin.with_installed(installed);
         let mut state = selected(vec![plugin]);
         state.set_load_failures(vec![crate::testing::load_failure(
             "example",
@@ -750,10 +754,8 @@ mod tests {
     /// keeps its own icon; a failure of another plugin does not touch it.
     #[test]
     fn a_healthy_plugin_is_not_broken_and_keeps_its_icon() {
-        let mut plugin = official_example();
-        plugin
-            .icons
-            .insert(crate::testing::agent(), b"<svg/>".to_vec());
+        let plugin = official_example()
+            .with_icon(crate::testing::agent(), b"<svg/>".to_vec());
         let mut state = selected(vec![plugin]);
         state.set_load_failures(vec![crate::testing::load_failure(
             "other", "no file",

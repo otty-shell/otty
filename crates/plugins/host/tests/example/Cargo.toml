@@ -1,6 +1,6 @@
 [package]
 name = "otty-test-plugin-example"
-description = "The example test plugin of otty-plugin-host: the plugin template with one agent part and one provider part"
+description = "The example test plugin of otty-plugin-host: a test plugin based on the plugin template, with one agent part and one provider part"
 readme = "README.md"
 version = "0.1.0"
 license = "Apache-2.0"

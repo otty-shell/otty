@@ -74,13 +74,9 @@ impl PartKind {
     }
 
     /// The name of the kind in the manifest, as the table of its parts
-    /// (`[[agents.agent]]`), and the name of the contract its parts
-    /// serve.
+    /// (`[[agents.agent]]`): the name of the contract its parts serve.
     pub fn key(self) -> &'static str {
-        match self {
-            PartKind::Agent => "agents.agent",
-            PartKind::Provider => "agents.provider",
-        }
+        self.contract().key()
     }
 
     /// The kind whose manifest key is `key`.

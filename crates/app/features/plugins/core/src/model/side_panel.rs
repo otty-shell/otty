@@ -39,7 +39,7 @@ impl<'a> SidePanelViewModel<'a> {
         let rows: Vec<PluginListRowViewModel> = state
             .plugins()
             .iter()
-            .filter(|plugin| name_holds(plugin.installed.name(), search))
+            .filter(|plugin| name_holds(plugin.installed().name(), search))
             .map(|plugin| row(state, plugin))
             .collect();
         let count = state.plugins().len();
@@ -165,8 +165,8 @@ fn row(state: &PluginsState, plugin: &ListedPlugin) -> PluginListRowViewModel {
 
     PluginListRowViewModel {
         id: id.to_string(),
-        name: plugin.installed.name().to_string(),
-        trust: trust_text(plugin.installed.trust()),
+        name: plugin.installed().name().to_string(),
+        trust: trust_text(plugin.installed().trust()),
         icon: state.icon(id).cloned(),
         is_broken,
         sign: sign(state, plugin, is_broken),
@@ -190,7 +190,7 @@ fn sign(
     if is_broken || is_paused || has_failed_news {
         return Some(PluginSign::Failed);
     }
-    let parts = plugin.installed.parts();
+    let parts = plugin.installed().parts();
     if !parts.is_empty() && parts.iter().all(|part| !part.is_on()) {
         return Some(PluginSign::Off);
     }
@@ -303,10 +303,16 @@ mod tests {
     #[test]
     fn a_plugin_with_every_part_off_is_marked_off() {
         let mut one_off = official_example();
-        one_off.installed = with_part_on(one_off.installed, &agent(), false);
+        let installed =
+            with_part_on(one_off.installed().clone(), &agent(), false);
+        one_off = one_off.with_installed(installed);
         let mut all_off = fork();
-        all_off.installed = with_part_on(all_off.installed, &agent(), false);
-        all_off.installed = with_part_on(all_off.installed, &provider(), false);
+        let installed =
+            with_part_on(all_off.installed().clone(), &agent(), false);
+        all_off = all_off.with_installed(installed);
+        let installed =
+            with_part_on(all_off.installed().clone(), &provider(), false);
+        all_off = all_off.with_installed(installed);
         let state = PluginsState::new(vec![one_off, all_off]);
 
         let vm = SidePanelViewModel::from_state(&state);
@@ -352,10 +358,8 @@ mod tests {
     /// keeps its own icon.
     #[test]
     fn a_broken_plugin_has_the_broken_icon_and_is_signed_failed() {
-        let mut healthy = fork();
-        healthy
-            .icons
-            .insert(crate::testing::agent(), b"<svg/>".to_vec());
+        let healthy =
+            fork().with_icon(crate::testing::agent(), b"<svg/>".to_vec());
         let unread = PluginsState::new(vec![
             crate::testing::broken_local_example(),
             healthy,

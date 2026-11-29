@@ -65,6 +65,25 @@ pub(crate) fn view<'a>(
     blocks::card(title, vm.updated, body, palette)
 }
 
+/// The mark "at API prices" of money of `kind` right under the sums it is
+/// about, at the right end of the block, with its tooltip; `None` for
+/// exact money, which has no mark.
+pub(crate) fn mark<'a>(
+    kind: &MoneyKind,
+    palette: &UiPalette,
+) -> Option<Element<'a, AgentsIntent>> {
+    let mark = kind.mark()?;
+    let label = small_text(mark.label, palette.text_muted());
+
+    Some(
+        row![
+            Space::new().width(Length::Fill),
+            tooltip(label, mark.tip.clone(), palette)
+        ]
+        .into(),
+    )
+}
+
 /// "Your spend this month" of the agent's sessions at API prices (issues
 /// 22 and 24 of spec 2026-11-23-accounts-apart-from-profiles): where it
 /// was counted under the name, the mark "at API prices" with its tooltip
@@ -124,35 +143,15 @@ fn kinds_tooltip(spent: &SpentAtApiPricesViewModel) -> TooltipText {
     TooltipText::default().rows(blocks::kind_rows(&spent.kinds))
 }
 
-/// The mark "at API prices" of money of `kind` right under the sums it is
-/// about, at the right end of the block, with its tooltip; `None` for
-/// exact money, which has no mark.
-pub(crate) fn mark<'a>(
-    kind: &MoneyKind,
-    palette: &UiPalette,
-) -> Option<Element<'a, AgentsIntent>> {
-    let mark = kind.mark()?;
-    let label = small_text(mark.label, palette.text_muted());
-
-    Some(
-        row![
-            Space::new().width(Length::Fill),
-            tooltip(label, mark.tip.clone(), palette)
-        ]
-        .into(),
-    )
-}
-
 #[cfg(test)]
 mod tests {
-    use iced::Rectangle;
     use iced::widget::container;
     use iced_test::{Simulator, simulator};
     use otty_app_theme::theme::ThemeManager;
 
     use super::*;
     use crate::model::{LimitsViewModel, UsageRowViewModel};
-    use crate::testing::estimated_money;
+    use crate::testing::{estimated_money, text_at};
 
     /// Width of the block in the tests.
     const WIDTH: f32 = 400.0;
@@ -182,10 +181,6 @@ mod tests {
         content: Element<'a, AgentsIntent>,
     ) -> Simulator<'a, AgentsIntent> {
         simulator(container(content).width(WIDTH))
-    }
-
-    fn at(ui: &mut Simulator<'_, AgentsIntent>, label: &str) -> Rectangle {
-        ui.find(label).expect("the text should show").bounds()
     }
 
     #[test]
@@ -226,7 +221,7 @@ mod tests {
 
         let mut ui = block(drawn);
 
-        let label = at(&mut ui, i18n::t(Key::AgentsApiPricesMark));
+        let label = text_at(&mut ui, i18n::t(Key::AgentsApiPricesMark));
         assert!(
             (label.x + label.width - WIDTH).abs() < 1.0,
             "the mark ends the row: {label:?}"
@@ -294,9 +289,12 @@ mod tests {
         ));
 
         for text in ["Today", "$12.40"] {
-            assert_eq!(at(&mut money_ui, text), at(&mut limits_ui, text));
+            assert_eq!(
+                text_at(&mut money_ui, text),
+                text_at(&mut limits_ui, text)
+            );
         }
-        let value = at(&mut money_ui, "$12.40");
+        let value = text_at(&mut money_ui, "$12.40");
         // Issue 24: the row ends at the padding of its card.
         assert!(
             (value.x + value.width - (WIDTH - spacing::SPACE_5)).abs() < 1.0,

@@ -1,6 +1,6 @@
 # 11 Small rule fixes
 
-Status: ready-for-agent
+Status: done
 
 Moved from issue 22 of `specs/2026-11-25-agents-review`. Line
 numbers are at `06a5af23`.
@@ -90,3 +90,19 @@ Fix each item; no behaviour change.
 - 2026-11-29: the "explicit error types" item moved to issue 15, which
   covers every error of the project; the agents core intents were done in
   07 part c (90144a1c).
+- 2026-11-30: done, re-checked against 5fc4fa62. Dropped, since they no
+  longer hold: the module order of `state.rs` (`Selection` now follows
+  `AgentsState` and its impl, with no function before it),
+  `failure_text.rs` (public functions now come first), `view/overview.rs`
+  (`header` and `header_with` moved to `view/page_header.rs`) and
+  `add_account_dialog/view.rs` (`Way` is gone); the copy of `save()` in
+  `profile_actions.rs` (gone); the hand-written `NoFiles` (gone:
+  `testing::no_files` builds the failure with `otty_agents::fixtures`, so
+  no mock is needed). Kept apart as forced copies, each saying so:
+  `is_program_file` / `is_executable_file`, `compare_text`, and the
+  User-Agent of `otty-agents` (otty-agents may not depend on
+  otty-plugin-host); `otty-plugin-releases` now takes the one of
+  `otty-plugin-host`, so every request says `otty/`. The `sent` helpers of
+  the view tests stay apart: each builds a different screen. The dead kit
+  API is deleted, not kept in the gallery: no screen of the app uses it
+  any more. The task helper is `otty_app_testing::task::task_outputs`.

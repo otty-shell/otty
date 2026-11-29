@@ -70,14 +70,10 @@ mod tests {
     use crate::testing::{
         agents, chatgpt_login, claude, codex, codex_work, connected, env, now,
         open_account_menu, open_profile_menu, organization,
-        profiles_with_accounts_loaded, profiles_with_hidden_loaded, save,
-        saved_with_given_key, session, sessions_loaded,
+        profiles_with_accounts_loaded, profiles_with_hidden_loaded,
+        report_shown, save, saved_with_given_key, session, sessions_loaded,
         two_agents_with_sessions, with_accounts, with_accounts_in,
     };
-
-    fn report_shown() -> SavedProfiles {
-        SavedProfiles::default().with_found_report_shown()
-    }
 
     /// Claude Code paying through the [`organization`], whose admin key
     /// is not given, and Codex logged in to the [`chatgpt_login`].

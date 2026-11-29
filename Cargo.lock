@@ -4207,7 +4207,6 @@ name = "otty-app-agents-io"
 version = "0.1.0"
 dependencies = [
  "iced",
- "iced_test",
  "jiff",
  "log",
  "otty-agents",
@@ -4270,11 +4269,11 @@ name = "otty-app-containers-io"
 version = "0.1.0"
 dependencies = [
  "iced",
- "iced_test",
  "log",
  "otty-app-browser",
  "otty-app-containers",
  "otty-app-domain",
+ "otty-app-testing",
  "otty-containers",
 ]
 
@@ -4311,7 +4310,6 @@ name = "otty-app-explorer-io"
 version = "0.1.0"
 dependencies = [
  "iced",
- "iced_test",
  "log",
  "notify",
  "otty-app-explorer",
@@ -4430,7 +4428,6 @@ name = "otty-app-plugins-io"
 version = "0.1.0"
 dependencies = [
  "iced",
- "iced_test",
  "log",
  "otty-app-background",
  "otty-app-browser",

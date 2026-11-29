@@ -60,17 +60,13 @@ mod tests {
     use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         claude, codex, connected, open_fix_tab, organization,
-        profiles_loaded_from, profiles_loaded_with_problem, with_accounts,
-        with_saved_profiles,
+        profiles_loaded_from, profiles_loaded_with_problem, report_shown,
+        with_accounts, with_saved_profiles,
     };
-
-    fn shown_saved() -> SavedProfiles {
-        SavedProfiles::default().with_found_report_shown()
-    }
 
     fn save_shown() -> AgentsOutcome {
         AgentsOutcome::SaveProfiles {
-            saved: shown_saved(),
+            saved: report_shown(),
             create_dir: None,
         }
     }
@@ -114,7 +110,7 @@ mod tests {
     #[test]
     fn the_report_does_not_open_when_agents_json_says_it_was_shown() {
         let state =
-            with_saved_profiles(&[(claude(), connected())], shown_saved());
+            with_saved_profiles(&[(claude(), connected())], report_shown());
 
         assert!(!state.is_found_report_open());
     }
@@ -154,7 +150,7 @@ mod tests {
         assert_eq!(closed, vec![save_shown()]);
         assert!(again.is_empty());
         assert!(!state.is_found_report_open());
-        assert_eq!(state.saved(), Some(&shown_saved()));
+        assert_eq!(state.saved(), Some(&report_shown()));
     }
 
     /// A read that started before the save may still find the old file:

@@ -89,8 +89,9 @@ fn read_host_name() -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use otty_app_testing::task::task_outputs;
+
     use super::*;
-    use crate::testing::task_outputs::collect_outputs;
     use crate::testing::window::test_config_dir;
 
     /// A shell without OTTY shell integration, so building its session
@@ -109,7 +110,7 @@ mod tests {
         let config_dir = test_config_dir();
         let integration_dir = config_dir.join("data").join("shell-integration");
 
-        let events = collect_outputs(run(
+        let events = task_outputs(run(
             String::from(TEST_SHELL_PATH),
             integration_dir,
             Vec::new(),

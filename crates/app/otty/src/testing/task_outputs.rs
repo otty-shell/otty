@@ -1,15 +1,15 @@
 //! Test-only helpers that read what a [`Task`] produces.
 //!
 //! `update` and the startup work return a [`Task`], so tests use these
-//! helpers to see which events it carries and whether it asks for a widget
-//! operation, such as moving keyboard focus.
+//! helpers to see whether it asks for a widget operation, such as moving
+//! keyboard focus. The events it carries come from
+//! `otty_app_testing::task::task_outputs`.
 
 use iced::advanced::widget::Operation;
 use iced::advanced::widget::operation::scrollable::{
     AbsoluteOffset, RelativeOffset,
 };
 use iced::advanced::widget::operation::{Focusable, Scrollable};
-use iced::futures::executor::block_on;
 use iced::futures::{FutureExt, StreamExt};
 use iced::widget::Id;
 use iced::{Rectangle, Task, Vector};
@@ -59,39 +59,11 @@ impl Focusable for Probe {
     }
 }
 
-/// Run `task` to the end and return every message it produced, in the order
-/// they arrived.
-///
-/// Only use it on tasks made of `Task::done` and `Task::batch`: tasks that do
-/// real I/O (`Task::perform` on a process or a file) would run it. Widget
-/// operations such as focus or scroll are skipped.
-///
-/// # Example
-///
-/// ```ignore
-/// let outputs = collect_outputs(Task::done(1).chain(Task::done(2)));
-/// assert_eq!(outputs, vec![1, 2]);
-/// ```
-pub(crate) fn collect_outputs<T>(task: Task<T>) -> Vec<T> {
-    let Some(stream) = into_stream(task) else {
-        return Vec::new();
-    };
-
-    let actions: Vec<Action<T>> = block_on(stream.collect());
-
-    actions
-        .into_iter()
-        .filter_map(|action| match action {
-            Action::Output(output) => Some(output),
-            _ => None,
-        })
-        .collect()
-}
-
 /// Return whether `task` takes the keyboard focus from every widget, as
 /// focusing [`focus::NOTHING`] does.
 ///
-/// Unlike [`collect_outputs`], it reads only what the task has ready, so a
+/// Unlike `otty_app_testing::task::task_outputs`, it reads only what the
+/// task has ready, so a
 /// widget operation that waits for an answer, such as a command to a
 /// terminal, does not keep it waiting.
 ///
@@ -202,8 +174,7 @@ mod tests {
     use otty_app_slots::focus;
 
     use super::{
-        collect_outputs, focuses_nothing, focuses_widget,
-        runs_widget_operation, snaps_to_end,
+        focuses_nothing, focuses_widget, runs_widget_operation, snaps_to_end,
     };
 
     #[test]
@@ -253,19 +224,5 @@ mod tests {
             iced::widget::operation::focus::<()>(focus::NOTHING),
             &field
         ));
-    }
-
-    #[test]
-    fn given_chained_tasks_when_collected_then_outputs_keep_their_order() {
-        let outputs = collect_outputs(Task::done(1).chain(Task::done(2)));
-
-        assert_eq!(outputs, vec![1, 2]);
-    }
-
-    #[test]
-    fn given_empty_task_when_collected_then_nothing_is_returned() {
-        let outputs: Vec<u8> = collect_outputs(Task::none());
-
-        assert!(outputs.is_empty());
     }
 }

@@ -295,7 +295,7 @@ mod tests {
     use crate::testing::{
         at, chatgpt_login, claude, codex, connected, input_money, month_spend,
         now, organization, read, session, set_prices, spend_loaded,
-        with_accounts, with_profiles,
+        tokens_and_money, with_accounts, with_profiles,
     };
     use crate::types::{LoadedProjectStats, LoadedSessionStats, SpendCount};
     use crate::usage::{UsagePeriod, UsageTab};
@@ -830,14 +830,6 @@ mod tests {
         assert_eq!(mark.label, i18n::t(Key::AgentsApiPricesMark));
     }
 
-    /// "{tokens} tokens, {money}".
-    fn both(tokens: &str, money: &str) -> String {
-        i18n::filled(
-            Key::TplAgentsTokensAndMoney,
-            &[("tokens", tokens), ("money", money)],
-        )
-    }
-
     /// The total under the title over `count` days, such as "700K tokens,
     /// ~$0.88 in 7 days".
     fn in_days(amount: &str, count: &str) -> Option<String> {
@@ -877,9 +869,12 @@ mod tests {
 
         assert_eq!(opened.period, UsagePeriod::Today);
         assert_eq!(opened.bars.len(), 24);
-        assert_eq!(opened.line, of_today(&both("100K", "~$0.13")));
+        assert_eq!(opened.line, of_today(&tokens_and_money("100K", "~$0.13")));
         assert_eq!(month.bars.len(), 30);
-        assert_eq!(month.line, in_days(&both("3M", "~$3.75"), "30"));
+        assert_eq!(
+            month.line,
+            in_days(&tokens_and_money("3M", "~$3.75"), "30")
+        );
         assert_eq!(month.rows[0].tokens, "3M");
         assert_eq!(month.rows[0].money, "$3.75");
         assert_eq!(state.usage(), &crate::usage::UsageChoice::default());
@@ -908,9 +903,12 @@ mod tests {
 
         assert_eq!(opened.period, UsagePeriod::SevenDays);
         assert_eq!(opened.bars.len(), 7);
-        assert_eq!(opened.line, in_days(&both("700K", "~$0.88"), "7"));
+        assert_eq!(
+            opened.line,
+            in_days(&tokens_and_money("700K", "~$0.88"), "7")
+        );
         assert_eq!(today.bars.len(), 24);
-        assert_eq!(today.line, of_today(&both("100K", "~$0.13")));
+        assert_eq!(today.line, of_today(&tokens_and_money("100K", "~$0.13")));
         assert_eq!(state.usage(), &crate::usage::UsageChoice::default());
     }
 

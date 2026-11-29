@@ -21,7 +21,7 @@ use crate::installer::{Installer, Places};
 use crate::package::MANIFEST_FILE;
 
 /// The built example test plugin of `otty-plugin-host`, as an installed
-/// plugin folder holds it: a copy of the plugin template.
+/// plugin folder holds it: a test plugin based on the plugin template.
 const EXAMPLE_FOLDER: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../host/tests/fixtures/example"

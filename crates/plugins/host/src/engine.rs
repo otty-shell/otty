@@ -14,7 +14,8 @@ use wasmtime::{Config, Engine};
 
 use crate::cache::CompiledCache;
 use crate::calls::CallState;
-use crate::contract::{ContractExports, ExportedApi};
+use crate::contract::ContractExports;
+use crate::exported_api::ExportedApi;
 use crate::imports::refused_imports;
 use crate::operations::v0_1::Operations;
 use crate::outside::Outside;

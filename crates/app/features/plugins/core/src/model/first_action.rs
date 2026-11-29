@@ -27,7 +27,7 @@ impl FirstAction {
     /// broken or not, Reinstall for a broken one from a repository, else
     /// Check for updates.
     pub(crate) fn of(state: &PluginsState, plugin: &ListedPlugin) -> Self {
-        if plugin.installed.trust() == Trust::Local {
+        if plugin.installed().trust() == Trust::Local {
             Self::Reload
         } else if broken_reason(state, plugin).is_some() {
             Self::Reinstall

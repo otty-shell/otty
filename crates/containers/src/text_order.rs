@@ -5,6 +5,10 @@ use std::cmp::Ordering;
 /// Compare two texts as a person reads them: A to Z, whatever the case. Texts
 /// that differ only in case keep a fixed order, so nothing jumps between
 /// rebuilds. Nothing is allocated: lists are long and rebuilt often.
+///
+/// A forced copy of `otty_app_domain::text_order::compare_text`: this
+/// library outside the app depends on no app crate, and the domain crate
+/// does not depend on the Docker client. Change both together.
 pub(crate) fn compare_text(a: &str, b: &str) -> Ordering {
     a.chars()
         .flat_map(char::to_lowercase)

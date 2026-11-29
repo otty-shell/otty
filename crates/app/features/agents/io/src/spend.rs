@@ -114,10 +114,11 @@ mod tests {
     use std::time::Duration;
 
     use otty_agents::{AgentId, TokenCount};
+    use otty_app_testing::task::task_outputs;
     use otty_app_testing::temp_dir::TempDir;
 
     use super::*;
-    use crate::testing::{EXAMPLE_AGENT, agents_with_example, no_prices, run};
+    use crate::testing::{EXAMPLE_AGENT, agents_with_example, no_prices};
 
     /// 2026-11-16T10:00:00Z.
     const NOW: u64 = 1_794_823_200;
@@ -197,7 +198,8 @@ mod tests {
         let profile = example_with_one_answer(&home);
         let agents = agents_with_example(home.path());
 
-        let answers = run(load_spend(&agents, profile.clone(), &no_prices()));
+        let answers =
+            task_outputs(load_spend(&agents, profile.clone(), &no_prices()));
 
         assert!(matches!(
             answers.as_slice(),

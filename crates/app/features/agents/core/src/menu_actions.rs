@@ -146,15 +146,10 @@ mod tests {
         AccountAction, AgentsIntent, AgentsOutcome, ProfileAction,
     };
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         chatgpt_login, codex, connected, open_account_menu, open_profile_menu,
-        with_accounts,
+        report_shown, with_accounts,
     };
-
-    fn report_shown() -> SavedProfiles {
-        SavedProfiles::default().with_found_report_shown()
-    }
 
     #[test]
     fn open_usage_page_opens_the_page_of_the_provider_in_the_browser() {

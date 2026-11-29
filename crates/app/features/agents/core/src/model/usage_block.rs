@@ -491,7 +491,7 @@ mod tests {
 
     use super::*;
     use crate::model::Breakdown;
-    use crate::testing::{fetched_prices, now};
+    use crate::testing::{fetched_prices, now, tokens_and_money};
 
     /// `input` tokens of `model` in `project`, priced as an agent part
     /// prices them at the made-up list prices: gpt-5 at $1.25 a million
@@ -604,14 +604,6 @@ mod tests {
             .collect()
     }
 
-    /// "{tokens} tokens, {money}".
-    fn both(tokens: &str, money: &str) -> String {
-        i18n::filled(
-            Key::TplAgentsTokensAndMoney,
-            &[("tokens", tokens), ("money", money)],
-        )
-    }
-
     fn in_seven_days(amount: &str) -> Option<String> {
         Some(i18n::filled(
             Key::TplAgentsAmountInDays,
@@ -631,7 +623,7 @@ mod tests {
         assert_eq!(vm.period, UsagePeriod::SevenDays);
         assert_eq!(vm.tab, UsageTab::ByModel);
         assert_eq!(vm.tabs, UsageTab::PROFILE_PAGE);
-        assert_eq!(vm.line, in_seven_days(&both("191", "…")));
+        assert_eq!(vm.line, in_seven_days(&tokens_and_money("191", "…")));
         assert_eq!(
             texts(&vm.rows),
             [
@@ -683,9 +675,9 @@ mod tests {
                 Key::TplAgentsBarTipLit,
                 &[
                     ("point", "Nov 16"),
-                    ("amount", &both("116", "…")),
+                    ("amount", &tokens_and_money("116", "…")),
                     ("name", "opus"),
-                    ("part", &both("16", "…")),
+                    ("part", &tokens_and_money("16", "…")),
                 ]
             )
         );
@@ -737,9 +729,9 @@ mod tests {
                 Key::TplAgentsBarTipLit,
                 &[
                     ("point", "Nov 16"),
-                    ("amount", &both("50", "…")),
+                    ("amount", &tokens_and_money("50", "…")),
                     ("name", "b/otty"),
-                    ("part", &both("20", "…")),
+                    ("part", &tokens_and_money("20", "…")),
                 ]
             )
         );
@@ -787,14 +779,17 @@ mod tests {
             vm.bars[9].tip,
             i18n::filled(
                 Key::TplAgentsBarTip,
-                &[("point", "09:00"), ("amount", &both("16", "—"))]
+                &[("point", "09:00"), ("amount", &tokens_and_money("16", "—"))]
             )
         );
         assert_eq!(
             vm.bars[13].tip,
             i18n::filled(
                 Key::TplAgentsBarTip,
-                &[("point", "13:00"), ("amount", &both("1M", "~$1.25"))]
+                &[
+                    ("point", "13:00"),
+                    ("amount", &tokens_and_money("1M", "~$1.25"))
+                ]
             )
         );
         assert_eq!(
@@ -831,7 +826,7 @@ mod tests {
             vm.line,
             Some(i18n::filled(
                 Key::TplAgentsAmountToday,
-                &[("amount", &both("1M", "~$1.25"))]
+                &[("amount", &tokens_and_money("1M", "~$1.25"))]
             ))
         );
         let mark = vm.money_kind.as_ref().and_then(MoneyKind::mark);
@@ -865,12 +860,15 @@ mod tests {
             block(&subject(&sources, Some(&prices)), &UsageChoice::default());
 
         assert_eq!(texts(&vm.rows), [row("gpt-5", "10", "$0.50", "100 %")]);
-        assert_eq!(vm.line, in_seven_days(&both("10", "$0.50")));
+        assert_eq!(vm.line, in_seven_days(&tokens_and_money("10", "$0.50")));
         assert_eq!(
             vm.bars[0].tip,
             i18n::filled(
                 Key::TplAgentsBarTip,
-                &[("point", "Nov 16"), ("amount", &both("10", "$0.50"))]
+                &[
+                    ("point", "Nov 16"),
+                    ("amount", &tokens_and_money("10", "$0.50"))
+                ]
             )
         );
         assert_eq!(vm.money_kind, Some(MoneyKind::Exact));

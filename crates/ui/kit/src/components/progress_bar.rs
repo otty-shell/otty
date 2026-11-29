@@ -93,26 +93,6 @@ impl ProgressBar {
     }
 }
 
-/// The empty track: `text-muted` at [`TRACK_ALPHA`], so it shows on the
-/// canvas, on a card and on a dialog alike (a solid surface color matched
-/// one of them and vanished there).
-fn track_color(palette: &UiPalette) -> iced::Color {
-    palette.text_muted().scale_alpha(TRACK_ALPHA)
-}
-
-/// The color the empty track shows on `surface`.
-#[cfg(test)]
-fn track_on(palette: &UiPalette, surface: iced::Color) -> iced::Color {
-    let track = track_color(palette);
-    let mix = |under: f32, over: f32| under + (over - under) * track.a;
-
-    iced::Color::from_rgb(
-        mix(surface.r, track.r),
-        mix(surface.g, track.g),
-        mix(surface.b, track.b),
-    )
-}
-
 impl<'a, Message: 'a> From<ProgressBar> for Element<'a, Message> {
     fn from(value: ProgressBar) -> Self {
         let track_color = track_color(&value.palette);
@@ -153,6 +133,26 @@ impl<'a, Message: 'a> From<ProgressBar> for Element<'a, Message> {
             })
             .into()
     }
+}
+
+/// The empty track: `text-muted` at [`TRACK_ALPHA`], so it shows on the
+/// canvas, on a card and on a dialog alike (a solid surface color matched
+/// one of them and vanished there).
+fn track_color(palette: &UiPalette) -> iced::Color {
+    palette.text_muted().scale_alpha(TRACK_ALPHA)
+}
+
+/// The color the empty track shows on `surface`.
+#[cfg(test)]
+fn track_on(palette: &UiPalette, surface: iced::Color) -> iced::Color {
+    let track = track_color(palette);
+    let mix = |under: f32, over: f32| under + (over - under) * track.a;
+
+    iced::Color::from_rgb(
+        mix(surface.r, track.r),
+        mix(surface.g, track.g),
+        mix(surface.b, track.b),
+    )
 }
 
 /// The filled part of a bar as wide as its parent: `fraction` of the

@@ -85,13 +85,9 @@ mod tests {
     use crate::testing::{
         asks_usage_of, at, chatgpt_login, claude, codex, connected,
         five_hour_limits, key_ask, limits_usage, open_fix_tab, organization,
-        profiles_with_accounts_loaded, usage_loaded, with_accounts,
-        with_saved_profiles,
+        profiles_with_accounts_loaded, report_shown, usage_loaded,
+        with_accounts, with_saved_profiles,
     };
-
-    fn report_shown() -> SavedProfiles {
-        SavedProfiles::default().with_found_report_shown()
-    }
 
     /// Issue 20: the command a part gave runs in a terminal tab in the
     /// home folder, titled after the place of the need, as the part gave

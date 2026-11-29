@@ -74,17 +74,6 @@ pub fn check() -> svg::Handle {
     svg::Handle::from_memory(CHECK)
 }
 
-/// Returns the ring with a gap that the spinner turns.
-pub(super) fn ring() -> svg::Handle {
-    svg::Handle::from_memory(RING)
-}
-
-/// Returns the plus test icon.
-#[cfg(test)]
-pub(super) fn plus() -> svg::Handle {
-    svg::Handle::from_memory(PLUS)
-}
-
 /// Returns the "⋯" dots of a button that opens a menu of more actions.
 pub fn dots() -> svg::Handle {
     svg::Handle::from_memory(DOTS)
@@ -94,6 +83,17 @@ pub fn dots() -> svg::Handle {
 /// in ascending order shows it up.
 pub fn arrow(is_up: bool) -> svg::Handle {
     svg::Handle::from_memory(if is_up { SORT_UP } else { SORT_DOWN })
+}
+
+/// Returns the ring with a gap that the spinner turns.
+pub(super) fn ring() -> svg::Handle {
+    svg::Handle::from_memory(RING)
+}
+
+/// Returns the plus test icon.
+#[cfg(test)]
+pub(super) fn plus() -> svg::Handle {
+    svg::Handle::from_memory(PLUS)
 }
 
 /// Returns the pin, filled when `is_pinned`.

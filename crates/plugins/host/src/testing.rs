@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use otty_plugin_manifest::{Environment, Manifest, PartRef};
+use otty_plugin_manifest::{ContractVersion, Environment, Manifest, PartRef};
+use semver::Version;
 
 use crate::agents::agent::ReadError;
 use crate::agents::prices::{MockPriceList, PriceList};
@@ -90,6 +91,11 @@ impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.path);
     }
+}
+
+/// The contract version `major.minor`, as a component exports it.
+pub(crate) fn contract_version(major: u64, minor: u64) -> ContractVersion {
+    ContractVersion::of_export(&Version::new(major, minor, 0))
 }
 
 /// `result` with its operation error in debug form, to compare: the

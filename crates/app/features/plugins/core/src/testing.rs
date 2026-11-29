@@ -67,12 +67,12 @@ pub(crate) fn running_example_failed(last: LastFailure) -> PluginsSnapshot {
 pub(crate) fn example_from(source: Source, version: &str) -> ListedPlugin {
     let text = example_manifest(version);
 
-    ListedPlugin {
-        installed: installed(&text, source),
-        manifest: Ok(Manifest::parse(&text).expect("valid")),
-        folder: PathBuf::from(format!("/plugins/example/{version}")),
-        icons: HashMap::new(),
-    }
+    ListedPlugin::new(
+        installed(&text, source),
+        Ok(Manifest::parse(&text).expect("valid")),
+        PathBuf::from(format!("/plugins/example/{version}")),
+        HashMap::new(),
+    )
 }
 
 /// The template plugin installed from the releases of a repository of
@@ -112,12 +112,9 @@ pub(crate) fn released_example() -> ListedPlugin {
 /// manifest still holds `[api]`: it can not be read (issue 17 of spec
 /// 2026-11-23-accounts-apart-from-profiles).
 pub(crate) fn broken_local_example() -> ListedPlugin {
-    let mut plugin = local_example();
-    plugin.manifest = Err(InstalledFilesError::Manifest(ManifestError::Shape(
-        String::from("unknown field `api`"),
-    )));
-
-    plugin
+    local_example().with_manifest(Err(InstalledFilesError::Manifest(
+        ManifestError::Shape(String::from("unknown field `api`")),
+    )))
 }
 
 /// What the binary says when it could not load the plugin `plugin`: the
@@ -147,12 +144,12 @@ pub(crate) fn fork() -> ListedPlugin {
         url: String::from("https://github.com/other/otty-plugin-example-fork"),
     };
 
-    ListedPlugin {
-        installed: installed(&text, source),
-        manifest: Ok(Manifest::parse(&text).expect("valid")),
-        folder: PathBuf::from("/plugins/example-fork/0.1.0"),
-        icons: HashMap::new(),
-    }
+    ListedPlugin::new(
+        installed(&text, source),
+        Ok(Manifest::parse(&text).expect("valid")),
+        PathBuf::from("/plugins/example-fork/0.1.0"),
+        HashMap::new(),
+    )
 }
 
 /// The template plugin under the id `id`, installed from the releases of
@@ -165,10 +162,10 @@ pub(crate) fn with_id(id: &str, repository: &str) -> ListedPlugin {
         url: repository.to_string(),
     };
 
-    ListedPlugin {
-        installed: installed(&text, source),
-        manifest: Ok(Manifest::parse(&text).expect("valid")),
-        folder: PathBuf::from(format!("/plugins/{id}/0.1.0")),
-        icons: HashMap::new(),
-    }
+    ListedPlugin::new(
+        installed(&text, source),
+        Ok(Manifest::parse(&text).expect("valid")),
+        PathBuf::from(format!("/plugins/{id}/0.1.0")),
+        HashMap::new(),
+    )
 }

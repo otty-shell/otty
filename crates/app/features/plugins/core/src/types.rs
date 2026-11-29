@@ -4,7 +4,7 @@
 //! `otty_app_domain::plugin_load`.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use otty_app_domain::plugin_load::PartsToLoad;
 use otty_plugin_manifest::{Manifest, PartRef};
@@ -14,21 +14,15 @@ use otty_plugin_types::{
 
 /// One installed plugin as the mode lists it: its record in
 /// `plugins.json`, the manifest of its installed version or why it can not
-/// be read, the folder of that version and the icons of its parts. A
-/// plain bag the io crate fills; the load into Agents mode takes the
-/// manifest and the icons from it, so they are read once.
+/// be read, the folder of that version and the icons of its parts. The io
+/// crate reads them; the load into Agents mode takes the manifest and the
+/// icons from it, so they are read once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListedPlugin {
-    /// The record in `plugins.json`.
-    pub installed: InstalledPlugin,
-    /// The manifest of the installed version, or why it can not be read,
-    /// such as "unknown field `api`" or files that changed outside OTTY:
-    /// the plugin is broken then.
-    pub manifest: Result<Manifest, InstalledFilesError>,
-    /// The folder of the installed version.
-    pub folder: PathBuf,
-    /// The SVG of the icon of each part whose icon could be read.
-    pub icons: HashMap<PartRef, Vec<u8>>,
+    installed: InstalledPlugin,
+    manifest: Result<Manifest, InstalledFilesError>,
+    folder: PathBuf,
+    icons: HashMap<PartRef, Vec<u8>>,
 }
 
 impl ListedPlugin {
@@ -37,9 +31,31 @@ impl ListedPlugin {
         self.installed.id()
     }
 
+    /// The record of the plugin in `plugins.json`.
+    pub fn installed(&self) -> &InstalledPlugin {
+        &self.installed
+    }
+
     /// The manifest of the installed version, when it can be read.
     pub fn manifest(&self) -> Option<&Manifest> {
         self.manifest.as_ref().ok()
+    }
+
+    /// Why the manifest of the installed version can not be read, such as
+    /// "unknown field `api`" or files that changed outside OTTY: the
+    /// plugin is broken then.
+    pub fn manifest_error(&self) -> Option<&InstalledFilesError> {
+        self.manifest.as_ref().err()
+    }
+
+    /// The folder of the installed version.
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// The SVG of the icon of each part whose icon could be read.
+    pub fn icons(&self) -> &HashMap<PartRef, Vec<u8>> {
+        &self.icons
     }
 
     /// The SVG of the icon of its first part, which the list and the page
@@ -69,6 +85,23 @@ impl ListedPlugin {
         }
     }
 
+    /// A plugin with its record `installed`, the manifest of its installed
+    /// version or why it can not be read, the `folder` of that version
+    /// and the `icons` of its parts.
+    pub fn new(
+        installed: InstalledPlugin,
+        manifest: Result<Manifest, InstalledFilesError>,
+        folder: PathBuf,
+        icons: HashMap<PartRef, Vec<u8>>,
+    ) -> Self {
+        Self {
+            installed,
+            manifest,
+            folder,
+            icons,
+        }
+    }
+
     /// The parts that are on, to load from the folder with the manifest
     /// and the icons read for the list.
     pub(crate) fn parts_to_load(&self) -> PartsToLoad {
@@ -87,6 +120,31 @@ impl ListedPlugin {
             manifest: self.manifest.clone(),
             icons: self.icons.clone(),
         }
+    }
+}
+
+#[cfg(test)]
+impl ListedPlugin {
+    /// The same plugin with the record `installed`.
+    pub(crate) fn with_installed(mut self, installed: InstalledPlugin) -> Self {
+        self.installed = installed;
+        self
+    }
+
+    /// The same plugin with `manifest` as its manifest or why it can not
+    /// be read.
+    pub(crate) fn with_manifest(
+        mut self,
+        manifest: Result<Manifest, InstalledFilesError>,
+    ) -> Self {
+        self.manifest = manifest;
+        self
+    }
+
+    /// The same plugin with the SVG `icon` for `part`.
+    pub(crate) fn with_icon(mut self, part: PartRef, icon: Vec<u8>) -> Self {
+        self.icons.insert(part, icon);
+        self
     }
 }
 

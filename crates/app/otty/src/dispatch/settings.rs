@@ -112,11 +112,12 @@ mod tests {
     use otty_app_settings::{
         SettingsLoad, SettingsLoadStatus, SettingsProblem,
     };
+    use otty_app_testing::task::task_outputs;
     use otty_app_theme::theme::BuiltinTheme;
 
     use super::*;
     use crate::testing::task_outputs::{
-        collect_outputs, focuses_nothing, runs_widget_operation,
+        focuses_nothing, runs_widget_operation,
     };
     use crate::testing::window::{
         app, edit_the_shell, open_settings, open_shell_tab, test_settings,
@@ -159,7 +160,7 @@ mod tests {
         assert_eq!(app.settings.saved(), &light_settings());
         // The shell of the saved settings is integrated in the background
         // and becomes the session new terminals start.
-        let events = collect_outputs(task);
+        let events = task_outputs(task);
         assert!(matches!(
             events.as_slice(),
             [AppEvent::ShellIntegrated(session)]

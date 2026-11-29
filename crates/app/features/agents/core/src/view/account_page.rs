@@ -149,7 +149,6 @@ mod tests {
     use iced::Rectangle;
     use iced::widget::container;
     use iced_test::simulator;
-    use otty_agents::Account;
     use otty_app_i18n::{self as i18n, Key};
     use otty_app_theme::theme::ThemeManager;
     use otty_ui_kit::spacing;
@@ -161,17 +160,14 @@ mod tests {
         UsageRowViewModel,
     };
     use crate::need::NeedAction;
+    use crate::testing::text_at;
 
     /// Width of the main area in the tests.
     const WIDTH: f32 = 1000.0;
 
-    fn chatgpt() -> Account {
-        crate::testing::chatgpt_login()
-    }
-
     fn page() -> AccountPageViewModel {
         AccountPageViewModel {
-            account: chatgpt(),
+            account: crate::testing::chatgpt_login(),
             name: String::from("OpenAI (you@example.com)"),
             icon: crate::testing::provider_icon("openai"),
             needs: Vec::new(),
@@ -359,7 +355,12 @@ mod tests {
         let _ = ui.simulate(iced_test::simulator::click());
 
         let intents: Vec<AgentsIntent> = ui.into_messages().collect();
-        assert_eq!(intents, vec![AgentsIntent::OpenAccountMenu(chatgpt())]);
+        assert_eq!(
+            intents,
+            vec![AgentsIntent::OpenAccountMenu(
+                crate::testing::chatgpt_login()
+            )]
+        );
     }
 
     /// Issue 09 of spec 2026-11-23-accounts-apart-from-profiles: the
@@ -385,7 +386,7 @@ mod tests {
         assert!(found.find(i18n::t(Key::AgentsLogInAgain)).is_err());
         assert_eq!(
             sent(vm, i18n::t(Key::AgentsLogInAgain)),
-            [AgentsIntent::LogInAgain(chatgpt())]
+            [AgentsIntent::LogInAgain(crate::testing::chatgpt_login())]
         );
     }
 
@@ -410,13 +411,6 @@ mod tests {
         let form = otty_ui_kit::size::FORM;
 
         ((WIDTH - form) / 2.0, (WIDTH + form) / 2.0)
-    }
-
-    fn at(
-        ui: &mut iced_test::Simulator<'_, AgentsIntent>,
-        label: &str,
-    ) -> Rectangle {
-        ui.find(label).expect("the text should show").bounds()
     }
 
     /// Whether `part` lies inside a card that spans the column of the page
@@ -484,8 +478,8 @@ mod tests {
         let themes = ThemeManager::new();
         let page = view(organization_page(), themes.current().ui());
         let mut ui = simulator(container(page).width(WIDTH));
-        let title = at(&mut ui, i18n::t(Key::AgentsNeedsFromYou));
-        let next = at(&mut ui, i18n::t(Key::AgentsNumberMoney));
+        let title = text_at(&mut ui, i18n::t(Key::AgentsNeedsFromYou));
+        let next = text_at(&mut ui, i18n::t(Key::AgentsNumberMoney));
         let heading = i18n::filled(
             Key::TplAgentsNeedHeading,
             &[("place", "Example Org"), ("title", "the login expired")],
@@ -498,7 +492,7 @@ mod tests {
             "Log in again",
             "Later",
         ] {
-            let bounds = at(&mut ui, part);
+            let bounds = text_at(&mut ui, part);
             assert!(
                 inside_card(bounds, title, next),
                 "{part} at {bounds:?} inside the card from {title:?} to {next:?}"
@@ -516,17 +510,17 @@ mod tests {
         let page = view(organization_page(), themes.current().ui());
         let mut ui = simulator(container(page).width(WIDTH));
         let (left, right) = page_edges();
-        let title = at(&mut ui, i18n::t(Key::AgentsNumberMoney));
-        let next = at(&mut ui, i18n::t(Key::AgentsAccountInfo));
+        let title = text_at(&mut ui, i18n::t(Key::AgentsNumberMoney));
+        let next = text_at(&mut ui, i18n::t(Key::AgentsAccountInfo));
         let source = "From your Claude Code sessions on this computer";
 
-        let spend = at(&mut ui, i18n::t(Key::AgentsYourSpendThisMonth));
-        let amount = at(&mut ui, "~$42.10");
-        let mark = at(&mut ui, i18n::t(Key::AgentsApiPricesMark));
-        let from = at(&mut ui, source);
-        let bill = at(&mut ui, i18n::t(Key::AgentsOrganizationBill));
-        let dash = at(&mut ui, "—");
-        let waits = at(&mut ui, i18n::t(Key::AgentsOrganizationBillWaits));
+        let spend = text_at(&mut ui, i18n::t(Key::AgentsYourSpendThisMonth));
+        let amount = text_at(&mut ui, "~$42.10");
+        let mark = text_at(&mut ui, i18n::t(Key::AgentsApiPricesMark));
+        let from = text_at(&mut ui, source);
+        let bill = text_at(&mut ui, i18n::t(Key::AgentsOrganizationBill));
+        let dash = text_at(&mut ui, "—");
+        let waits = text_at(&mut ui, i18n::t(Key::AgentsOrganizationBillWaits));
 
         for part in [spend, amount, mark, from, bill, dash, waits] {
             assert!(inside_card(part, title, next), "{part:?} inside");
@@ -579,14 +573,14 @@ mod tests {
             simulator(container(view(vm, themes.current().ui())).width(WIDTH));
         let (left, right) = page_edges();
 
-        let limits = at(&mut ui, i18n::t(Key::AgentsNumberLimits));
-        let credits = at(&mut ui, i18n::t(Key::AgentsFieldCredits));
-        let info = at(&mut ui, i18n::t(Key::AgentsAccountInfo));
-        let window = at(&mut ui, "5 hours");
-        let used = at(&mut ui, "12 % used");
-        let resets = at(&mut ui, "Resets at 15:30");
-        let pool = at(&mut ui, "1 240 of 5 000 used");
-        let left_line = at(&mut ui, "3 760 left");
+        let limits = text_at(&mut ui, i18n::t(Key::AgentsNumberLimits));
+        let credits = text_at(&mut ui, i18n::t(Key::AgentsFieldCredits));
+        let info = text_at(&mut ui, i18n::t(Key::AgentsAccountInfo));
+        let window = text_at(&mut ui, "5 hours");
+        let used = text_at(&mut ui, "12 % used");
+        let resets = text_at(&mut ui, "Resets at 15:30");
+        let pool = text_at(&mut ui, "1 240 of 5 000 used");
+        let left_line = text_at(&mut ui, "3 760 left");
 
         for part in [window, used, resets] {
             assert!(inside_card(part, limits, credits), "{part:?} in Limits");

@@ -139,12 +139,13 @@ mod tests {
         AccountKind, AccountUsage, AgentId, FoundIn, ProviderId, SourceError,
         Unavailable,
     };
+    use otty_app_testing::task::task_outputs;
     use otty_app_testing::temp_dir::TempDir;
 
     use super::*;
     use crate::testing::{
         EXAMPLE_AGENT, EXAMPLE_CLOUD, agents_and_providers_with_shell,
-        executable_script, login_env_with, providers_with_example, run, write,
+        executable_script, login_env_with, providers_with_example, write,
     };
 
     /// The login the example plugin found in a made-up folder of the
@@ -301,7 +302,7 @@ mod tests {
         let account = organization_in(folder.path());
 
         let providers = providers_with_example(folder.path());
-        let answers = run(load_account_usage(
+        let answers = task_outputs(load_account_usage(
             &providers,
             account.clone(),
             Vec::new(),

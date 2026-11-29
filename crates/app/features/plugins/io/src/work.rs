@@ -281,10 +281,7 @@ fn on_own_thread<T: Send + 'static>(
 mod tests {
     use std::path::Path;
 
-    use iced::futures::StreamExt;
-    use iced::futures::executor::block_on;
-    use iced_test::runtime::Action;
-    use iced_test::runtime::task::into_stream;
+    use otty_app_testing::task::task_outputs;
     use otty_app_testing::temp_dir::TempDir;
     use otty_plugin_process::fixtures::in_thread_process;
     use otty_plugin_types::InstalledFilesError;
@@ -292,23 +289,9 @@ mod tests {
     use super::*;
     use crate::installed::places;
 
-    /// Every intent `task` sends, in order: the steps, then the answer.
-    fn sent(task: Task<PluginsIntent>) -> Vec<PluginsIntent> {
-        let stream = into_stream(task).expect("a task");
-        let actions: Vec<Action<PluginsIntent>> = block_on(stream.collect());
-
-        actions
-            .into_iter()
-            .filter_map(|action| match action {
-                Action::Output(intent) => Some(intent),
-                _ => None,
-            })
-            .collect()
-    }
-
     /// The answer of `task`: the last intent it sends.
     fn run(task: Task<PluginsIntent>) -> PluginsIntent {
-        sent(task).pop().expect("an answer")
+        task_outputs(task).pop().expect("an answer")
     }
 
     /// The steps among `intents`.
@@ -330,11 +313,11 @@ mod tests {
         let folder = TempDir::new("plugins-io-steps");
         let shared = shared_in(&folder);
 
-        let found = sent(find_local(&shared, template_folder()));
+        let found = task_outputs(find_local(&shared, template_folder()));
         let Some(PluginsIntent::Found(Ok(plan))) = found.last().cloned() else {
             panic!("the template is found: {found:?}");
         };
-        let installed = sent(install(&shared, *plan));
+        let installed = task_outputs(install(&shared, *plan));
 
         assert_eq!(
             steps_of(&found),
@@ -357,7 +340,7 @@ mod tests {
         let folder = TempDir::new("plugins-io-daily-steps");
         let shared = shared_in(&folder);
 
-        let checked = sent(check_updates_if_due(&shared));
+        let checked = task_outputs(check_updates_if_due(&shared));
 
         assert_eq!(checked.len(), 1);
     }
@@ -405,15 +388,15 @@ mod tests {
         };
         assert_eq!(plugins.len(), 1);
         assert_eq!(
-            plugins[0].installed.trust(),
+            plugins[0].installed().trust(),
             otty_plugin_types::Trust::Local
         );
-        assert!(plugins[0].manifest.is_ok());
+        assert!(plugins[0].manifest().is_some());
         assert!(plugins[0].icon().is_some());
         let PluginsIntent::Changed(Ok(plugins)) = off else {
             panic!("off: {off:?}");
         };
-        let parts = plugins[0].installed.parts();
+        let parts = plugins[0].installed().parts();
         assert!(!parts[0].is_on());
         assert!(parts[1].is_on());
         assert!(
@@ -443,12 +426,12 @@ mod tests {
         assert!(matches!(installed, PluginsIntent::Changed(Ok(_))));
         let ids: Vec<&str> = next_start
             .iter()
-            .map(|plugin| plugin.installed.id())
+            .map(|plugin| plugin.installed().id())
             .collect();
         assert_eq!(ids, ["example"]);
         assert!(
             next_start[0]
-                .installed
+                .installed()
                 .parts()
                 .iter()
                 .all(|part| part.is_on())
@@ -467,7 +450,7 @@ mod tests {
         };
         let installed = run(install(shared, *plan));
         assert!(matches!(installed, PluginsIntent::Changed(Ok(_))));
-        let folder = shared.plugins()[0].folder.clone();
+        let folder = shared.plugins()[0].folder().to_path_buf();
         let manifest = folder.join(otty_plugin_releases::MANIFEST_FILE);
         let text = std::fs::read_to_string(&manifest).expect("the manifest");
         std::fs::write(
@@ -491,8 +474,8 @@ mod tests {
         let plugins = shared.plugins();
 
         assert_eq!(
-            plugins[0].manifest,
-            Err(InstalledFilesError::Changed {
+            plugins[0].manifest_error(),
+            Some(&InstalledFilesError::Changed {
                 file: String::from(otty_plugin_releases::MANIFEST_FILE),
             })
         );
@@ -518,7 +501,7 @@ mod tests {
         };
         assert!(matches!(outcome, Ok(UpdateOutcome::Updated { .. })));
         let plugins = plugins.expect("the plugins after the reload");
-        assert!(plugins[0].manifest.is_ok());
+        assert!(plugins[0].manifest().is_some());
         assert!(plugins[0].icon().is_some());
     }
 
@@ -539,7 +522,7 @@ mod tests {
                 outcome: Ok(_),
                 plugins: Some(plugins),
                 ..
-            } if plugins[0].manifest.is_ok()
+            } if plugins[0].manifest().is_some()
         ));
         assert!(matches!(
             missing,

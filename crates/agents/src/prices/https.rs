@@ -13,7 +13,9 @@ use std::time::Duration;
 use crate::error::{SourceError, Unexpected};
 
 /// The `User-Agent` of every request: OTTY and its version, nothing about
-/// the user.
+/// the user. A forced copy of `otty_plugin_host::USER_AGENT`: otty-agents
+/// may not depend on otty-plugin-host (`deny.toml`), and no crate both use
+/// is about HTTP.
 const USER_AGENT: &str = concat!("otty/", env!("CARGO_PKG_VERSION"));
 /// How long one request may take, from the connection to the last byte.
 const TIMEOUT: Duration = Duration::from_secs(30);

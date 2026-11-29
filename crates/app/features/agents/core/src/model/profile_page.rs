@@ -237,7 +237,8 @@ mod tests {
     use crate::testing::{
         SESSION_VERSION, at_list_prices, chatgpt_login, claude, codex,
         connected, month_spend, not_logged_in, now, price_table, read, session,
-        set_prices, spend_loaded, usage_loaded, with_accounts,
+        set_prices, spend_loaded, tokens_and_money, usage_loaded,
+        with_accounts,
     };
     use crate::types::SpendCount;
     use crate::usage::{UsagePeriod, UsageTab};
@@ -399,14 +400,6 @@ mod tests {
         assert!(failed.failure.is_some());
     }
 
-    /// "{tokens} tokens, {money}".
-    fn both(tokens: &str, money: &str) -> String {
-        i18n::filled(
-            Key::TplAgentsTokensAndMoney,
-            &[("tokens", tokens), ("money", money)],
-        )
-    }
-
     fn in_days(amount: &str, count: &str) -> Option<String> {
         Some(i18n::filled(
             Key::TplAgentsAmountInDays,
@@ -427,10 +420,13 @@ mod tests {
         set_prices(&mut state, price_table());
         let priced = page(&state).usage.expect("the usage shows");
 
-        assert_eq!(before.line, in_days(&both("700K", "…"), "7"));
+        assert_eq!(before.line, in_days(&tokens_and_money("700K", "…"), "7"));
         assert_eq!(before.rows[0].money, "…");
         assert_eq!(before.money_kind, None);
-        assert_eq!(priced.line, in_days(&both("700K", "~$0.88"), "7"));
+        assert_eq!(
+            priced.line,
+            in_days(&tokens_and_money("700K", "~$0.88"), "7")
+        );
         assert_eq!(priced.rows[0].tokens, "700K");
         assert_eq!(priced.rows[0].money, "$0.88");
         let mark = priced
@@ -455,7 +451,10 @@ mod tests {
             usage.bars[6].tip,
             i18n::filled(
                 Key::TplAgentsBarTip,
-                &[("point", "Nov 16"), ("amount", &both("100K", "~$0.13"))]
+                &[
+                    ("point", "Nov 16"),
+                    ("amount", &tokens_and_money("100K", "~$0.13"))
+                ]
             )
         );
     }
@@ -502,7 +501,7 @@ mod tests {
             today.line,
             Some(i18n::filled(
                 Key::TplAgentsAmountToday,
-                &[("amount", &both("100K", "…"))]
+                &[("amount", &tokens_and_money("100K", "…"))]
             ))
         );
         assert_eq!(
@@ -511,7 +510,7 @@ mod tests {
         );
         assert_eq!(month.period, UsagePeriod::ThirtyDays);
         assert_eq!(month.bars.len(), 30);
-        assert_eq!(month.line, in_days(&both("3M", "…"), "30"));
+        assert_eq!(month.line, in_days(&tokens_and_money("3M", "…"), "30"));
         assert_eq!(month.current, Some(29), "today is the last bar");
         assert_eq!(
             month.axis,
@@ -519,7 +518,7 @@ mod tests {
         );
         assert_eq!(week.period, UsagePeriod::SevenDays);
         assert_eq!(week.bars.len(), 7);
-        assert_eq!(week.line, in_days(&both("700K", "…"), "7"));
+        assert_eq!(week.line, in_days(&tokens_and_money("700K", "…"), "7"));
         assert_eq!(week.axis, Some((String::from("Nov 10"), today_word)));
     }
 

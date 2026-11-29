@@ -134,12 +134,12 @@ mod tests {
         Under,
     }
 
-    /// Open, a separator, a disabled Rename that says why and Delete.
+    /// Open, a separator, a disabled Rename and Delete.
     fn sample_menu() -> Menu<Message> {
         Menu::new(&UiPalette::otty_dark())
             .item(MenuItem::new("Open").on_press(Message::Open))
             .separator()
-            .item(MenuItem::new("Rename").disabled_reason("Not yet"))
+            .item(MenuItem::new("Rename"))
             .item(MenuItem::new("Delete").on_press(Message::Delete))
     }
 
@@ -218,8 +218,8 @@ mod tests {
         assert_eq!(ui.into_messages().count(), 0);
     }
 
-    /// Issue 42: the pointer moving over a disabled item, which shows its
-    /// reason, and a press on it send nothing: the menu stays open.
+    /// Issue 42: the pointer moving over a disabled item and a press on it
+    /// send nothing: the menu stays open.
     #[test]
     fn given_open_menu_when_disabled_item_hovered_and_pressed_then_it_stays() {
         let mut ui = simulator(layer(CURSOR));

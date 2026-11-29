@@ -110,10 +110,11 @@ fn version_in_output(output: &str) -> Option<String> {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use otty_app_testing::task::task_outputs;
     use otty_app_testing::temp_dir::TempDir;
 
     use super::*;
-    use crate::testing::{executable_script, login_env_with, run};
+    use crate::testing::{executable_script, login_env_with};
 
     #[test]
     fn the_version_is_what_the_program_prints_for_version() {
@@ -197,8 +198,11 @@ mod tests {
         let agents: AgentList =
             std::sync::Arc::from(vec![otty_agents::fixtures::codex_stand_in()]);
 
-        let intents =
-            run(load_version(&agents, AgentId::new("codex"), &login_env));
+        let intents = task_outputs(load_version(
+            &agents,
+            AgentId::new("codex"),
+            &login_env,
+        ));
 
         assert_eq!(
             intents,

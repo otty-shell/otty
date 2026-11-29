@@ -69,11 +69,11 @@ fn stopped_prices() -> LoadedPrices {
 #[cfg(all(test, unix))]
 mod tests {
     use otty_agents::{SourceFailure, SourceId};
+    use otty_app_testing::task::task_outputs;
     use otty_app_testing::temp_dir::TempDir;
 
     use super::*;
     use crate::background::read_stopped;
-    use crate::testing::run;
 
     /// A made-up price file with one model.
     const PRICES: &str = r#"{"gpt-5": {"input_cost_per_token": 1.25e-06, "output_cost_per_token": 1e-05, "litellm_provider": "openai"}}"#;
@@ -88,7 +88,7 @@ mod tests {
         std::fs::create_dir_all(&kept_dir).expect("the prices folder");
         std::fs::write(&kept_file, PRICES).expect("the kept copy");
 
-        let answers = run(load_prices(cache.path(), false));
+        let answers = task_outputs(load_prices(cache.path(), false));
 
         assert!(
             matches!(

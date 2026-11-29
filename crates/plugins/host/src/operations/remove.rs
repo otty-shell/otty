@@ -5,32 +5,31 @@ use std::path::Path;
 use std::{fs, io};
 
 use crate::operations::OperationError;
+use crate::operations::serve::io_error;
 
 /// Removes the file or the empty folder `path`. A folder that is not
 /// empty is kept; a link is removed itself, never what it points to.
 pub(crate) fn remove(path: &Path) -> Result<(), OperationError> {
-    let metadata =
-        fs::symlink_metadata(path).map_err(|error| io_error(&error, path))?;
+    let metadata = fs::symlink_metadata(path)
+        .map_err(|error| remove_error(&error, path))?;
 
     let removed = if metadata.is_dir() {
         fs::remove_dir(path)
     } else {
         fs::remove_file(path)
     };
-    removed.map_err(|error| io_error(&error, path))
+    removed.map_err(|error| remove_error(&error, path))
 }
 
-/// An I/O error of `path` as an operation error.
-fn io_error(error: &io::Error, path: &Path) -> OperationError {
+/// An I/O error of removing `path` as an operation error: a folder that
+/// is not empty says so, any other error as every file operation says it.
+fn remove_error(error: &io::Error, path: &Path) -> OperationError {
     match error.kind() {
-        io::ErrorKind::NotFound => {
-            OperationError::NotFound(path.display().to_string())
-        },
         io::ErrorKind::DirectoryNotEmpty => OperationError::Failed(format!(
             "{} is a folder that is not empty",
             path.display()
         )),
-        _ => OperationError::Failed(format!("{}: {error}", path.display())),
+        _ => io_error(error, path),
     }
 }
 

@@ -303,7 +303,6 @@ fn breakdown_tooltip(breakdown: &Breakdown) -> Option<TooltipText> {
 
 #[cfg(test)]
 mod tests {
-    use iced::Rectangle;
     use iced::widget::container;
     use iced_test::{Simulator, simulator};
     use otty_app_theme::theme::ThemeManager;
@@ -311,16 +310,12 @@ mod tests {
 
     use super::*;
     use crate::model::MoneyKind;
-    use crate::testing::{codex_kinds, estimated_money, usage_block};
+    use crate::testing::{codex_kinds, estimated_money, text_at, usage_block};
 
     /// Width of the block in the tests.
     const WIDTH: f32 = 600.0;
     /// The least height of a whole line of text of a table cell.
     const LINE_LEAST: f32 = 12.0;
-
-    fn at(ui: &mut Simulator<'_, AgentsIntent>, label: &str) -> Rectangle {
-        ui.find(label).expect("the text should show").bounds()
-    }
 
     fn ui<'a>(
         vm: UsageBlockViewModel,
@@ -338,11 +333,11 @@ mod tests {
         let themes = ThemeManager::new();
         let mut ui = ui(usage_block(), &themes, WIDTH);
 
-        let tokens = at(&mut ui, i18n::t(Key::AgentsTokens));
-        let money = at(&mut ui, i18n::t(Key::AgentsNumberMoney));
-        let share = at(&mut ui, i18n::t(Key::AgentsColumnShare));
-        let priced = at(&mut ui, "$1.25");
-        let unpriced = at(&mut ui, "—");
+        let tokens = text_at(&mut ui, i18n::t(Key::AgentsTokens));
+        let money = text_at(&mut ui, i18n::t(Key::AgentsNumberMoney));
+        let share = text_at(&mut ui, i18n::t(Key::AgentsColumnShare));
+        let priced = text_at(&mut ui, "$1.25");
+        let unpriced = text_at(&mut ui, "—");
 
         assert!((tokens.y - money.y).abs() < 1.0, "{tokens:?} {money:?}");
         assert!(tokens.x + tokens.width < money.x, "Tokens, then Money");
@@ -370,10 +365,10 @@ mod tests {
             let themes = ThemeManager::new();
             let mut ui = ui(vm, &themes, WIDTH);
 
-            let tabs = at(&mut ui, i18n::t(Key::AgentsTopByModel));
-            let period = at(&mut ui, i18n::t(Key::AgentsSevenDays));
+            let tabs = text_at(&mut ui, i18n::t(Key::AgentsTopByModel));
+            let period = text_at(&mut ui, i18n::t(Key::AgentsSevenDays));
             for title in [Key::AgentsTokens, Key::AgentsNumberMoney] {
-                let column = at(&mut ui, i18n::t(title));
+                let column = text_at(&mut ui, i18n::t(title));
                 assert!(column.y > tabs.y, "{title:?} is under the tabs");
             }
             assert!(period.y < tabs.y, "the period is in the title row");
@@ -392,8 +387,8 @@ mod tests {
         };
         let mut ui = ui(vm, &themes, WIDTH);
 
-        let last_row = at(&mut ui, "gpt-5.4");
-        let mark = at(&mut ui, i18n::t(Key::AgentsApiPricesMark));
+        let last_row = text_at(&mut ui, "gpt-5.4");
+        let mark = text_at(&mut ui, i18n::t(Key::AgentsApiPricesMark));
 
         assert!(mark.y >= last_row.y + last_row.height, "{mark:?}");
         assert!(
@@ -533,8 +528,8 @@ mod tests {
             .width(WIDTH);
         let mut ui = simulator(block);
 
-        let header = at(&mut ui, i18n::t(Key::AgentsColumnModel));
-        let message = at(&mut ui, i18n::t(Key::AgentsTopEmpty));
+        let header = text_at(&mut ui, i18n::t(Key::AgentsColumnModel));
+        let message = text_at(&mut ui, i18n::t(Key::AgentsTopEmpty));
         let block = ui
             .find(iced::widget::Id::new("usage-block"))
             .expect("the block shows")

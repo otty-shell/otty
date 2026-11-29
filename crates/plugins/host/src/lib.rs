@@ -43,6 +43,31 @@
 //! and output limits, and stops what a call started when it ends. A limit
 //! source that ran a program or a terminal is paced: at most once in five
 //! minutes per profile.
+//!
+//! The host runs inside the plugin process of `otty-plugin-process`, so
+//! the values of the contracts and the errors of a call are `serde` types
+//! that cross its channel. The bindings of `otty:host/types` and
+//! `otty:host/files` are made on their own for that, since the rest of the
+//! host world holds the resources of one store, such as a program a part
+//! talks to, which never cross. A host wait that moves a call's deadline is
+//! told to a [`WaitListener`], so OTTY watches the call with the same
+//! deadline.
+//!
+//! A trap or a missed deadline fails one read of a part, and three failed
+//! reads in a row pause it until Try again ([`PartHealth`]). The report of
+//! a failure names the plugin, its version and repository, the part, the
+//! call and the kind of error, never a value; what a domain's parts answer,
+//! such as the `read-error` of the `agents` contracts, is the domain's to
+//! turn into a short tag of the report.
+//!
+//! The network and the system keyring sit behind traits, so the tests use
+//! mocks and never reach them. The test plugins are built from
+//! `tests/plugins/`, and the example test plugin, a test plugin based on
+//! the plugin template with one agent part and one provider part, from
+//! `tests/example/`, by `scripts/build-test-plugins.sh`. They are kept in
+//! `tests/fixtures/`, the example as the folder an installed plugin has, so
+//! the tests need no WebAssembly target. The tests of other OTTY crates
+//! that need a whole plugin use that example too.
 
 pub mod agents;
 mod cache;
@@ -51,6 +76,7 @@ mod call_terminals;
 mod calls;
 mod contract;
 mod engine;
+mod exported_api;
 mod failure_kind;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
@@ -77,8 +103,9 @@ pub use crate::call_terminals::TerminalHandle;
 pub use crate::calls::{
     CallBatch, CallError, CallKind, CallState, WaitListener,
 };
-pub use crate::contract::ExportedApi;
 pub use crate::engine::{PluginEngine, TICK};
+pub use crate::exported_api::ExportedApi;
+pub use crate::https::USER_AGENT;
 pub use crate::memory_cap::MEMORY_CAP;
 /// A file `files.list` found: its path, size and change time.
 pub use crate::operations::v0_1::otty::host::files::FileInfo;

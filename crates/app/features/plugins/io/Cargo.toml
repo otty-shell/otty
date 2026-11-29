@@ -37,7 +37,6 @@ otty-plugin-releases = { path = "../../../../plugins/releases", version = "0.1.0
 otty-plugin-types = { path = "../../../../plugins/types", version = "0.1.0" }
 
 [dev-dependencies]
-iced_test = "0.14"
 otty-app-testing = { path = "../../../testing", version = "0.1.0" }
 # The log and the health of a part, and with `fixtures` the health of a
 # paused part.
