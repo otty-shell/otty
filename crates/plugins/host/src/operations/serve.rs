@@ -16,7 +16,6 @@ use crate::operations;
 use crate::operations::lines::read_lines;
 use crate::operations::listing::list;
 use crate::operations::local_offset::local_offset_minutes;
-use crate::operations::remove;
 use crate::operations::small_file::read_small_file;
 use crate::operations::sqlite_query::{QUERY_TIMEOUT, query};
 use crate::operations::v0_1::otty::host::files::{Batch, FileInfo};
@@ -27,11 +26,21 @@ use crate::operations::v0_1::otty::host::types::HostError;
 use crate::operations::v0_1::otty::host::{
     clock, env, files, http, keyring, log, sqlite, types,
 };
+use crate::operations::{OperationError, remove};
 
-impl types::Host for CallState {}
+impl types::Host for CallState {
+    /// Every error of an operation reaches the part as its `host-error`;
+    /// none traps.
+    fn convert_host_error(
+        &mut self,
+        error: OperationError,
+    ) -> wasmtime::Result<HostError> {
+        Ok(HostError::from(error))
+    }
+}
 
 impl files::Host for CallState {
-    fn list(&mut self, glob: String) -> Result<Vec<FileInfo>, HostError> {
+    fn list(&mut self, glob: String) -> Result<Vec<FileInfo>, OperationError> {
         list(&glob)
     }
 
@@ -39,7 +48,7 @@ impl files::Host for CallState {
         &mut self,
         path: String,
         max_bytes: u32,
-    ) -> Result<Vec<u8>, HostError> {
+    ) -> Result<Vec<u8>, OperationError> {
         read_small_file(&path, max_bytes)
     }
 
@@ -49,7 +58,7 @@ impl files::Host for CallState {
         offset: u64,
         max_bytes: u32,
         markers: Vec<Vec<u8>>,
-    ) -> Result<Batch, HostError> {
+    ) -> Result<Batch, OperationError> {
         let mut cursor = std::mem::take(self.zstd_cursor());
         let batch = read_lines(&mut cursor, &path, offset, max_bytes, &markers);
         *self.zstd_cursor() = cursor;
@@ -57,7 +66,7 @@ impl files::Host for CallState {
         batch
     }
 
-    fn remove(&mut self, path: String) -> Result<(), HostError> {
+    fn remove(&mut self, path: String) -> Result<(), OperationError> {
         remove::remove(Path::new(&path))
     }
 }
@@ -68,13 +77,13 @@ impl sqlite::Host for CallState {
         database: String,
         sql: String,
         params: Vec<Param>,
-    ) -> Result<Vec<Vec<Value>>, HostError> {
+    ) -> Result<Vec<Vec<Value>>, OperationError> {
         query(&database, &sql, &params, QUERY_TIMEOUT)
     }
 }
 
 impl http::Host for CallState {
-    fn send(&mut self, request: Request) -> Result<Response, HostError> {
+    fn send(&mut self, request: Request) -> Result<Response, OperationError> {
         operations::http::send(self, request)
     }
 }
@@ -84,7 +93,7 @@ impl keyring::Host for CallState {
         &mut self,
         service: String,
         user: String,
-    ) -> Result<Option<String>, HostError> {
+    ) -> Result<Option<String>, OperationError> {
         operations::keyring::read(self, &service, &user)
     }
 }
@@ -130,13 +139,13 @@ impl log::Host for CallState {
     }
 }
 
-/// An I/O error of `path` in the words of a host error.
-pub(super) fn io_error(error: &io::Error, path: &Path) -> HostError {
+/// An I/O error of `path` as an operation error.
+pub(super) fn io_error(error: &io::Error, path: &Path) -> OperationError {
     match error.kind() {
         io::ErrorKind::NotFound => {
-            HostError::NotFound(path.display().to_string())
+            OperationError::NotFound(path.display().to_string())
         },
-        _ => HostError::Failed(format!("{}: {error}", path.display())),
+        _ => OperationError::Failed(format!("{}: {error}", path.display())),
     }
 }
 

@@ -312,10 +312,12 @@ impl Surface {
             Anchored::No
         };
         let input = Input::new(&[]).anchored(regex_anchored);
+        // The start fails only on a byte before the input that the search
+        // stops on, and an empty input has none.
         let mut state = regex
             .dfa
             .start_state_forward(&mut regex.cache, &input)
-            .unwrap();
+            .expect("the regex search starts on an empty input");
 
         let mut iter = self.grid().iter_from(start);
         let mut regex_match = None;

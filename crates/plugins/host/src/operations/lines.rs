@@ -14,9 +14,9 @@ use std::path::{Path, PathBuf};
 use memchr::memmem::Finder;
 use ruzstd::decoding::{FrameDecoder, StreamingDecoder};
 
+use crate::operations::OperationError;
 use crate::operations::serve::{io_error, open_regular_file};
 use crate::operations::v0_1::otty::host::files::Batch;
-use crate::operations::v0_1::otty::host::types::HostError;
 
 /// The most bytes of lines one batch asks for (spec "Host operations":
 /// about 1 MiB per batch).
@@ -127,7 +127,7 @@ pub(super) fn read_lines(
     offset: u64,
     max_bytes: u32,
     markers: &[Vec<u8>],
-) -> Result<Batch, HostError> {
+) -> Result<Batch, OperationError> {
     let path = Path::new(path);
     let real = path.to_path_buf();
     let max_bytes = max_bytes.clamp(1, BATCH_CAP) as usize;
@@ -326,7 +326,7 @@ mod tests {
             offset: u64,
             max_bytes: u32,
             markers: &[&[u8]],
-        ) -> Result<Batch, HostError> {
+        ) -> Result<Batch, OperationError> {
             let markers: Vec<Vec<u8>> =
                 markers.iter().map(|marker| marker.to_vec()).collect();
 
@@ -638,7 +638,7 @@ mod tests {
 
         let error = format!("{:?}", read.expect_err("refused"));
         assert!(
-            error.starts_with("HostError::Failed(")
+            error.starts_with("Failed(")
                 && error.contains("it is not a regular file"),
             "{error}"
         );

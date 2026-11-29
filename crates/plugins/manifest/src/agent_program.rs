@@ -101,7 +101,15 @@ impl ProgramPlace {
 }
 
 /// Why a program place is refused, in words that follow "which".
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    thiserror::Error,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub enum ProgramPlaceError {
     /// A segment of the place is `..`.
     #[error("contains `..`")]
@@ -180,7 +188,15 @@ impl ProgramInstall {
 
 /// Why an agent's install is refused, in words that follow the part's
 /// name.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    thiserror::Error,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub enum ProgramInstallError {
     /// The install has neither a command nor a page.
     #[error("has an install with no command and no page")]

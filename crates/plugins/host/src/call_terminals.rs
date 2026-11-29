@@ -6,8 +6,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::agents::program_paths::ProgramPaths;
-use crate::call_programs::{RUNNING_CAP, command_of, free_slot, host_error};
-use crate::operations::v0_1::otty::host::types::HostError;
+use crate::call_programs::{
+    RUNNING_CAP, command_of, free_slot, operation_error,
+};
+use crate::operations::OperationError;
 use crate::programs::ProgramError;
 use crate::terminal::{RunningTerminal, ScreenOutput, StartTerminal};
 
@@ -78,16 +80,16 @@ impl CallTerminals {
         env: &[(String, String)],
         cols: u16,
         rows: u16,
-    ) -> Result<TerminalHandle, HostError> {
+    ) -> Result<TerminalHandle, OperationError> {
         let command = command_of(&self.paths, program, args, env);
         if !(1..=MAX_COLS).contains(&cols) || !(1..=MAX_ROWS).contains(&rows) {
-            return Err(HostError::TooBig(format!(
+            return Err(OperationError::TooBig(format!(
                 "a hidden terminal is 1 to {MAX_COLS} columns by 1 to \
                  {MAX_ROWS} rows, not {cols} by {rows}"
             )));
         }
         if self.terminals.iter().flatten().count() >= RUNNING_CAP {
-            return Err(HostError::Failed(format!(
+            return Err(OperationError::Failed(format!(
                 "a call may keep at most {RUNNING_CAP} hidden terminals at \
                  once"
             )));
@@ -97,7 +99,7 @@ impl CallTerminals {
         self.has_started = true;
         let running = starter
             .start(&command, cols, rows)
-            .map_err(|error| host_error(program, &error))?;
+            .map_err(|error| operation_error(program, &error))?;
 
         let terminal = Terminal {
             name: program.to_string(),
@@ -117,7 +119,9 @@ impl CallTerminals {
     /// The working folder every hidden terminal starts in: as the app
     /// names it and, when links lead elsewhere, as the system resolves
     /// it.
-    pub(crate) fn working_folders(&self) -> Result<Vec<String>, HostError> {
+    pub(crate) fn working_folders(
+        &self,
+    ) -> Result<Vec<String>, OperationError> {
         let starter = self.starter.as_ref().ok_or_else(no_starter)?;
 
         let folder = starter.working_folder();
@@ -136,14 +140,14 @@ impl CallTerminals {
         &mut self,
         terminal: TerminalHandle,
         keys: &str,
-    ) -> Result<(), HostError> {
+    ) -> Result<(), OperationError> {
         self.expire_past(terminal, Instant::now())?;
 
         let terminal = self.terminal(terminal)?;
         terminal
             .program
             .send_keys(keys)
-            .map_err(|error| host_error(&terminal.name, &error))
+            .map_err(|error| operation_error(&terminal.name, &error))
     }
 
     /// The visible text of the screen of `terminal`, as it was when it
@@ -151,7 +155,7 @@ impl CallTerminals {
     pub(crate) fn screen(
         &mut self,
         terminal: TerminalHandle,
-    ) -> Result<String, HostError> {
+    ) -> Result<String, OperationError> {
         let terminal = self.terminal(terminal)?;
 
         Ok(terminal.screen.clone())
@@ -165,7 +169,7 @@ impl CallTerminals {
         &mut self,
         terminal: TerminalHandle,
         timeout: Duration,
-    ) -> Result<bool, HostError> {
+    ) -> Result<bool, OperationError> {
         let now = Instant::now();
         self.expire_past(terminal, now)?;
 
@@ -178,7 +182,7 @@ impl CallTerminals {
             },
             ScreenOutput::Unchanged => Ok(false),
             ScreenOutput::Ended => {
-                Err(host_error(&terminal.name, &ProgramError::Ended))
+                Err(operation_error(&terminal.name, &ProgramError::Ended))
             },
         }
     }
@@ -200,14 +204,14 @@ impl CallTerminals {
     fn terminal(
         &mut self,
         handle: TerminalHandle,
-    ) -> Result<&mut Terminal, HostError> {
+    ) -> Result<&mut Terminal, OperationError> {
         let terminal = (handle.call == self.call)
             .then(|| self.terminals.get_mut(handle.slot))
             .flatten()
             .and_then(Option::as_mut);
 
         terminal.ok_or_else(|| {
-            HostError::Failed(
+            OperationError::Failed(
                 "the hidden terminal ended with the call that started it"
                     .to_string(),
             )
@@ -219,7 +223,7 @@ impl CallTerminals {
         &mut self,
         handle: TerminalHandle,
         now: Instant,
-    ) -> Result<(), HostError> {
+    ) -> Result<(), OperationError> {
         let terminal = self.terminal(handle)?;
         if now < terminal.deadline {
             return Ok(());
@@ -228,7 +232,7 @@ impl CallTerminals {
         let name = terminal.name.clone();
         self.drop_terminal(handle);
 
-        Err(HostError::TimedOut(format!(
+        Err(OperationError::TimedOut(format!(
             "the hidden terminal of {name} ran past {} s and was stopped",
             TERMINAL_TIME.as_secs()
         )))
@@ -258,8 +262,8 @@ struct Terminal {
 
 /// What a part that asks for a hidden terminal gets when the app gave the
 /// host none.
-fn no_starter() -> HostError {
-    HostError::Failed(
+fn no_starter() -> OperationError {
+    OperationError::Failed(
         "this OTTY starts no hidden terminals for plugins".to_string(),
     )
 }
@@ -365,8 +369,8 @@ mod tests {
         let empty = terminals.start("stand-in", &args, &[], 0, 40);
         let huge = terminals.start("stand-in", &args, &[], 100, u16::MAX);
 
-        assert!(matches!(empty, Err(HostError::TooBig(_))));
-        assert!(matches!(huge, Err(HostError::TooBig(_))));
+        assert!(matches!(empty, Err(OperationError::TooBig(_))));
+        assert!(matches!(huge, Err(OperationError::TooBig(_))));
     }
 
     #[test]
@@ -383,7 +387,7 @@ mod tests {
         assert!(!terminals.has_started());
         assert_same(
             terminals.screen(terminal),
-            Err(HostError::Failed(
+            Err(OperationError::Failed(
                 "the hidden terminal ended with the call that started it"
                     .to_string(),
             )),
@@ -446,7 +450,7 @@ mod tests {
         assert_same(changed, Ok(true));
         assert_same(
             ended,
-            Err(HostError::Failed("stand-in: it has ended".to_string())),
+            Err(OperationError::Failed("stand-in: it has ended".to_string())),
         );
         assert_same(last, Ok("bye".to_string()));
     }
@@ -501,6 +505,6 @@ mod tests {
         let terminal =
             terminals.start("stand-in", &strings(&["tui"]), &[], 100, 40);
 
-        assert!(matches!(terminal, Err(HostError::Failed(_))));
+        assert!(matches!(terminal, Err(OperationError::Failed(_))));
     }
 }

@@ -4,20 +4,26 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use otty_plugin_host::PluginEngine;
-use otty_plugin_manifest::{Environment, Manifest};
+use otty_plugin_host::{LoadError, PluginEngine};
+use otty_plugin_manifest::{Environment, Manifest, ManifestError};
 
 /// Why the engine did not check and compile a plugin's `.wasm`, or did not
-/// remove its compiled copy. The engine may run in the plugin process, so
-/// its reason is kept as text.
+/// remove its compiled copy.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CompilerError {
-    /// The `.wasm` was refused or not compiled, with the engine's reason.
+    /// The engine refused the `.wasm` or did not compile it.
     #[error("{0}")]
-    Compile(String),
-    /// The compiled copy was not removed, with the reason.
+    Load(#[from] LoadError),
+    /// The plugin process, which reads the manifest again, refused it.
+    #[error("{0}")]
+    Manifest(#[from] ManifestError),
+    /// The compiled copy was not removed, with the system's reason.
     #[error("{0}")]
     RemoveCompiled(String),
+    /// The plugin process that runs the engine did not do it, with its
+    /// reason as text: this crate does not depend on the process.
+    #[error("{0}")]
+    Process(String),
 }
 
 /// Checks a plugin's `.wasm` and keeps its compiled copy in the cache.
@@ -51,9 +57,9 @@ impl PluginCompiler for PluginEngine {
         // The check needs no real folder: nothing is called.
         let env = Environment::new(PathBuf::from("/"));
 
-        self.load(manifest.clone(), wasm, &env)
-            .map(|_| ())
-            .map_err(|error| CompilerError::Compile(error.to_string()))
+        self.load(manifest.clone(), wasm, &env)?;
+
+        Ok(())
     }
 
     fn remove_compiled(&self, wasm_sha256: &str) -> Result<(), CompilerError> {

@@ -192,7 +192,7 @@ impl Server {
         let started = match make_engine.take() {
             Some(make_engine) => make_engine(setup)
                 .map(|engine| self.engine = Some(Arc::new(engine)))
-                .map_err(|error| Refusal::EngineSetup(error.to_string())),
+                .map_err(Refusal::EngineSetup),
             None => Err(Refusal::EngineSetUpAlready),
         };
 
@@ -383,13 +383,13 @@ fn load(
     work: &LoadWork,
     outbox: &Outbox,
 ) -> Result<(Arc<LoadedPlugin>, LoadAnswer), Refusal> {
-    let manifest = Manifest::parse(&work.manifest)
-        .map_err(|error| Refusal::Manifest(error.to_string()))?;
+    let manifest =
+        Manifest::parse(&work.manifest).map_err(Refusal::Manifest)?;
 
     let plugin = work
         .engine
         .load_wasm(manifest, &work.wasm.0, &work.env.to_environment())
-        .map_err(|error| Refusal::Load(error.to_string()))?;
+        .map_err(Refusal::Load)?;
 
     let outbox = outbox.clone();
     let number = work.number;
@@ -426,19 +426,26 @@ fn compile(
     manifest: &str,
     wasm: &Path,
 ) -> Result<(), Refusal> {
-    let manifest = Manifest::parse(manifest)
-        .map_err(|error| Refusal::Manifest(error.to_string()))?;
+    let manifest = Manifest::parse(manifest).map_err(Refusal::Manifest)?;
     let env = Environment::new(PathBuf::from("/"));
 
     engine
         .load(manifest, wasm, &env)
         .map(|_| ())
-        .map_err(|error| Refusal::Load(error.to_string()))
+        .map_err(Refusal::Load)
 }
 
 #[cfg(test)]
 mod tests {
+    use otty_plugin_host::{ContractError, LoadError};
+    use otty_plugin_manifest::{ManifestError, PartRef};
+
     use super::*;
+    use crate::testing::{MINIMAL_MANIFEST, TempDir, host_fixture};
+
+    fn engine(cache: &TempDir) -> PluginEngine {
+        PluginEngine::new(cache.path().to_path_buf()).expect("an engine")
+    }
 
     #[test]
     fn a_value_is_answered_as_its_json() {
@@ -460,5 +467,62 @@ mod tests {
             Err(Refusal::Panicked("a broken table".to_string()))
         );
         assert_eq!(next, Ok(serde_json::json!(1)));
+    }
+
+    /// Issue 16 of spec 2026-11-27-agents-review-followups: the manifest's
+    /// error crosses as a value, not as its text.
+    #[test]
+    fn a_refused_manifest_is_its_error() {
+        let cache = TempDir::new();
+
+        let compiled = compile(
+            &engine(&cache),
+            "[plugin]\nid = \"Not Valid\"",
+            &host_fixture("minimal"),
+        );
+
+        assert!(
+            matches!(
+                &compiled,
+                Err(Refusal::Manifest(ManifestError::Shape(_)))
+            ),
+            "{compiled:?}"
+        );
+    }
+
+    #[test]
+    fn a_wasm_that_is_not_a_component_is_refused_with_the_load_error() {
+        let cache = TempDir::new();
+        let wasm = cache.path().join("plugin.wasm");
+        std::fs::write(&wasm, b"not a component").expect("written");
+
+        let compiled = compile(&engine(&cache), MINIMAL_MANIFEST, &wasm);
+
+        assert!(
+            matches!(&compiled, Err(Refusal::Load(LoadError::Compile(_)))),
+            "{compiled:?}"
+        );
+    }
+
+    #[test]
+    fn a_part_the_wasm_does_not_serve_is_refused_with_the_contract_error() {
+        let cache = TempDir::new();
+        let manifest = format!(
+            "{MINIMAL_MANIFEST}\n[[agents.provider]]\nid = \"test-provider\"\n\
+             name = \"Test provider\"\nicon = \"test.svg\"\nhosts = \
+             [\"api.example.com\"]\n"
+        );
+
+        let compiled =
+            compile(&engine(&cache), &manifest, &host_fixture("minimal"));
+
+        assert_eq!(
+            compiled,
+            Err(Refusal::Load(LoadError::Contracts(
+                ContractError::PartWithoutContract(PartRef::provider(
+                    "test-provider"
+                ))
+            )))
+        );
     }
 }

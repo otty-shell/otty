@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::agents::program_paths::ProgramPaths;
-use crate::operations::v0_1::otty::host::types::HostError;
+use crate::operations::OperationError;
 use crate::programs::{
     LineOutput, ProgramCommand, ProgramError, RunOutput, RunningProgram,
     StartProgram,
@@ -83,7 +83,7 @@ impl CallPrograms {
         args: &[String],
         env: &[(String, String)],
         timeout: Duration,
-    ) -> Result<RunOutput, HostError> {
+    ) -> Result<RunOutput, OperationError> {
         let command = command_of(&self.paths, program, args, env);
         let starter = self.starter()?;
 
@@ -91,10 +91,10 @@ impl CallPrograms {
         let until = Instant::now() + timeout.min(RUN_TIME_CAP);
         let output = starter
             .run(&command, until, RUN_OUTPUT_CAP)
-            .map_err(|error| host_error(program, &error))?;
+            .map_err(|error| operation_error(program, &error))?;
 
         if output.written_bytes() > RUN_OUTPUT_CAP {
-            return Err(host_error(
+            return Err(operation_error(
                 program,
                 &ProgramError::TooMuchOutput(RUN_OUTPUT_CAP),
             ));
@@ -110,10 +110,10 @@ impl CallPrograms {
         program: &str,
         args: &[String],
         env: &[(String, String)],
-    ) -> Result<TalkHandle, HostError> {
+    ) -> Result<TalkHandle, OperationError> {
         let command = command_of(&self.paths, program, args, env);
         if self.talks.iter().flatten().count() >= RUNNING_CAP {
-            return Err(HostError::Failed(format!(
+            return Err(OperationError::Failed(format!(
                 "a call may talk to at most {RUNNING_CAP} programs at once"
             )));
         }
@@ -122,7 +122,7 @@ impl CallPrograms {
         self.has_started = true;
         let running = starter
             .start(&command)
-            .map_err(|error| host_error(program, &error))?;
+            .map_err(|error| operation_error(program, &error))?;
 
         let talk = Talk {
             name: program.to_string(),
@@ -143,14 +143,14 @@ impl CallPrograms {
         &mut self,
         talk: TalkHandle,
         line: &str,
-    ) -> Result<(), HostError> {
+    ) -> Result<(), OperationError> {
         let now = Instant::now();
         self.expire_past(talk, now)?;
 
         let talk = self.talk(talk)?;
         talk.program
             .send_line(line)
-            .map_err(|error| host_error(&talk.name, &error))
+            .map_err(|error| operation_error(&talk.name, &error))
     }
 
     /// The next line the program of `talk` writes within `timeout` and
@@ -159,7 +159,7 @@ impl CallPrograms {
         &mut self,
         talk: TalkHandle,
         timeout: Duration,
-    ) -> Result<Option<String>, HostError> {
+    ) -> Result<Option<String>, OperationError> {
         let now = Instant::now();
         self.expire_past(talk, now)?;
 
@@ -168,7 +168,7 @@ impl CallPrograms {
         match talk.program.next_line(until) {
             LineOutput::Line(line) => Ok(Some(line)),
             LineOutput::Ended => Ok(None),
-            LineOutput::TimedOut => Err(HostError::TimedOut(format!(
+            LineOutput::TimedOut => Err(OperationError::TimedOut(format!(
                 "{} wrote no line in time",
                 talk.name
             ))),
@@ -188,23 +188,26 @@ impl CallPrograms {
         }
     }
 
-    fn starter(&self) -> Result<Arc<dyn StartProgram>, HostError> {
+    fn starter(&self) -> Result<Arc<dyn StartProgram>, OperationError> {
         self.starter.clone().ok_or_else(|| {
-            HostError::Failed(
+            OperationError::Failed(
                 "this OTTY starts no programs for plugins".to_string(),
             )
         })
     }
 
     /// The running talk of `handle`, if its call still runs.
-    fn talk(&mut self, handle: TalkHandle) -> Result<&mut Talk, HostError> {
+    fn talk(
+        &mut self,
+        handle: TalkHandle,
+    ) -> Result<&mut Talk, OperationError> {
         let talk = (handle.call == self.call)
             .then(|| self.talks.get_mut(handle.slot))
             .flatten()
             .and_then(Option::as_mut);
 
         talk.ok_or_else(|| {
-            HostError::Failed(
+            OperationError::Failed(
                 "the talk ended with the call that started it".to_string(),
             )
         })
@@ -215,7 +218,7 @@ impl CallPrograms {
         &mut self,
         handle: TalkHandle,
         now: Instant,
-    ) -> Result<(), HostError> {
+    ) -> Result<(), OperationError> {
         let talk = self.talk(handle)?;
         if now < talk.deadline {
             return Ok(());
@@ -224,7 +227,7 @@ impl CallPrograms {
         let name = talk.name.clone();
         self.drop_talk(handle);
 
-        Err(HostError::TimedOut(format!(
+        Err(OperationError::TimedOut(format!(
             "the talk with {name} ran past {} s and was stopped",
             TALK_TIME.as_secs()
         )))
@@ -264,14 +267,17 @@ pub(crate) fn command_of(
     ProgramCommand::new(&paths.to_start(&name), args, env)
 }
 
-/// `error` of `program` in the words of a host error.
-pub(crate) fn host_error(program: &str, error: &ProgramError) -> HostError {
+/// `error` of `program` as an operation error.
+pub(crate) fn operation_error(
+    program: &str,
+    error: &ProgramError,
+) -> OperationError {
     let text = format!("{program}: {error}");
 
     match error {
-        ProgramError::TimedOut => HostError::TimedOut(text),
-        ProgramError::TooMuchOutput(_) => HostError::TooBig(text),
-        _ => HostError::Failed(text),
+        ProgramError::TimedOut => OperationError::TimedOut(text),
+        ProgramError::TooMuchOutput(_) => OperationError::TooBig(text),
+        _ => OperationError::Failed(text),
     }
 }
 
@@ -447,12 +453,12 @@ mod tests {
         assert!(untils[1] > started + Duration::from_secs(9));
         assert_same(
             short,
-            Err(HostError::TimedOut(
+            Err(OperationError::TimedOut(
                 "stand-in: it ran past its time limit and was stopped"
                     .to_string(),
             )),
         );
-        assert!(matches!(long, Err(HostError::TimedOut(_))));
+        assert!(matches!(long, Err(OperationError::TimedOut(_))));
     }
 
     #[test]
@@ -474,7 +480,10 @@ mod tests {
             RUN_TIME_CAP,
         );
 
-        assert!(matches!(output, Err(HostError::TooBig(_))), "{output:?}");
+        assert!(
+            matches!(output, Err(OperationError::TooBig(_))),
+            "{output:?}"
+        );
     }
 
     #[test]
@@ -491,7 +500,7 @@ mod tests {
 
         assert_same(
             output,
-            Err(HostError::Failed(
+            Err(OperationError::Failed(
                 "this OTTY starts no programs for plugins".to_string(),
             )),
         );
@@ -537,7 +546,7 @@ mod tests {
         assert!(!programs.has_started());
         assert_same(
             programs.next_line(talk, Duration::from_secs(1)),
-            Err(HostError::Failed(
+            Err(OperationError::Failed(
                 "the talk ended with the call that started it".to_string(),
             )),
         );
@@ -577,11 +586,11 @@ mod tests {
         assert!(untils[1] > started + Duration::from_secs(59));
         assert_same(
             short,
-            Err(HostError::TimedOut(
+            Err(OperationError::TimedOut(
                 "stand-in wrote no line in time".to_string(),
             )),
         );
-        assert!(matches!(long, Err(HostError::TimedOut(_))));
+        assert!(matches!(long, Err(OperationError::TimedOut(_))));
     }
 
     #[test]
@@ -618,7 +627,7 @@ mod tests {
         drop(programs);
 
         assert!(talks.iter().all(Result::is_ok));
-        assert!(matches!(one_more, Err(HostError::Failed(_))));
+        assert!(matches!(one_more, Err(OperationError::Failed(_))));
     }
 
     #[test]
@@ -637,7 +646,7 @@ mod tests {
 
         assert_same(
             talk,
-            Err(HostError::Failed(
+            Err(OperationError::Failed(
                 "stand-in: can not start it: no such file".to_string(),
             )),
         );

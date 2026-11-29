@@ -45,4 +45,4 @@ the plugin work moved to `specs/2026-11-27-plugins-on-trust`.
 | 13 | [Kept login environments do not wait for each other](issues/13-login-env-copies-do-not-wait.md) | bug | new | done |
 | 14 | [Agents core builds without the engine](issues/14-agents-plugin-crate.md) | arch | new | done |
 | 15 | [Errors one way](issues/15-errors-one-way.md) | rules | new | done |
-| 16 | [Typed errors across the plugin process](issues/16-typed-errors-across-the-process.md) | rules | new | ready-for-agent |
+| 16 | [Typed errors across the plugin process](issues/16-typed-errors-across-the-process.md) | rules | new | done |

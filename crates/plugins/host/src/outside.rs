@@ -6,7 +6,7 @@
 use std::sync::{Mutex, MutexGuard};
 
 use crate::https::{HttpsSend, UreqClient};
-use crate::operations::v0_1::otty::host::types::HostError;
+use crate::operations::OperationError;
 use crate::system_keyring::{KeyringError, KeyringRead, SystemKeyring};
 
 /// The HTTPS client, the system keyring with the plugins that may read
@@ -68,12 +68,12 @@ impl Outside {
         plugin: &str,
         service: &str,
         user: &str,
-    ) -> Result<Option<String>, HostError> {
+    ) -> Result<Option<String>, OperationError> {
         let is_allowed = locked(&self.keyring_plugins)
             .iter()
             .any(|allowed| allowed == plugin);
         if !is_allowed {
-            return Err(HostError::NotAllowed(String::from(
+            return Err(OperationError::NotAllowed(String::from(
                 "the system keyring: the user has not allowed this plugin to \
                  read it",
             )));
@@ -83,9 +83,9 @@ impl Outside {
             .password(service, user)
             .map_err(|error| match error {
                 KeyringError::NotAllowed => {
-                    HostError::NotAllowed(error.to_string())
+                    OperationError::NotAllowed(error.to_string())
                 },
-                _ => HostError::Failed(error.to_string()),
+                _ => OperationError::Failed(error.to_string()),
             })
     }
 }
@@ -119,7 +119,7 @@ mod tests {
 
         let entry = outside.keyring_entry("example", "made-up", "work");
 
-        assert!(matches!(entry, Err(HostError::NotAllowed(_))));
+        assert!(matches!(entry, Err(OperationError::NotAllowed(_))));
     }
 
     /// Issue 07 of spec 2026-11-25-agents-review: the user allows the
@@ -145,8 +145,8 @@ mod tests {
             allowed.expect("an entry").as_deref(),
             Some("ex-made-up-key")
         );
-        assert!(matches!(other, Err(HostError::NotAllowed(_))));
-        assert!(matches!(taken_back, Err(HostError::NotAllowed(_))));
+        assert!(matches!(other, Err(OperationError::NotAllowed(_))));
+        assert!(matches!(taken_back, Err(OperationError::NotAllowed(_))));
     }
 
     #[test]
@@ -187,7 +187,7 @@ mod tests {
         let locked = outside.keyring_entry("example", "made-up", "locked");
         let none = outside.keyring_entry("example", "made-up", "none");
 
-        assert!(matches!(locked, Err(HostError::NotAllowed(_))));
-        assert!(matches!(none, Err(HostError::Failed(_))));
+        assert!(matches!(locked, Err(OperationError::NotAllowed(_))));
+        assert!(matches!(none, Err(OperationError::Failed(_))));
     }
 }

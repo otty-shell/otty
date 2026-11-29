@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use crate::calls::CallState;
-use crate::operations::v0_1::otty::host::types::HostError;
+use crate::operations::OperationError;
 
 /// How long a read of the system keyring may wait: it may ask the user to
 /// unlock the keyring first, as the Keychain or the Secret Service does.
@@ -17,7 +17,7 @@ pub(crate) fn read(
     state: &mut CallState,
     service: &str,
     user: &str,
-) -> Result<Option<String>, HostError> {
+) -> Result<Option<String>, OperationError> {
     // The system may ask the user to unlock the keyring: OTTY is told
     // before, and the wait does not count against the call.
     let started = Instant::now();
@@ -68,7 +68,7 @@ mod tests {
         part: &PartRef,
         user: &str,
         keyring_plugins: &[&str],
-    ) -> Result<Option<String>, HostError> {
+    ) -> Result<Option<String>, OperationError> {
         let cache = TempDir::new();
         let engine = engine_with(&cache, MockHttpsSend::new(), keyring());
         engine.set_keyring_plugins(
@@ -132,7 +132,7 @@ mod tests {
     fn the_keyring_is_refused_before_the_users_allow() {
         let entry = read_entry(&PartRef::agent("test-agent"), "work", &[]);
 
-        assert!(matches!(entry, Err(HostError::NotAllowed(_))));
+        assert!(matches!(entry, Err(OperationError::NotAllowed(_))));
     }
 
     /// Issue 07 of spec 2026-11-25-agents-review: the allowance of another
@@ -145,6 +145,6 @@ mod tests {
             &["other-plugin"],
         );
 
-        assert!(matches!(entry, Err(HostError::NotAllowed(_))));
+        assert!(matches!(entry, Err(OperationError::NotAllowed(_))));
     }
 }

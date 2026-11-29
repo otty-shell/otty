@@ -1,6 +1,6 @@
 use std::time::{Duration, SystemTime};
 
-use otty_plugin_host::PluginEngine;
+use otty_plugin_host::{LoadError, PluginEngine};
 use otty_plugin_manifest::{PartRef, PluginVersion};
 use otty_plugin_types::{
     InstallStep, InstalledPart, OFFICIAL_ORGANIZATION, Source, Trust,
@@ -835,7 +835,9 @@ fn a_reinstall_reports_its_steps_and_a_failed_compile_ends_them() {
     install_from(&mut installer, REPO);
     let mut refusing = MockPluginCompiler::new();
     refusing.expect_compile().returning(|_, _| {
-        Err(CompilerError::Compile(String::from("it does not run")))
+        Err(CompilerError::Load(LoadError::Compile(String::from(
+            "it does not run",
+        ))))
     });
     refusing.expect_remove_compiled().returning(|_| Ok(()));
     let mut broken = Installer::open(
@@ -852,7 +854,10 @@ fn a_reinstall_reports_its_steps_and_a_failed_compile_ends_them() {
     let steps = recorded(&steps);
     assert_eq!(
         reinstalled,
-        Err(InstallError::Compile(String::from("it does not run")))
+        Err(InstallError::Compile(String::from(
+            "The plugin's .wasm is not a component OTTY can run: it does not \
+             run"
+        )))
     );
     assert_eq!(steps.first(), Some(&InstallStep::ListingReleases));
     assert!(steps.contains(&InstallStep::Checking));

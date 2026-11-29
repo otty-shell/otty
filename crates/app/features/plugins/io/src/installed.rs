@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use otty_app_plugins::ListedPlugin;
 use otty_plugin_manifest::{Manifest, PartKind};
-use otty_plugin_process::PluginProcess;
+use otty_plugin_process::{PluginProcess, Refusal, RequestError};
 use otty_plugin_releases::{
     CompilerError, InstalledFiles, Installer, Places, PluginCompiler,
     UreqClient,
@@ -84,15 +84,13 @@ impl PluginCompiler for ProcessCompiler {
         manifest: &Manifest,
         wasm: &Path,
     ) -> Result<(), CompilerError> {
-        self.process
-            .compile(manifest, wasm)
-            .map_err(|error| CompilerError::Compile(error.to_string()))
+        self.process.compile(manifest, wasm).map_err(compiler_error)
     }
 
     fn remove_compiled(&self, wasm_sha256: &str) -> Result<(), CompilerError> {
         self.process
             .remove_compiled(wasm_sha256)
-            .map_err(|error| CompilerError::RemoveCompiled(error.to_string()))
+            .map_err(compiler_error)
     }
 }
 
@@ -152,9 +150,28 @@ fn first_icon(manifest: &Manifest, folder: &Path) -> Option<Vec<u8>> {
     std::fs::read(folder.join(PathBuf::from(icon))).ok()
 }
 
+/// Why the plugin process did not check, compile or remove a plugin, as
+/// the installer counts it: the engine's and the manifest's errors as
+/// they are, any other reason of the process as its text.
+fn compiler_error(error: RequestError) -> CompilerError {
+    match error {
+        RequestError::Refused(Refusal::Load(error)) => {
+            CompilerError::Load(error)
+        },
+        RequestError::Refused(Refusal::Manifest(error)) => {
+            CompilerError::Manifest(error)
+        },
+        RequestError::Refused(Refusal::RemoveCompiled(reason)) => {
+            CompilerError::RemoveCompiled(reason)
+        },
+        _ => CompilerError::Process(error.to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use otty_app_testing::temp_dir::TempDir;
+    use otty_plugin_host::LoadError;
     use otty_plugin_process::fixtures::in_thread_process;
 
     use super::*;
@@ -195,6 +212,35 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(config.join(PLUGINS_FILE)).expect("kept"),
             "not json"
+        );
+    }
+
+    /// Issue 16 of spec 2026-11-27-agents-review-followups: why the plugin
+    /// process refused a `.wasm` reaches the installer as the engine's
+    /// error, not as its text.
+    #[test]
+    fn a_wasm_the_process_refuses_is_the_engines_load_error() {
+        let folder = TempDir::new("plugins-io-compile");
+        let wasm = folder.path().join("plugin.wasm");
+        std::fs::write(&wasm, b"not a component").expect("written");
+        let compiler = ProcessCompiler {
+            process: in_thread_process(&folder.path().join("cache")),
+        };
+        let manifest = Manifest::parse(
+            "[plugin]\nid = \"example\"\nname = \"Example\"\nversion = \
+             \"0.0.1\"\nwasm = \"plugin.wasm\"\n\n[[agents.agent]]\nid = \
+             \"example\"\nname = \"Example\"\nicon = \"example.svg\"\n",
+        )
+        .expect("valid");
+
+        let compiled = compiler.compile(&manifest, &wasm);
+
+        assert!(
+            matches!(
+                &compiled,
+                Err(CompilerError::Load(LoadError::Compile(_)))
+            ),
+            "{compiled:?}"
         );
     }
 }

@@ -4,8 +4,17 @@ use crate::agent_program::{ProgramInstallError, ProgramPlaceError};
 use crate::part::{PartKind, PartRef};
 
 /// Why `otty-plugin.toml` is refused. The text of each value is a plain
-/// reason Plugins mode can show as it is.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+/// reason Plugins mode can show as it is. It crosses the plugin process
+/// as it is.
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    thiserror::Error,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub enum ManifestError {
     /// The file is not TOML, or not the shape of a manifest.
     #[error("The manifest can not be read: {0}")]

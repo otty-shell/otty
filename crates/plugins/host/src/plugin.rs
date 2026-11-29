@@ -183,7 +183,7 @@ impl LoadedPlugin {
     /// part: OTTY walks the spend places a part names with it (spec "Host
     /// operations").
     pub fn list_files(&self, glob: &str) -> Result<Vec<FileInfo>, HostError> {
-        list_files(glob)
+        list_files(glob).map_err(HostError::from)
     }
 }
 

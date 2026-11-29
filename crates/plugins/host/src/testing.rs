@@ -15,7 +15,7 @@ use crate::agents::provider::{
 use crate::calls::{CallBatch, CallKind, CallState};
 use crate::engine::PluginEngine;
 use crate::https::MockHttpsSend;
-use crate::operations::v0_1::otty::host::types::HostError;
+use crate::operations::OperationError;
 use crate::outside::Outside;
 use crate::plugin::LoadedPlugin;
 use crate::system_keyring::MockKeyringRead;
@@ -92,9 +92,12 @@ impl Drop for TempDir {
     }
 }
 
-/// `result` with its host error in debug form, to compare: the host
-/// errors of the bindings have no `PartialEq`.
-pub(crate) fn debug_err<T>(result: Result<T, HostError>) -> Result<T, String> {
+/// `result` with its operation error in debug form, to compare: the
+/// values of the bindings it holds, such as SQLite rows, have no
+/// `PartialEq`.
+pub(crate) fn debug_err<T>(
+    result: Result<T, OperationError>,
+) -> Result<T, String> {
     result.map_err(|error| format!("{error:?}"))
 }
 

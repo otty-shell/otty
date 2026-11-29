@@ -25,7 +25,18 @@ const KNOWN_VERSIONS: [(Contract, Version); 3] = [
 /// package: the contract of a kind of part, an extension point of a
 /// domain (issue 21), or the language receiver, which belongs to no part
 /// and no domain (issue 20).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub enum Contract {
     /// `otty:agents-agent`, served by the `[[agents.agent]]` parts.
     Agent,
@@ -89,7 +100,18 @@ impl fmt::Display for Contract {
 /// a component exports without its patch. It accepts the export versions
 /// semver counts as compatible: `0.1` accepts `0.1.0` and `0.1.3`, not
 /// `0.2.0`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct ContractVersion {
     major: u64,
     minor: u64,

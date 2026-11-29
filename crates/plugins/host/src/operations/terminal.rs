@@ -10,11 +10,11 @@ use wasmtime::component::Resource;
 use crate::call_programs::RUN_TIME_CAP;
 use crate::call_terminals::{TERMINAL_TIME, TerminalHandle};
 use crate::calls::CallState;
+use crate::operations::OperationError;
 use crate::operations::v0_1::otty::host::terminal;
-use crate::operations::v0_1::otty::host::types::HostError;
 
 impl terminal::Host for CallState {
-    fn working_folders(&mut self) -> Result<Vec<String>, HostError> {
+    fn working_folders(&mut self) -> Result<Vec<String>, OperationError> {
         self.terminals_mut().working_folders()
     }
 }
@@ -27,7 +27,7 @@ impl terminal::HostHiddenTerminal for CallState {
         env: Vec<(String, String)>,
         cols: u16,
         rows: u16,
-    ) -> Result<Resource<TerminalHandle>, HostError> {
+    ) -> Result<Resource<TerminalHandle>, OperationError> {
         let started = Instant::now();
 
         self.waiting(RUN_TIME_CAP);
@@ -39,7 +39,7 @@ impl terminal::HostHiddenTerminal for CallState {
         let terminal = terminal?;
         self.table().push(terminal).map_err(|error| {
             self.terminals_mut().drop_terminal(terminal);
-            HostError::Failed(error.to_string())
+            OperationError::from(error)
         })
     }
 
@@ -47,7 +47,7 @@ impl terminal::HostHiddenTerminal for CallState {
         &mut self,
         terminal: Resource<TerminalHandle>,
         keys: String,
-    ) -> Result<(), HostError> {
+    ) -> Result<(), OperationError> {
         let terminal = self.terminal_handle(&terminal)?;
 
         self.terminals_mut().send_keys(terminal, &keys)
@@ -56,7 +56,7 @@ impl terminal::HostHiddenTerminal for CallState {
     fn screen(
         &mut self,
         terminal: Resource<TerminalHandle>,
-    ) -> Result<String, HostError> {
+    ) -> Result<String, OperationError> {
         let terminal = self.terminal_handle(&terminal)?;
 
         self.terminals_mut().screen(terminal)
@@ -66,7 +66,7 @@ impl terminal::HostHiddenTerminal for CallState {
         &mut self,
         terminal: Resource<TerminalHandle>,
         timeout_ms: u32,
-    ) -> Result<bool, HostError> {
+    ) -> Result<bool, OperationError> {
         let terminal = self.terminal_handle(&terminal)?;
         let timeout = Duration::from_millis(u64::from(timeout_ms));
         let started = Instant::now();
@@ -94,11 +94,8 @@ impl CallState {
     fn terminal_handle(
         &mut self,
         terminal: &Resource<TerminalHandle>,
-    ) -> Result<TerminalHandle, HostError> {
-        self.table()
-            .get(terminal)
-            .copied()
-            .map_err(|error| HostError::Failed(error.to_string()))
+    ) -> Result<TerminalHandle, OperationError> {
+        Ok(*self.table().get(terminal)?)
     }
 }
 

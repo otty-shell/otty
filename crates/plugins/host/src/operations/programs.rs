@@ -9,8 +9,8 @@ use wasmtime::component::Resource;
 
 use crate::call_programs::{RUN_TIME_CAP, TALK_TIME, TalkHandle};
 use crate::calls::CallState;
+use crate::operations::OperationError;
 use crate::operations::v0_1::otty::host::programs::{self, Output};
-use crate::operations::v0_1::otty::host::types::HostError;
 
 impl programs::Host for CallState {
     fn run(
@@ -19,7 +19,7 @@ impl programs::Host for CallState {
         args: Vec<String>,
         env: Vec<(String, String)>,
         timeout_ms: u32,
-    ) -> Result<Output, HostError> {
+    ) -> Result<Output, OperationError> {
         let timeout = Duration::from_millis(u64::from(timeout_ms));
         let started = Instant::now();
 
@@ -42,7 +42,7 @@ impl programs::HostTalk for CallState {
         program: String,
         args: Vec<String>,
         env: Vec<(String, String)>,
-    ) -> Result<Resource<TalkHandle>, HostError> {
+    ) -> Result<Resource<TalkHandle>, OperationError> {
         let started = Instant::now();
 
         self.waiting(RUN_TIME_CAP);
@@ -52,7 +52,7 @@ impl programs::HostTalk for CallState {
         let talk = talk?;
         self.table().push(talk).map_err(|error| {
             self.programs_mut().drop_talk(talk);
-            HostError::Failed(error.to_string())
+            OperationError::from(error)
         })
     }
 
@@ -60,7 +60,7 @@ impl programs::HostTalk for CallState {
         &mut self,
         talk: Resource<TalkHandle>,
         line: String,
-    ) -> Result<(), HostError> {
+    ) -> Result<(), OperationError> {
         let talk = self.talk_handle(&talk)?;
 
         self.programs_mut().send_line(talk, &line)
@@ -70,7 +70,7 @@ impl programs::HostTalk for CallState {
         &mut self,
         talk: Resource<TalkHandle>,
         timeout_ms: u32,
-    ) -> Result<Option<String>, HostError> {
+    ) -> Result<Option<String>, OperationError> {
         let talk = self.talk_handle(&talk)?;
         let timeout = Duration::from_millis(u64::from(timeout_ms));
         let started = Instant::now();
@@ -95,11 +95,8 @@ impl CallState {
     fn talk_handle(
         &mut self,
         talk: &Resource<TalkHandle>,
-    ) -> Result<TalkHandle, HostError> {
-        self.table()
-            .get(talk)
-            .copied()
-            .map_err(|error| HostError::Failed(error.to_string()))
+    ) -> Result<TalkHandle, OperationError> {
+        Ok(*self.table().get(talk)?)
     }
 }
 

@@ -298,7 +298,15 @@ impl fmt::Display for ExportedApi {
 
 /// Why the contracts a plugin's `.wasm` exports are refused, in plain
 /// words for Plugins mode.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    thiserror::Error,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub enum ContractError {
     /// The bytes are not a component.
     #[error("The plugin's .wasm can not be read as a component: {0}")]

@@ -1,9 +1,12 @@
 //! Why the plugin process did not do what OTTY asked. It crosses the
 //! channel: as the reason of a refused request, and inside the answer of a
 //! start, a load, a compile or the removal of a compiled copy. The errors
-//! of the engine and of the manifest do not cross the channel, so their
+//! of the engine, the loader and the manifest cross as values; a reason
+//! of the system, such as an I/O error, can not cross as it is, so its
 //! text is kept as data.
 
+use otty_plugin_host::{EngineError, LoadError};
+use otty_plugin_manifest::ManifestError;
 use serde::{Deserialize, Serialize};
 
 /// Why the plugin process did not do a request of OTTY's.
@@ -17,9 +20,9 @@ pub enum Refusal {
     /// OTTY asked to set the engine up once more.
     #[error("the engine is set up already")]
     EngineSetUpAlready,
-    /// The engine could not be set up, with the engine's reason.
+    /// The engine could not be set up.
     #[error("{0}")]
-    EngineSetup(String),
+    EngineSetup(EngineError),
     /// The process does not know the request.
     #[error("an unknown request")]
     UnknownRequest,
@@ -38,12 +41,12 @@ pub enum Refusal {
     /// A host operation panicked, with the panic's message.
     #[error("a host operation panicked: {0}")]
     Panicked(String),
-    /// The plugin's manifest was refused, with the manifest's reason.
+    /// The plugin's manifest was refused.
     #[error("{0}")]
-    Manifest(String),
-    /// The engine did not load or compile the plugin, with its reason.
+    Manifest(ManifestError),
+    /// The engine did not load or compile the plugin.
     #[error("{0}")]
-    Load(String),
+    Load(LoadError),
     /// The compiled copy of a `.wasm` was not removed from the cache, with
     /// the system's reason.
     #[error("{0}")]
@@ -57,4 +60,55 @@ pub enum Refusal {
     /// The answer could not be written as JSON, with why.
     #[error("the answer can not be written: {0}")]
     Unwritable(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use otty_plugin_host::ContractError;
+    use otty_plugin_manifest::{
+        Contract, ContractVersion, PartRef, ProgramPlaceError,
+    };
+
+    use super::*;
+
+    /// Issue 16 of spec 2026-11-27-agents-review-followups: the errors of
+    /// the manifest, the loader and the engine cross the channel as
+    /// values, and come back the same.
+    #[test]
+    fn the_typed_reasons_cross_the_channel_unchanged() {
+        let reasons = [
+            Refusal::EngineSetup(EngineError::Ticker("no thread".to_string())),
+            Refusal::Manifest(ManifestError::BadProgramPlace {
+                part: PartRef::agent("codex"),
+                place: "../codex".to_string(),
+                problem: ProgramPlaceError::ParentFolder,
+            }),
+            Refusal::Load(LoadError::Contracts(
+                ContractError::NeedsNewerOtty {
+                    contract: Contract::Provider,
+                    version: ContractVersion::new(0, 2),
+                },
+            )),
+            Refusal::Load(LoadError::RefusedImports(vec![
+                "wasi:sockets/tcp".to_string(),
+            ])),
+        ];
+
+        for reason in reasons {
+            let json = serde_json::to_string(&reason).expect("json");
+            let back: Refusal = serde_json::from_str(&json).expect("a refusal");
+
+            assert_eq!(back, reason);
+        }
+    }
+
+    #[test]
+    fn a_typed_reason_reads_as_its_error() {
+        let error = ManifestError::NoParts;
+
+        assert_eq!(
+            Refusal::Manifest(error.clone()).to_string(),
+            error.to_string()
+        );
+    }
 }

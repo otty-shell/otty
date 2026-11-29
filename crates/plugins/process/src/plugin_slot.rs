@@ -83,6 +83,8 @@ mod tests {
     use std::thread;
     use std::time::Duration;
 
+    use otty_plugin_host::LoadError;
+
     use super::*;
 
     #[test]
@@ -92,11 +94,15 @@ mod tests {
 
         let request = thread::spawn(move || waiting.wait().err());
         thread::sleep(Duration::from_millis(50));
-        slot.finish(Err(Refusal::Load("not a component".to_string())));
+        slot.finish(Err(Refusal::Load(LoadError::Compile(
+            "not a component".to_string(),
+        ))));
 
         assert_eq!(
             request.join().expect("the request"),
-            Some(Refusal::Load("not a component".to_string()))
+            Some(Refusal::Load(LoadError::Compile(
+                "not a component".to_string()
+            )))
         );
     }
 }

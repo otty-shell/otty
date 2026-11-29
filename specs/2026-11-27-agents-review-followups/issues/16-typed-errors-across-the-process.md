@@ -1,6 +1,6 @@
 # 16 Typed errors across the plugin process
 
-Status: ready-for-agent
+Status: done
 
 Decided with the owner on 2026-11-29, after 15 (1b1a8ba9). Line numbers
 are at `1b1a8ba9`.
@@ -50,3 +50,18 @@ Severity: low
 No visible text change; tests compare variants.
 
 ## Comments
+- 2026-11-29: `Refusal` carries `EngineError`, `ManifestError` and the
+  host's `LoadError` as values, so `BUILD_ID` goes to `protocol-6`.
+  `RemoveCompiled` keeps the I/O reason as text, a system reason.
+- 2026-11-29: `CompilerError` holds `LoadError` and `ManifestError` as
+  values. Any other reason of the plugin process stays text in
+  `CompilerError::Process`: `deny.toml` keeps `otty-plugin-releases` from
+  depending on `otty-plugin-process`, where `Refusal` lives.
+- 2026-11-29: the host operations return `OperationError`
+  (`crates/plugins/host/src/operations/operation_error.rs`), and
+  `trappable_error_type` turns it into the WIT `host-error`; none traps.
+  The WIT, the SDK and the plugins did not change. The `host-error` a
+  contract's export gives back (`ReadError::Host`) stays the WIT type and
+  is turned into the host's values by hand (`HostError::failure_kind`),
+  as before: `trappable_error_type` only covers imports. `LoadedPlugin::list_files` still gives the WIT
+  `host-error`, since it crosses the plugin process as it is.

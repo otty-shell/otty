@@ -9,8 +9,8 @@
 use std::fmt;
 use std::time::Duration;
 
+use crate::operations::OperationError;
 use crate::operations::v0_1::otty::host::http::Response;
-use crate::operations::v0_1::otty::host::types::HostError;
 
 /// The `User-Agent` of every request: OTTY and its version, nothing about
 /// the user or the plugin.
@@ -57,7 +57,7 @@ pub(crate) trait HttpsSend: Send + Sync {
     /// The answer of the server, whatever its status: no redirect is
     /// followed, the body is at most 8 MiB, the whole request takes at
     /// most 30 s. The error never holds a header value.
-    fn send(&self, request: &HttpsRequest) -> Result<Response, HostError>;
+    fn send(&self, request: &HttpsRequest) -> Result<Response, OperationError>;
 }
 
 /// The real client, made with `ureq` over TLS from `rustls`.
@@ -87,7 +87,7 @@ impl UreqClient {
 }
 
 impl HttpsSend for UreqClient {
-    fn send(&self, request: &HttpsRequest) -> Result<Response, HostError> {
+    fn send(&self, request: &HttpsRequest) -> Result<Response, OperationError> {
         let mut builder = ureq::http::Request::builder()
             .method(request.method.as_str())
             .uri(request.url.as_str());
@@ -98,7 +98,7 @@ impl HttpsSend for UreqClient {
         // The error of a bad header would name the header, never its
         // value; still, only a plain text is given.
         let not_http = |_: ureq::http::Error| {
-            HostError::Failed(format!(
+            OperationError::Failed(format!(
                 "the request to {} is not valid HTTP",
                 request.url
             ))
@@ -136,19 +136,19 @@ impl HttpsSend for UreqClient {
     }
 }
 
-/// A failure of `ureq` in the words of a host error. Its text says what
+/// A failure of `ureq` as an operation error. Its text says what
 /// went wrong with the connection; `ureq` puts no header value in it.
-fn failure(error: &ureq::Error, request: &HttpsRequest) -> HostError {
+fn failure(error: &ureq::Error, request: &HttpsRequest) -> OperationError {
     let url = &request.url;
 
     match error {
-        ureq::Error::Timeout(_) => {
-            HostError::TimedOut(format!("{url} did not answer within 30 s"))
-        },
+        ureq::Error::Timeout(_) => OperationError::TimedOut(format!(
+            "{url} did not answer within 30 s"
+        )),
         ureq::Error::BodyExceedsLimit(_) => {
-            HostError::TooBig(format!("the answer of {url} is over 8 MiB"))
+            OperationError::TooBig(format!("the answer of {url} is over 8 MiB"))
         },
-        _ => HostError::Failed(format!("{url}: {error}")),
+        _ => OperationError::Failed(format!("{url}: {error}")),
     }
 }
 

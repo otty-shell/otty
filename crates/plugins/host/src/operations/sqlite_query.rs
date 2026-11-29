@@ -16,8 +16,8 @@ use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 
+use crate::operations::OperationError;
 use crate::operations::v0_1::otty::host::sqlite::{Param, Value};
-use crate::operations::v0_1::otty::host::types::HostError;
 
 /// The most rows one query gives (spec "Host operations").
 pub(super) const MOST_ROWS: usize = 50_000;
@@ -29,8 +29,8 @@ pub(super) const QUERY_TIMEOUT: Duration = Duration::from_secs(10);
 /// the error the plugin gets.
 type Refused = Arc<Mutex<Option<String>>>;
 
-/// Why reading the rows stopped; [`host_error`] puts it in the words the
-/// plugin gets.
+/// Why reading the rows stopped; [`operation_error`] puts it in the words
+/// the plugin gets.
 #[derive(Debug, thiserror::Error)]
 enum QueryError {
     /// The statement could change the database.
@@ -52,7 +52,7 @@ pub(super) fn query(
     sql: &str,
     params: &[Param],
     timeout: Duration,
-) -> Result<Vec<Vec<Value>>, HostError> {
+) -> Result<Vec<Vec<Value>>, OperationError> {
     let refused = Refused::default();
 
     let mut connection = open(Path::new(database))?;
@@ -61,11 +61,13 @@ pub(super) fn query(
     let rows = read_rows(&connection, sql, params);
     drop(stop);
 
-    rows.map_err(|error| host_error(&error, &refused, database, sql, timeout))
+    rows.map_err(|error| {
+        operation_error(&error, &refused, database, sql, timeout)
+    })
 }
 
 /// The database at `path`, read-only, with `query_only` on.
-fn open(path: &Path) -> Result<Connection, HostError> {
+fn open(path: &Path) -> Result<Connection, OperationError> {
     let flags =
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let connection = Connection::open_with_flags(path, flags)
@@ -83,7 +85,7 @@ fn open(path: &Path) -> Result<Connection, HostError> {
 fn guard(
     connection: &mut Connection,
     refused: &Refused,
-) -> Result<(), HostError> {
+) -> Result<(), OperationError> {
     let refused = Arc::clone(refused);
 
     let hook = move |context: AuthContext<'_>| match context.action {
@@ -153,31 +155,31 @@ fn read_rows(
     Ok(found)
 }
 
-/// `error` in the words of a host error.
-fn host_error(
+/// `error` as an operation error.
+fn operation_error(
     error: &QueryError,
     refused: &Refused,
     database: &str,
     sql: &str,
     timeout: Duration,
-) -> HostError {
+) -> OperationError {
     let refused = lock(refused).take();
 
     match (error, refused) {
         (QueryError::NotReadOnly, _) => {
-            HostError::NotAllowed(format!("not read-only: {sql}"))
+            OperationError::NotAllowed(format!("not read-only: {sql}"))
         },
-        (QueryError::TooManyRows, _) => {
-            HostError::TooBig(format!("{sql} gives more than {MOST_ROWS} rows"))
-        },
+        (QueryError::TooManyRows, _) => OperationError::TooBig(format!(
+            "{sql} gives more than {MOST_ROWS} rows"
+        )),
         (QueryError::Sqlite(_), Some(what)) => {
-            HostError::NotAllowed(format!("{what} of {database}"))
+            OperationError::NotAllowed(format!("{what} of {database}"))
         },
         (QueryError::Sqlite(error), None)
             if error.sqlite_error_code()
                 == Some(ErrorCode::OperationInterrupted) =>
         {
-            HostError::TimedOut(format!(
+            OperationError::TimedOut(format!(
                 "a query of {database} ran past {} s",
                 timeout.as_secs_f32()
             ))
@@ -212,8 +214,8 @@ fn value_of(value: ValueRef<'_>) -> Value {
     }
 }
 
-fn failed(error: &rusqlite::Error) -> HostError {
-    HostError::Failed(error.to_string())
+fn failed(error: &rusqlite::Error) -> OperationError {
+    OperationError::Failed(error.to_string())
 }
 
 #[cfg(test)]
@@ -294,8 +296,7 @@ mod tests {
         text: &str,
     ) -> bool {
         rows.is_err_and(|error| {
-            error.starts_with(&format!("HostError::{variant}("))
-                && error.contains(text)
+            error.starts_with(&format!("{variant}(")) && error.contains(text)
         })
     }
 

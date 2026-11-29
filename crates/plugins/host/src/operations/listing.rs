@@ -12,8 +12,8 @@ use std::time::UNIX_EPOCH;
 
 use globset::{GlobBuilder, GlobMatcher};
 
+use crate::operations::OperationError;
 use crate::operations::v0_1::otty::host::files::FileInfo;
-use crate::operations::v0_1::otty::host::types::HostError;
 
 /// The most files `files.list` gives (spec "Host operations").
 pub(super) const MOST_FILES: usize = 100_000;
@@ -106,9 +106,9 @@ impl Listing {
 /// The files whose paths match `glob`, such as
 /// `/home/user/.agent/sessions/*.jsonl`; at most [`MOST_FILES`]. A glob
 /// that is not absolute or holds `..` is refused.
-pub(crate) fn list(glob: &str) -> Result<Vec<FileInfo>, HostError> {
+pub(crate) fn list(glob: &str) -> Result<Vec<FileInfo>, OperationError> {
     let not_plain = || {
-        HostError::Failed(format!(
+        OperationError::Failed(format!(
             "`{glob}` is not an absolute glob with no `..`"
         ))
     };
@@ -138,7 +138,9 @@ pub(crate) fn list(glob: &str) -> Result<Vec<FileInfo>, HostError> {
 /// The folder a glob's walk starts in, its plain names up to the first
 /// pattern, and the levels after it. A glob of plain names only starts in
 /// the file it names, with no levels.
-fn split_levels(relative: &str) -> Result<(PathBuf, Vec<Level>), HostError> {
+fn split_levels(
+    relative: &str,
+) -> Result<(PathBuf, Vec<Level>), OperationError> {
     let mut start = PathBuf::from("/");
     let mut levels = Vec::new();
     let mut parts = relative.split('/').filter(|part| !part.is_empty());
@@ -161,7 +163,7 @@ fn split_levels(relative: &str) -> Result<(PathBuf, Vec<Level>), HostError> {
 }
 
 /// The level of one part of a glob between two `/`.
-fn level_of(part: &str) -> Result<Level, HostError> {
+fn level_of(part: &str) -> Result<Level, OperationError> {
     if part == "**" || part.contains("**") || !has_balanced_braces(part) {
         return Ok(Level::Everything);
     }
@@ -183,12 +185,14 @@ fn has_balanced_braces(part: &str) -> bool {
 }
 
 /// A glob over paths: `*` and `?` stay inside one folder.
-fn path_glob(pattern: &str) -> Result<GlobMatcher, HostError> {
+fn path_glob(pattern: &str) -> Result<GlobMatcher, OperationError> {
     GlobBuilder::new(pattern)
         .literal_separator(true)
         .build()
         .map(|glob| glob.compile_matcher())
-        .map_err(|error| HostError::Failed(format!("`{pattern}`: {error}")))
+        .map_err(|error| {
+            OperationError::Failed(format!("`{pattern}`: {error}"))
+        })
 }
 
 /// The entries of `folder` with their types, symlinks not followed.

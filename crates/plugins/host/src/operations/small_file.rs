@@ -3,8 +3,8 @@
 use std::io::Read;
 use std::path::Path;
 
+use crate::operations::OperationError;
 use crate::operations::serve::{io_error, open_regular_file};
-use crate::operations::v0_1::otty::host::types::HostError;
 
 /// The most bytes `files.read` gives (spec "Host operations").
 pub(super) const READ_CAP: u32 = 4 * 1024 * 1024;
@@ -15,7 +15,7 @@ pub(super) const READ_CAP: u32 = 4 * 1024 * 1024;
 pub(super) fn read_small_file(
     path: &str,
     max_bytes: u32,
-) -> Result<Vec<u8>, HostError> {
+) -> Result<Vec<u8>, OperationError> {
     let path = Path::new(path);
 
     let limit = max_bytes.min(READ_CAP);
@@ -27,7 +27,7 @@ pub(super) fn read_small_file(
         .map_err(|error| io_error(&error, path))?;
 
     if bytes.len() > limit as usize {
-        return Err(HostError::TooBig(format!(
+        return Err(OperationError::TooBig(format!(
             "{} is more than {limit} bytes",
             path.display()
         )));
@@ -83,7 +83,7 @@ mod tests {
 
         assert!(
             read.as_ref()
-                .is_err_and(|error| error.starts_with("HostError::NotFound(")),
+                .is_err_and(|error| error.starts_with("NotFound(")),
             "{read:?}"
         );
     }
@@ -102,7 +102,7 @@ mod tests {
         assert_eq!(
             read,
             Err(format!(
-                "HostError::Failed({:?})",
+                "Failed({:?})",
                 format!("{}: it is not a regular file", path.display())
             ))
         );
@@ -131,7 +131,7 @@ mod tests {
 
         assert!(
             read.as_ref()
-                .is_err_and(|error| error.starts_with("HostError::TooBig(")),
+                .is_err_and(|error| error.starts_with("TooBig(")),
             "{read:?}"
         );
     }

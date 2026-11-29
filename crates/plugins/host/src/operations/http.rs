@@ -6,8 +6,8 @@ use ureq::http::Uri;
 
 use crate::calls::CallState;
 use crate::https::{HttpsRequest, SEND_TIMEOUT};
+use crate::operations::OperationError;
 use crate::operations::v0_1::otty::host::http::{Request, Response};
-use crate::operations::v0_1::otty::host::types::HostError;
 
 /// Headers the host sets itself: a plugin may not send another host name
 /// or another `User-Agent` than OTTY's.
@@ -17,14 +17,14 @@ const HOST_HEADERS: [&str; 2] = ["host", "user-agent"];
 pub(crate) fn send(
     state: &mut CallState,
     request: Request,
-) -> Result<Response, HostError> {
+) -> Result<Response, OperationError> {
     check_https(&request.url)?;
 
     let mut headers = Vec::with_capacity(request.headers.len());
     for header in &request.headers {
         let name = header.name.to_ascii_lowercase();
         if HOST_HEADERS.contains(&name.as_str()) {
-            return Err(HostError::NotAllowed(format!(
+            return Err(OperationError::NotAllowed(format!(
                 "the header {}, which OTTY sets",
                 header.name
             )));
@@ -49,9 +49,9 @@ pub(crate) fn send(
 
 /// Checks that `url` is an HTTPS address that names no user before its
 /// host.
-fn check_https(url: &str) -> Result<(), HostError> {
+fn check_https(url: &str) -> Result<(), OperationError> {
     let refused =
-        || HostError::NotAllowed(format!("not an HTTPS address: {url}"));
+        || OperationError::NotAllowed(format!("not an HTTPS address: {url}"));
     let address: Uri = url.parse().map_err(|_| refused())?;
     let authority = address.authority().ok_or_else(refused)?;
 
@@ -103,7 +103,7 @@ mod tests {
 
     /// Sends `request` as the part `part`, with a client that must not be
     /// asked.
-    fn refused_send(part: &PartRef, request: Request) -> HostError {
+    fn refused_send(part: &PartRef, request: Request) -> OperationError {
         let cache = TempDir::new();
         let mut https = MockHttpsSend::new();
         https.expect_send().never();
@@ -178,7 +178,7 @@ mod tests {
             let error = refused_send(&part, get(address));
 
             assert!(
-                matches!(error, HostError::NotAllowed(_)),
+                matches!(error, OperationError::NotAllowed(_)),
                 "{address}: {error:?}"
             );
         }
@@ -192,7 +192,7 @@ mod tests {
 
             let error = refused_send(&PartRef::provider("test-cloud"), request);
 
-            assert!(matches!(error, HostError::NotAllowed(_)), "{name}");
+            assert!(matches!(error, OperationError::NotAllowed(_)), "{name}");
         }
     }
 
@@ -201,7 +201,7 @@ mod tests {
         let cache = TempDir::new();
         let mut https = MockHttpsSend::new();
         https.expect_send().returning(|_| {
-            Err(HostError::TimedOut(
+            Err(OperationError::TimedOut(
                 "https://api.example.com/ did not answer".to_string(),
             ))
         });
@@ -213,6 +213,6 @@ mod tests {
                 send(state, get("https://API.example.com:443/"))
             });
 
-        assert!(matches!(sent, Err(HostError::TimedOut(_))));
+        assert!(matches!(sent, Err(OperationError::TimedOut(_))));
     }
 }

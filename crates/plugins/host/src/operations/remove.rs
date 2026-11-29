@@ -4,11 +4,11 @@
 use std::path::Path;
 use std::{fs, io};
 
-use crate::operations::v0_1::otty::host::types::HostError;
+use crate::operations::OperationError;
 
 /// Removes the file or the empty folder `path`. A folder that is not
 /// empty is kept; a link is removed itself, never what it points to.
-pub(crate) fn remove(path: &Path) -> Result<(), HostError> {
+pub(crate) fn remove(path: &Path) -> Result<(), OperationError> {
     let metadata =
         fs::symlink_metadata(path).map_err(|error| io_error(&error, path))?;
 
@@ -20,17 +20,17 @@ pub(crate) fn remove(path: &Path) -> Result<(), HostError> {
     removed.map_err(|error| io_error(&error, path))
 }
 
-/// An I/O error of `path` in the words of a host error.
-fn io_error(error: &io::Error, path: &Path) -> HostError {
+/// An I/O error of `path` as an operation error.
+fn io_error(error: &io::Error, path: &Path) -> OperationError {
     match error.kind() {
         io::ErrorKind::NotFound => {
-            HostError::NotFound(path.display().to_string())
+            OperationError::NotFound(path.display().to_string())
         },
-        io::ErrorKind::DirectoryNotEmpty => HostError::Failed(format!(
+        io::ErrorKind::DirectoryNotEmpty => OperationError::Failed(format!(
             "{} is a folder that is not empty",
             path.display()
         )),
-        _ => HostError::Failed(format!("{}: {error}", path.display())),
+        _ => OperationError::Failed(format!("{}: {error}", path.display())),
     }
 }
 
@@ -72,7 +72,7 @@ mod tests {
 
         assert_eq!(format!("{removed_empty:?}"), "Ok(())");
         assert!(!empty.exists());
-        assert!(matches!(removed_full, Err(HostError::Failed(_))));
+        assert!(matches!(removed_full, Err(OperationError::Failed(_))));
         assert!(full.join("a.jsonl").exists());
     }
 
@@ -83,7 +83,7 @@ mod tests {
 
         let removed = remove(&missing);
 
-        assert!(matches!(removed, Err(HostError::NotFound(_))));
+        assert!(matches!(removed, Err(OperationError::NotFound(_))));
     }
 
     #[cfg(unix)]

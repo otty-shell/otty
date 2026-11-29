@@ -227,8 +227,17 @@ impl Starters {
     }
 }
 
-/// Why the engine could not be set up.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+/// Why the engine could not be set up. It crosses the plugin process as it
+/// is; a reason of wasmtime or the system is kept as its text.
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    thiserror::Error,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub enum EngineError {
     /// wasmtime refused the settings, or WASI could not be linked.
     #[error("The plugin engine could not be set up: {0}")]
@@ -238,8 +247,18 @@ pub enum EngineError {
     Ticker(String),
 }
 
-/// Why a plugin was not loaded, in plain words.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+/// Why a plugin was not loaded, in plain words. It crosses the plugin
+/// process as it is; a reason of wasmtime or the system is kept as its
+/// text.
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    thiserror::Error,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub enum LoadError {
     /// The `.wasm` file could not be read.
     #[error("The plugin's .wasm can not be read: {0}")]
