@@ -11,13 +11,12 @@ use std::sync::Arc;
 use iced::Task;
 use otty_agents::{AgentEnv, AgentId, ProviderId, Registry};
 use otty_app_agents::AgentReaders;
-use otty_plugin_process::{EngineSetup, PluginProcess};
+use otty_app_domain::plugin_load::{PartsToLoad, PluginLoadFailure};
+use otty_plugin_process::{EngineSetup, PluginProcess, RunningParts};
 
 use crate::background::wait_for_thread;
 use crate::plugin_language::LanguageReceivers;
-use crate::plugin_parts::{
-    FailedPlugin, InstalledParts, PluginParts, ProviderList, RunningParts,
-};
+use crate::plugin_parts::{PluginParts, ProviderList};
 
 /// The folder of `cache_dir` the compiled plugins are kept in.
 const COMPILED_FOLDER: &str = "plugins";
@@ -53,7 +52,7 @@ pub struct LoadedReaders {
     /// The plugins told when the language of OTTY's interface changes.
     pub language_receivers: LanguageReceivers,
     /// The plugins that did not load, with why.
-    pub failed: Vec<FailedPlugin>,
+    pub failed: Vec<PluginLoadFailure>,
 }
 
 impl std::fmt::Debug for LoadedReaders {
@@ -106,7 +105,7 @@ pub fn engine_setup(
 /// a thread of its own.
 pub fn readers_now(
     process: &PluginProcess,
-    plugins: &[InstalledParts],
+    plugins: &[PartsToLoad],
     home: PathBuf,
     vars: &[(String, String)],
     hidden: &[String],
@@ -120,7 +119,7 @@ pub fn readers_now(
 /// change. When the thread stops before it answers, no part serves.
 pub fn load_readers(
     process: PluginProcess,
-    plugins: Vec<InstalledParts>,
+    plugins: Vec<PartsToLoad>,
     home: PathBuf,
     vars: Vec<(String, String)>,
     hidden: Vec<String>,
@@ -177,10 +176,9 @@ mod tests {
     use otty_app_testing::temp_dir::TempDir;
     use otty_plugin_manifest::PartRef;
     use otty_plugin_process::fixtures::in_thread_process;
-    use otty_plugin_releases::fixtures::installed_in;
 
     use super::*;
-    use crate::testing::{example_copy, run_task};
+    use crate::testing::{example_copy, parts_to_load, run_task};
 
     /// Issue 07, left for issue 09: the installed plugins load into the
     /// readers of Agents mode, with the health and log of their parts.
@@ -189,14 +187,13 @@ mod tests {
         let home = TempDir::new("plugin-readers-home");
         let cache = TempDir::new("plugin-readers-cache");
         let process = in_thread_process(cache.path());
-        let plugins = vec![InstalledParts {
-            folder: example_copy(),
-            plugin: installed_in(&example_copy()),
-            on: vec![
+        let plugins = vec![parts_to_load(
+            &example_copy(),
+            &[
                 PartRef::agent("example-agent"),
                 PartRef::provider("example-cloud"),
             ],
-        }];
+        )];
 
         let loaded = run_task(load_readers(
             process,
@@ -226,11 +223,10 @@ mod tests {
         let cache = TempDir::new("plugin-readers-hidden-cache");
         let process = in_thread_process(cache.path());
 
-        let plugins = [InstalledParts {
-            folder: example_copy(),
-            plugin: installed_in(&example_copy()),
-            on: vec![PartRef::agent("example-agent")],
-        }];
+        let plugins = [parts_to_load(
+            &example_copy(),
+            &[PartRef::agent("example-agent")],
+        )];
 
         let loaded = readers_now(
             &process,
@@ -258,14 +254,13 @@ mod tests {
     fn a_plugin_that_declares_no_keyring_entry_gives_its_parts_none() {
         let cache = TempDir::new("plugin-readers-keyring-cache");
         let process = in_thread_process(cache.path());
-        let plugins = [InstalledParts {
-            folder: example_copy(),
-            plugin: installed_in(&example_copy()),
-            on: vec![
+        let plugins = [parts_to_load(
+            &example_copy(),
+            &[
                 PartRef::agent("example-agent"),
                 PartRef::provider("example-cloud"),
             ],
-        }];
+        )];
 
         let loaded = readers_now(
             &process,

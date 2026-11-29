@@ -1,13 +1,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use otty_app_domain::plugin_load::{LoadFailure, PluginLoadFailure};
 use otty_plugin_types::{InstallPlan, InstallStep, ProcessStop};
 use otty_ui_kit::components::context_menu::MenuPlace;
 
-use crate::types::{
-    ListedPlugin, LoadFailure, PluginLoadFailure, PluginsSnapshot,
-    RunningPlugin,
-};
+use crate::types::{ListedPlugin, PluginsSnapshot, RunningPlugin};
 
 /// A dialog of Plugins mode, over the window.
 #[derive(Debug, Clone, PartialEq, Eq)]

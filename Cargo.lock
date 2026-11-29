@@ -4219,7 +4219,6 @@ dependencies = [
  "otty-app-plugin-host",
  "otty-app-shell",
  "otty-app-testing",
- "otty-plugin-host",
  "otty-plugin-manifest",
  "otty-plugin-process",
  "otty-plugin-releases",
@@ -4273,6 +4272,8 @@ dependencies = [
 name = "otty-app-domain"
 version = "0.1.0"
 dependencies = [
+ "otty-plugin-manifest",
+ "otty-plugin-types",
  "serde",
  "serde_json",
  "thiserror 2.0.18",

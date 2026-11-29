@@ -105,14 +105,48 @@ impl Manifest {
     /// assert!(!manifest.has_part(&PartRef::provider("example-agent")));
     /// ```
     pub fn has_part(&self, part: &PartRef) -> bool {
+        self.part(part).is_some()
+    }
+
+    /// The part `part`, an agent part or a provider part; `None` when the
+    /// manifest does not list it.
+    ///
+    /// ```
+    /// use otty_plugin_manifest::{Manifest, PartRef};
+    ///
+    /// let manifest = Manifest::parse(
+    ///     r#"
+    ///     [plugin]
+    ///     id = "example"
+    ///     name = "Example"
+    ///     version = "0.1.0"
+    ///     wasm = "example.wasm"
+    ///
+    ///     [[agents.agent]]
+    ///     id = "example-agent"
+    ///     name = "Example agent"
+    ///     icon = "example.svg"
+    ///     "#,
+    /// )
+    /// .expect("a valid manifest");
+    ///
+    /// let part = manifest.part(&PartRef::agent("example-agent"));
+    ///
+    /// assert_eq!(part.map(|part| part.name()), Some("Example agent"));
+    /// assert_eq!(part.map(|part| part.icon()), Some("example.svg"));
+    /// ```
+    pub fn part(&self, part: &PartRef) -> Option<ManifestPart<'_>> {
         match part.kind() {
-            PartKind::Agent => {
-                self.agents.iter().any(|agent| agent.id() == part.id())
-            },
+            PartKind::Agent => self
+                .agents
+                .iter()
+                .find(|agent| agent.id() == part.id())
+                .map(ManifestPart::Agent),
             PartKind::Provider => self
                 .providers
                 .iter()
-                .any(|provider| provider.id() == part.id()),
+                .find(|provider| provider.id() == part.id())
+                .map(ManifestPart::Provider),
         }
     }
 
@@ -554,6 +588,42 @@ impl ProviderPart {
     }
 }
 
+/// One part of a manifest as [`Manifest::part`] finds it: an agent part
+/// or a provider part, with what both kinds have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ManifestPart<'a> {
+    /// An `[[agents.agent]]` part.
+    Agent(&'a AgentPart),
+    /// An `[[agents.provider]]` part.
+    Provider(&'a ProviderPart),
+}
+
+impl<'a> ManifestPart<'a> {
+    /// The part's name, such as "Codex".
+    pub fn name(self) -> &'a str {
+        match self {
+            ManifestPart::Agent(agent) => agent.name(),
+            ManifestPart::Provider(provider) => provider.name(),
+        }
+    }
+
+    /// One sentence on what the part does, when it says.
+    pub fn description(self) -> Option<&'a str> {
+        match self {
+            ManifestPart::Agent(agent) => agent.description(),
+            ManifestPart::Provider(provider) => provider.description(),
+        }
+    }
+
+    /// The file name of the part's SVG icon, next to the manifest.
+    pub fn icon(self) -> &'a str {
+        match self {
+            ManifestPart::Agent(agent) => agent.icon(),
+            ManifestPart::Provider(provider) => provider.icon(),
+        }
+    }
+}
+
 /// The program places `places` of `part`, checked.
 fn program_places(
     places: &[String],
@@ -686,6 +756,34 @@ description = "Reads ChatGPT limits and OpenAI API spending.""#,
             Some("Reads ChatGPT limits and OpenAI API spending.")
         );
         assert_eq!(with_provider.agents()[0].description(), None);
+    }
+
+    /// Issue 08 of spec 2026-11-27-agents-review-followups: a part is
+    /// found by its kind and id, with its name, description and icon; an
+    /// id of the other kind, or one the manifest does not list, finds
+    /// nothing.
+    #[test]
+    fn a_part_is_found_by_its_kind_and_id() {
+        let text = edited(
+            OPENAI_MANIFEST,
+            r#"icon = "codex.svg""#,
+            r#"icon = "codex.svg"
+description = "Finds Codex profiles.""#,
+        );
+        let manifest = Manifest::parse(&text).expect("valid");
+
+        let agent = manifest.part(&PartRef::agent("codex")).expect("codex");
+        let provider =
+            manifest.part(&PartRef::provider("openai")).expect("openai");
+
+        assert_eq!(agent.name(), "Codex");
+        assert_eq!(agent.description(), Some("Finds Codex profiles."));
+        assert_eq!(agent.icon(), "codex.svg");
+        assert_eq!(provider.name(), "OpenAI");
+        assert_eq!(provider.description(), None);
+        assert_eq!(provider.icon(), "openai.svg");
+        assert!(manifest.part(&PartRef::provider("codex")).is_none());
+        assert!(manifest.part(&PartRef::agent("gemini")).is_none());
     }
 
     /// Spec 2026-11-23-accounts-apart-from-profiles, Decision 5: a

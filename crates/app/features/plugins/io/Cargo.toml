@@ -24,11 +24,10 @@ otty-app-browser = { path = "../../../browser", version = "0.1.0" }
 otty-app-domain = { path = "../../../domain", version = "0.1.0" }
 otty-app-plugins = { path = "../core", version = "0.1.0" }
 otty-plugin-manifest = { path = "../../../../plugins/manifest", version = "0.1.0" }
-# The log and the health of each part of a running plugin, which this
-# crate keeps and copies into the snapshots of the mode.
-otty-plugin-host = { path = "../../../../plugins/host", version = "0.1.0" }
-# Checks and compiles a plugin at install in the plugin process, and tells
-# whether the process stopped.
+# Checks and compiles a plugin at install in the plugin process, tells
+# whether the process stopped, and gives the log and the health of each
+# part of a running plugin, which this crate keeps and copies into the
+# snapshots of the mode.
 otty-plugin-process = { path = "../../../../plugins/process", version = "0.1.0" }
 otty-plugin-releases = { path = "../../../../plugins/releases", version = "0.1.0" }
 # The plain values the installer and the running plugins give, which this
@@ -38,7 +37,8 @@ otty-plugin-types = { path = "../../../../plugins/types", version = "0.1.0" }
 [dev-dependencies]
 iced_test = "0.14"
 otty-app-testing = { path = "../../../testing", version = "0.1.0" }
-# `fixtures` gives the health of a paused part.
+# The log and the health of a part, and with `fixtures` the health of a
+# paused part.
 otty-plugin-host = { path = "../../../../plugins/host", version = "0.1.0", features = ["fixtures"] }
 # `fixtures` runs the plugin process on threads of the tests and gives the
 # health of a stopped one.

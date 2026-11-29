@@ -8,4 +8,6 @@ whatever the case; and the web page OTTY may open in the browser, and why it
 could not open.
 
 It has no `iced`, no I/O and no `tokio`, so the binary, every feature and
-every helper crate may depend on it.
+every helper crate may depend on it. Of the plugin crates it uses only the
+plain values of `otty-plugin-types` and the plugin manifest, which run and
+read nothing.

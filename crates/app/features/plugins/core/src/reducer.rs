@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 
 use otty_app_domain::place::AppPlace;
+use otty_app_domain::plugin_load::{LoadFailure, PluginLoadFailure};
 use otty_app_domain::plugins::PluginsPlace;
 use otty_app_domain::web_page::{PageOpenError, WebPage};
 use otty_app_i18n::{self as i18n, Key};
@@ -21,7 +22,7 @@ use crate::event::{ChangeAnswer, PluginsIntent, PluginsOutcome};
 use crate::model::{failed, files_changed_text};
 use crate::notes::notes;
 use crate::state::{Dialog, PluginMenu, PluginNews, PluginsState};
-use crate::types::{ListedPlugin, LoadFailure, PluginLoadFailure};
+use crate::types::ListedPlugin;
 use crate::view::{FOLDER_FIELD, URL_FIELD};
 use crate::words::error_text;
 

@@ -2,8 +2,10 @@
 //! official or another release, or from a folder, its two parts, and
 //! snapshots of it as it runs.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
+use otty_app_domain::plugin_load::{LoadFailure, PluginLoadFailure};
 use otty_plugin_manifest::{Manifest, PartRef};
 use otty_plugin_types::fixtures::{example_manifest, installed};
 use otty_plugin_types::{
@@ -11,10 +13,7 @@ use otty_plugin_types::{
     Source,
 };
 
-use crate::types::{
-    ListedPlugin, LoadFailure, PluginLoadFailure, PluginsSnapshot, RunningPart,
-    RunningPlugin,
-};
+use crate::types::{ListedPlugin, PluginsSnapshot, RunningPart, RunningPlugin};
 
 /// The agent part of the template plugin.
 pub(crate) fn agent() -> PartRef {
@@ -72,7 +71,7 @@ pub(crate) fn example_from(source: Source, version: &str) -> ListedPlugin {
         installed: installed(&text, source),
         manifest: Ok(Manifest::parse(&text).expect("valid")),
         folder: PathBuf::from(format!("/plugins/example/{version}")),
-        icon: None,
+        icons: HashMap::new(),
     }
 }
 
@@ -152,7 +151,7 @@ pub(crate) fn fork() -> ListedPlugin {
         installed: installed(&text, source),
         manifest: Ok(Manifest::parse(&text).expect("valid")),
         folder: PathBuf::from("/plugins/example-fork/0.1.0"),
-        icon: None,
+        icons: HashMap::new(),
     }
 }
 
@@ -170,6 +169,6 @@ pub(crate) fn with_id(id: &str, repository: &str) -> ListedPlugin {
         installed: installed(&text, source),
         manifest: Ok(Manifest::parse(&text).expect("valid")),
         folder: PathBuf::from(format!("/plugins/{id}/0.1.0")),
-        icon: None,
+        icons: HashMap::new(),
     }
 }

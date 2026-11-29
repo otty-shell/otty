@@ -66,11 +66,10 @@ mod tests {
     use otty_app_testing::temp_dir::TempDir;
     use otty_plugin_manifest::PartRef;
     use otty_plugin_process::fixtures::in_thread_process;
-    use otty_plugin_releases::fixtures::installed_in;
 
     use super::*;
-    use crate::plugin_parts::{InstalledParts, PluginParts};
-    use crate::testing::example_copy;
+    use crate::plugin_parts::PluginParts;
+    use crate::testing::{example_copy, parts_to_load};
 
     /// A plugin whose texts are only in English: the smallest test plugin
     /// of the host, which exports no language receiver.
@@ -108,11 +107,10 @@ mod tests {
         let home = TempDir::new("plugin-language-home");
         let cache = TempDir::new("plugin-language-cache");
         let process = in_thread_process(cache.path());
-        let installed = [InstalledParts {
-            folder: example_copy(),
-            plugin: installed_in(&example_copy()),
-            on: vec![PartRef::agent("example-agent")],
-        }];
+        let installed = [parts_to_load(
+            &example_copy(),
+            &[PartRef::agent("example-agent")],
+        )];
         let parts = PluginParts::load(
             &process,
             &installed,
@@ -149,11 +147,8 @@ mod tests {
         let cache = TempDir::new("plugin-language-english-cache");
         let process = in_thread_process(cache.path());
         let folder = english_only_folder(&home);
-        let installed = [InstalledParts {
-            plugin: installed_in(&folder),
-            folder,
-            on: vec![PartRef::agent("test-agent")],
-        }];
+        let installed =
+            [parts_to_load(&folder, &[PartRef::agent("test-agent")])];
         let parts = PluginParts::load(
             &process,
             &installed,

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use iced::widget::Id;
 use otty_app_domain::place::AppPlace;
+use otty_app_domain::plugin_load::{PartsToLoad, PluginLoadFailure};
 use otty_app_domain::plugins::{PluginNotes, PluginsPlace};
 use otty_app_domain::web_page::{PageOpenError, WebPage};
 use otty_plugin_manifest::PartRef;
@@ -9,9 +10,7 @@ use otty_plugin_types::{
     InstallError, InstallPlan, InstallStep, UpdateOutcome, UpdateReport,
 };
 
-use crate::types::{
-    ListedPlugin, PartsToLoad, PluginLoadFailure, PluginsSnapshot,
-};
+use crate::types::{ListedPlugin, PluginsSnapshot};
 
 /// The installed plugins after a change, as `otty-app-plugins-io` read
 /// them again, or why the change did not happen.

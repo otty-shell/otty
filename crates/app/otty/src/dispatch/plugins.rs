@@ -7,21 +7,17 @@
 use iced::Task;
 use iced::widget::operation;
 use otty_app_agents::AgentsIntent;
-use otty_app_agents_io::{
-    self as agents_io, FailedLoad, FailedPlugin, LoadedReaders, RunningParts,
-};
+use otty_app_agents_io::{self as agents_io, LoadedReaders};
 use otty_app_domain::mode::Mode;
+use otty_app_domain::plugin_load::PartsToLoad;
 use otty_app_domain::plugins::PluginsPlace;
 use otty_app_modes::ModesIntent;
 use otty_app_notifications::NotificationsIntent;
-use otty_app_plugins::{
-    LoadFailure, PartsToLoad, PluginLoadFailure, Plugins, PluginsCtx,
-    PluginsIntent, PluginsOutcome,
-};
-use otty_app_plugins_io::{self as plugins_io, WatchedPlugin};
+use otty_app_plugins::{Plugins, PluginsCtx, PluginsIntent, PluginsOutcome};
+use otty_app_plugins_io as plugins_io;
 
 use super::{Delivery, deliver};
-use crate::app::{App, hidden_entries, installed_parts};
+use crate::app::{App, hidden_entries};
 use crate::message::AppEvent;
 
 /// Plugins mode gets the pointer and the size of the main area for the
@@ -143,7 +139,7 @@ pub(crate) fn load_parts(
 
     agents_io::load_readers(
         app.plugin_io.process.clone(),
-        installed_parts(parts),
+        parts,
         app.agents.env().home().to_path_buf(),
         agents_io::plugin_variables(),
         hidden_entries(),
@@ -168,40 +164,17 @@ pub(crate) fn loaded_plugins(
 
     app.plugin_providers = loaded.providers;
     app.language_receivers = loaded.language_receivers;
-    app.plugin_io.watch.watch(watched_plugins(loaded.running));
+    app.plugin_io.watch.watch(loaded.running);
 
     let agents = deliver(app, AgentsIntent::ReadersChanged(loaded.readers));
-    let plugins = deliver(app, load_failures(loaded.failed));
+    let plugins = deliver(
+        app,
+        PluginsIntent::Loaded {
+            failed: loaded.failed,
+        },
+    );
 
     Task::batch([agents, plugins])
-}
-
-/// The loaded plugins, as the watch of Plugins mode keeps them.
-fn watched_plugins(running: Vec<RunningParts>) -> Vec<WatchedPlugin> {
-    running
-        .into_iter()
-        .map(|running| WatchedPlugin {
-            plugin: running.plugin,
-            log: running.log,
-            parts: running.parts,
-        })
-        .collect()
-}
-
-/// The plugins that did not load, as Plugins mode is told of them.
-fn load_failures(failed: Vec<FailedPlugin>) -> PluginsIntent {
-    let failed = failed
-        .into_iter()
-        .map(|failed| PluginLoadFailure {
-            plugin: failed.plugin,
-            reason: match failed.reason {
-                FailedLoad::FilesChanged => LoadFailure::FilesChanged,
-                FailedLoad::Refused(reason) => LoadFailure::Refused(reason),
-            },
-        })
-        .collect();
-
-    PluginsIntent::Loaded { failed }
 }
 
 #[cfg(test)]

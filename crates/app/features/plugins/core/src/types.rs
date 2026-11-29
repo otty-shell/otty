@@ -1,18 +1,22 @@
 //! What Plugins mode is given: the installed plugins as
-//! `otty-app-plugins-io` reads them, the parts of them that run, and what
-//! the mode asks the binary to load.
+//! `otty-app-plugins-io` reads them and the parts of them that run. What
+//! the mode asks the binary to load, and what the load answers, are in
+//! `otty_app_domain::plugin_load`.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
-use otty_plugin_manifest::{Manifest, PartKind, PartRef};
+use otty_app_domain::plugin_load::PartsToLoad;
+use otty_plugin_manifest::{Manifest, PartRef};
 use otty_plugin_types::{
     InstalledFilesError, InstalledPlugin, LastFailure, ProcessStop, Source,
 };
 
 /// One installed plugin as the mode lists it: its record in
 /// `plugins.json`, the manifest of its installed version or why it can not
-/// be read, the folder of that version and the icon of its first part. A
-/// plain bag the io crate fills.
+/// be read, the folder of that version and the icons of its parts. A
+/// plain bag the io crate fills; the load into Agents mode takes the
+/// manifest and the icons from it, so they are read once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListedPlugin {
     /// The record in `plugins.json`.
@@ -23,8 +27,8 @@ pub struct ListedPlugin {
     pub manifest: Result<Manifest, InstalledFilesError>,
     /// The folder of the installed version.
     pub folder: PathBuf,
-    /// The SVG of the icon of its first part, when it can be read.
-    pub icon: Option<Vec<u8>>,
+    /// The SVG of the icon of each part whose icon could be read.
+    pub icons: HashMap<PartRef, Vec<u8>>,
 }
 
 impl ListedPlugin {
@@ -36,6 +40,14 @@ impl ListedPlugin {
     /// The manifest of the installed version, when it can be read.
     pub fn manifest(&self) -> Option<&Manifest> {
         self.manifest.as_ref().ok()
+    }
+
+    /// The SVG of the icon of its first part, which the list and the page
+    /// of the plugin show, when it can be read.
+    pub fn icon(&self) -> Option<&[u8]> {
+        let first = self.manifest()?.parts().into_iter().next()?;
+
+        self.icons.get(&first).map(Vec::as_slice)
     }
 
     /// The name of the part `part` from the manifest, such as "Coder";
@@ -57,7 +69,8 @@ impl ListedPlugin {
         }
     }
 
-    /// The parts that are on, to load from the folder.
+    /// The parts that are on, to load from the folder with the manifest
+    /// and the icons read for the list.
     pub(crate) fn parts_to_load(&self) -> PartsToLoad {
         let on = self
             .installed
@@ -71,21 +84,10 @@ impl ListedPlugin {
             folder: self.folder.clone(),
             plugin: self.installed.clone(),
             on,
+            manifest: self.manifest.clone(),
+            icons: self.icons.clone(),
         }
     }
-}
-
-/// The parts of one plugin that are on, in the folder of its installed
-/// version: what the binary loads into Agents mode. A plain bag.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PartsToLoad {
-    /// The folder of the installed version.
-    pub folder: PathBuf,
-    /// The record of the plugin in `plugins.json`, with the hashes its
-    /// files must have to load.
-    pub plugin: InstalledPlugin,
-    /// The parts that are on.
-    pub on: Vec<PartRef>,
 }
 
 /// What runs, as `otty-app-plugins-io` last saw it: the plugins that run
@@ -143,43 +145,11 @@ pub struct RunningPart {
     pub last_failure: Option<LastFailure>,
 }
 
-/// A plugin the binary could not load into Agents mode: its id and why,
-/// such as a `.wasm` that does not match its manifest. A plain bag: the
-/// plugin is broken until it loads.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PluginLoadFailure {
-    /// The plugin id.
-    pub plugin: String,
-    /// Why it was not loaded.
-    pub reason: LoadFailure,
-}
-
-/// Why the binary could not load a plugin.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LoadFailure {
-    /// Its files are not the ones OTTY installed: they changed outside
-    /// OTTY (issue 23 of spec 2026-11-25-agents-review).
-    FilesChanged,
-    /// The engine refused it, with the host's reason.
-    Refused(String),
-}
-
 /// The name of `part` in `manifest`, or its id.
 pub(crate) fn part_name(manifest: Option<&Manifest>, part: &PartRef) -> String {
-    let name = manifest.and_then(|manifest| match part.kind() {
-        PartKind::Agent => manifest
-            .agents()
-            .iter()
-            .find(|agent| agent.id() == part.id())
-            .map(|agent| agent.name().to_string()),
-        PartKind::Provider => manifest
-            .providers()
-            .iter()
-            .find(|provider| provider.id() == part.id())
-            .map(|provider| provider.name().to_string()),
-    });
-
-    name.unwrap_or_else(|| part.id().to_string())
+    manifest
+        .and_then(|manifest| manifest.part(part))
+        .map_or_else(|| part.id().to_string(), |found| found.name().to_string())
 }
 
 /// What `part` does, one sentence from `manifest`, when it says.
@@ -187,20 +157,8 @@ pub(crate) fn part_description(
     manifest: Option<&Manifest>,
     part: &PartRef,
 ) -> Option<String> {
-    let manifest = manifest?;
-
-    let description = match part.kind() {
-        PartKind::Agent => manifest
-            .agents()
-            .iter()
-            .find(|agent| agent.id() == part.id())
-            .and_then(|agent| agent.description()),
-        PartKind::Provider => manifest
-            .providers()
-            .iter()
-            .find(|provider| provider.id() == part.id())
-            .and_then(|provider| provider.description()),
-    };
-
-    description.map(String::from)
+    manifest
+        .and_then(|manifest| manifest.part(part))
+        .and_then(|found| found.description())
+        .map(String::from)
 }

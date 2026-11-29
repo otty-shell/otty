@@ -2,11 +2,12 @@
 //! the work that runs on threads of its own, where the plugins live on
 //! disk, and the plugins listed for the mode.
 
-use std::path::{Path, PathBuf};
+use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use otty_app_plugins::ListedPlugin;
-use otty_plugin_manifest::{Manifest, PartKind};
+use otty_plugin_manifest::{Manifest, PartRef};
 use otty_plugin_process::PluginProcess;
 use otty_plugin_releases::{
     InstalledFiles, Installer, Places, PluginCompiler, UreqClient,
@@ -103,10 +104,12 @@ pub fn places(config_dir: &Path, data_dir: &Path) -> Places {
     }
 }
 
-/// Each installed plugin of `installer` with the manifest and the icon of
-/// its installed version, or why its manifest can not be read, such as
+/// Each installed plugin of `installer` with the manifest and the icons
+/// of its installed version, or why its manifest can not be read, such as
 /// files that changed outside OTTY (issue 23 of spec
-/// 2026-11-25-agents-review).
+/// 2026-11-25-agents-review). The load into Agents mode takes the manifest
+/// and the icons from here, so they are read once (issue 08 of spec
+/// 2026-11-27-agents-review-followups).
 pub(crate) fn listed(installer: &Installer) -> Vec<ListedPlugin> {
     installer
         .plugins()
@@ -115,38 +118,34 @@ pub(crate) fn listed(installer: &Installer) -> Vec<ListedPlugin> {
             let folder = installer.folder_of(plugin);
             let manifest = InstalledFiles::read(&folder, plugin)
                 .map(|files| files.into_parts().0);
-            let icon = manifest
+            let icons = manifest
                 .as_ref()
-                .ok()
-                .and_then(|manifest| first_icon(manifest, &folder));
+                .map(|manifest| part_icons(manifest, &folder))
+                .unwrap_or_default();
 
             ListedPlugin {
                 installed: plugin.clone(),
                 manifest,
                 folder,
-                icon,
+                icons,
             }
         })
         .collect()
 }
 
-/// The SVG of the icon of the first part of `manifest`, in `folder`.
-fn first_icon(manifest: &Manifest, folder: &Path) -> Option<Vec<u8>> {
-    let part = manifest.parts().into_iter().next()?;
-    let icon = match part.kind() {
-        PartKind::Agent => manifest
-            .agents()
-            .iter()
-            .find(|agent| agent.id() == part.id())
-            .map(|agent| agent.icon().to_string()),
-        PartKind::Provider => manifest
-            .providers()
-            .iter()
-            .find(|provider| provider.id() == part.id())
-            .map(|provider| provider.icon().to_string()),
-    }?;
+/// The SVG of the icon of each part of `manifest`, in `folder`; a part
+/// whose icon can not be read has none.
+fn part_icons(manifest: &Manifest, folder: &Path) -> HashMap<PartRef, Vec<u8>> {
+    manifest
+        .parts()
+        .into_iter()
+        .filter_map(|part| {
+            let icon = manifest.part(&part)?.icon();
+            let svg = std::fs::read(folder.join(icon)).ok()?;
 
-    std::fs::read(folder.join(PathBuf::from(icon))).ok()
+            Some((part, svg))
+        })
+        .collect()
 }
 
 /// Why the plugin process did not check, compile or remove a plugin, as
@@ -169,6 +168,8 @@ fn compiler_error(error: RequestError) -> CompilerError {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use otty_app_testing::temp_dir::TempDir;
     use otty_plugin_process::fixtures::in_thread_process;
     use otty_plugin_types::{LoadError, Unanswered};

@@ -9,21 +9,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use otty_app_plugins::{PluginsSnapshot, RunningPart, RunningPlugin};
-use otty_plugin_host::{PartHealth, PluginLog};
 use otty_plugin_manifest::PartRef;
-use otty_plugin_process::ProcessHealth;
-
-/// One loaded plugin as the binary gives it after a load: its log and the
-/// health of each of its loaded parts. A plain bag of shared handles.
-#[derive(Debug, Clone)]
-pub struct WatchedPlugin {
-    /// The plugin id.
-    pub plugin: String,
-    /// What the plugin writes to its log.
-    pub log: PluginLog,
-    /// Each loaded part with its health.
-    pub parts: Vec<(PartRef, PartHealth)>,
-}
+use otty_plugin_process::{ProcessHealth, RunningParts};
 
 /// The running plugins and the plugin process, and the snapshot of them
 /// Plugins mode was last given. The binary asks [`PluginsWatch::changed`]
@@ -59,10 +46,10 @@ impl PluginsWatch {
         }
     }
 
-    /// Watches `plugins`, the plugins of the latest load, in place of the
-    /// ones before; the next [`PluginsWatch::changed`] gives their
-    /// snapshot.
-    pub fn watch(&mut self, plugins: Vec<WatchedPlugin>) {
+    /// Watches `plugins`, the plugins of the latest load as Agents mode
+    /// loaded them, in place of the ones before; the next
+    /// [`PluginsWatch::changed`] gives their snapshot.
+    pub fn watch(&mut self, plugins: Vec<RunningParts>) {
         self.plugins = plugins.into_iter().map(Watched::new).collect();
         self.is_new = true;
     }
@@ -126,13 +113,13 @@ impl PluginsWatch {
 /// its last snapshot, as its log listener tells.
 #[derive(Debug)]
 struct Watched {
-    handles: WatchedPlugin,
+    handles: RunningParts,
     is_written: Arc<AtomicBool>,
 }
 
 impl Watched {
     /// Watches `handles`: the log listener marks each write.
-    fn new(handles: WatchedPlugin) -> Self {
+    fn new(handles: RunningParts) -> Self {
         let is_written = Arc::new(AtomicBool::new(false));
         let told = Arc::clone(&is_written);
 
@@ -190,6 +177,7 @@ mod tests {
     use std::time::SystemTime;
 
     use otty_plugin_host::fixtures::paused_health;
+    use otty_plugin_host::{PartHealth, PluginLog};
     use otty_plugin_types::{
         LastFailure, PluginFailure, PluginFailureKind, PluginPart, ProcessStop,
     };
@@ -206,8 +194,8 @@ mod tests {
 
     /// The template plugin running with `log`, its agent part with
     /// `agent_health` and its provider part healthy.
-    fn example(log: &PluginLog, agent_health: &PartHealth) -> WatchedPlugin {
-        WatchedPlugin {
+    fn example(log: &PluginLog, agent_health: &PartHealth) -> RunningParts {
+        RunningParts {
             plugin: String::from("example"),
             log: log.clone(),
             parts: vec![

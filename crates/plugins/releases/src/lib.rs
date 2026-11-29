@@ -27,9 +27,10 @@
 //! window can show how far it is.
 //!
 //! At every load the app reads an installed plugin with
-//! [`InstalledFiles::read`]: its manifest and `.wasm` must have the
-//! SHA-256 OTTY recorded at the install, the update or the Reload that
-//! put them there, or the plugin is not loaded.
+//! [`InstalledFiles::read`], and its `.wasm` again with
+//! [`InstalledFiles::read_wasm`] for the load itself: its manifest and
+//! `.wasm` must have the SHA-256 OTTY recorded at the install, the update
+//! or the Reload that put them there, or the plugin is not loaded.
 
 mod choose;
 mod compiler;

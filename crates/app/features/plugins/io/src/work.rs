@@ -448,7 +448,7 @@ mod tests {
             otty_plugin_types::Trust::Local
         );
         assert!(plugins[0].manifest.is_ok());
-        assert!(plugins[0].icon.is_some());
+        assert!(plugins[0].icon().is_some());
         let PluginsIntent::Changed(Ok(plugins)) = off else {
             panic!("off: {off:?}");
         };
@@ -535,7 +535,7 @@ mod tests {
                 file: String::from(otty_plugin_releases::MANIFEST_FILE),
             })
         );
-        assert_eq!(plugins[0].icon, None);
+        assert_eq!(plugins[0].icon(), None);
     }
 
     /// Issue 17 of spec 2026-11-23-accounts-apart-from-profiles and issue
@@ -558,7 +558,7 @@ mod tests {
         assert!(matches!(outcome, Ok(UpdateOutcome::Updated { .. })));
         let plugins = plugins.expect("the plugins after the reload");
         assert!(plugins[0].manifest.is_ok());
-        assert!(plugins[0].icon.is_some());
+        assert!(plugins[0].icon().is_some());
     }
 
     /// Issue 17: Reinstall answers with what it did and the plugins after

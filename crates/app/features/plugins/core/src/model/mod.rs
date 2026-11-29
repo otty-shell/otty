@@ -18,6 +18,7 @@ pub(crate) use details::{
     failed,
 };
 pub(crate) use dialogs::{InstallDialogViewModel, InstallPartViewModel};
+use otty_app_domain::plugin_load::LoadFailure;
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_types::InstalledFilesError;
 pub(crate) use plugin_menu::PluginMenuViewModel;
@@ -32,7 +33,7 @@ pub(crate) use side_panel::{
 };
 
 use crate::state::{Dialog, PluginsState};
-use crate::types::{ListedPlugin, LoadFailure};
+use crate::types::ListedPlugin;
 
 /// What the open dialog shows.
 #[derive(Debug, Clone, PartialEq, Eq)]

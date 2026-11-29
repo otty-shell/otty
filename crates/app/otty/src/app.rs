@@ -5,7 +5,7 @@ use std::sync::Arc;
 use iced::{Element, Size, Subscription, Task, Theme};
 use otty_agents::{AgentEnv, Registry};
 use otty_app_agents::{AgentList, Agents, AgentsIntent};
-use otty_app_agents_io::{InstalledParts, LanguageReceivers, ProviderList};
+use otty_app_agents_io::{LanguageReceivers, ProviderList};
 use otty_app_containers::{Containers, ContainersIntent};
 use otty_app_domain::mode::Mode;
 use otty_app_explorer::Explorer;
@@ -14,7 +14,7 @@ use otty_app_modes::Modes;
 use otty_app_notifications::{Notifications, NotificationsIntent};
 use otty_app_palette::Palette;
 use otty_app_plugin_host::PLUGIN_HOST_FLAG;
-use otty_app_plugins::{PartsToLoad, Plugins};
+use otty_app_plugins::Plugins;
 use otty_app_plugins_io::{PluginsWatch, SharedInstaller};
 use otty_app_quick_launch::{QuickLaunchFile, QuickLaunches};
 use otty_app_settings::{Settings, SettingsData};
@@ -402,18 +402,6 @@ impl PluginIo {
             watch,
         }
     }
-}
-
-/// The parts of the installed plugins to load, as Agents mode loads them.
-pub(crate) fn installed_parts(parts: Vec<PartsToLoad>) -> Vec<InstalledParts> {
-    parts
-        .into_iter()
-        .map(|parts| InstalledParts {
-            folder: parts.folder,
-            plugin: parts.plugin,
-            on: parts.on,
-        })
-        .collect()
 }
 
 /// The ids of the agents and providers left out of the registry: in a

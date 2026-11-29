@@ -166,7 +166,7 @@ fn row(state: &PluginsState, plugin: &ListedPlugin) -> PluginListRowViewModel {
         id: id.to_string(),
         name: plugin.installed.name().to_string(),
         trust: trust_text(plugin.installed.trust()),
-        icon: plugin.icon.clone(),
+        icon: plugin.icon().map(<[u8]>::to_vec),
         is_broken,
         sign: sign(state, plugin, is_broken),
         is_selected: state.selected() == Some(id),
@@ -352,7 +352,9 @@ mod tests {
     #[test]
     fn a_broken_plugin_has_the_broken_icon_and_is_signed_failed() {
         let mut healthy = fork();
-        healthy.icon = Some(b"<svg/>".to_vec());
+        healthy
+            .icons
+            .insert(crate::testing::agent(), b"<svg/>".to_vec());
         let unread = PluginsState::new(vec![
             crate::testing::broken_local_example(),
             healthy,

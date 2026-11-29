@@ -1,9 +1,10 @@
 //! The files of an installed plugin, read back at every load (issue 23
 //! of spec 2026-11-25-agents-review): its manifest and its `.wasm` must be
 //! the very files OTTY installed, by the SHA-256 it recorded in
-//! `plugins.json` for the installed tag. Agents mode loads the plugin from
-//! the bytes read here and Plugins mode lists the manifest read here, so
-//! nothing reads a file again after its check.
+//! `plugins.json` for the installed tag. Plugins mode lists the manifest
+//! read here and hands it on to the load, which reads only the `.wasm`
+//! again here; Agents mode loads the plugin from those bytes, so nothing
+//! reads a file again after its check.
 
 use std::path::Path;
 
@@ -53,6 +54,22 @@ impl InstalledFiles {
         plugin: &InstalledPlugin,
     ) -> Result<Self, InstalledFilesError> {
         let read = read_files(folder, plugin);
+
+        if let Err(error) = &read {
+            log::warn!("the plugin {} is not loaded: {error}", plugin.id());
+        }
+        read
+    }
+
+    /// The bytes of the `.wasm` of `plugin` in `folder` alone, checked as
+    /// [`InstalledFiles::read`] checks them: for a load whose manifest was
+    /// read and checked before, as Plugins mode lists it. A refusal leaves
+    /// a warning in the log, as there.
+    pub fn read_wasm(
+        folder: &Path,
+        plugin: &InstalledPlugin,
+    ) -> Result<Vec<u8>, InstalledFilesError> {
+        let read = read_checked(folder, plugin, plugin.wasm(), MAX_WASM_BYTES);
 
         if let Err(error) = &read {
             log::warn!("the plugin {} is not loaded: {error}", plugin.id());
@@ -294,6 +311,35 @@ mod tests {
         assert!(
             matches!(&missing, Err(InstalledFilesError::Unreadable { file, .. }) if file == MANIFEST_FILE),
             "{missing:?}"
+        );
+    }
+
+    /// Issue 08 of spec 2026-11-27-agents-review-followups: a load whose
+    /// manifest was read and checked before reads only the `.wasm`, which
+    /// must still be the file OTTY installed.
+    #[test]
+    fn the_wasm_alone_reads_when_it_is_the_file_otty_installed() {
+        let data = TempDir::new();
+        let local = TempDir::new();
+        let (installer, folder) = installed_example(&data, &local);
+        let manifest = folder.join(MANIFEST_FILE);
+        let text = std::fs::read_to_string(&manifest).expect("the manifest");
+
+        let before = InstalledFiles::read_wasm(&folder, record(&installer));
+        change(&manifest, format!("{text}\n# changed\n").as_bytes());
+        let manifest_changed =
+            InstalledFiles::read_wasm(&folder, record(&installer));
+        change(&folder.join("example.wasm"), &rebuilt_wasm());
+        let wasm_changed =
+            InstalledFiles::read_wasm(&folder, record(&installer));
+
+        assert_eq!(before, Ok(example_wasm()));
+        assert_eq!(manifest_changed, Ok(example_wasm()));
+        assert_eq!(
+            wasm_changed,
+            Err(InstalledFilesError::Changed {
+                file: "example.wasm".to_string()
+            })
         );
     }
 

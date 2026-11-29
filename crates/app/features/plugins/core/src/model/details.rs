@@ -210,7 +210,7 @@ fn page(
             note: trust_note(installed.trust()),
             is_warn: installed.trust() == Trust::Community,
         },
-        icon: plugin.icon.clone(),
+        icon: plugin.icon().map(<[u8]>::to_vec),
         authors,
         source: source_of(installed.source()),
         parts,
@@ -680,7 +680,9 @@ mod tests {
     #[test]
     fn a_healthy_plugin_is_not_broken_and_keeps_its_icon() {
         let mut plugin = official_example();
-        plugin.icon = Some(b"<svg/>".to_vec());
+        plugin
+            .icons
+            .insert(crate::testing::agent(), b"<svg/>".to_vec());
         let mut state = selected(vec![plugin]);
         state.set_load_failures(vec![crate::testing::load_failure(
             "other", "no file",

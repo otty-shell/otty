@@ -58,8 +58,11 @@ deny = [
     # from otty-plugin-types, so they build without wasmtime and the
     # installer. otty-agents is not among them either since issue 14 of that
     # spec: the parts are called in otty-agents-plugins, so otty-app-agents
-    # reaches no engine through otty-agents.
-    { crate = "otty-plugin-host", wrappers = ["otty-plugin-process", "otty-plugin-releases", "otty-agents-plugins", "otty-app-agents-io", "otty-app-plugins-io", "otty-app-plugin-host"] },
+    # reaches no engine through otty-agents. Since issue 08 of that spec
+    # otty-app-agents-io takes the log and the health of the parts from the
+    # process crate, so it reaches the engine only through the process and
+    # otty-agents-plugins.
+    { crate = "otty-plugin-host", wrappers = ["otty-plugin-process", "otty-plugin-releases", "otty-agents-plugins", "otty-app-plugins-io", "otty-app-plugin-host"] },
     { crate = "otty-plugin-process", wrappers = ["otty-agents-plugins", "otty-app-agents-io", "otty-app-plugins-io", "otty-app-plugin-host", "otty"] },
     { crate = "otty-plugin-releases", wrappers = ["otty-app-agents-io", "otty-app-plugins-io"] },
     # The engine itself: only otty-plugin-host and wasmtime's own WASI

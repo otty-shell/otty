@@ -1,10 +1,12 @@
 //! Helpers that the tests of several files share: running a task to its
 //! end, writing files, made-up programs to run and the environment of a
 //! made-up login shell to find them in, and the agents and the providers
-//! of the example test plugin of `otty-plugin-host`.
+//! of the example test plugin of `otty-plugin-host`, and its parts as
+//! Plugins mode hands them to the load.
 
 #[cfg(unix)]
 use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::sync::Arc;
@@ -15,6 +17,7 @@ use iced::futures::executor::block_on;
 use iced_test::runtime::Action;
 use iced_test::runtime::task::into_stream;
 use otty_app_agents::{AgentList, AgentsIntent};
+use otty_app_domain::plugin_load::PartsToLoad;
 #[cfg(unix)]
 use otty_app_login_shell::{LoginEnvironment, marked_env};
 #[cfg(unix)]
@@ -23,8 +26,11 @@ pub(crate) use otty_app_testing::scripts::executable_script;
 use otty_app_testing::scripts::{fake_otty, fake_shell};
 #[cfg(unix)]
 use otty_app_testing::temp_dir::TempDir;
-use otty_plugin_manifest::PartRef;
+use otty_plugin_manifest::{Manifest, PartRef};
 use otty_plugin_process::fixtures::in_thread_process_with;
+use otty_plugin_releases::InstalledFiles;
+use otty_plugin_releases::fixtures::installed_in;
+use otty_plugin_types::InstalledPlugin;
 
 /// The agent part of the example plugin.
 pub(crate) const EXAMPLE_AGENT: &str = "example-agent";
@@ -114,11 +120,7 @@ fn readers_in(
         crate::plugin_readers::engine_setup(&compiled, shell, &[]),
         otty_app_plugin_host::plugin_engine,
     );
-    let plugins = [crate::plugin_parts::InstalledParts {
-        folder: folder.to_path_buf(),
-        plugin: otty_plugin_releases::fixtures::installed_in(folder),
-        on: on.to_vec(),
-    }];
+    let plugins = [parts_to_load(folder, on)];
 
     crate::plugin_readers::readers_now(
         &process,
@@ -127,6 +129,50 @@ fn readers_in(
         &[],
         &[],
     )
+}
+
+/// The parts `on` of the plugin in `folder` as Plugins mode hands them to
+/// the load, installed as OTTY records the folder: the hashes of its files
+/// are those of the folder now.
+pub(crate) fn parts_to_load(folder: &Path, on: &[PartRef]) -> PartsToLoad {
+    parts_to_load_with(folder, installed_in(folder), on)
+}
+
+/// The parts `on` of the plugin `plugin` in `folder` as Plugins mode hands
+/// them to the load: its manifest and the icons of its parts read from the
+/// folder now, as Plugins mode reads them for its list.
+pub(crate) fn parts_to_load_with(
+    folder: &Path,
+    plugin: InstalledPlugin,
+    on: &[PartRef],
+) -> PartsToLoad {
+    let manifest =
+        InstalledFiles::read(folder, &plugin).map(|files| files.into_parts().0);
+    let icons = manifest
+        .as_ref()
+        .map(|manifest| part_icons(manifest, folder))
+        .unwrap_or_default();
+
+    PartsToLoad {
+        folder: folder.to_path_buf(),
+        plugin,
+        on: on.to_vec(),
+        manifest,
+        icons,
+    }
+}
+
+/// The SVG of the icon of each part of `manifest` in `folder`.
+fn part_icons(manifest: &Manifest, folder: &Path) -> HashMap<PartRef, Vec<u8>> {
+    manifest
+        .parts()
+        .into_iter()
+        .filter_map(|part| {
+            let icon = manifest.part(&part)?.icon();
+            let svg = std::fs::read(folder.join(icon)).ok()?;
+            Some((part, svg))
+        })
+        .collect()
 }
 
 /// The environment of a made-up login shell in `folder`, which never reads

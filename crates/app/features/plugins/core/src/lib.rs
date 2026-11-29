@@ -80,6 +80,7 @@ use iced::{Element, Subscription};
 use model::{
     DialogViewModel, MainViewModel, PluginMenuViewModel, SidePanelViewModel,
 };
+use otty_app_domain::plugin_load::PartsToLoad;
 use otty_app_domain::plugins::PluginNotes;
 use otty_app_slots::{
     Component, MainArea, MainContent, Overlay, Overlays, SectionMessage,
@@ -88,10 +89,7 @@ use otty_app_slots::{
 use otty_app_theme::theme::ThemeProps;
 use otty_ui_kit::components::menu::Menu;
 use state::PluginsState;
-pub use types::{
-    ListedPlugin, LoadFailure, PartsToLoad, PluginLoadFailure, PluginsSnapshot,
-    RunningPart, RunningPlugin,
-};
+pub use types::{ListedPlugin, PluginsSnapshot, RunningPart, RunningPlugin};
 
 /// The id of the GitHub link field of Add plugin…; the binary moves the
 /// keyboard focus to it when the dialog opens.

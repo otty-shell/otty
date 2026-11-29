@@ -14,7 +14,9 @@
 //! gives a [`RunningPlugin`], whose [`CallBatch`] makes the calls of the
 //! contracts, [`AgentCalls`] and [`ProviderCalls`], each a named
 //! [`message::Request`] answered on the calling thread. [`CalledPart`]
-//! counts the failed reads of a part and pauses it, as before.
+//! counts the failed reads of a part and pauses it, as before; the app
+//! keeps the log and the health of the parts of each loaded plugin in
+//! [`RunningParts`].
 //!
 //! The channel is the child's stdin and stdout: each message is a 4-byte
 //! length and its JSON ([`frame`]), the types of [`message`]. The process
@@ -46,6 +48,7 @@ mod outbox;
 mod plugin_slot;
 mod price_asks;
 mod process_health;
+mod running_parts;
 mod running_plugin;
 mod server;
 mod stop_window;
@@ -58,5 +61,6 @@ pub use crate::child::PARENT_PID_VARIABLE;
 pub use crate::client::{PluginLoadError, PluginProcess, ProcessCommand};
 pub use crate::message::{BUILD_ID, EngineSetup, GivenKey};
 pub use crate::process_health::ProcessHealth;
+pub use crate::running_parts::RunningParts;
 pub use crate::running_plugin::RunningPlugin;
 pub use crate::server::{Served, VERSION_MISMATCH_EXIT, serve};

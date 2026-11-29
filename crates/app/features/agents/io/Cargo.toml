@@ -36,7 +36,6 @@ otty-app-browser = { path = "../../../browser", version = "0.1.0" }
 otty-app-domain = { path = "../../../domain", version = "0.1.0" }
 otty-app-login-shell = { path = "../../../login-shell", version = "0.1.0" }
 otty-app-shell = { path = "../../../shell", version = "0.1.0" }
-otty-plugin-host = { path = "../../../../plugins/host", version = "0.1.0" }
 # The parts of a plugin's manifest.
 otty-plugin-manifest = { path = "../../../../plugins/manifest", version = "0.1.0" }
 # The plain values of a plugin part and of the installed plugins.
@@ -44,9 +43,9 @@ otty-plugin-types = { path = "../../../../plugins/types", version = "0.1.0" }
 # The plugin process the installed plugins are loaded in, and how its
 # engine is set up.
 otty-plugin-process = { path = "../../../../plugins/process", version = "0.1.0" }
-# Reads the manifest and the `.wasm` of each installed plugin checked
-# against the hashes `plugins.json` recorded, so a plugin whose files
-# changed outside OTTY is not loaded (issue 23 of spec
+# Reads the `.wasm` of each installed plugin checked against the hash
+# `plugins.json` recorded, so a plugin whose files changed outside OTTY is
+# not loaded; Plugins mode read and checked its manifest (issue 23 of spec
 # 2026-11-25-agents-review).
 otty-plugin-releases = { path = "../../../../plugins/releases", version = "0.1.0" }
 # The text of `agents.json`: its layout, read and written as JSON.

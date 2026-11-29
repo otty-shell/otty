@@ -27,7 +27,7 @@ mod work;
 
 pub use browser::open_page;
 pub use installed::{SharedInstaller, places};
-pub use watch::{PluginsWatch, WatchedPlugin};
+pub use watch::PluginsWatch;
 pub use work::{
     check_update, check_updates_if_due, find_local, find_release, install,
     reinstall, reload, remove, set_part_on,

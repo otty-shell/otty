@@ -87,3 +87,10 @@ Severity: medium
   Line numbers moved after 04, 05 (Plugins core keeps a plain
   `PluginsSnapshot`, so part of point 1 may be gone), 06, 14, 15–17;
   re-check each point first and say what no longer holds.
+- 2026-11-29: part a (points 1–3) done. No longer held: `RunningPlugin`
+  of Plugins core is a plain snapshot since 05, not a copy of the running
+  bag; the copy of the running bag was `WatchedPlugin` of Plugins io, now
+  one `RunningParts` in `otty-plugin-process`, since its handles can not
+  live in `otty-app-domain`. The provider hosts lookup of `installer.rs`
+  is gone. The `.wasm` is still read twice per load (the list checks its
+  hash, the load reads the bytes); the manifest and the icons once.
