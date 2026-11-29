@@ -1,6 +1,7 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
+use iced::widget::svg;
 use iced::widget::text_editor::{Action, Motion};
 use otty_app_domain::plugin_load::{LoadFailure, PluginLoadFailure};
 use otty_plugin_types::{InstallPlan, InstallStep, ProcessStop};
@@ -80,6 +81,9 @@ pub(crate) struct PluginsState {
     dialog: Option<Dialog>,
     menu: Option<PluginMenu>,
     plugins: Vec<ListedPlugin>,
+    /// The icon of each listed plugin that has one, by its id: made once
+    /// when the list comes, so a row or a page copies no SVG.
+    icons: HashMap<String, svg::Handle>,
     snapshot: PluginsSnapshot,
     load_failures: BTreeMap<String, LoadFailure>,
     news: BTreeMap<String, PluginNews>,
@@ -117,6 +121,12 @@ impl PluginsState {
     /// The installed plugins.
     pub(crate) fn plugins(&self) -> &[ListedPlugin] {
         &self.plugins
+    }
+
+    /// The icon of the installed plugin `id`, the one of its first part,
+    /// when it can be read.
+    pub(crate) fn icon(&self, id: &str) -> Option<&svg::Handle> {
+        self.icons.get(id)
     }
 
     /// The installed plugin `id`.
@@ -195,6 +205,7 @@ impl PluginsState {
         Self {
             dialog: None,
             menu: None,
+            icons: plugin_icons(&plugins),
             plugins,
             snapshot: PluginsSnapshot::default(),
             load_failures: BTreeMap::new(),
@@ -249,6 +260,7 @@ impl PluginsState {
     /// Keeps `plugins`; the selection and the menu go when their plugin is
     /// gone.
     pub(crate) fn set_plugins(&mut self, plugins: Vec<ListedPlugin>) {
+        self.icons = plugin_icons(&plugins);
         self.plugins = plugins;
 
         let selected = self.selected.take();
@@ -371,5 +383,38 @@ impl PluginsState {
         if self.is_busy || self.working_on.is_some() {
             self.step = Some(step);
         }
+    }
+}
+
+/// The icon of each of `plugins` that has one, by its id.
+fn plugin_icons(plugins: &[ListedPlugin]) -> HashMap<String, svg::Handle> {
+    plugins
+        .iter()
+        .filter_map(|plugin| {
+            let icon = svg::Handle::from_memory(plugin.icon()?.to_vec());
+            Some((plugin.id().to_string(), icon))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{agent, local_example, official_example};
+
+    /// Issue 10 of spec 2026-11-27-agents-review-followups: the icon of a
+    /// plugin is made once from the bytes read for the list, and made again
+    /// only when the list changes.
+    #[test]
+    fn the_icon_of_a_plugin_is_made_when_the_list_comes() {
+        let mut with_icon = official_example();
+        with_icon.icons.insert(agent(), b"<svg/>".to_vec());
+        let mut state = PluginsState::new(vec![with_icon, local_example()]);
+        let first = state.icon("example").cloned();
+
+        state.set_plugins(vec![local_example()]);
+
+        assert_eq!(first, Some(svg::Handle::from_memory(b"<svg/>".as_slice())));
+        assert_eq!(state.icon("example"), None);
     }
 }

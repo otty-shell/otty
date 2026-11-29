@@ -118,18 +118,18 @@ fn header<'a>(
 ) -> Element<'a, PluginsIntent> {
     let strong = palette.text_strong();
     let warn = palette.status_warn();
-    let tinted = |bytes: Vec<u8>, color| -> Element<'a, PluginsIntent> {
-        svg(svg::Handle::from_memory(bytes))
+    let tinted = |handle: svg::Handle, color| -> Element<'a, PluginsIntent> {
+        svg(handle)
             .width(ICON_EDGE)
             .height(ICON_EDGE)
             .style(move |_, _| svg::Style { color: Some(color) })
             .into()
     };
     let icon = if page.broken.is_some() {
-        tinted(icons::PLUGIN_BROKEN.to_vec(), warn)
+        tinted(svg::Handle::from_memory(icons::PLUGIN_BROKEN), warn)
     } else {
         match page.icon.clone() {
-            Some(bytes) => tinted(bytes, strong),
+            Some(handle) => tinted(handle, strong),
             None => letter_icon(&page.name, ICON_EDGE, strong, palette),
         }
     };

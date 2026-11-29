@@ -6,8 +6,10 @@
 //! titled Accounts or Profiles, the needs a warning card (issue 24 of spec
 //! 2026-11-23-accounts-apart-from-profiles).
 
+use std::rc::Rc;
+
 use iced::Element;
-use iced::widget::Column;
+use iced::widget::{Column, svg};
 use otty_agents::{Account, Profile};
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::icons;
@@ -28,11 +30,11 @@ use crate::model::{
 
 /// Render the All accounts page.
 pub(crate) fn all_accounts<'a>(
-    vm: AllAccountsViewModel,
+    vm: AllAccountsViewModel<'a>,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
     let header = header(
-        EntryIcon::Svg(icons::ALL_ACCOUNTS.into()),
+        EntryIcon::Svg(svg::Handle::from_memory(icons::ALL_ACCOUNTS)),
         i18n::t(Key::AgentsAllAccounts),
         AgentsIntent::OpenAllAccountsMenu,
         palette,
@@ -46,11 +48,11 @@ pub(crate) fn all_accounts<'a>(
 
 /// Render the All profiles page.
 pub(crate) fn all_profiles<'a>(
-    vm: AllProfilesViewModel,
+    vm: AllProfilesViewModel<'a>,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
     let header = header(
-        EntryIcon::Svg(icons::ALL_PROFILES.into()),
+        EntryIcon::Svg(svg::Handle::from_memory(icons::ALL_PROFILES)),
         i18n::t(Key::AgentsAllProfiles),
         AgentsIntent::OpenAllProfilesMenu,
         palette,
@@ -87,7 +89,7 @@ fn page<'a>(
 /// The accounts: Account, Provider and Now. A press on a row or on the
 /// name opens the account; a right press opens its menu.
 fn accounts_table<'a>(
-    rows: Vec<AccountTableRowViewModel>,
+    rows: Vec<AccountTableRowViewModel<'a>>,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
     let columns = vec![
@@ -97,12 +99,9 @@ fn accounts_table<'a>(
             .align(ColumnAlign::End),
     ];
     let count = rows.len();
-    let accounts: Vec<Account> =
-        rows.iter().map(|row| row.account.clone()).collect();
-    let linked = accounts.clone();
-    let with_menu = accounts.clone();
 
     let mut table = DataTable::new(columns, palette);
+    let mut accounts = Vec::with_capacity(count);
     for row in rows {
         let now = number_cell(row.now.text(), row.now.tone(), row.is_hidden);
         table = table.row_without_menu(vec![
@@ -110,7 +109,13 @@ fn accounts_table<'a>(
             TableCell::plain(row.provider),
             now,
         ]);
+        accounts.push(row.account);
     }
+
+    // The three presses share the accounts of the rows.
+    let accounts: Rc<[&Account]> = accounts.into();
+    let linked = Rc::clone(&accounts);
+    let with_menu = Rc::clone(&accounts);
     let table = table
         .on_row_press(move |index| select_account(&accounts, index))
         .on_link_press(move |index, _, _| select_account(&linked, index))
@@ -122,7 +127,7 @@ fn accounts_table<'a>(
 /// The profiles: Profile, Agent, Version and Today. A press on a row or
 /// on the name opens the profile's page; a right press opens its menu.
 fn profiles_table<'a>(
-    rows: Vec<ProfileTableRowViewModel>,
+    rows: Vec<ProfileTableRowViewModel<'a>>,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
     let columns = vec![
@@ -132,12 +137,9 @@ fn profiles_table<'a>(
         blocks::plain_column(Key::AgentsToday, 2, 120).align(ColumnAlign::End),
     ];
     let count = rows.len();
-    let profiles: Vec<Profile> =
-        rows.iter().map(|row| row.profile.clone()).collect();
-    let linked = profiles.clone();
-    let with_menu = profiles.clone();
 
     let mut table = DataTable::new(columns, palette);
+    let mut profiles = Vec::with_capacity(count);
     for row in rows {
         table = table.row_without_menu(vec![
             TableCell::link(row.name),
@@ -145,7 +147,13 @@ fn profiles_table<'a>(
             TableCell::muted_mono(row.version),
             number_cell(row.today, row.tone, row.is_hidden),
         ]);
+        profiles.push(row.profile);
     }
+
+    // The three presses share the profiles of the rows.
+    let profiles: Rc<[&Profile]> = profiles.into();
+    let linked = Rc::clone(&profiles);
+    let with_menu = Rc::clone(&profiles);
     let table = table
         .on_row_press(move |index| select_profile(&profiles, index))
         .on_link_press(move |index, _, _| select_profile(&linked, index))
@@ -173,43 +181,44 @@ fn number_cell(
 
 /// Open the account of the row at `index`; the page itself stays when
 /// there is no such row.
-fn select_account(accounts: &[Account], index: usize) -> AgentsIntent {
+fn select_account(accounts: &[&Account], index: usize) -> AgentsIntent {
     accounts
         .get(index)
-        .cloned()
+        .map(|&row| row.clone())
         .map_or(AgentsIntent::SelectAllAccounts, AgentsIntent::SelectAccount)
 }
 
 /// Open the menu of the account of the row at `index`; nothing opens
 /// when there is no such row.
-fn account_menu(accounts: &[Account], index: usize) -> AgentsIntent {
+fn account_menu(accounts: &[&Account], index: usize) -> AgentsIntent {
     accounts
         .get(index)
-        .cloned()
+        .map(|&row| row.clone())
         .map_or(AgentsIntent::CloseMenu, AgentsIntent::OpenAccountMenu)
 }
 
 /// Open the menu of the profile of the row at `index`; nothing opens
 /// when there is no such row.
-fn profile_menu(profiles: &[Profile], index: usize) -> AgentsIntent {
+fn profile_menu(profiles: &[&Profile], index: usize) -> AgentsIntent {
     profiles
         .get(index)
-        .cloned()
+        .map(|&row| row.clone())
         .map_or(AgentsIntent::CloseMenu, AgentsIntent::OpenProfileMenu)
 }
 
 /// Open the profile of the row at `index`; the page itself stays when
 /// there is no such row.
-fn select_profile(profiles: &[Profile], index: usize) -> AgentsIntent {
+fn select_profile(profiles: &[&Profile], index: usize) -> AgentsIntent {
     profiles
         .get(index)
-        .cloned()
+        .map(|&row| row.clone())
         .map_or(AgentsIntent::SelectAllProfiles, AgentsIntent::SelectProfile)
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::sync::LazyLock;
 
     use iced::widget::container;
     use iced_test::simulator;
@@ -220,6 +229,10 @@ mod tests {
     use super::*;
     use crate::model::{AccountNumber, NeedFixViewModel};
     use crate::need::NeedAction;
+
+    /// The profile and the account of the rows, which the rows borrow.
+    static CODEX: LazyLock<Profile> = LazyLock::new(codex);
+    static CHATGPT: LazyLock<Account> = LazyLock::new(chatgpt);
 
     fn codex() -> Profile {
         Profile::default_for(
@@ -249,10 +262,10 @@ mod tests {
         }
     }
 
-    fn accounts_page() -> AllAccountsViewModel {
+    fn accounts_page() -> AllAccountsViewModel<'static> {
         AllAccountsViewModel {
             rows: vec![AccountTableRowViewModel {
-                account: chatgpt(),
+                account: &CHATGPT,
                 name: String::from("OpenAI (you@example.com)"),
                 provider: String::from("OpenAI"),
                 now: AccountNumber::word(
@@ -265,10 +278,10 @@ mod tests {
         }
     }
 
-    fn profiles_page() -> AllProfilesViewModel {
+    fn profiles_page() -> AllProfilesViewModel<'static> {
         AllProfilesViewModel {
             rows: vec![ProfileTableRowViewModel {
-                profile: codex(),
+                profile: &CODEX,
                 name: String::from("Codex"),
                 agent: String::from("Codex"),
                 version: String::from("0.169.0"),

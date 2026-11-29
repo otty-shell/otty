@@ -27,9 +27,7 @@ pub(crate) fn view<'a>(
     let note = icon.note();
 
     match icon {
-        EntryIcon::Svg(bytes) => {
-            tinted(svg::Handle::from_memory(bytes), edge, color)
-        },
+        EntryIcon::Svg(handle) => tinted(handle, edge, color),
         EntryIcon::Letter(name) => letter_icon(&name, edge, color, palette),
         EntryIcon::Broken(_) => {
             let broken = tinted(
@@ -50,9 +48,7 @@ pub(crate) fn in_row(
     palette: &UiPalette,
 ) -> TreeRow<AgentsIntent> {
     match icon {
-        EntryIcon::Svg(bytes) => {
-            row.icon(svg::Handle::from_memory(bytes), None)
-        },
+        EntryIcon::Svg(handle) => row.icon(handle, None),
         EntryIcon::Letter(name) => row.letter_icon(name),
         EntryIcon::Broken(_) => row.icon(
             svg::Handle::from_memory(icons::PLUGIN_BROKEN),

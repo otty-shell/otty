@@ -18,20 +18,20 @@ use crate::state::AgentsState;
 /// The All accounts page: the table Account, Provider, Now and the needs
 /// of the accounts.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct AllAccountsViewModel {
+pub(crate) struct AllAccountsViewModel<'a> {
     /// One row for each account, in the order of the left panel.
-    pub(crate) rows: Vec<AccountTableRowViewModel>,
+    pub(crate) rows: Vec<AccountTableRowViewModel<'a>>,
     /// What the accounts need from the user.
     pub(crate) needs: Vec<NeedViewModel>,
 }
 
-impl AllAccountsViewModel {
+impl<'a> AllAccountsViewModel<'a> {
     /// Build the page for the current state.
-    pub(crate) fn from_state(state: &AgentsState) -> Self {
+    pub(crate) fn from_state(state: &'a AgentsState) -> Self {
         let rows = state
             .listed_accounts()
             .into_iter()
-            .map(|account| AccountTableRowViewModel::of(state, account.clone()))
+            .map(|account| AccountTableRowViewModel::of(state, account))
             .collect();
 
         Self {
@@ -43,9 +43,10 @@ impl AllAccountsViewModel {
 
 /// One account of the All accounts table; a press opens it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct AccountTableRowViewModel {
-    /// The account, sent when the row is pressed.
-    pub(crate) account: Account,
+pub(crate) struct AccountTableRowViewModel<'a> {
+    /// The account, sent when the row is pressed; borrowed from the state,
+    /// so drawing the table copies it only when a row is pressed.
+    pub(crate) account: &'a Account,
     /// The provider and the login, such as "Example Cloud (you@example.com)".
     pub(crate) name: String,
     /// The name of the provider, such as "Example Cloud".
@@ -58,17 +59,17 @@ pub(crate) struct AccountTableRowViewModel {
     pub(crate) is_hidden: bool,
 }
 
-impl AccountTableRowViewModel {
-    fn of(state: &AgentsState, account: Account) -> Self {
-        let now = account_number(state, &account).unwrap_or_else(|| {
+impl<'a> AccountTableRowViewModel<'a> {
+    fn of(state: &AgentsState, account: &'a Account) -> Self {
+        let now = account_number(state, account).unwrap_or_else(|| {
             AccountNumber::word(UNKNOWN.to_string(), SessionTone::Muted)
         });
 
         Self {
-            name: account_name(state.registry(), state.saved(), &account),
-            provider: provider_name(state.registry(), &account).to_string(),
+            name: account_name(state.registry(), state.saved(), account),
+            provider: provider_name(state.registry(), account).to_string(),
             now,
-            is_hidden: state.is_account_hidden(&account),
+            is_hidden: state.is_account_hidden(account),
             account,
         }
     }
@@ -77,16 +78,16 @@ impl AccountTableRowViewModel {
 /// The All profiles page: the table Profile, Agent, Version, Today and the
 /// needs of the profiles.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct AllProfilesViewModel {
+pub(crate) struct AllProfilesViewModel<'a> {
     /// One row for each profile, in the order of the left panel.
-    pub(crate) rows: Vec<ProfileTableRowViewModel>,
+    pub(crate) rows: Vec<ProfileTableRowViewModel<'a>>,
     /// What the profiles need from the user.
     pub(crate) needs: Vec<NeedViewModel>,
 }
 
-impl AllProfilesViewModel {
+impl<'a> AllProfilesViewModel<'a> {
     /// Build the page for the current state.
-    pub(crate) fn from_state(state: &AgentsState) -> Self {
+    pub(crate) fn from_state(state: &'a AgentsState) -> Self {
         let shown = state
             .profiles()
             .shown()
@@ -107,9 +108,10 @@ impl AllProfilesViewModel {
 
 /// One profile of the All profiles table; a press opens its dashboard.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ProfileTableRowViewModel {
-    /// The profile, sent when the row is pressed.
-    pub(crate) profile: Profile,
+pub(crate) struct ProfileTableRowViewModel<'a> {
+    /// The profile, sent when the row is pressed; borrowed from the state,
+    /// so drawing the table copies it only when a row is pressed.
+    pub(crate) profile: &'a Profile,
     /// The profile name.
     pub(crate) name: String,
     /// The name of its agent, such as "Coder".
@@ -125,15 +127,15 @@ pub(crate) struct ProfileTableRowViewModel {
     pub(crate) is_hidden: bool,
 }
 
-impl ProfileTableRowViewModel {
-    fn of(state: &AgentsState, shown: &ProfileState) -> Self {
+impl<'a> ProfileTableRowViewModel<'a> {
+    fn of(state: &AgentsState, shown: &'a ProfileState) -> Self {
         let profile = shown.profile();
         let version = state.profiles().version_of(shown).unwrap_or(UNKNOWN);
         let (today, tone) = profile_number(shown)
             .unwrap_or_else(|| (UNKNOWN.to_string(), SessionTone::Muted));
 
         Self {
-            profile: profile.clone(),
+            profile,
             name: profile.name().to_string(),
             agent: state.agent_name(profile.agent()).to_string(),
             version: version.to_string(),
@@ -145,9 +147,9 @@ impl ProfileTableRowViewModel {
 
     /// The row of the hidden `profile`: nothing of it is read, so its
     /// version is not known and Today is "hidden".
-    fn hidden(state: &AgentsState, profile: &Profile) -> Self {
+    fn hidden(state: &AgentsState, profile: &'a Profile) -> Self {
         Self {
-            profile: profile.clone(),
+            profile,
             name: profile.name().to_string(),
             agent: state.agent_name(profile.agent()).to_string(),
             version: UNKNOWN.to_string(),
@@ -233,7 +235,7 @@ mod tests {
             vm.rows,
             vec![
                 AccountTableRowViewModel {
-                    account: organization(),
+                    account: &organization(),
                     name: String::from("Anthropic (dev@example.com)"),
                     provider: String::from("Anthropic"),
                     now: AccountNumber::word(
@@ -243,7 +245,7 @@ mod tests {
                     is_hidden: false,
                 },
                 AccountTableRowViewModel {
-                    account: chatgpt_login_in("/home/user/.codex"),
+                    account: &chatgpt_login_in("/home/user/.codex"),
                     name: String::from("OpenAI (you@example.com)"),
                     provider: String::from("OpenAI"),
                     now: AccountNumber::word(
@@ -357,7 +359,7 @@ mod tests {
             vm.rows,
             vec![
                 ProfileTableRowViewModel {
-                    profile: claude(),
+                    profile: &claude(),
                     name: String::from("Claude Code"),
                     agent: String::from("Claude Code"),
                     version: String::from("2.1.328"),
@@ -369,7 +371,7 @@ mod tests {
                     is_hidden: false,
                 },
                 ProfileTableRowViewModel {
-                    profile: codex(),
+                    profile: &codex(),
                     name: String::from("Codex"),
                     agent: String::from("Codex"),
                     version: String::from(UNKNOWN),
@@ -378,7 +380,7 @@ mod tests {
                     is_hidden: false,
                 },
                 ProfileTableRowViewModel {
-                    profile: codex_work(),
+                    profile: &codex_work(),
                     name: String::from("Codex (Work)"),
                     agent: String::from("Codex"),
                     version: String::from(UNKNOWN),

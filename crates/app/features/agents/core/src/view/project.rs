@@ -57,11 +57,14 @@ pub(crate) const PROJECT_STATS_BUTTON_ID: &str = "agents_project_stats";
 /// the screen at the minimum width of a screen and scrolls it sideways in
 /// less room.
 pub(crate) fn view<'a>(
-    vm: ProjectViewModel<'a>,
+    mut vm: ProjectViewModel<'a>,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
     let title = title_row(&vm, palette);
-    let info = Card::new(info(vm.info.clone(), palette), palette)
+    // The info card takes its part of the view model, the sessions card
+    // the rest.
+    let info_vm = std::mem::take(&mut vm.info);
+    let info = Card::new(info(info_vm, palette), palette)
         .title(i18n::t(Key::AgentsProjectInfo));
 
     let mut cards = Column::new().spacing(blocks::BLOCK_GAP);

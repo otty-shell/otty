@@ -10,6 +10,7 @@
 
 use std::time::SystemTime;
 
+use iced::widget::svg;
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_manifest::PartRef;
 use otty_plugin_types::{LastFailure, PluginFailureKind, Source, Trust};
@@ -70,8 +71,8 @@ pub(crate) struct PluginPageViewModel {
     pub(crate) description: Option<String>,
     /// The tag of who reviewed it, after the version.
     pub(crate) trust: TrustTagViewModel,
-    /// The SVG of its icon, or `None` for a letter icon.
-    pub(crate) icon: Option<Vec<u8>>,
+    /// Its icon, made once with the list, or `None` for a letter icon.
+    pub(crate) icon: Option<svg::Handle>,
     /// Its authors, from its manifest.
     pub(crate) authors: Option<String>,
     /// Where it came from.
@@ -253,7 +254,7 @@ fn page(
             note: trust_note(installed.trust()),
             is_warn: installed.trust() == Trust::Community,
         },
-        icon: plugin.icon().map(<[u8]>::to_vec),
+        icon: state.icon(id).cloned(),
         authors,
         source: source_of(installed.source()),
         parts,
@@ -761,7 +762,10 @@ mod tests {
         let page = page_of(&state, SystemTime::now());
 
         assert_eq!(page.broken, None);
-        assert_eq!(page.icon, Some(b"<svg/>".to_vec()));
+        assert_eq!(
+            page.icon,
+            Some(svg::Handle::from_memory(b"<svg/>".as_slice()))
+        );
         assert!(
             page.parts
                 .iter()

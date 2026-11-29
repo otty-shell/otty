@@ -134,7 +134,7 @@ fn plugin_row<'a>(
         )
     } else {
         match vm.icon {
-            Some(bytes) => row.icon(svg::Handle::from_memory(bytes), None),
+            Some(handle) => row.icon(handle, None),
             None => row.letter_icon(vm.name),
         }
     };

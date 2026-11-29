@@ -19,9 +19,9 @@ use crate::state::AgentsState;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LeftPanelViewModel<'a> {
     /// All accounts and the accounts.
-    pub(crate) accounts: AccountsSectionViewModel,
+    pub(crate) accounts: AccountsSectionViewModel<'a>,
     /// All profiles and the profiles.
-    pub(crate) agents: AgentsSectionViewModel,
+    pub(crate) agents: AgentsSectionViewModel<'a>,
     /// The projects with the search field.
     pub(crate) projects: ProjectsSectionViewModel<'a>,
 }
@@ -50,13 +50,13 @@ pub(crate) struct AllRowViewModel {
 
 /// The Accounts section: All accounts, then a row for each account.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct AccountsSectionViewModel {
+pub(crate) struct AccountsSectionViewModel<'a> {
     /// Whether the section shows its rows.
     pub(crate) is_open: bool,
     /// All accounts, once the profiles were read.
     pub(crate) all: Option<AllRowViewModel>,
     /// The accounts, in the order of the profiles they were found in.
-    pub(crate) accounts: Vec<AccountRowViewModel>,
+    pub(crate) accounts: Vec<AccountRowViewModel<'a>>,
     /// Whether `+` (Add account) acts: `agents.json` was read, so OTTY's
     /// own login can be saved.
     pub(crate) can_add: bool,
@@ -65,19 +65,15 @@ pub(crate) struct AccountsSectionViewModel {
     pub(crate) note: Option<&'static str>,
 }
 
-impl AccountsSectionViewModel {
-    fn from_state(state: &AgentsState) -> Self {
+impl<'a> AccountsSectionViewModel<'a> {
+    fn from_state(state: &'a AgentsState) -> Self {
         let is_loaded = state.profiles().is_loaded();
         let selected = state.selected_account();
         let accounts: Vec<AccountRowViewModel> = state
             .listed_accounts()
             .into_iter()
             .map(|account| {
-                AccountRowViewModel::from_account(
-                    state,
-                    account.clone(),
-                    selected,
-                )
+                AccountRowViewModel::from_account(state, account, selected)
             })
             .collect();
 
@@ -96,9 +92,10 @@ impl AccountsSectionViewModel {
 
 /// One account: the logo of its provider, its name and its number.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct AccountRowViewModel {
-    /// The account, sent when the row is pressed.
-    pub(crate) account: Account,
+pub(crate) struct AccountRowViewModel<'a> {
+    /// The account, sent when the row is pressed; borrowed from the state,
+    /// so drawing the row copies it only into what a press sends.
+    pub(crate) account: &'a Account,
     /// Whether the account is the one selected.
     pub(crate) is_selected: bool,
     /// The icon of its provider.
@@ -118,16 +115,16 @@ pub(crate) struct AccountRowViewModel {
     pub(crate) has_own_login: bool,
 }
 
-impl AccountRowViewModel {
+impl<'a> AccountRowViewModel<'a> {
     fn from_account(
         state: &AgentsState,
-        account: Account,
+        account: &'a Account,
         selected: Option<&Account>,
     ) -> Self {
         let is_selected =
-            selected.is_some_and(|selected| selected.is_same_account(&account));
-        let name = short_account_name(state.saved(), &account);
-        let own_name = own_account_name(state.registry(), &account);
+            selected.is_some_and(|selected| selected.is_same_account(account));
+        let name = short_account_name(state.saved(), account);
+        let own_name = own_account_name(state.registry(), account);
         let whole_name = if name == account.name() {
             own_name
         } else {
@@ -139,11 +136,11 @@ impl AccountRowViewModel {
 
         Self {
             is_selected,
-            icon: account_icon(state, &account),
+            icon: account_icon(state, account),
             name,
             whole_name,
-            number: account_number(state, &account),
-            has_own_login: state.has_own_login(&account),
+            number: account_number(state, account),
+            has_own_login: state.has_own_login(account),
             account,
         }
     }
@@ -152,13 +149,13 @@ impl AccountRowViewModel {
 /// The Profiles section: All profiles, then a row for each profile, the
 /// hidden ones last while they are listed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct AgentsSectionViewModel {
+pub(crate) struct AgentsSectionViewModel<'a> {
     /// Whether the section shows its rows.
     pub(crate) is_open: bool,
     /// All profiles, once the profiles were read.
     pub(crate) all: Option<AllRowViewModel>,
     /// The profiles, in their order.
-    pub(crate) profiles: Vec<ProfileRowViewModel>,
+    pub(crate) profiles: Vec<ProfileRowViewModel<'a>>,
     /// Whether the `+` of the header adds a profile: once the profiles
     /// were read.
     pub(crate) can_add: bool,
@@ -167,8 +164,8 @@ pub(crate) struct AgentsSectionViewModel {
     pub(crate) note: Option<&'static str>,
 }
 
-impl AgentsSectionViewModel {
-    fn from_state(state: &AgentsState) -> Self {
+impl<'a> AgentsSectionViewModel<'a> {
+    fn from_state(state: &'a AgentsState) -> Self {
         let is_loaded = state.profiles().is_loaded();
         let shown = state
             .profiles()
@@ -196,9 +193,10 @@ impl AgentsSectionViewModel {
 
 /// One profile: its agent's logo, its name and its number.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ProfileRowViewModel {
-    /// The profile, sent when the row is pressed.
-    pub(crate) profile: Profile,
+pub(crate) struct ProfileRowViewModel<'a> {
+    /// The profile, sent when the row is pressed; borrowed from the state,
+    /// so drawing the row copies it only into what a press sends.
+    pub(crate) profile: &'a Profile,
     /// Whether the profile is the one selected.
     pub(crate) is_selected: bool,
     /// The icon of its agent.
@@ -212,8 +210,8 @@ pub(crate) struct ProfileRowViewModel {
     pub(crate) tone: SessionTone,
 }
 
-impl ProfileRowViewModel {
-    fn from_profile(state: &AgentsState, shown: &ProfileState) -> Self {
+impl<'a> ProfileRowViewModel<'a> {
+    fn from_profile(state: &AgentsState, shown: &'a ProfileState) -> Self {
         let profile = shown.profile();
         let is_selected = state
             .selected_profile()
@@ -224,7 +222,7 @@ impl ProfileRowViewModel {
         };
 
         Self {
-            profile: profile.clone(),
+            profile,
             is_selected,
             icon: agent_icon(state, profile.agent()),
             name: profile.name().to_string(),
@@ -234,13 +232,13 @@ impl ProfileRowViewModel {
     }
 
     /// The row of the hidden `profile`: "hidden", as nothing of it is read.
-    fn hidden(state: &AgentsState, profile: &Profile) -> Self {
+    fn hidden(state: &AgentsState, profile: &'a Profile) -> Self {
         let is_selected = state
             .selected_hidden_profile()
             .is_some_and(|selected| selected == profile);
 
         Self {
-            profile: profile.clone(),
+            profile,
             is_selected,
             icon: agent_icon(state, profile.agent()),
             name: profile.name().to_string(),
@@ -308,7 +306,7 @@ mod tests {
             vm.accounts.accounts,
             vec![
                 AccountRowViewModel {
-                    account: organization(),
+                    account: &organization(),
                     is_selected: false,
                     icon: crate::testing::provider_icon("anthropic"),
                     name: String::from("dev@example.com"),
@@ -317,7 +315,7 @@ mod tests {
                     has_own_login: false,
                 },
                 AccountRowViewModel {
-                    account: chatgpt_login_in("/home/user/.codex"),
+                    account: &chatgpt_login_in("/home/user/.codex"),
                     is_selected: false,
                     icon: crate::testing::provider_icon("openai"),
                     name: String::from("you@example.com"),
@@ -491,7 +489,7 @@ mod tests {
             vm.agents.profiles,
             vec![
                 ProfileRowViewModel {
-                    profile: claude(),
+                    profile: &claude(),
                     is_selected: true,
                     icon: crate::testing::agent_icon("claude-code"),
                     name: String::from("Claude Code"),
@@ -502,7 +500,7 @@ mod tests {
                     tone: SessionTone::Muted,
                 },
                 ProfileRowViewModel {
-                    profile: codex(),
+                    profile: &codex(),
                     is_selected: false,
                     icon: crate::testing::agent_icon("codex"),
                     name: String::from("Codex"),

@@ -1,6 +1,6 @@
 # 10 View models: one rule, one place
 
-Status: ready-for-agent
+Status: done
 
 Moved from issue 21 of `specs/2026-11-25-agents-review`. Line
 numbers are at `06a5af23`.
@@ -158,3 +158,17 @@ otherwise.
   Russian say "delete" for a plugin and "take out" for a profile), so
   they stay apart; the weekday names are not general (Russian writes "в
   четверг" for a reset), so they moved to Agents mode.
+- 2026-11-29: part c done, the issue is done. The icons of the registry
+  entries are `svg::Handle`s the Agents state makes once when the
+  registry comes (`state/entry_icons.rs`), and Plugins mode makes the
+  icon of each plugin once when the list comes (`PluginsState::icon`); no
+  row or page copies SVG bytes any more, and the broken plugin icon of a
+  plugin page is no longer copied into a `Vec`. The rows of the left
+  panel and of the All accounts and All profiles tables borrow their
+  account or profile from the state: a row copies it only into what a
+  press sends, and the three presses of a table share one list. The
+  project page moves its info out of the view model instead of cloning
+  it. Left as it was: the left panel still clones its section view
+  models inside `responsive`, whose closure runs on every layout, but
+  they hold names and handles now, not accounts or profiles. No cache
+  after the reducer: nothing was measured that needs one.

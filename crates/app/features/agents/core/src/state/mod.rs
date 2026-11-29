@@ -1,3 +1,4 @@
+mod entry_icons;
 mod read_data;
 
 use std::path::{Path, PathBuf};
@@ -14,6 +15,7 @@ use otty_ui_kit::components::context_menu::MenuPlace;
 use otty_ui_kit::components::tag_search::TagSchema;
 pub(crate) use read_data::{save_answered, unread_file};
 
+pub(crate) use self::entry_icons::EntryIcons;
 use crate::accounts::Accounts;
 use crate::accounts::add_account_dialog::AddAccountDialog;
 use crate::accounts::key_dialog::KeyDialog;
@@ -42,6 +44,7 @@ use crate::usage::UsageChoice;
 pub(crate) struct AgentsState {
     agents: AgentList,
     registry: Arc<Registry>,
+    entry_icons: EntryIcons,
     plugin_notes: PluginNotes,
     env: AgentEnv,
     plugins_folder: Option<PathBuf>,
@@ -105,6 +108,12 @@ impl AgentsState {
     /// usage pages and hosts the mode shows.
     pub(crate) fn registry(&self) -> &Registry {
         &self.registry
+    }
+
+    /// The icons of the agents and providers of the registry, made once
+    /// when it came.
+    pub(crate) fn entry_icons(&self) -> &EntryIcons {
+        &self.entry_icons
     }
 
     /// What the mode knows of the installed plugins besides the registry:
@@ -283,6 +292,7 @@ impl AgentsState {
 
         Self {
             agents,
+            entry_icons: EntryIcons::of_registry(&registry),
             registry,
             plugin_notes: PluginNotes::default(),
             env,
@@ -343,6 +353,7 @@ impl AgentsState {
         self.are_plugins_loading = false;
         self.agents = readers.agents;
         self.registry = readers.registry;
+        self.entry_icons = EntryIcons::of_registry(&self.registry);
         self.env = readers.env;
         self.renew_api_prices();
     }

@@ -117,7 +117,7 @@ impl<'a> ProjectViewModel<'a> {
 /// in the project, how many sessions there are and when the first and the
 /// last one changed. No account: nothing links a profile to an account
 /// (spec 2026-11-23-accounts-apart-from-profiles, Decision 1).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ProjectInfoViewModel {
     /// The whole folder path, the home folder written as `~`.
     pub(crate) path: String,

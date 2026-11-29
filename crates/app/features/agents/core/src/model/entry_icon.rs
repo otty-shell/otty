@@ -4,7 +4,6 @@
 //! the plugin that serves it is broken (issue 17 of spec
 //! 2026-11-23-accounts-apart-from-profiles).
 
-use std::borrow::Cow;
 use std::fmt;
 
 use iced::widget::svg;
@@ -18,8 +17,9 @@ use crate::state::AgentsState;
 /// How the icon of an agent or a provider is drawn.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum EntryIcon {
-    /// The SVG of its registry entry, tinted by the app.
-    Svg(Cow<'static, [u8]>),
+    /// The SVG of its registry entry, tinted by the app. The handle
+    /// shares the bytes the state made it from, so it is cheap to copy.
+    Svg(svg::Handle),
     /// The first letter of this name on a rounded square: there is no
     /// entry, or the entry has no icon.
     Letter(String),
@@ -31,7 +31,7 @@ pub(crate) enum EntryIcon {
 impl EntryIcon {
     /// The icon of an entry with the SVG `icon`, or of the name `name`
     /// when it has none.
-    pub(crate) fn of(icon: Option<&Cow<'static, [u8]>>, name: &str) -> Self {
+    pub(crate) fn of(icon: Option<&svg::Handle>, name: &str) -> Self {
         match icon {
             Some(icon) => Self::Svg(icon.clone()),
             None => Self::Letter(name.to_string()),
@@ -42,7 +42,7 @@ impl EntryIcon {
     /// an SVG can be drawn, such as a cell of the sessions table.
     pub(crate) fn svg_or(&self, fallback: &'static [u8]) -> svg::Handle {
         match self {
-            Self::Svg(icon) => svg::Handle::from_memory(icon.clone()),
+            Self::Svg(icon) => icon.clone(),
             Self::Broken(_) => svg::Handle::from_memory(icons::PLUGIN_BROKEN),
             Self::Letter(_) => svg::Handle::from_memory(fallback),
         }
@@ -61,11 +61,11 @@ impl EntryIcon {
     }
 }
 
-/// The size of an SVG, not its bytes, so a failed test stays readable.
+/// The id of an SVG, not its bytes, so a failed test stays readable.
 impl fmt::Debug for EntryIcon {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Svg(icon) => write!(f, "Svg({} bytes)", icon.len()),
+            Self::Svg(icon) => write!(f, "Svg({})", icon.id()),
             Self::Letter(name) => write!(f, "Letter({name:?})"),
             Self::Broken(plugin) => write!(f, "Broken({plugin:?})"),
         }
@@ -80,7 +80,7 @@ pub(crate) fn agent_icon(state: &AgentsState, id: &AgentId) -> EntryIcon {
         return icon_without_entry(state, PartSide::Agent, id.as_str());
     };
 
-    EntryIcon::of(entry.icon(), entry.name())
+    EntryIcon::of(state.entry_icons().agent(entry), entry.name())
 }
 
 /// The icon of the provider part that found `account`: the one of its
@@ -93,7 +93,9 @@ pub(crate) fn account_icon(
     let provider = account.provider().as_str();
 
     match state.registry().reader_of(account) {
-        Some(entry) => EntryIcon::of(entry.icon(), entry.name()),
+        Some(entry) => {
+            EntryIcon::of(state.entry_icons().provider(entry), entry.name())
+        },
         None => icon_without_entry(state, PartSide::Provider, provider),
     }
 }
@@ -131,9 +133,12 @@ mod tests {
 
     #[test]
     fn an_entry_with_no_icon_is_the_letter_of_its_name() {
-        let logo: Cow<'static, [u8]> = Cow::Borrowed(b"<svg/>");
+        let logo = svg::Handle::from_memory(b"<svg/>".as_slice());
 
-        assert_eq!(EntryIcon::of(Some(&logo), "Codex"), EntryIcon::Svg(logo));
+        assert_eq!(
+            EntryIcon::of(Some(&logo), "Codex"),
+            EntryIcon::Svg(logo.clone())
+        );
         assert_eq!(
             EntryIcon::of(None, "api.tealcloud.example"),
             EntryIcon::Letter(String::from("api.tealcloud.example"))

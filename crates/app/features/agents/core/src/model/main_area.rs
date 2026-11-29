@@ -28,9 +28,9 @@ pub(crate) enum MainAreaViewModel<'a> {
     /// The page of the selected account.
     Account(Box<AccountPageViewModel>),
     /// Every account and what the accounts need from the user.
-    AllAccounts(Box<AllAccountsViewModel>),
+    AllAccounts(Box<AllAccountsViewModel<'a>>),
     /// Every profile and what the profiles need from the user.
-    AllProfiles(Box<AllProfilesViewModel>),
+    AllProfiles(Box<AllProfilesViewModel<'a>>),
 }
 
 impl<'a> MainAreaViewModel<'a> {

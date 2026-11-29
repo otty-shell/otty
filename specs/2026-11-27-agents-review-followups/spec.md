@@ -39,7 +39,7 @@ the plugin work moved to `specs/2026-11-27-plugins-on-trust`.
 | 07 | [Agents core grouped, one save path](issues/07-agents-core-structure.md) | arch, dup | 18 | done |
 | 08 | [Binary and io crates without copies of plugin data](issues/08-binary-and-io-copies.md) | arch, dup | 19 | done |
 | 09 | [Repeated UI blocks move to the kit](issues/09-ui-blocks-to-kit.md) | dup | 20 | done |
-| 10 | [View models: one rule, one place](issues/10-view-model-rules.md) | dup, rules | 21 | ready-for-agent |
+| 10 | [View models: one rule, one place](issues/10-view-model-rules.md) | dup, rules | 21 | done |
 | 11 | [Small rule fixes](issues/11-small-rule-fixes.md) | rules | 22 | ready-for-agent |
 | 12 | [The zsh integration keeps the user's zsh files and folders](issues/12-zsh-integration-zdotdir.md) | bug | new | done |
 | 13 | [Kept login environments do not wait for each other](issues/13-login-env-copies-do-not-wait.md) | bug | new | done |

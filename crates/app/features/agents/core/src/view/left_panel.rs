@@ -112,7 +112,7 @@ pub(crate) fn note_height() -> f32 {
 /// The Accounts section: Refresh and `+` (Add account, spec 2026-11-23,
 /// Decision 6) in the header, All accounts and a row for each account.
 fn accounts_section<'a>(
-    vm: AccountsSectionViewModel,
+    vm: AccountsSectionViewModel<'_>,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
     let add = IconButton::new(
@@ -159,7 +159,7 @@ fn accounts_section<'a>(
 /// The Profiles section: Refresh and `+` in the header, All profiles and
 /// a row for each profile.
 fn agents_section<'a>(
-    vm: AgentsSectionViewModel,
+    vm: AgentsSectionViewModel<'_>,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
     let add = IconButton::new(
@@ -272,7 +272,7 @@ fn all_row<'a>(
 /// name with the provider on hover. A press shows it; a right press opens
 /// its menu at the pointer, the same as "⋯" of the account page.
 fn account_row<'a>(
-    vm: AccountRowViewModel,
+    vm: AccountRowViewModel<'_>,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
     let menu = AgentsIntent::OpenAccountMenu(vm.account.clone());
@@ -281,7 +281,7 @@ fn account_row<'a>(
         entry_icon::in_row(TreeRow::new(vm.name, palette), vm.icon, palette)
             .keep_note()
             .selected(vm.is_selected)
-            .on_press(AgentsIntent::SelectAccount(vm.account));
+            .on_press(AgentsIntent::SelectAccount(vm.account.clone()));
     if let Some(number) = &vm.number {
         row = row.count_tone(number.tone()).state(number.text());
     }
@@ -297,7 +297,7 @@ fn account_row<'a>(
 /// shows its page; a right press opens its menu at the pointer, the same
 /// as "⋯" of the profile page.
 fn profile_row<'a>(
-    vm: ProfileRowViewModel,
+    vm: ProfileRowViewModel<'_>,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
     let menu = AgentsIntent::OpenProfileMenu(vm.profile.clone());
@@ -308,7 +308,7 @@ fn profile_row<'a>(
             .keep_note()
             .count_tone(vm.tone)
             .selected(vm.is_selected)
-            .on_press(AgentsIntent::SelectProfile(vm.profile));
+            .on_press(AgentsIntent::SelectProfile(vm.profile.clone()));
     if let Some(number) = vm.number {
         row = row.state(number);
     }
@@ -341,6 +341,7 @@ fn with_whole_name<'a>(
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::sync::LazyLock;
 
     use iced_test::simulator;
     use otty_agents::{Account, AgentId, Profile};
@@ -350,6 +351,10 @@ mod tests {
     use super::*;
     use crate::model::ProjectsSectionViewModel;
     use crate::testing::right_click;
+
+    /// The profile and the account of the rows, which the rows borrow.
+    static CODEX: LazyLock<Profile> = LazyLock::new(codex);
+    static CHATGPT: LazyLock<Account> = LazyLock::new(chatgpt);
 
     fn codex() -> Profile {
         Profile::default_for(
@@ -363,7 +368,7 @@ mod tests {
         crate::testing::chatgpt_login()
     }
 
-    fn accounts() -> AccountsSectionViewModel {
+    fn accounts() -> AccountsSectionViewModel<'static> {
         AccountsSectionViewModel {
             is_open: true,
             all: Some(AllRowViewModel {
@@ -371,7 +376,7 @@ mod tests {
                 is_selected: false,
             }),
             accounts: vec![AccountRowViewModel {
-                account: chatgpt(),
+                account: &CHATGPT,
                 is_selected: false,
                 icon: crate::testing::provider_icon("openai"),
                 name: String::from("OpenAI (you@example.com)"),
@@ -387,7 +392,7 @@ mod tests {
         }
     }
 
-    fn agents() -> AgentsSectionViewModel {
+    fn agents() -> AgentsSectionViewModel<'static> {
         AgentsSectionViewModel {
             is_open: true,
             all: Some(AllRowViewModel {
@@ -395,7 +400,7 @@ mod tests {
                 is_selected: false,
             }),
             profiles: vec![ProfileRowViewModel {
-                profile: codex(),
+                profile: &CODEX,
                 is_selected: false,
                 icon: crate::testing::agent_icon("codex"),
                 name: String::from("Codex"),
@@ -407,7 +412,9 @@ mod tests {
         }
     }
 
-    fn panel(agents: AgentsSectionViewModel) -> LeftPanelViewModel<'static> {
+    fn panel(
+        agents: AgentsSectionViewModel<'static>,
+    ) -> LeftPanelViewModel<'static> {
         LeftPanelViewModel {
             accounts: accounts(),
             agents,

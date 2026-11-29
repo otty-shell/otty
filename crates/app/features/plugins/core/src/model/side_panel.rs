@@ -4,6 +4,7 @@
 //! A broken plugin has the broken plugin icon (issue 17 of spec
 //! 2026-11-23-accounts-apart-from-profiles).
 
+use iced::widget::svg;
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_types::ProcessStop;
 use otty_ui_kit::components::session_row::SessionTone;
@@ -90,8 +91,8 @@ pub(crate) struct PluginListRowViewModel {
     pub(crate) name: String,
     /// "Official", "Community" or "Local".
     pub(crate) trust: &'static str,
-    /// The SVG of its icon, or `None` for a letter icon.
-    pub(crate) icon: Option<Vec<u8>>,
+    /// Its icon, made once with the list, or `None` for a letter icon.
+    pub(crate) icon: Option<svg::Handle>,
     /// Whether it is broken: the broken plugin icon in place of its own.
     pub(crate) is_broken: bool,
     /// What needs a look, if anything.
@@ -166,7 +167,7 @@ fn row(state: &PluginsState, plugin: &ListedPlugin) -> PluginListRowViewModel {
         id: id.to_string(),
         name: plugin.installed.name().to_string(),
         trust: trust_text(plugin.installed.trust()),
-        icon: plugin.icon().map(<[u8]>::to_vec),
+        icon: state.icon(id).cloned(),
         is_broken,
         sign: sign(state, plugin, is_broken),
         is_selected: state.selected() == Some(id),
@@ -372,7 +373,10 @@ mod tests {
         assert_eq!(unread.rows[0].sign, Some(PluginSign::Failed));
         assert!(!unread.rows[1].is_broken);
         assert_eq!(unread.rows[1].sign, None);
-        assert_eq!(unread.rows[1].icon, Some(b"<svg/>".to_vec()));
+        assert_eq!(
+            unread.rows[1].icon,
+            Some(svg::Handle::from_memory(b"<svg/>".as_slice()))
+        );
         assert!(unloaded.rows[0].is_broken);
         assert_eq!(unloaded.rows[0].sign, Some(PluginSign::Failed));
     }

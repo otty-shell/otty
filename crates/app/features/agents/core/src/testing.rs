@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use iced::widget::svg;
 use jiff::ToSpan;
 use jiff::tz::TimeZone;
 use otty_agents::{
@@ -637,7 +638,11 @@ pub(crate) fn agent_icon(id: &str) -> EntryIcon {
     let registry = registry();
     let entry = registry.agent(&AgentId::new(id));
 
-    EntryIcon::of(entry.and_then(|entry| entry.icon()), id)
+    let icon = entry
+        .and_then(|entry| entry.icon())
+        .map(|icon| svg::Handle::from_memory(icon.clone()));
+
+    EntryIcon::of(icon.as_ref(), id)
 }
 
 /// The icon the registry of the tests gives the provider `id`, such as
@@ -647,7 +652,11 @@ pub(crate) fn provider_icon(id: &str) -> EntryIcon {
     let entry = registry.provider(&ProviderId::new(id));
     let name = entry.map_or(id, |entry| entry.name());
 
-    EntryIcon::of(entry.and_then(|entry| entry.icon()), name)
+    let icon = entry
+        .and_then(|entry| entry.icon())
+        .map(|icon| svg::Handle::from_memory(icon.clone()));
+
+    EntryIcon::of(icon.as_ref(), name)
 }
 
 /// The registry of the tests without the Tealcloud entry, as when no

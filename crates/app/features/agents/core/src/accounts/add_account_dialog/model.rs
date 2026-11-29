@@ -51,7 +51,7 @@ impl AddAccountDialogViewModel {
         let providers: Vec<ProviderOptionViewModel> = registry
             .providers()
             .iter()
-            .map(ProviderOptionViewModel::of)
+            .map(|entry| ProviderOptionViewModel::of(state, entry))
             .collect();
         let picked = dialog.picked_entry(registry);
         let provider_name = picked.map_or("", ProviderEntry::name);
@@ -129,14 +129,17 @@ pub(crate) struct ProviderOptionViewModel {
 }
 
 impl ProviderOptionViewModel {
-    fn of(entry: &ProviderEntry) -> Self {
+    fn of(state: &AgentsState, entry: &ProviderEntry) -> Self {
         Self {
             name: entry.name().to_string(),
             plugin: i18n::filled(
                 Key::TplAgentsNeedPluginLabel,
                 &[("plugin", entry.part().name())],
             ),
-            icon: EntryIcon::of(entry.icon(), entry.name()),
+            icon: EntryIcon::of(
+                state.entry_icons().provider(entry),
+                entry.name(),
+            ),
         }
     }
 }
