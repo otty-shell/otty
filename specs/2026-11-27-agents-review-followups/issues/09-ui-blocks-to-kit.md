@@ -61,3 +61,13 @@ Features use them. Plugins: `FirstAction` (with one busy rule) and
 - 2026-11-28: re-checked against 06a5af23 after plugins-on-trust 01, 02,
   04, 06, 07.
 - Nothing dropped; only line numbers changed.
+- 2026-11-29, owner: two commits. a) points 1–8 (the kit and the views
+  of Agents, Containers and Explorer), run alongside 08 b; b) points
+  9–10 (Plugins) after 08 is done, since 08 touches Plugins core.
+  One dropdown: keep the one that already has keyboard use and closes on
+  a click outside, drop the other, and say what changes on screen. The
+  first action of a plugin page is busy while the installer works (the
+  rule of the plugin menu). The plugin log becomes selectable through
+  `LogView`. Paths moved after 07: every Agents dialog has its own
+  folder now.
+
