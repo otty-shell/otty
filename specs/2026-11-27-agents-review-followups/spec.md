@@ -1,6 +1,6 @@
 # Followups of the review of branch `agents` (2026-11-27)
 
-Status: open
+Status: done (2026-11-30)
 
 ## What this is
 
