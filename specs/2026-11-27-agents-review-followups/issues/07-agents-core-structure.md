@@ -68,3 +68,23 @@ In `crates/app/features/agents/core/src` (outside `model/` and `view/`):
 - Nothing dropped. Point 4 gains `removed_plugin.rs` (added in 3ada6c4a);
   point 8 has three `String` intents instead of four: `PageOpened` now
   carries `PageOpenError`, done in 2a1c3700.
+- 2026-11-29, owner decided:
+  - every dialog gets its own folder with its state, reducer, model and
+    view, as `profile_dialog/` has now;
+  - `profile_actions::confirm_removal` skipping `apply_saved` is treated
+    as a bug: a test first shows it (remove a profile, the state is not
+    updated at once), then `change_saved` fixes it;
+  - three commits, no behaviour change except that fix:
+    a) problems 1, 2, 3, 7: folders `accounts/`, `profiles/`,
+       `sessions/`, `Accounts` out of `Profiles`, a folder per dialog,
+       queries out of the actions modules, account naming in core with
+       an i18n template, `EntryIcon` out of state;
+    b) problems 4, 5, 6: one `change_saved`, one "last good answer"
+       type, one `SaveStatus`;
+    c) problems 8, 9, 10: typed `thiserror` errors from io with words in
+       `failure_text.rs`, borrow instead of clone, one
+       `Option<Removal>`, `tell(Check)`.
+- Line numbers moved again after 06 (8675ac1d, f83e73ba: `SavedProfiles`
+  now lives in Agents core under `saved_profiles/`, its JSON in agents
+  io) and 14 (2e000934). Find each place again.
+
