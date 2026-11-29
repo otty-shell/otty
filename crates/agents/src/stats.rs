@@ -7,27 +7,23 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use crate::agent::{Agent, agent_of};
-use crate::api_prices::ApiPrices;
 use crate::error::{SourceError, Unavailable};
-use crate::limits::WindowId;
 use crate::local_time::LocalNow;
-use crate::percent::Percent;
+use crate::prices::api_prices::ApiPrices;
 use crate::profile::Profile;
 use crate::session::SessionId;
 use crate::spend::{ModelTokens, Spend, merge_models, total_tokens};
 use crate::token_count::TokenCount;
 
 /// What the answers of one session tell: when its first and its last
-/// answer were written, the tokens of each model, its tokens by day and
-/// today by the hour, and, for an agent that writes them, how its usage
-/// windows moved while it ran.
+/// answer were written, the tokens of each model, and its tokens by day
+/// and today by the hour.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SessionStats {
     started_at: Option<SystemTime>,
     last_active_at: Option<SystemTime>,
     models: Vec<ModelTokens>,
     spend: Spend,
-    limit_changes: Vec<LimitChange>,
 }
 
 impl SessionStats {
@@ -72,13 +68,6 @@ impl SessionStats {
         &self.spend
     }
 
-    /// How each usage window moved from the first record of the limits in
-    /// the session to the last one, shorter windows first. Empty for an
-    /// agent that writes no limits into its sessions.
-    pub fn limit_changes(&self) -> &[LimitChange] {
-        &self.limit_changes
-    }
-
     /// The statistics of a session that ran from `started_at` to
     /// `last_active_at`, with the tokens of `models`, the most first.
     ///
@@ -111,7 +100,6 @@ impl SessionStats {
             last_active_at,
             models,
             spend: Spend::default(),
-            limit_changes: Vec::new(),
         }
     }
 
@@ -119,61 +107,6 @@ impl SessionStats {
     /// today by the hour.
     pub fn with_spend(self, spend: Spend) -> Self {
         Self { spend, ..self }
-    }
-
-    /// The same statistics with how the usage windows moved.
-    pub fn with_limit_changes(self, limit_changes: Vec<LimitChange>) -> Self {
-        Self {
-            limit_changes,
-            ..self
-        }
-    }
-}
-
-/// How much of one usage window was used when a session started and when
-/// it was last active, such as "5 hours: 12 % → 31 %".
-#[derive(Debug, Clone, PartialEq)]
-pub struct LimitChange {
-    window: WindowId,
-    at_start: Percent,
-    at_end: Percent,
-}
-
-impl LimitChange {
-    /// Which window it is, such as the five-hour or the weekly one.
-    pub fn window(&self) -> &WindowId {
-        &self.window
-    }
-
-    /// How much was used at the first record of the session, from 0 to
-    /// 100.
-    pub fn at_start(&self) -> Percent {
-        self.at_start
-    }
-
-    /// How much was used at the last record of the session, from 0 to 100.
-    pub fn at_end(&self) -> Percent {
-        self.at_end
-    }
-
-    /// The `window`, `at_start` percent used at the start and `at_end` at
-    /// the end.
-    ///
-    /// ```
-    /// use otty_agents::{LimitChange, Percent, WindowId};
-    ///
-    /// let start = Percent::new(12.0);
-    /// let change =
-    ///     LimitChange::new(WindowId::hours(5), start, Percent::new(31.0));
-    ///
-    /// assert_eq!(change.at_end().rounded(), 31);
-    /// ```
-    pub fn new(window: WindowId, at_start: Percent, at_end: Percent) -> Self {
-        Self {
-            window,
-            at_start,
-            at_end,
-        }
     }
 }
 
@@ -268,8 +201,7 @@ impl ProjectStats {
 
 /// The statistics of the session `session` of `profile`, read by its
 /// agent among `agents`, its days counted up to `now` and its answers
-/// priced at `prices`. An agent OTTY does not know, or one that reads no
-/// statistics, is "not available".
+/// priced at `prices`. An agent OTTY does not know is "not available".
 pub fn read_session_stats(
     agents: &[Box<dyn Agent>],
     profile: &Profile,
@@ -277,8 +209,7 @@ pub fn read_session_stats(
     now: &LocalNow,
     prices: &Arc<ApiPrices>,
 ) -> Result<SessionStats, SourceError> {
-    agent_with_stats(agents, profile)?
-        .session_stats(profile, session, now, prices)
+    known_agent(agents, profile)?.session_stats(profile, session, now, prices)
 }
 
 /// The statistics of every session of `profile` in the project `folder`,
@@ -290,23 +221,20 @@ pub fn read_project_stats(
     folder: &Path,
     prices: &Arc<ApiPrices>,
 ) -> Result<ProjectStats, SourceError> {
-    agent_with_stats(agents, profile)?.project_stats(profile, folder, prices)
+    known_agent(agents, profile)?.project_stats(profile, folder, prices)
 }
 
-/// The agent of `profile` among `agents`, when it reads statistics; "not
-/// available" for an agent OTTY does not know or one that reads no
-/// statistics.
-fn agent_with_stats<'a>(
+/// The agent of `profile` among `agents`; "not available" for an agent
+/// OTTY does not know.
+fn known_agent<'a>(
     agents: &'a [Box<dyn Agent>],
     profile: &Profile,
 ) -> Result<&'a dyn Agent, SourceError> {
-    agent_of(agents, profile.agent())
-        .filter(|agent| agent.has_stats())
-        .ok_or_else(|| {
-            SourceError::NotAvailable(Unavailable::NoStatistics(
-                profile.agent().clone(),
-            ))
-        })
+    agent_of(agents, profile.agent()).ok_or_else(|| {
+        SourceError::NotAvailable(Unavailable::NoStatistics(
+            profile.agent().clone(),
+        ))
+    })
 }
 
 #[cfg(test)]
@@ -334,7 +262,6 @@ mod tests {
         assert_eq!(stats.length(), Some(Duration::from_secs(600)));
         assert_eq!(stats.answers(), 4);
         assert_eq!(stats.tokens(), TokenCount::new(35, 0, 2));
-        assert!(stats.limit_changes().is_empty());
     }
 
     #[test]
@@ -384,34 +311,6 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_that_reads_no_statistics_is_not_available() {
-        let mut agent = MockAgent::new();
-        agent
-            .expect_entry()
-            .return_const(mock_entry("silent", "silent"));
-        agent.expect_has_stats().return_const(false);
-        let agents: Vec<Box<dyn Agent>> = vec![Box::new(agent)];
-        let silent_id = AgentId::new("silent");
-        let silent =
-            Profile::added(silent_id.clone(), "Silent", PathBuf::from("/s"));
-
-        let session = read_session_stats(
-            &agents,
-            &silent,
-            &SessionId::new("a1"),
-            &utc_now(),
-            &no_prices(),
-        );
-        let project =
-            read_project_stats(&agents, &silent, Path::new("/w"), &no_prices());
-
-        let not_available =
-            SourceError::NotAvailable(Unavailable::NoStatistics(silent_id));
-        assert_eq!(session, Err(not_available.clone()));
-        assert_eq!(project, Err(not_available));
-    }
-
-    #[test]
     fn an_unknown_agent_reads_no_statistics() {
         let session = read_session_stats(
             &test_agents(),
@@ -435,7 +334,6 @@ mod tests {
         agent
             .expect_entry()
             .return_const(mock_entry("stranger", "stranger"));
-        agent.expect_has_stats().return_const(true);
         agent
             .expect_project_stats()
             .withf(|_, folder, _| folder == Path::new("/work/otty"))

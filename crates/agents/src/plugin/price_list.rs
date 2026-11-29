@@ -1,52 +1,17 @@
 //! OTTY's price list as an agent part asks it (spec
 //! 2026-11-23-accounts-apart-from-profiles, Decision 3): the part names a
-//! model and who served it, and gets the model's API price from the list
-//! prices OTTY keeps and renews (the LiteLLM price table), so it can price
-//! the tokens of an answer whose cost the agent did not write. OTTY never
-//! multiplies tokens by prices itself.
-
-use std::sync::Arc;
+//! model and who served it in the words of the contract, and gets the
+//! model's API price in micro-dollars, so it can price the tokens of an
+//! answer whose cost the agent did not write.
 
 use otty_plugin_host::agents::prices::{
     LongPromptPrice as PartLongPrompt, ModelPrice as PartPrice, PriceList,
     ProviderRef as PartProviderRef, TokenPrices as PartTokenPrices,
 };
 
-use crate::plugin_values::provider_of;
-use crate::price_table::{ModelPrice, PriceTable, TokenPrices};
-use crate::registry::Registry;
-
-/// The list prices the agent parts price their answers at: the price
-/// table, and the registry that names a provider to it. Two of them are
-/// equal when both are, so a read of the tokens knows when the prices it
-/// counted at changed.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ApiPrices {
-    table: PriceTable,
-    registry: Arc<Registry>,
-}
-
-impl ApiPrices {
-    /// The prices of `table`, each provider named to it as `registry`
-    /// names it ([`Registry::price_name_of`]). With an empty table no
-    /// answer gets a price.
-    ///
-    /// ```
-    /// use std::sync::Arc;
-    ///
-    /// use otty_agents::{ApiPrices, PriceTable, Registry};
-    ///
-    /// let prices = ApiPrices::new(
-    ///     PriceTable::new(Vec::new()),
-    ///     Arc::new(Registry::default()),
-    /// );
-    ///
-    /// assert_eq!(prices, ApiPrices::default());
-    /// ```
-    pub fn new(table: PriceTable, registry: Arc<Registry>) -> Self {
-        Self { table, registry }
-    }
-}
+use crate::plugin::values::provider_of;
+use crate::prices::api_prices::ApiPrices;
+use crate::prices::price_table::{ModelPrice, TokenPrices};
 
 impl PriceList for ApiPrices {
     /// The price of `model` served by `provider`: the row of who served
@@ -58,11 +23,8 @@ impl PriceList for ApiPrices {
         provider: Option<PartProviderRef>,
     ) -> Option<PartPrice> {
         let provider = provider.as_ref().map(provider_of);
-        let served_by = provider
-            .as_ref()
-            .and_then(|provider| self.registry.price_name_of(provider));
 
-        let price = self.table.price_of(model, served_by)?;
+        let price = self.model_price(model, provider.as_ref())?;
 
         Some(part_price(price))
     }
@@ -91,9 +53,13 @@ fn part_token_prices(prices: &TokenPrices) -> PartTokenPrices {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
-    use crate::litellm::read_litellm;
+    use crate::prices::litellm::read_litellm;
+    use crate::prices::price_table::PriceTable;
     use crate::provider::{ProviderEntry, ProviderId};
+    use crate::registry::Registry;
     use crate::testing::{made_up_part, token_prices};
 
     /// Made-up prices of one model by its maker and by a cloud the price

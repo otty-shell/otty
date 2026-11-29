@@ -239,7 +239,7 @@ mod tests {
         assert!(!started(&home), "the shell was started");
         assert!(
             !matches!(&loaded.usage, Ok(AccountUsage::Limits(answer))
-                if !answer.value().is_nothing()),
+                if !answer.is_nothing()),
             "{:?}",
             loaded.usage
         );

@@ -25,7 +25,6 @@ use otty_plugin_types::PluginFailureKind;
 use crate::account::{Account, AccountKind, FoundIn};
 use crate::account_usage::AccountUsage;
 use crate::agent::{Agent, AgentId, agent_of};
-use crate::api_prices::ApiPrices;
 use crate::balance::{Amount, Balance, KeyLimit};
 use crate::bill::Bill;
 use crate::command::AgentCommand;
@@ -36,15 +35,15 @@ use crate::launch_error::LaunchError;
 use crate::limits::{Billing, ExtraUsage, Limits, UsageWindows};
 use crate::money_estimate::MoneyByKind;
 use crate::own_login::OwnLogin;
-use crate::part_need::{PartNeed, command_to_start};
-use crate::plugin_bill::BillDays;
-use crate::plugin_sources::read_error;
-use crate::plugin_values::{credits_of, limits_of};
+use crate::part_need::PartNeed;
+use crate::plugin::bill::BillDays;
+use crate::plugin::part_need::{called_part_need, command_to_start};
+use crate::plugin::sessions::read_error;
+use crate::plugin::values::{credits_of, limits_of};
+use crate::prices::api_prices::ApiPrices;
 use crate::profile::Profile;
 use crate::program_place::is_program_file;
 use crate::provider::{LogInWith, ProviderEntry, ProviderId};
-use crate::source_id::SourceId;
-use crate::walk::Answer;
 
 /// The name of the read of a part's accounts in reports.
 const READ_ACCOUNTS: &str = "accounts";
@@ -311,11 +310,7 @@ impl PluginProvider {
                     .plan
                     .clone()
                     .or_else(|| account.plan().map(String::from));
-                let limits = subscription_limits(&usage, plan);
-                AccountUsage::Limits(Answer::first(
-                    limits,
-                    SourceId::ProviderPart,
-                ))
+                AccountUsage::Limits(subscription_limits(&usage, plan))
             },
             _ => AccountUsage::Balance(balance_of(&usage)),
         })
@@ -445,7 +440,7 @@ impl ProviderPartCalls for PartCalls {
             .part
             .read(READ_ACCOUNTS, |batch| batch.provider()?.accounts(folders))?;
 
-        let need_of = |need| PartNeed::of_called_part(&self.part, need);
+        let need_of = |need| called_part_need(&self.part, need);
         let part = self.part.named();
         let accounts = found
             .accounts
@@ -700,10 +695,11 @@ mod tests {
     use super::*;
     use crate::given_key::GivenSecret;
     use crate::limits::Credits;
-    use crate::price_table::{ModelPrice, PriceTable};
+    use crate::plugin::testing::{TemplateHome, edited, example_manifest};
+    use crate::prices::price_table::{ModelPrice, PriceTable};
     #[cfg(unix)]
     use crate::testing::write_program;
-    use crate::testing::{NOW, TemplateHome, at, edited, example_manifest};
+    use crate::testing::{NOW, at};
 
     /// The made-up agent part `coder` of the plugin `plugin`.
     fn coder_of(plugin: &str) -> Box<dyn Agent> {
@@ -1096,7 +1092,7 @@ mod tests {
         let Ok(AccountUsage::Limits(limits)) = usage else {
             panic!("the limits: {usage:?}");
         };
-        assert_eq!(limits.value().plan(), Some("Plus"));
+        assert_eq!(limits.plan(), Some("Plus"));
     }
 
     /// Issue 20: what the user must do comes from the part as its need;
@@ -1270,7 +1266,7 @@ mod tests {
         let Ok(AccountUsage::Limits(limits)) = usage else {
             panic!("the limits: {usage:?}");
         };
-        let Billing::UsageWindows(usage) = limits.value().billing() else {
+        let Billing::UsageWindows(usage) = limits.billing() else {
             panic!("usage windows: {limits:?}");
         };
         assert_eq!(

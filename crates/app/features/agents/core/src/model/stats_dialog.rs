@@ -8,7 +8,7 @@
 use std::time::{Duration, SystemTime};
 
 use jiff::tz::TimeZone;
-use otty_agents::{Percent, Profile, ProjectStats, SessionStats};
+use otty_agents::{Profile, ProjectStats, SessionStats};
 use otty_app_domain::folder_path::folder_name;
 use otty_app_i18n::{self as i18n, Key};
 
@@ -24,7 +24,6 @@ use super::numbers::{digit_groups, short_count};
 use super::reset_time::{date_time_text, duration_text};
 use super::usage_block::{UsageBlockViewModel, UsageSubject};
 use super::usage_groups::UsageSource;
-use super::window_name::window_name;
 use super::{FactViewModel, NOT_READ_YET, UNKNOWN};
 
 /// The statistics dialog: its title and what it shows under it.
@@ -96,9 +95,6 @@ pub(crate) enum StatsBodyViewModel {
 pub(crate) struct SessionStatsViewModel {
     /// Agent, profile, first and last answer, length, answers and tokens.
     pub(crate) facts: Vec<FactViewModel>,
-    /// Each usage window as its name and "12 % → 31 %"; empty for an agent
-    /// that writes no limits into its sessions.
-    pub(crate) limits: Vec<FactViewModel>,
     /// The tokens of the session by model.
     pub(crate) usage: UsageBlockViewModel,
 }
@@ -135,20 +131,6 @@ impl SessionStatsViewModel {
             fact(Key::AgentsStatsAnswers, digit_groups(stats.answers())),
             fact(Key::AgentsTokens, short_count(stats.tokens().total())),
         ];
-        let limits = stats
-            .limit_changes()
-            .iter()
-            .map(|change| {
-                let start = whole_percent(change.at_start());
-                let end = whole_percent(change.at_end());
-                let text = i18n::filled(
-                    Key::TplAgentsLimitChange,
-                    &[("start", &start), ("end", &end)],
-                );
-                FactViewModel::new(&window_name(change.window()), text)
-            })
-            .collect();
-
         let sources = [UsageSource {
             name: profile.name(),
             spend: stats.spend(),
@@ -164,11 +146,7 @@ impl SessionStatsViewModel {
         let usage =
             UsageBlockViewModel::of(&subject, choice, now).in_popup(choice);
 
-        Self {
-            facts,
-            limits,
-            usage,
-        }
+        Self { facts, usage }
     }
 }
 
@@ -301,21 +279,14 @@ fn length_text(length: Duration) -> String {
     duration_text(length.as_secs())
 }
 
-/// A percent rounded to a whole one, such as "31".
-fn whole_percent(percent: Percent) -> String {
-    let rounded = percent.rounded();
-
-    format!("{rounded}")
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
 
     use otty_agents::{
-        DaySpend, Dollars, LimitChange, ModelPrice, ModelTokens, MoneyTotal,
-        PriceTable, ProjectModelTokens, ProviderRef, SessionId, SourceError,
-        Spend, TokenCount, TokenPrices, Unavailable, WindowId,
+        DaySpend, Dollars, ModelPrice, ModelTokens, MoneyTotal, PriceTable,
+        ProjectModelTokens, ProviderRef, SessionId, SourceError, Spend,
+        TokenCount, TokenPrices, Unavailable,
     };
     use otty_app_i18n::Locale;
     use otty_app_testing::alone::is_alone;
@@ -676,7 +647,6 @@ mod tests {
             PeriodPicker::List { is_open: false },
             "the list of the periods opens in the popup"
         );
-        assert!(vm.limits.is_empty());
     }
 
     /// The session's own tokens by day fill its usage block.
@@ -741,54 +711,6 @@ mod tests {
                 String::from(NOT_READ_YET)
             ))
         );
-    }
-
-    #[test]
-    fn a_codex_session_lists_each_window_from_start_to_end() {
-        let mut state = state_with(connected());
-        let _ = reduce(&mut state, AgentsIntent::OpenSessionMenu(0));
-        let _ = reduce(
-            &mut state,
-            AgentsIntent::SessionMenu(SessionAction::ShowStatistics),
-        );
-        let stats = SessionStats::new(None, None, Vec::new())
-            .with_limit_changes(vec![
-                LimitChange::new(
-                    WindowId::hours(5),
-                    Percent::new(12.0),
-                    Percent::new(31.4),
-                ),
-                LimitChange::new(
-                    WindowId::days(7),
-                    Percent::new(40.0),
-                    Percent::new(42.5),
-                ),
-            ]);
-
-        let _ = reduce(
-            &mut state,
-            AgentsIntent::SessionStatsLoaded(LoadedSessionStats {
-                profile: codex(),
-                session: SessionId::new("x1"),
-                stats: Ok(stats),
-            }),
-        );
-
-        let vm = session_body(&state);
-        let change = |start: &str, end: &str| {
-            i18n::filled(
-                Key::TplAgentsLimitChange,
-                &[("start", start), ("end", end)],
-            )
-        };
-        assert_eq!(
-            vm.limits,
-            [
-                FactViewModel::new("5 hours", change("12", "31")),
-                FactViewModel::new("7 days", change("40", "43")),
-            ]
-        );
-        assert!(vm.usage.rows.is_empty());
     }
 
     /// The project sums both profiles and both agents, and prices the

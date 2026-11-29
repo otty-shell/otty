@@ -9,6 +9,9 @@ use std::path::PathBuf;
 use otty_plugin_host::agents::agent::{Place, PlaceItem};
 use otty_plugin_process::CalledPart;
 
+use crate::file_stamp::FileStamp;
+use crate::plugin::values::time_of;
+
 /// The files of `places` of `part`, by path, each as the part is asked to
 /// read it: with its size, its change time and the kind of its place. A
 /// place whose glob the host refused gives no files.
@@ -45,4 +48,21 @@ pub(crate) fn place_items(
     }
 
     items
+}
+
+/// Each file of `items` with its stamp: its size and change time as the
+/// host listed it, so no file is asked about again. A change time of 0 is
+/// one the system did not tell.
+pub(crate) fn listed_stamps(
+    items: &HashMap<PathBuf, PlaceItem>,
+) -> Vec<(PathBuf, FileStamp)> {
+    items
+        .iter()
+        .map(|(path, item)| {
+            let changed_ms = item.file.changed_ms;
+            let changed_at = (changed_ms > 0).then(|| time_of(changed_ms));
+
+            (path.clone(), FileStamp::new(item.file.size, changed_at))
+        })
+        .collect()
 }

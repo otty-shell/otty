@@ -5,7 +5,7 @@
 
 use std::time::SystemTime;
 
-use otty_agents::{Answer, Limits, PartNeed, SourceError, SourceFailure};
+use otty_agents::{Limits, PartNeed, SourceError, SourceFailure};
 
 use super::types::LimitsRead;
 
@@ -14,7 +14,7 @@ use super::types::LimitsRead;
 /// when the latest read ended.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct AccountLimits {
-    last_good: Option<(Answer<Limits>, SystemTime)>,
+    last_good: Option<(Limits, SystemTime)>,
     failures: Option<Vec<SourceFailure>>,
     has_sources: bool,
     read_at: Option<SystemTime>,
@@ -23,7 +23,7 @@ pub(crate) struct AccountLimits {
 impl AccountLimits {
     /// The last answer of a part and when it was read; it stays when a
     /// later read fails.
-    pub(crate) fn last_good(&self) -> Option<(&Answer<Limits>, SystemTime)> {
+    pub(crate) fn last_good(&self) -> Option<(&Limits, SystemTime)> {
         self.last_good
             .as_ref()
             .map(|(answer, read_at)| (answer, *read_at))

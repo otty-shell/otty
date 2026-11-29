@@ -231,8 +231,8 @@ mod tests {
         MockAgent, TempDir, mock_entry, test_agents, write_file,
     };
 
-    fn coder_id() -> AgentId {
-        AgentId::new("coder")
+    fn codex_id() -> AgentId {
+        AgentId::new("codex")
     }
 
     fn env_in(home: &Path) -> AgentEnv {
@@ -251,18 +251,18 @@ mod tests {
     #[test]
     fn a_default_profile_is_in_the_default_folder_in_the_home_folder() {
         let temp = TempDir::new();
-        let coder_dir = make_dir(&temp.path().join(".coder"));
+        let codex_dir = make_dir(&temp.path().join(".codex"));
         let env = env_in(temp.path());
 
         let list = profiles(&test_agents(), &env, &[], &[], no_program);
 
         assert_eq!(
             list,
-            [Profile::default_for(coder_id(), "Coder", coder_dir)]
+            [Profile::default_for(codex_id(), "Codex", codex_dir)]
         );
         assert_eq!(
             test_agents()[0].launch(&list[0], None).expect("allowed"),
-            AgentCommand::new("coder")
+            AgentCommand::new("codex")
         );
     }
 
@@ -272,15 +272,15 @@ mod tests {
         let env = env_in(temp.path());
 
         let list = profiles(&test_agents(), &env, &[], &[], |program| {
-            program == "coder"
+            program == "codex"
         });
 
         assert_eq!(
             list,
             [Profile::default_for(
-                coder_id(),
-                "Coder",
-                temp.path().join(".coder")
+                codex_id(),
+                "Codex",
+                temp.path().join(".codex")
             )]
         );
     }
@@ -288,23 +288,23 @@ mod tests {
     #[test]
     fn the_users_changes_apply_to_the_default_profile() {
         let temp = TempDir::new();
-        make_dir(&temp.path().join(".coder"));
-        let moved_dir = make_dir(&temp.path().join("data/coder"));
+        make_dir(&temp.path().join(".codex"));
+        let moved_dir = make_dir(&temp.path().join("data/codex"));
         let env = env_in(temp.path());
-        let changes = [DefaultProfileChanges::new(coder_id())
-            .with_name("Coder (Home)")
+        let changes = [DefaultProfileChanges::new(codex_id())
+            .with_name("Codex (Home)")
             .with_config_dir(moved_dir.clone())];
 
         let list = profiles(&test_agents(), &env, &changes, &[], no_program);
 
         let expected =
-            Profile::default_for(coder_id(), "Coder (Home)", moved_dir.clone())
-                .with_agent_default_dir(Some(&temp.path().join(".coder")));
+            Profile::default_for(codex_id(), "Codex (Home)", moved_dir.clone())
+                .with_agent_default_dir(Some(&temp.path().join(".codex")));
         assert_eq!(list, [expected]);
         assert_eq!(
             test_agents()[0].launch(&list[0], None).expect("allowed"),
-            AgentCommand::new("coder")
-                .with_env("CODER_HOME", moved_dir.to_string_lossy())
+            AgentCommand::new("codex")
+                .with_env("CODEX_HOME", moved_dir.to_string_lossy())
         );
     }
 
@@ -313,7 +313,7 @@ mod tests {
         let temp = TempDir::new();
         let env = env_in(temp.path());
         let changes = [
-            DefaultProfileChanges::new(coder_id()).with_name("Coder (Home)")
+            DefaultProfileChanges::new(codex_id()).with_name("Codex (Home)")
         ];
 
         let list = profiles(&test_agents(), &env, &changes, &[], no_program);
@@ -324,33 +324,33 @@ mod tests {
     #[test]
     fn added_profiles_come_after_the_default_ones_in_their_order() {
         let temp = TempDir::new();
-        let coder_dir = make_dir(&temp.path().join(".coder"));
+        let codex_dir = make_dir(&temp.path().join(".codex"));
         let env = env_in(temp.path());
-        let coder_work = Profile::added(
-            coder_id(),
-            "Coder (Work)",
-            temp.path().join(".coder-work"),
+        let codex_work = Profile::added(
+            codex_id(),
+            "Codex (Work)",
+            temp.path().join(".codex-work"),
         );
-        let coder_home = Profile::added(
-            coder_id(),
-            "Coder (Home)",
-            temp.path().join(".coder-home"),
+        let codex_home = Profile::added(
+            codex_id(),
+            "Codex (Home)",
+            temp.path().join(".codex-home"),
         );
         let future = Profile::added(
             AgentId::new("future-agent"),
             "Future",
             temp.path().join(".future"),
         );
-        let added = [coder_work.clone(), future, coder_home.clone()];
+        let added = [codex_work.clone(), future, codex_home.clone()];
 
         let list = profiles(&test_agents(), &env, &[], &added, no_program);
 
         assert_eq!(
             list,
             [
-                Profile::default_for(coder_id(), "Coder", coder_dir),
-                coder_work,
-                coder_home,
+                Profile::default_for(codex_id(), "Codex", codex_dir),
+                codex_work,
+                codex_home,
             ]
         );
     }
@@ -358,15 +358,15 @@ mod tests {
     #[test]
     fn an_added_profile_in_the_agents_default_folder_sets_no_variable() {
         let temp = TempDir::new();
-        let moved_dir = make_dir(&temp.path().join("data/coder"));
+        let moved_dir = make_dir(&temp.path().join("data/codex"));
         let env = env_in(temp.path());
         let changes = [
-            DefaultProfileChanges::new(coder_id()).with_config_dir(moved_dir)
+            DefaultProfileChanges::new(codex_id()).with_config_dir(moved_dir)
         ];
         let added = [Profile::added(
-            coder_id(),
-            "Coder (Old)",
-            temp.path().join(".coder"),
+            codex_id(),
+            "Codex (Old)",
+            temp.path().join(".codex"),
         )];
 
         let list = profiles(&test_agents(), &env, &changes, &added, no_program);
@@ -380,17 +380,17 @@ mod tests {
         assert_eq!(
             commands,
             [
-                AgentCommand::new("coder").with_env(
-                    "CODER_HOME",
-                    temp.path().join("data/coder").to_string_lossy()
+                AgentCommand::new("codex").with_env(
+                    "CODEX_HOME",
+                    temp.path().join("data/codex").to_string_lossy()
                 ),
-                AgentCommand::new("coder"),
+                AgentCommand::new("codex"),
             ]
         );
     }
 
-    /// A Coder session file and a Coder login in `config_dir`, made up.
-    fn coder_session_and_login(config_dir: &Path) {
+    /// A Codex session file and a Codex login in `config_dir`, made up.
+    fn codex_session_and_login(config_dir: &Path) {
         write_file(
             &config_dir.join(
                 "sessions/2026/11/19/rollout-2026-11-19T10-00-00-made-up.jsonl",
@@ -406,16 +406,16 @@ mod tests {
     #[test]
     fn an_extra_folder_of_the_agent_is_not_a_profile() {
         let temp = TempDir::new();
-        let coder_dir = make_dir(&temp.path().join(".coder"));
-        coder_session_and_login(&temp.path().join(".coder-work"));
-        coder_session_and_login(&temp.path().join(".coder_old"));
+        let codex_dir = make_dir(&temp.path().join(".codex"));
+        codex_session_and_login(&temp.path().join(".codex-work"));
+        codex_session_and_login(&temp.path().join(".codex_old"));
         let env = env_in(temp.path());
 
         let list = profiles(&test_agents(), &env, &[], &[], no_program);
 
         assert_eq!(
             list,
-            [Profile::default_for(coder_id(), "Coder", coder_dir)]
+            [Profile::default_for(codex_id(), "Codex", codex_dir)]
         );
     }
 
@@ -424,11 +424,11 @@ mod tests {
     #[test]
     fn an_extra_folder_the_user_added_is_a_profile() {
         let temp = TempDir::new();
-        let coder_dir = make_dir(&temp.path().join(".coder"));
-        let work = temp.path().join(".coder-work");
-        coder_session_and_login(&work);
+        let codex_dir = make_dir(&temp.path().join(".codex"));
+        let work = temp.path().join(".codex-work");
+        codex_session_and_login(&work);
         let env = env_in(temp.path());
-        let added = Profile::added(coder_id(), "Coder (Work)", work.clone());
+        let added = Profile::added(codex_id(), "Codex (Work)", work.clone());
         let list = profiles(
             &test_agents(),
             &env,
@@ -439,12 +439,12 @@ mod tests {
 
         assert_eq!(
             list,
-            [Profile::default_for(coder_id(), "Coder", coder_dir), added]
+            [Profile::default_for(codex_id(), "Codex", codex_dir), added]
         );
         assert_eq!(
             test_agents()[0].launch(&list[1], None).expect("allowed"),
-            AgentCommand::new("coder")
-                .with_env("CODER_HOME", work.to_string_lossy())
+            AgentCommand::new("codex")
+                .with_env("CODEX_HOME", work.to_string_lossy())
         );
     }
 

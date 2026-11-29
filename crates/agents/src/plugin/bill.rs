@@ -12,9 +12,13 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use otty_plugin_host::agents::provider::{Bill as PartBill, DayRange};
 
+use crate::account::Account;
 use crate::bill::{Bill, DayCost};
 use crate::dollars::Dollars;
+use crate::error::{SourceError, Unavailable};
+use crate::given_key::{GivenKey, read_given_keys};
 use crate::local_time::{LocalNow, days_before};
+use crate::plugin::provider::PluginProvider;
 
 /// The days of a bill: today and the 30 days before it.
 const DAYS: i32 = 31;
@@ -81,12 +85,42 @@ impl BillDays {
     }
 }
 
+/// The bill up to `now` of `organization`, read once for it (spec
+/// Decision 9) by the provider part of `providers` that found it, in the
+/// folders it was found in, with the keys the user gave for it (`given`);
+/// `env_var` gives the value of an environment variable, for a key kept
+/// in one. With no such part there is no bill: "not available", and
+/// nothing is sent.
+///
+/// Each given key is read from its file or its variable, used for this
+/// read only and never kept: the part gets only a handle to it.
+pub fn read_bill(
+    providers: &[PluginProvider],
+    organization: &Account,
+    given: &[GivenKey],
+    now: SystemTime,
+    env_var: impl Fn(&str) -> Option<String>,
+) -> Result<Bill, SourceError> {
+    let part = providers
+        .iter()
+        .find(|part| part.reads(organization))
+        .ok_or(SourceError::NotAvailable(Unavailable::NoBill))?;
+
+    let given = read_given_keys(given, &env_var)?;
+
+    part.read_bill(organization, &given, now)
+}
+
 #[cfg(test)]
 mod tests {
     use otty_plugin_host::agents::provider::{DayCost as PartDay, Money};
 
     use super::*;
-    use crate::testing::{NOW, at, dollars};
+    use crate::account::AccountKind;
+    use crate::given_key::KeyRef;
+    use crate::plugin::provider::MockProviderPartCalls;
+    use crate::provider::ProviderId;
+    use crate::testing::{NOW, at, dollars, organization};
 
     fn part_day(day: &str, amount: f64, currency: &str) -> PartDay {
         PartDay {
@@ -145,5 +179,95 @@ mod tests {
 
         assert_eq!(bill.today(), dollars(1));
         assert_eq!(bill.this_month(), dollars(1));
+    }
+
+    /// The provider part of Anthropic of the plugin `example`, whose bill
+    /// is read `times`.
+    fn anthropic_part(times: usize) -> PluginProvider {
+        let mut calls = MockProviderPartCalls::new();
+        calls
+            .expect_read_bill()
+            .withf(|account, given, days| {
+                account.id == "org:made-up-org"
+                    && matches!(given, [otty_plugin_process::GivenKey { slot, key }]
+                        if slot == "admin" && key == "made-up-key")
+                    && days.last == "2026-11-16"
+            })
+            .times(times)
+            .returning(|_, _, _| Ok(PartBill { days: Vec::new() }));
+
+        PluginProvider::made_up("anthropic", &["claude-code"], calls)
+    }
+
+    fn given_admin() -> Vec<GivenKey> {
+        vec![GivenKey::new(
+            "admin",
+            KeyRef::EnvVar("ANTHROPIC_ORG_KEY".to_string()),
+        )]
+    }
+
+    fn org_key(name: &str) -> Option<String> {
+        (name == "ANTHROPIC_ORG_KEY").then(|| String::from("made-up-key"))
+    }
+
+    #[test]
+    fn an_organization_no_part_found_has_no_bill() {
+        let of_another_plugin = Account::new(
+            "another",
+            ProviderId::new("anthropic"),
+            "org:made-up-org",
+            "Made-up org",
+            AccountKind::Organization,
+            Vec::new(),
+        );
+
+        let no_part = read_bill(
+            &[],
+            &organization("made-up-org"),
+            &given_admin(),
+            at(NOW),
+            org_key,
+        );
+        let other_plugin = read_bill(
+            &[anthropic_part(0)],
+            &of_another_plugin,
+            &given_admin(),
+            at(NOW),
+            org_key,
+        );
+
+        for read in [no_part, other_plugin] {
+            assert_eq!(
+                read,
+                Err(SourceError::NotAvailable(Unavailable::NoBill))
+            );
+        }
+    }
+
+    /// Issue 20: the bill is read by the part that found the
+    /// organization, with the key the user gave under its slot, as a
+    /// handle.
+    #[test]
+    fn the_bill_is_read_with_the_given_keys() {
+        let read = read_bill(
+            &[anthropic_part(1)],
+            &organization("made-up-org"),
+            &given_admin(),
+            at(NOW),
+            org_key,
+        );
+        let unset = read_bill(
+            &[anthropic_part(0)],
+            &organization("made-up-org"),
+            &given_admin(),
+            at(NOW),
+            |_| None,
+        );
+
+        assert_eq!(read.map(|bill| bill.days().len()), Ok(31));
+        assert!(matches!(
+            unset,
+            Err(SourceError::NotAvailable(Unavailable::KeyMissing(_)))
+        ));
     }
 }

@@ -121,7 +121,7 @@ fn limits_now(
     }
 
     let (answer, _) = limits.last_good()?;
-    match answer.value().billing() {
+    match answer.billing() {
         Billing::UsageWindows(usage) => {
             let percent = usage.most_used()?.percent_used().rounded();
             let tone = if percent >= NEARLY_USED {

@@ -49,7 +49,7 @@ deny = [
     # and otty-plugin-types are not among them: they take the plain values
     # from otty-plugin-types, so they build without wasmtime and the
     # installer. otty-app-agents still reaches the engine through
-    # otty-agents, until issue 06 of that spec.
+    # otty-agents, until issue 14 of that spec.
     { crate = "otty-plugin-host", wrappers = ["otty-plugin-process", "otty-plugin-releases", "otty-agents", "otty-app-agents-io", "otty-app-plugins-io", "otty-app-plugin-host"] },
     { crate = "otty-plugin-process", wrappers = ["otty-agents", "otty-app-agents-io", "otty-app-plugins-io", "otty-app-plugin-host", "otty"] },
     { crate = "otty-plugin-releases", wrappers = ["otty-app-agents-io", "otty-app-plugins-io"] },

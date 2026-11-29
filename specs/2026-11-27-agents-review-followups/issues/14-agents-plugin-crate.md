@@ -37,3 +37,15 @@ folder `crates/agents/src/plugin/`.
 No behaviour change.
 
 ## Comments
+
+- 2026-11-29, after 06: `plugin/` depends on the rest of `otty-agents`,
+  never the other way round; `lib.rs` re-exports the moved functions
+  under their old paths. Two things to solve when it becomes a crate:
+  - `plugin/` uses many `pub(crate)` items of the crate (`FileMemory`,
+    `session_files`, `spend_files`, `record_format` and others); they
+    become public or move.
+  - `impl PriceList for ApiPrices` (in `plugin/price_list.rs`) breaks
+    the orphan rule once the trait and the type live in other crates; it
+    needs a wrapper type or the impl moves.
+  - The clippy bans reach the moved functions through the re-exports of
+    `otty_agents::`; point them at the new crate.

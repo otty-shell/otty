@@ -10,13 +10,13 @@ use std::sync::Arc;
 use otty_plugin_types::PluginPart;
 
 use crate::agent::{Agent, AgentEntry, AgentId, ConfigFolder};
-use crate::api_prices::ApiPrices;
 use crate::command::AgentCommand;
 use crate::env::AgentEnv;
 use crate::error::{SourceError, Unavailable};
 use crate::launch_error::LaunchError;
 use crate::local_time::LocalNow;
 use crate::part_need::{PartNeed, PartNeedAction};
+use crate::prices::api_prices::ApiPrices;
 use crate::profile::{Profile, ProfileStatus};
 use crate::session::{AgentSession, SessionId};
 use crate::spend::Spend;
@@ -124,10 +124,6 @@ impl Agent for StandIn {
         Err(not_there())
     }
 
-    fn has_stats(&self) -> bool {
-        true
-    }
-
     fn session_stats(
         &self,
         _profile: &Profile,
@@ -160,7 +156,6 @@ impl Agent for StandIn {
 /// let agent = claude_code_stand_in();
 ///
 /// assert_eq!(agent.entry().name(), "Claude Code");
-/// assert!(agent.has_stats());
 /// ```
 pub fn claude_code_stand_in() -> Box<dyn Agent> {
     Box::new(claude_code())
@@ -178,7 +173,6 @@ pub fn claude_code_stand_in() -> Box<dyn Agent> {
 /// let agent = codex_stand_in();
 ///
 /// assert_eq!(agent.entry().name(), "Codex");
-/// assert!(agent.has_stats());
 /// ```
 pub fn codex_stand_in() -> Box<dyn Agent> {
     let entry = AgentEntry::new(
@@ -234,7 +228,7 @@ pub fn not_logged_in(profile: &Profile) -> ProfileStatus {
 /// it finds it on `PATH`. A profile whose folder is not the agent's
 /// default folder sets `config_dir_variable` to its folder; a profile in
 /// the default folder sets nothing.
-pub(crate) fn profile_command(
+fn profile_command(
     profile: &Profile,
     program: &str,
     config_dir_variable: &str,
@@ -251,10 +245,7 @@ pub(crate) fn profile_command(
 
 /// The default config folder of `agent`: the agent's config folder name
 /// in the home folder.
-pub(crate) fn default_config_dir(
-    agent: &ConfigFolder,
-    env: &AgentEnv,
-) -> PathBuf {
+fn default_config_dir(agent: &ConfigFolder, env: &AgentEnv) -> PathBuf {
     env.home().join(agent.name())
 }
 

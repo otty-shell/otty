@@ -77,18 +77,6 @@ impl ProviderRef {
         }
     }
 
-    /// Whether this is the provider with the id `id`.
-    ///
-    /// ```
-    /// use otty_agents::ProviderRef;
-    ///
-    /// assert!(ProviderRef::of_id("example-cloud").is_id("example-cloud"));
-    /// assert!(!ProviderRef::of_id("example-cloud").is_id("other-cloud"));
-    /// ```
-    pub fn is_id(&self, id: &str) -> bool {
-        self.as_id().is_some_and(|own| own.as_str() == id)
-    }
-
     /// The provider with the id `id`.
     ///
     /// ```
@@ -101,23 +89,6 @@ impl ProviderRef {
     /// ```
     pub fn of_id(id: impl Into<String>) -> Self {
         Self::Id(ProviderId::new(id))
-    }
-
-    /// The provider of the server at `base_url`, by its host in lower
-    /// case, such as `api.example.com` of
-    /// `https://api.example.com/v1`. `None` when it is not an
-    /// address of the web.
-    ///
-    /// ```
-    /// use otty_agents::ProviderRef;
-    ///
-    /// let cloud = ProviderRef::of_base_url("https://API.Example.com/x");
-    ///
-    /// assert_eq!(cloud.unwrap().as_host(), Some("api.example.com"));
-    /// assert_eq!(ProviderRef::of_base_url("not a url"), None);
-    /// ```
-    pub fn of_base_url(base_url: &str) -> Option<Self> {
-        host_of(base_url).map(Self::Host)
     }
 }
 
@@ -332,20 +303,6 @@ fn is_host_of(host: &str, domain: &str) -> bool {
             .is_some_and(|start| start.ends_with('.'))
 }
 
-/// The host of `url` in lower case, such as `api.example.com` of
-/// `https://api.example.com/v1`; `None` when it is not an address
-/// of the web.
-fn host_of(url: &str) -> Option<String> {
-    let url = url.trim().to_ascii_lowercase();
-    let rest = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))?;
-
-    let host = rest.split(['/', ':', '?', '#']).next().unwrap_or_default();
-
-    (!host.is_empty()).then(|| host.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -357,35 +314,6 @@ mod tests {
             crate::testing::made_up_part("tealcloud"),
         )
         .with_hosts(["tealcloud.example"])
-    }
-
-    #[test]
-    fn a_base_url_names_the_host_of_its_server_in_lower_case() {
-        let cases = [
-            ("https://api.anthropic.com", "api.anthropic.com"),
-            (
-                "https://api.tealcloud.example/anthropic",
-                "api.tealcloud.example",
-            ),
-            ("https://hopway.example/api", "hopway.example"),
-            ("http://localhost:4000", "localhost"),
-            (" HTTPS://API.Tealcloud.example ", "api.tealcloud.example"),
-        ];
-
-        for (base_url, host) in cases {
-            assert_eq!(
-                ProviderRef::of_base_url(base_url),
-                Some(ProviderRef::Host(host.to_string())),
-                "{base_url}"
-            );
-        }
-    }
-
-    #[test]
-    fn what_is_not_an_address_of_the_web_names_no_server() {
-        for base_url in ["not a url", "", "https://", "ftp://example.com"] {
-            assert_eq!(ProviderRef::of_base_url(base_url), None, "{base_url}");
-        }
     }
 
     /// Today's `PROVIDER_DOMAINS` rule: a server is a provider's when its

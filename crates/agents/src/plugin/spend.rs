@@ -23,17 +23,18 @@ use otty_plugin_host::agents::agent::{
 use otty_plugin_host::agents::prices::PriceList;
 use otty_plugin_process::{AgentCalls, CalledPart};
 
-use crate::api_prices::ApiPrices;
 use crate::dollars::Dollars;
 use crate::error::SourceError;
 use crate::file_memory::FileMemory;
+use crate::file_stamp::FileStamp;
 use crate::local_time::LocalNow;
 use crate::money_estimate::{AnswerCost, MoneyByKind};
-use crate::plugin_places::place_items;
-use crate::plugin_sources::PluginSessions;
-use crate::plugin_values::{part_profile, provider_of, time_of, tokens_of};
+use crate::plugin::places::{listed_stamps, place_items};
+use crate::plugin::read_failure::read_failure;
+use crate::plugin::sessions::PluginSessions;
+use crate::plugin::values::{part_profile, provider_of, time_of, tokens_of};
+use crate::prices::api_prices::ApiPrices;
 use crate::profile::Profile;
-use crate::read_failure::read_failure;
 use crate::record_format::{RecordCounts, RecordFormat};
 use crate::session::SessionId;
 use crate::session_files::PanelFiles;
@@ -116,11 +117,11 @@ impl PluginSpend {
             self.tested_version.as_deref(),
         );
 
-        self.walk(calls, profile, prices, |paths, read_file| {
+        self.walk(calls, profile, prices, |listed, read_file| {
             count_spend(
                 &self.memory,
                 profile.config_dir(),
-                paths,
+                listed,
                 now,
                 None,
                 format,
@@ -141,19 +142,26 @@ impl PluginSpend {
         prices: &Arc<dyn PriceList>,
         made: impl FnOnce(Vec<&FileSpend>) -> T,
     ) -> Result<Result<T, SourceError>, CallError> {
-        self.walk(calls, profile, prices, |paths, read_file| {
+        self.walk(calls, profile, prices, |listed, read_file| {
+            let paths = listed.iter().map(|(path, _)| path.clone()).collect();
+            let read = files.of(paths);
+            let listed = listed
+                .into_iter()
+                .filter(|(path, _)| read.contains(path))
+                .collect();
+
             read_every_file(
                 &self.memory,
                 profile.config_dir(),
-                files.of(paths),
+                listed,
                 read_file,
                 made,
             )
         })
     }
 
-    /// One walk of the spend places of `profile`: `walk` gets the paths of
-    /// their files and reads with the part each file it needs, priced at
+    /// One walk of the spend places of `profile`: `walk` gets their files,
+    /// each with its stamp, and reads with the part each file it needs, priced at
     /// `prices`. A call that failed fails the walk; what the part could
     /// not read fails what `walk` makes only.
     fn walk<T>(
@@ -162,7 +170,7 @@ impl PluginSpend {
         profile: &Profile,
         prices: &Arc<dyn PriceList>,
         walk: impl FnOnce(
-            Vec<PathBuf>,
+            Vec<(PathBuf, FileStamp)>,
             &mut dyn FnMut(&Path) -> Result<FileSpend, SourceError>,
         ) -> Result<T, SourceError>,
     ) -> Result<Result<T, SourceError>, CallError> {
@@ -170,10 +178,10 @@ impl PluginSpend {
         let places = calls.spend_places(&asked)?;
 
         let items = place_items(&self.part, &places);
-        let paths = items.keys().cloned().collect();
+        let listed = listed_stamps(&items);
 
         let mut failed_call = None;
-        let made = walk(paths, &mut |path| {
+        let made = walk(listed, &mut |path| {
             let Some(item) = items.get(path) else {
                 return Ok(FileSpend::default());
             };
@@ -342,15 +350,15 @@ mod tests {
     use crate::account::{Account, AccountKind, FoundIn};
     use crate::agent::Agent;
     use crate::money_estimate::MoneyTotal;
-    use crate::plugin_agent::PluginAgent;
-    use crate::plugin_provider::PluginProvider;
-    use crate::price_table::{ModelPrice, PriceTable};
+    use crate::plugin::agent::PluginAgent;
+    use crate::plugin::provider::PluginProvider;
+    use crate::plugin::testing::TemplateHome;
+    use crate::prices::price_table::{ModelPrice, PriceTable};
     use crate::provider::{ProviderId, ProviderRef};
     use crate::registry::Registry;
     use crate::spend::ModelTokens;
     use crate::testing::{
-        NOW, TemplateHome, answer_line, meta_line, no_prices, token_prices,
-        utc_now,
+        NOW, answer_line, meta_line, no_prices, token_prices, utc_now,
     };
     use crate::token_count::TokenCount;
 
@@ -579,7 +587,6 @@ mod tests {
 
         let prices = no_prices();
 
-        assert!(agent.has_stats());
         let session = agent
             .session_stats(
                 &home.profile(),

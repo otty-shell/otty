@@ -84,15 +84,9 @@ fn session_body<'a>(
     let info = Card::new(blocks::facts(vm.facts, palette), palette)
         .title(i18n::t(Key::AgentsSessionInfo));
 
-    let mut body = Column::new().push(info);
-    if !vm.limits.is_empty() {
-        body = body.push(
-            Card::new(blocks::facts(vm.limits, palette), palette)
-                .title(i18n::t(Key::AgentsStatsLimits)),
-        );
-    }
-
-    body.push(usage_block::card(vm.usage, palette))
+    Column::new()
+        .push(info)
+        .push(usage_block::card(vm.usage, palette))
         .spacing(blocks::BLOCK_GAP)
         .width(Length::Fill)
         .into()
@@ -148,10 +142,6 @@ mod tests {
             facts: vec![FactViewModel::new(
                 "Started",
                 "Nov 16, 2026, 10:00".into(),
-            )],
-            limits: vec![FactViewModel::new(
-                "5 hours",
-                String::from("12 % → 31 %"),
             )],
             usage,
         }))
@@ -217,19 +207,16 @@ mod tests {
         assert_eq!(intents, vec![AgentsIntent::CloseStats]);
     }
 
-    /// Spec 2026-11-19, Decision 6: the session popup has its facts, its
-    /// usage windows and the usage block with By model, and no By project
-    /// or By session. Spec 2026-11-23, Decision 1: no Account line and no
-    /// By account.
+    /// Spec 2026-11-19, Decision 6: the session popup has its facts and
+    /// the usage block with By model, and no By project or By session.
+    /// Spec 2026-11-23, Decision 1: no Account line and no By account.
     #[test]
-    fn a_session_shows_its_facts_limits_and_usage_by_model() {
+    fn a_session_shows_its_facts_and_usage_by_model() {
         let vm = session(popup_usage(&UsageTab::SESSION_POPUP, false));
 
         let labels = [
             "Started",
             "Nov 16, 2026, 10:00",
-            i18n::t(Key::AgentsStatsLimits),
-            "12 % → 31 %",
             i18n::t(Key::AgentsUsage),
             i18n::t(Key::AgentsTopByModel),
             "gpt-5.5-codex",
@@ -313,7 +300,7 @@ mod tests {
 
     /// Issue 25 of spec 2026-11-23-accounts-apart-from-profiles: the parts
     /// of the session popup are kit cards, as on the pages: Session info
-    /// with the facts, Limits and Usage, whose period sits at the right
+    /// with the facts, and Usage, whose period sits at the right
     /// end of its title row.
     #[test]
     fn the_parts_of_a_session_popup_are_cards() {
@@ -326,18 +313,15 @@ mod tests {
         let body_left = at("Fix the tabs").x;
         let info = at(i18n::t(Key::AgentsSessionInfo));
         let started = at("Started");
-        let limits = at(i18n::t(Key::AgentsStatsLimits));
-        let window = at("5 hours");
         let usage = at(i18n::t(Key::AgentsUsage));
         let period = at(UsagePeriod::SevenDays.label());
 
         let inside = body_left + CARD_PADDING;
-        for part in [info, started, limits, window, usage] {
+        for part in [info, started, usage] {
             assert_eq!(part.x, inside, "{part:?} lies inside its card");
         }
         assert!(started.y >= info.y + info.height, "{started:?}");
-        assert!(limits.y >= started.y + started.height + CARD_AFTER);
-        assert!(usage.y >= window.y + window.height + CARD_AFTER);
+        assert!(usage.y >= started.y + started.height + CARD_AFTER);
         assert!(
             (period.center_y() - usage.center_y()).abs() < size::CONTROL_MD,
             "the period {period:?} is in the title row of {usage:?}"

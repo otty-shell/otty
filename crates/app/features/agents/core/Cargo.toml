@@ -18,7 +18,7 @@ rust-version = { workspace = true }
 # the feature calls none of its reads. Through it the crate still builds
 # the engine (`otty-plugin-process` and `otty-plugin-host`, for the calls
 # through `RunningPlugin` and the contract types wasmtime's `bindgen!`
-# makes); issue 06 of spec 2026-11-27-agents-review-followups cuts that
+# makes); issue 14 of spec 2026-11-27-agents-review-followups cuts that
 # path. `otty-plugin-types` names the plugin part a fact or a failure comes
 # from, and the kind of a failure; the crate depends on no other plugin
 # crate directly (a crate dependency limit in deny.toml). iced's `tokio`

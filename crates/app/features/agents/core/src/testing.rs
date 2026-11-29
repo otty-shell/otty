@@ -108,7 +108,11 @@ fn stand_in_agents() -> Vec<Box<dyn otty_agents::Agent>> {
 /// the Anthropic and OpenAI plugins and of two made-up plugins of a key
 /// provider each, Tealcloud and Hopway.
 fn test_registry() -> Registry {
-    let agents = Registry::of_readers(&stand_in_agents(), &[]);
+    let entries = stand_in_agents()
+        .iter()
+        .map(|agent| agent.entry().clone())
+        .collect();
+    let agents = Registry::new(entries, Vec::new());
     let plugin_provider = |id: &str, name: &str, host: &str, page: &str| {
         let part = PluginPart::new(
             id,
@@ -497,11 +501,7 @@ pub(crate) fn five_hour_limits(percent: f64) -> Limits {
 
 /// The usage of a subscription whose provider part read `limits`.
 pub(crate) fn limits_usage(limits: Limits) -> AccountUsage {
-    let answer =
-        otty_agents::fixtures::walked([(SourceId::ProviderPart, Ok(limits))])
-            .expect("the provider part answered");
-
-    AccountUsage::Limits(answer)
+    AccountUsage::Limits(limits)
 }
 
 /// The answer of a read of the usage of `account` that ended at

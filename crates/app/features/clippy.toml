@@ -56,13 +56,13 @@ disallowed-methods = [
 
     # An agent reads its files, servers and programs in the io crate. The
     # core learns what an agent can do from its registry entry and from
-    # `Agent::has_stats` and `Agent::writes_cost`.
+    # `Agent::writes_cost`.
     { path = "otty_agents::Agent::detect", reason = "a feature reads no agent; its io crate does it" },
     { path = "otty_agents::Agent::launch", reason = "a feature runs no plugin; it reports AgentsOutcome::Launch and its io crate asks the agent off the UI thread" },
     { path = "otty_agents::Agent::sessions", reason = "a feature reads no agent; its io crate does it" },
     { path = "otty_agents::Agent::spend", reason = "a feature reads no agent; its io crate does it" },
-    { path = "otty_agents::Agent::session_stats", reason = "a feature reads no agent; its io crate does it; ask Agent::has_stats" },
-    { path = "otty_agents::Agent::project_stats", reason = "a feature reads no agent; its io crate does it; ask Agent::has_stats" },
+    { path = "otty_agents::Agent::session_stats", reason = "a feature reads no agent; its io crate does it" },
+    { path = "otty_agents::Agent::project_stats", reason = "a feature reads no agent; its io crate does it" },
     { path = "otty_agents::profile_status", reason = "a feature reads no agent; its io crate does it" },
     { path = "otty_agents::read_bill", reason = "a feature reads no agent; its io crate does it" },
     { path = "otty_agents::read_session_stats", reason = "a feature reads no agent; its io crate does it" },
@@ -78,7 +78,7 @@ disallowed-methods = [
     { path = "otty_agents::log_in_command", reason = "a feature runs no plugin; its io crate asks the provider parts" },
 
     # The plugin process is started, set up and called in the io crates and
-    # the binary. Agents mode reaches it through otty-agents (issue 06 of
+    # the binary. Agents mode reaches it through otty-agents (issue 14 of
     # spec 2026-11-27-agents-review-followups cuts that path); the plain
     # values a feature shows are in otty-plugin-types.
     { path = "otty_plugin_process::PluginProcess::load_wasm", reason = "a feature runs no plugin; its io crate loads them" },

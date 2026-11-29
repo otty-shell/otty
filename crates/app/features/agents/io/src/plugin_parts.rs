@@ -175,7 +175,7 @@ impl PluginParts {
             .map(|agent| Box::new(agent) as Box<dyn Agent>)
             .collect();
 
-        let registry = Registry::of_readers(&agents, &self.providers);
+        let registry = otty_agents::registry_of(&agents, &self.providers);
         let agents = registry.listed_agents(agents);
         Readers {
             agents,

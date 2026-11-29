@@ -7,22 +7,20 @@ use std::time::{Duration, SystemTime};
 
 use jiff::tz::TimeZone;
 use mockall::mock;
-use otty_plugin_manifest::{Environment, Manifest};
-use otty_plugin_process::RunningPlugin;
-use otty_plugin_process::fixtures::in_thread_process;
 use otty_plugin_types::PluginPart;
 
 use crate::account::{Account, AccountKind, FoundIn};
 use crate::agent::{Agent, AgentEntry, AgentId, ConfigFolder};
-use crate::api_prices::ApiPrices;
 use crate::command::AgentCommand;
 use crate::dollars::Dollars;
 use crate::env::AgentEnv;
-use crate::error::{SourceError, Unavailable};
-use crate::fixtures::stand_in::{default_config_dir, profile_command};
+use crate::error::SourceError;
+use crate::file_stamp::FileStamp;
+use crate::fixtures::codex_stand_in;
 use crate::launch_error::LaunchError;
 use crate::local_time::LocalNow;
-use crate::price_table::TokenPrices;
+use crate::prices::api_prices::ApiPrices;
+use crate::prices::price_table::TokenPrices;
 use crate::profile::{Profile, ProfileStatus};
 use crate::provider::ProviderId;
 use crate::session::{AgentSession, SessionId};
@@ -31,10 +29,6 @@ use crate::stats::{ProjectStats, SessionStats};
 
 /// The "now" of the tests: 2026-11-16T10:00:00Z, in seconds since 1970.
 pub(crate) const NOW: u64 = 1_794_823_200;
-
-/// The config folder of the made-up agent Coder: `~/.coder`, moved by
-/// `CODER_HOME`.
-const CODER_FOLDER: ConfigFolder = ConfigFolder::new(".coder", "CODER_HOME");
 
 static NEXT_DIR: AtomicUsize = AtomicUsize::new(0);
 
@@ -69,7 +63,6 @@ mock! {
             now: &LocalNow,
             prices: &Arc<ApiPrices>,
         ) -> Result<Spend, SourceError>;
-        fn has_stats(&self) -> bool;
         fn session_stats(
             &self,
             profile: &Profile,
@@ -116,249 +109,25 @@ impl Drop for TempDir {
     }
 }
 
-/// A made-up home folder with the files of the example plugin's agent,
-/// `~/.example-agent`, and the example test plugin of `otty-plugin-host`,
-/// a copy of the plugin template (issue 03), loaded for it from its built
-/// copy.
-pub(crate) struct TemplateHome {
-    home: TempDir,
-    cache: TempDir,
-}
-
-impl TemplateHome {
-    /// The home folder.
-    pub(crate) fn home(&self) -> &Path {
-        self.home.path()
-    }
-
-    /// The default config folder of the made-up agent.
-    pub(crate) fn folder(&self) -> PathBuf {
-        self.home().join(".example-agent")
-    }
-
-    /// A home whose made-up agent holds a key for `dev@example.com` and
-    /// wrote its version 1.4.2, with no session yet.
-    pub(crate) fn new() -> Self {
-        let home = Self {
-            home: TempDir::new(),
-            cache: TempDir::new(),
-        };
-
-        write_file(
-            &home.folder().join("auth.json"),
-            r#"{"api_key": "ex-made-up-key-0001", "email": "dev@example.com"}"#,
-        );
-        write_file(
-            &home.folder().join("state.json"),
-            r#"{"last_version": "1.4.2"}"#,
-        );
-        home
-    }
-
-    /// The default profile of the made-up agent.
-    pub(crate) fn profile(&self) -> Profile {
-        let agent = AgentId::new("example-agent");
-
-        Profile::default_for(agent, "Example Agent", self.folder())
-    }
-
-    /// Writes the session file `name` of `folder` in the home folder with
-    /// `lines`, last changed `changed` seconds after the epoch.
-    pub(crate) fn write_session(
-        &self,
-        folder: &str,
-        name: &str,
-        lines: &[String],
-        changed: u64,
-    ) {
-        let path = self.home().join(folder).join("sessions").join(name);
-
-        write_file(&path, &format!("{}\n", lines.join("\n")));
-        set_file_time(&path, at(changed));
-    }
-
-    /// The example plugin, loaded by a plugin process of its own for this
-    /// home.
-    pub(crate) fn plugin(&self) -> Arc<RunningPlugin> {
-        self.plugin_with_manifest(&example_manifest())
-    }
-
-    /// The example plugin with the manifest `text`, such as
-    /// [`example_manifest`] with a `starts` rule changed, loaded by a
-    /// plugin process of its own for this home.
-    pub(crate) fn plugin_with_manifest(
-        &self,
-        text: &str,
-    ) -> Arc<RunningPlugin> {
-        self.plugin_with_vars(text, &[])
-    }
-
-    /// The example plugin with the manifest `text` and the variables
-    /// `vars` set, loaded by a plugin process of its own for this home.
-    pub(crate) fn plugin_with_vars(
-        &self,
-        text: &str,
-        vars: &[(&str, &Path)],
-    ) -> Arc<RunningPlugin> {
-        let copy = example_copy();
-        let manifest = Manifest::parse(text).expect("a valid manifest");
-        let wasm = std::fs::read(copy.join("example.wasm")).expect("the .wasm");
-        let process = in_thread_process(self.cache.path());
-
-        let env = vars.iter().fold(
-            Environment::new(self.home().to_path_buf()),
-            |env, (name, value)| {
-                env.with_var(name, &value.display().to_string())
-            },
-        );
-        let plugin = process
-            .load_wasm(manifest, wasm, &env)
-            .expect("the example");
-        Arc::new(plugin)
-    }
-}
-
-/// The built example test plugin of `otty-plugin-host`, as an installed
-/// plugin folder holds it.
-fn example_copy() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../plugins/host/tests/fixtures/example")
-}
-
-/// The manifest of the example test plugin.
-pub(crate) fn example_manifest() -> String {
-    std::fs::read_to_string(example_copy().join("otty-plugin.toml"))
-        .expect("the example's manifest")
-}
-
-/// `text` with the first `from` replaced by `to`; `from` must be there.
-pub(crate) fn edited(text: &str, from: &str, to: &str) -> String {
-    assert!(text.contains(from), "the text holds {from:?}");
-
-    text.replacen(from, to, 1)
-}
-
-/// A made-up agent, Coder: its config folder `~/.coder` moved by
-/// `CODER_HOME`, its commands, and only whether a folder holds a login
-/// file (`auth.json`) or a file in `sessions/`. It reads no file: its
-/// sessions and spend are never there, and it has no statistics.
-struct Coder {
-    entry: AgentEntry,
-}
-
-impl Coder {
-    /// `coder` of `profile`, with `CODER_HOME` when its folder is not the
-    /// default one.
-    fn command(&self, profile: &Profile) -> AgentCommand {
-        profile_command(profile, self.entry.program(), CODER_FOLDER.variable())
-    }
-}
-
-impl Agent for Coder {
-    fn entry(&self) -> &AgentEntry {
-        &self.entry
-    }
-
-    fn config_folder(&self) -> ConfigFolder {
-        CODER_FOLDER
-    }
-
-    fn writes_cost(&self) -> bool {
-        false
-    }
-
-    fn default_config_dir(&self, env: &AgentEnv) -> Option<PathBuf> {
-        Some(default_config_dir(&CODER_FOLDER, env))
-    }
-
-    fn detect(&self, profile: &Profile) -> ProfileStatus {
-        let config_dir = profile.config_dir();
-
-        if !config_dir.join("auth.json").is_file() {
-            return ProfileStatus::NotLoggedIn(None);
-        }
-
-        ProfileStatus::Connected
-    }
-
-    fn version(&self, _profile: &Profile) -> Option<String> {
-        None
-    }
-
-    /// `coder`, `coder resume <id>` to continue a session.
-    fn launch(
-        &self,
-        profile: &Profile,
-        session: Option<&SessionId>,
-    ) -> Result<AgentCommand, LaunchError> {
-        let command = self.command(profile);
-
-        match session {
-            Some(id) => Ok(command.with_arg("resume").with_arg(id.as_str())),
-            None => Ok(command),
-        }
-    }
-
-    fn sessions(
-        &self,
-        _profile: &Profile,
-    ) -> Result<Vec<AgentSession>, SourceError> {
-        Err(SourceError::NotAvailable(Unavailable::NoSessionFiles))
-    }
-
-    fn spend(
-        &self,
-        _profile: &Profile,
-        _now: &LocalNow,
-        _prices: &Arc<ApiPrices>,
-    ) -> Result<Spend, SourceError> {
-        Err(SourceError::NotAvailable(Unavailable::NoSessionFiles))
-    }
-
-    fn has_stats(&self) -> bool {
-        false
-    }
-
-    fn session_stats(
-        &self,
-        profile: &Profile,
-        _session: &SessionId,
-        _now: &LocalNow,
-        _prices: &Arc<ApiPrices>,
-    ) -> Result<SessionStats, SourceError> {
-        Err(no_statistics(profile))
-    }
-
-    fn project_stats(
-        &self,
-        profile: &Profile,
-        _folder: &Path,
-        _prices: &Arc<ApiPrices>,
-    ) -> Result<ProjectStats, SourceError> {
-        Err(no_statistics(profile))
-    }
-}
-
-/// Why an agent that reads no statistics gives none for `profile`.
-fn no_statistics(profile: &Profile) -> SourceError {
-    SourceError::NotAvailable(Unavailable::NoStatistics(
-        profile.agent().clone(),
-    ))
-}
-
-/// The agents of the tests of this crate: [`Coder`], read by a made-up
-/// plugin part.
+/// The agents of the tests of this crate: the Codex stand-in of the
+/// fixtures, the one stand-in agent of OTTY's tests.
 pub(crate) fn test_agents() -> Vec<Box<dyn Agent>> {
-    let entry = AgentEntry::new(
-        AgentId::new("coder"),
-        "Coder",
-        "coder",
-        "Example",
-        made_up_part("coder"),
-    )
-    .with_icon(b"<svg/>".as_slice());
+    vec![codex_stand_in()]
+}
 
-    vec![Box::new(Coder { entry })]
+/// Each of the files `paths` that is there now, with its stamp, as the
+/// host lists the files of a place: a file that is not there is not
+/// listed.
+pub(crate) fn listed(paths: &[PathBuf]) -> Vec<(PathBuf, FileStamp)> {
+    paths
+        .iter()
+        .filter_map(|path| {
+            let metadata = std::fs::metadata(path).ok()?;
+            let stamp =
+                FileStamp::new(metadata.len(), metadata.modified().ok());
+            Some((path.clone(), stamp))
+        })
+        .collect()
 }
 
 /// The part `part` of the made-up plugin `example`.

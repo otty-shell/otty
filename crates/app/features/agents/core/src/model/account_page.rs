@@ -139,7 +139,7 @@ fn plan(state: &AgentsState, account: &Account) -> Option<String> {
 
     let limits = state.profiles().account_limits(account)?;
     let (answer, _) = limits.last_good()?;
-    answer.value().plan().map(String::from)
+    answer.plan().map(String::from)
 }
 
 #[cfg(test)]

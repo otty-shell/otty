@@ -18,16 +18,16 @@ use otty_plugin_manifest::{AgentPart, PartRef, ProgramInstall};
 use otty_plugin_process::{CalledPart, RunningPlugin};
 
 use crate::agent::{Agent, AgentEntry, AgentId, AgentInstall, ConfigFolder};
-use crate::api_prices::ApiPrices;
 use crate::command::AgentCommand;
 use crate::env::AgentEnv;
 use crate::error::SourceError;
 use crate::launch_error::LaunchError;
 use crate::local_time::LocalNow;
-use crate::part_need::{PartNeed, command_to_start};
-use crate::plugin_sources::PluginSessions;
-use crate::plugin_spend::PluginSpend;
-use crate::plugin_values::part_profile;
+use crate::plugin::part_need::{called_part_need, command_to_start};
+use crate::plugin::sessions::PluginSessions;
+use crate::plugin::spend::PluginSpend;
+use crate::plugin::values::part_profile;
+use crate::prices::api_prices::ApiPrices;
 use crate::profile::{Profile, ProfileStatus};
 use crate::session::{AgentSession, SessionId};
 use crate::spend::Spend;
@@ -163,7 +163,7 @@ impl Agent for PluginAgent {
         match status {
             Ok(PartStatus::Found) => ProfileStatus::Connected,
             Ok(PartStatus::NotLoggedIn(need)) => ProfileStatus::NotLoggedIn(
-                PartNeed::of_called_part(&self.part, &need)
+                called_part_need(&self.part, &need)
                     .map(|need| need.about_profile(profile.config_dir()))
                     .map(Box::new),
             ),
@@ -232,10 +232,6 @@ impl Agent for PluginAgent {
         self.spend.spend(profile, now, prices)
     }
 
-    fn has_stats(&self) -> bool {
-        true
-    }
-
     fn session_stats(
         &self,
         profile: &Profile,
@@ -295,13 +291,12 @@ fn agent_install(install: &ProgramInstall) -> AgentInstall {
 mod tests {
     use super::*;
     use crate::part_need::PartNeedAction;
+    use crate::plugin::testing::TemplateHome;
     use crate::profile_list::{profile_status, profiles};
     use crate::program_place::{ProgramPlace, find_program};
     #[cfg(unix)]
     use crate::testing::write_program;
-    use crate::testing::{
-        NOW, TemplateHome, answer_line, meta_line, write_file,
-    };
+    use crate::testing::{NOW, answer_line, meta_line, write_file};
 
     const AGENT: &str = "example-agent";
 

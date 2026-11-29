@@ -6,12 +6,12 @@ use std::sync::Arc;
 
 use otty_plugin_types::PluginPart;
 
-use crate::api_prices::ApiPrices;
 use crate::command::AgentCommand;
 use crate::env::AgentEnv;
 use crate::error::SourceError;
 use crate::launch_error::LaunchError;
 use crate::local_time::LocalNow;
+use crate::prices::api_prices::ApiPrices;
 use crate::profile::{Profile, ProfileStatus};
 use crate::session::{AgentSession, SessionId};
 use crate::spend::Spend;
@@ -348,11 +348,6 @@ pub trait Agent: Send + Sync {
         now: &LocalNow,
         prices: &Arc<ApiPrices>,
     ) -> Result<Spend, SourceError>;
-
-    /// Whether the agent reads the statistics of a session and of a
-    /// project from local files (spec Decision 14). When it does not,
-    /// Show statistics is off for its sessions.
-    fn has_stats(&self) -> bool;
 
     /// The statistics of the session `session` of `profile`, its days
     /// counted up to `now` in the user's time zone, each answer priced by

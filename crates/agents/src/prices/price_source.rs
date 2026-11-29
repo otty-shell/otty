@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use crate::error::{SourceError, Unavailable};
-use crate::https::{HttpsGet, HttpsRequest, UreqClient, ok_body};
-use crate::litellm::read_litellm;
-use crate::price_table::PriceTable;
+use crate::prices::https::{HttpsGet, UreqClient, ok_body};
+use crate::prices::litellm::read_litellm;
+use crate::prices::price_table::PriceTable;
 use crate::source_id::SourceId;
 use crate::walk::{Answer, SourceFailure, walk};
 
@@ -155,11 +155,7 @@ impl PriceSource {
             return Ok(prices);
         }
 
-        let request = HttpsRequest {
-            url: String::from(LITELLM_URL),
-            headers: Vec::new(),
-        };
-        let body = ok_body(self.client.get(&request))?;
+        let body = ok_body(self.client.get(LITELLM_URL))?;
         let table = read_litellm(&body)?;
 
         // A copy that can not be kept leaves the prices of this fetch in
@@ -216,7 +212,7 @@ impl PriceSource {
 mod tests {
     use super::*;
     use crate::error::Unexpected;
-    use crate::https::{HttpsAnswer, MockHttpsGet};
+    use crate::prices::https::{HttpsAnswer, MockHttpsGet};
     use crate::testing::{TempDir, at};
 
     /// 2026-11-17T10:00:00Z.
@@ -236,9 +232,7 @@ mod tests {
         let mut client = MockHttpsGet::new();
         client
             .expect_get()
-            .withf(|request| {
-                request.url == LITELLM_URL && request.headers.is_empty()
-            })
+            .withf(|url| url == LITELLM_URL)
             .times(1)
             .return_once(move |_| answer);
         Box::new(client)

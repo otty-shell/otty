@@ -1,9 +1,12 @@
-//! The HTTPS request of the LiteLLM price table, and how its answer is
-//! read.
+//! The one HTTPS client of this crate: the `GET` of the LiteLLM price
+//! table, and how its answer is read.
 //!
 //! The request is behind [`HttpsGet`], so the sources are tested with a
 //! mocked request and never reach the network. [`UreqClient`] makes the
-//! real one.
+//! real one. The requests of plugins go through the client of
+//! `otty-plugin-host`, which sends what a part asks, any method with its
+//! headers and body, to `https` addresses only; this one sends a plain
+//! `GET` and needs nothing of the plugin engine.
 
 use std::time::Duration;
 
@@ -19,16 +22,6 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// this leaves it room to grow.
 const MAX_BODY_BYTES: u64 = 32 * 1024 * 1024;
 
-/// One `GET` request: the address and the headers.
-///
-/// A plain parameter bag. The headers may hold a login token: the request
-/// is dropped as soon as it was sent, and it is never logged.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct HttpsRequest {
-    pub(crate) url: String,
-    pub(crate) headers: Vec<(&'static str, String)>,
-}
-
 /// What the server answered: the status code and the body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HttpsAnswer {
@@ -36,22 +29,23 @@ pub(crate) struct HttpsAnswer {
     pub(crate) body: Vec<u8>,
 }
 
-/// Sends one `GET` request.
+/// Sends one plain `GET` request, with no header of its own.
 ///
 /// It is a trait because it crosses into the network: the sources are
 /// tested with a mock and no connection.
 #[cfg_attr(test, mockall::automock)]
 pub(crate) trait HttpsGet: Send {
-    /// The answer of the server, whatever its status. No answer at all,
-    /// such as no connection, is a [`SourceError::Network`] that says why.
-    fn get(&self, request: &HttpsRequest) -> Result<HttpsAnswer, SourceError>;
+    /// The answer of the server at `url`, whatever its status. No answer
+    /// at all, such as no connection, is a [`SourceError::Network`] that
+    /// says why.
+    fn get(&self, url: &str) -> Result<HttpsAnswer, SourceError>;
 }
 
 /// The real request, made with `ureq` over TLS from `rustls`.
 ///
-/// It follows no redirect, so the login token goes only to the address
-/// asked for, and it sends no header but the ones of the request, the
-/// `User-Agent` and what HTTP itself needs.
+/// It follows no redirect, and it sends no header but the `User-Agent`
+/// and what HTTP itself needs. It reads at most [`MAX_BODY_BYTES`] of a
+/// body.
 pub(crate) struct UreqClient {
     agent: ureq::Agent,
 }
@@ -73,13 +67,10 @@ impl UreqClient {
 }
 
 impl HttpsGet for UreqClient {
-    fn get(&self, request: &HttpsRequest) -> Result<HttpsAnswer, SourceError> {
-        let mut call = self.agent.get(&request.url);
-        for (name, value) in &request.headers {
-            call = call.header(*name, value);
-        }
-
-        let mut response = call
+    fn get(&self, url: &str) -> Result<HttpsAnswer, SourceError> {
+        let mut response = self
+            .agent
+            .get(url)
             .call()
             .map_err(|error| SourceError::Network(error.to_string()))?;
         let status = response.status().as_u16();

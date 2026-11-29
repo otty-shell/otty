@@ -89,7 +89,7 @@
 //! The [`Registry`] is the one list of the agents and providers OTTY knows
 //! right now: names, icons, usage pages and hosts come only from it (spec
 //! 2026-11-19-agent-plugins, "Links in the interface"). The parts of the
-//! plugins that are on fill it ([`Registry::of_readers`]).
+//! plugins that are on fill it ([`registry_of`]).
 //!
 //! A [`PluginAgent`] is an agent part of a plugin as an [`Agent`]: OTTY
 //! walks the spend places it names, reads only the files that changed,
@@ -100,6 +100,8 @@
 //! of `otty-plugin-host`, which calls the parts of any domain; three in a
 //! row pause the part (`PartHealth`). This crate turns only what the
 //! `agents.agent` and `agents.provider` parts answer into its own types.
+//! Everything that calls the plugin engine or the plugin process is in the
+//! folder `plugin/`; the list prices are in `prices/`.
 //!
 //! The crate knows nothing about the window and reads no environment
 //! itself: the app passes in an [`AgentEnv`] with the home folder, and runs
@@ -111,7 +113,6 @@
 mod account;
 mod account_usage;
 mod agent;
-mod api_prices;
 mod balance;
 mod bill;
 mod command;
@@ -124,31 +125,21 @@ mod file_stamp;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
 mod given_key;
-mod https;
 mod launch_error;
 mod limits;
-mod litellm;
 mod local_time;
 mod money_estimate;
 mod own_login;
 mod part_need;
 mod percent;
-mod plugin_agent;
-mod plugin_bill;
-mod plugin_places;
-mod plugin_provider;
-mod plugin_sources;
-mod plugin_spend;
-mod plugin_values;
-mod price_source;
-mod price_table;
+mod plugin;
+mod prices;
 mod profile;
 mod profile_check;
 mod profile_list;
 mod program_place;
 mod project;
 mod provider;
-mod read_failure;
 mod record_format;
 mod registry;
 mod session;
@@ -166,15 +157,12 @@ mod token_count;
 mod walk;
 
 pub use crate::account::{Account, AccountKey, AccountKind, FoundIn};
-pub use crate::account_usage::{
-    AccountUsage, FoundAccounts, find_accounts, read_account_usage,
-};
+pub use crate::account_usage::{AccountUsage, FoundAccounts};
 pub use crate::agent::{
     Agent, AgentEntry, AgentId, AgentInstall, ConfigFolder, agent_of,
 };
-pub use crate::api_prices::ApiPrices;
 pub use crate::balance::{Amount, Balance, KeyLimit};
-pub use crate::bill::{Bill, DayCost, read_bill};
+pub use crate::bill::{Bill, DayCost};
 pub use crate::command::AgentCommand;
 pub use crate::config_dir::{
     CreateConfigDirError, create_config_dir, proposed_config_dir,
@@ -189,15 +177,18 @@ pub use crate::limits::{
 };
 pub use crate::local_time::LocalNow;
 pub use crate::money_estimate::{MoneyByKind, MoneyTotal};
-pub use crate::own_login::{
-    OwnLogin, is_own_login_folder, log_in_command, own_login_accounts,
-};
+pub use crate::own_login::{OwnLogin, is_own_login_folder};
 pub use crate::part_need::{KeyAsk, PartNeed, PartNeedAction};
 pub use crate::percent::Percent;
-pub use crate::plugin_agent::PluginAgent;
-pub use crate::plugin_provider::PluginProvider;
-pub use crate::price_source::{FetchedPrices, PriceSource};
-pub use crate::price_table::{ModelPrice, PriceTable, TokenPrices};
+pub use crate::plugin::account_usage::{find_accounts, read_account_usage};
+pub use crate::plugin::agent::PluginAgent;
+pub use crate::plugin::bill::read_bill;
+pub use crate::plugin::own_login::{log_in_command, own_login_accounts};
+pub use crate::plugin::provider::PluginProvider;
+pub use crate::plugin::registry::registry_of;
+pub use crate::prices::api_prices::ApiPrices;
+pub use crate::prices::price_source::{FetchedPrices, PriceSource};
+pub use crate::prices::price_table::{ModelPrice, PriceTable, TokenPrices};
 pub use crate::profile::{Profile, ProfileStatus};
 pub use crate::profile_check::{
     ProfileInputError, check_profile_config_dir, check_profile_name,
@@ -216,8 +207,7 @@ pub use crate::spend::{
     DaySpend, HourSpend, ModelTokens, ProjectModelTokens, ProjectTokens, Spend,
 };
 pub use crate::stats::{
-    LimitChange, ProjectStats, SessionStats, read_project_stats,
-    read_session_stats,
+    ProjectStats, SessionStats, read_project_stats, read_session_stats,
 };
 pub use crate::token_count::TokenCount;
 pub use crate::walk::{Answer, SourceFailure};

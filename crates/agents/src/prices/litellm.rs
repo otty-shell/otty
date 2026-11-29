@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use crate::dollars::Dollars;
 use crate::error::{SourceError, Unexpected};
-use crate::price_table::{ModelPrice, PriceTable, TokenPrices};
+use crate::prices::price_table::{ModelPrice, PriceTable, TokenPrices};
 
 /// The key of the example row at the top of the file, not a model.
 const SAMPLE_ROW: &str = "sample_spec";
@@ -158,7 +158,7 @@ fn unexpected(reason: Unexpected) -> SourceError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::price_table::ModelPrice;
+    use crate::prices::price_table::ModelPrice;
 
     /// A small made-up table in the layout of the LiteLLM file: the field
     /// names are the real ones, the models and prices are made up.

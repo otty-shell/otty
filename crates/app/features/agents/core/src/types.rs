@@ -130,7 +130,7 @@ pub enum SessionsRead {
 pub(crate) enum LimitsRead {
     /// The limits with the part that answered: the provider part of the
     /// account.
-    Answered(Answer<Limits>),
+    Answered(Limits),
     /// The part failed, with why.
     Failed(Vec<SourceFailure>),
     /// Nothing reads the limits: no plugin reads the account, or its part

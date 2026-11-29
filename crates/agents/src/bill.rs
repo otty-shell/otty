@@ -1,19 +1,11 @@
-//! The real bill of an organization, and its read through the provider
-//! part that found it (spec Decision 9; spec
-//! 2026-11-23-accounts-apart-from-profiles, Decision 8). Which key reads
-//! it is the part's business: a part that needs one the user must give
-//! asks for it with its need (spec 2026-11-19-agent-plugins, issue 20).
-
-use std::time::SystemTime;
+//! The real bill of an organization (spec Decision 9; spec
+//! 2026-11-23-accounts-apart-from-profiles, Decision 8), as the provider
+//! part that found it reads it.
 
 use jiff::civil::Date;
 
-use crate::account::Account;
 use crate::dollars::Dollars;
-use crate::error::{SourceError, Unavailable};
-use crate::given_key::{GivenKey, read_given_keys};
 use crate::local_time::{is_in_last_days, is_in_month_of};
-use crate::plugin_provider::PluginProvider;
 
 /// The money an organization was billed, day by day, as its provider
 /// counts it. Unlike the money of a profile at API prices it is the
@@ -45,11 +37,6 @@ impl Bill {
     /// The money of today, the last day of the bill.
     pub fn today(&self) -> Dollars {
         self.last_days(1)
-    }
-
-    /// The money of the last 7 days, today included.
-    pub fn last_7_days(&self) -> Dollars {
-        self.last_days(7)
     }
 
     /// The money of the month of today.
@@ -84,6 +71,12 @@ impl Bill {
 
 #[cfg(test)]
 impl Bill {
+    /// The money of the last 7 days, today included; the app shows today
+    /// and the month.
+    pub(crate) fn last_7_days(&self) -> Dollars {
+        self.last_days(7)
+    }
+
     /// Each day of the bill, oldest first and today last.
     pub(crate) fn days(&self) -> &[DayCost] {
         &self.days
@@ -114,42 +107,10 @@ impl DayCost {
     }
 }
 
-/// The bill up to `now` of `organization`, read once for it (spec
-/// Decision 9) by the provider part of `providers` that found it, in the
-/// folders it was found in, with the keys the user gave for it (`given`);
-/// `env_var` gives the value of an environment variable, for a key kept
-/// in one. With no such part there is no bill: "not available", and
-/// nothing is sent.
-///
-/// Each given key is read from its file or its variable, used for this
-/// read only and never kept: the part gets only a handle to it.
-pub fn read_bill(
-    providers: &[PluginProvider],
-    organization: &Account,
-    given: &[GivenKey],
-    now: SystemTime,
-    env_var: impl Fn(&str) -> Option<String>,
-) -> Result<Bill, SourceError> {
-    let part = providers
-        .iter()
-        .find(|part| part.reads(organization))
-        .ok_or(SourceError::NotAvailable(Unavailable::NoBill))?;
-
-    let given = read_given_keys(given, &env_var)?;
-
-    part.read_bill(organization, &given, now)
-}
-
 #[cfg(test)]
 mod tests {
-    use otty_plugin_host::agents::provider::Bill as PartBill;
-
     use super::*;
-    use crate::account::AccountKind;
-    use crate::given_key::KeyRef;
-    use crate::plugin_provider::MockProviderPartCalls;
-    use crate::provider::ProviderId;
-    use crate::testing::{NOW, at, dollars, organization};
+    use crate::testing::dollars;
 
     fn day(month: i8, day: i8, amount: u64) -> DayCost {
         DayCost::new(jiff::civil::date(2026, month, day), dollars(amount))
@@ -183,95 +144,5 @@ mod tests {
 
         assert_eq!(bill.today(), Dollars::default());
         assert_eq!(bill.this_month(), Dollars::default());
-    }
-
-    /// The provider part of Anthropic of the plugin `example`, whose bill
-    /// is read `times`.
-    fn anthropic_part(times: usize) -> PluginProvider {
-        let mut calls = MockProviderPartCalls::new();
-        calls
-            .expect_read_bill()
-            .withf(|account, given, days| {
-                account.id == "org:made-up-org"
-                    && matches!(given, [otty_plugin_process::GivenKey { slot, key }]
-                        if slot == "admin" && key == "made-up-key")
-                    && days.last == "2026-11-16"
-            })
-            .times(times)
-            .returning(|_, _, _| Ok(PartBill { days: Vec::new() }));
-
-        PluginProvider::made_up("anthropic", &["claude-code"], calls)
-    }
-
-    fn given_admin() -> Vec<GivenKey> {
-        vec![GivenKey::new(
-            "admin",
-            KeyRef::EnvVar("ANTHROPIC_ORG_KEY".to_string()),
-        )]
-    }
-
-    fn org_key(name: &str) -> Option<String> {
-        (name == "ANTHROPIC_ORG_KEY").then(|| String::from("made-up-key"))
-    }
-
-    #[test]
-    fn an_organization_no_part_found_has_no_bill() {
-        let of_another_plugin = Account::new(
-            "another",
-            ProviderId::new("anthropic"),
-            "org:made-up-org",
-            "Made-up org",
-            AccountKind::Organization,
-            Vec::new(),
-        );
-
-        let no_part = read_bill(
-            &[],
-            &organization("made-up-org"),
-            &given_admin(),
-            at(NOW),
-            org_key,
-        );
-        let other_plugin = read_bill(
-            &[anthropic_part(0)],
-            &of_another_plugin,
-            &given_admin(),
-            at(NOW),
-            org_key,
-        );
-
-        for read in [no_part, other_plugin] {
-            assert_eq!(
-                read,
-                Err(SourceError::NotAvailable(Unavailable::NoBill))
-            );
-        }
-    }
-
-    /// Issue 20: the bill is read by the part that found the
-    /// organization, with the key the user gave under its slot, as a
-    /// handle.
-    #[test]
-    fn the_bill_is_read_with_the_given_keys() {
-        let read = read_bill(
-            &[anthropic_part(1)],
-            &organization("made-up-org"),
-            &given_admin(),
-            at(NOW),
-            org_key,
-        );
-        let unset = read_bill(
-            &[anthropic_part(0)],
-            &organization("made-up-org"),
-            &given_admin(),
-            at(NOW),
-            |_| None,
-        );
-
-        assert_eq!(read.map(|bill| bill.days().len()), Ok(31));
-        assert!(matches!(
-            unset,
-            Err(SourceError::NotAvailable(Unavailable::KeyMissing(_)))
-        ));
     }
 }

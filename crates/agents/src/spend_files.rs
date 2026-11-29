@@ -19,9 +19,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::error::SourceError;
-use crate::file_memory::{
-    FileMemory, ReadFile, ReadFiles, try_read_if_changed,
-};
+use crate::file_memory::{FileMemory, KeepRule, ReadFile, ReadFiles};
 use crate::file_stamp::FileStamp;
 use crate::local_time::LocalNow;
 use crate::money_estimate::{AnswerCost, MoneyTotal};
@@ -201,13 +199,14 @@ impl FileSpend {
     }
 }
 
-/// The tokens spent in the session files `paths` of `config_dir` at `now`.
+/// The tokens spent in the session files `listed` of `config_dir` at
+/// `now`, each with the stamp it was listed with.
 /// The answers that name no provider are counted under
 /// `profile_provider`.
 ///
 /// A file is read with `read_file` only when it changed since the last
 /// count kept in `memory`, and not at all when it did not change since the
-/// first counted day. A file that is gone is skipped and forgotten.
+/// first counted day. A file that is no longer listed is forgotten.
 ///
 /// When the newest files show that the agent changed the `format` of its
 /// files, the count fails with [`SourceError::FormatChanged`]. When
@@ -216,105 +215,53 @@ impl FileSpend {
 pub(crate) fn count_spend(
     memory: &FileMemory<FileSpend>,
     config_dir: &Path,
-    paths: Vec<PathBuf>,
+    listed: Vec<(PathBuf, FileStamp)>,
     now: &LocalNow,
     profile_provider: Option<&ProviderRef>,
     format: RecordFormat,
-    mut read_file: impl FnMut(&Path) -> Result<FileSpend, SourceError>,
+    read_file: impl FnMut(&Path) -> Result<FileSpend, SourceError>,
 ) -> Result<Spend, SourceError> {
     let counted_since = now.start_of(first_counted_day(now));
+    let rule = KeepRule::ChangedSince(counted_since);
 
-    let mut previous = memory.take(config_dir);
-    let mut counted = ReadFiles::new();
-    let mut old = ReadFiles::new();
-    for path in paths {
-        let Ok(metadata) = std::fs::metadata(&path) else {
-            continue;
-        };
-        let stamp = FileStamp::of(&metadata);
-        if stamp
-            .changed_at()
-            .is_some_and(|changed_at| changed_at < counted_since)
-        {
-            // What a panel read from it over the whole history is kept.
-            if let Some(file) = previous.remove(&path)
-                && file.stamp() == stamp
-            {
-                old.insert(path, file);
-            }
-            continue;
-        }
+    let made =
+        memory.refresh(config_dir, listed, rule, read_file, |counted| {
+            let change = format_change(format, newest_first(counted));
+            let spend = tally(
+                counted.values().map(|file| file.content()),
+                now,
+                profile_provider,
+            );
+            (change, spend)
+        })?;
 
-        match try_read_if_changed(&mut previous, &path, stamp, &mut read_file) {
-            Ok(file) => {
-                counted.insert(path, file);
-            },
-            Err(error) => {
-                counted.extend(previous);
-                counted.extend(old);
-                memory.keep(config_dir, counted);
-                return Err(error);
-            },
-        }
-    }
-
-    let change = format_change(format, newest_first(&counted));
-    let spend = tally(
-        counted.values().map(|file| file.content()),
-        now,
-        profile_provider,
-    );
-    counted.extend(old);
-    memory.keep(config_dir, counted);
-
-    match change {
-        Some(change) => Err(SourceError::FormatChanged(Box::new(change))),
-        None => Ok(spend),
+    match made {
+        (Some(change), _) => Err(SourceError::FormatChanged(Box::new(change))),
+        (None, spend) => Ok(spend),
     }
 }
 
-/// What `made` makes of the session files `paths` of `config_dir`, over
-/// the whole history, such as the statistics of one session or of one
-/// project from the files of its sessions.
+/// What `made` makes of the session files `listed` of `config_dir`, each
+/// with the stamp it was listed with, over the whole history, such as the
+/// statistics of one session or of one project from the files of its
+/// sessions.
 ///
 /// A file is read with `read_file` only when it changed since it was last
-/// read, by a count or by an earlier call, as kept in `memory`; a file
-/// that is gone is skipped and forgotten. What was kept of the files not
-/// in `paths` stays kept. When `read_file` fails, so does the call, and
-/// the files read before it are kept.
+/// read, by a count or by an earlier call, as kept in `memory`. What was
+/// kept of the files not in `listed` stays kept. When `read_file` fails,
+/// so does the call, and the files read before it are kept.
 pub(crate) fn read_every_file<T>(
     memory: &FileMemory<FileSpend>,
     config_dir: &Path,
-    paths: Vec<PathBuf>,
-    mut read_file: impl FnMut(&Path) -> Result<FileSpend, SourceError>,
+    listed: Vec<(PathBuf, FileStamp)>,
+    read_file: impl FnMut(&Path) -> Result<FileSpend, SourceError>,
     made: impl FnOnce(Vec<&FileSpend>) -> T,
 ) -> Result<T, SourceError> {
-    let mut previous = memory.take(config_dir);
-    let mut read = ReadFiles::new();
-    for path in paths {
-        let Ok(metadata) = std::fs::metadata(&path) else {
-            previous.remove(&path);
-            continue;
-        };
-        let stamp = FileStamp::of(&metadata);
+    let rule = KeepRule::ListedAndUnlisted;
 
-        match try_read_if_changed(&mut previous, &path, stamp, &mut read_file) {
-            Ok(file) => {
-                read.insert(path, file);
-            },
-            Err(error) => {
-                read.extend(previous);
-                memory.keep(config_dir, read);
-                return Err(error);
-            },
-        }
-    }
-
-    let made = made(read.values().map(ReadFile::content).collect());
-    read.extend(previous);
-    memory.keep(config_dir, read);
-
-    Ok(made)
+    memory.refresh(config_dir, listed, rule, read_file, |read| {
+        made(read.values().map(ReadFile::content).collect())
+    })
 }
 
 /// The record counts of the `files`, the file changed last first.
@@ -331,7 +278,7 @@ mod tests {
 
     use super::*;
     use crate::testing::{
-        NOW, TempDir, at, set_file_time, utc_now, write_file,
+        NOW, TempDir, at, listed, set_file_time, utc_now, write_file,
     };
 
     const DAY: u64 = 24 * 3600;
@@ -375,13 +322,14 @@ mod tests {
 
         /// Counts the files `names`, which may show a changed format.
         fn try_count(&self, names: &[&str]) -> Result<Spend, SourceError> {
-            let paths = names.iter().map(|name| self.path(name)).collect();
+            let paths: Vec<PathBuf> =
+                names.iter().map(|name| self.path(name)).collect();
             self.opened.borrow_mut().clear();
 
             count_spend(
                 &self.memory,
                 self.temp.path(),
-                paths,
+                listed(&paths),
                 &utc_now(),
                 None,
                 FORMAT,
@@ -556,7 +504,7 @@ mod tests {
         let failed = count_spend(
             &folder.memory,
             folder.temp.path(),
-            paths(),
+            listed(&paths()),
             &utc_now(),
             None,
             FORMAT,
@@ -579,13 +527,14 @@ mod tests {
         /// Reads every file of `names`, over the whole history, and says
         /// how many input tokens they hold and which were opened.
         fn read_all(&self, names: &[&str]) -> (u64, Vec<String>) {
-            let paths = names.iter().map(|name| self.path(name)).collect();
+            let paths: Vec<PathBuf> =
+                names.iter().map(|name| self.path(name)).collect();
             self.opened.borrow_mut().clear();
 
             let input = read_every_file(
                 &self.memory,
                 self.temp.path(),
-                paths,
+                listed(&paths),
                 |path| Ok(self.read(path)),
                 |files| {
                     files

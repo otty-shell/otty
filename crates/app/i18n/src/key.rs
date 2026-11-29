@@ -1411,8 +1411,6 @@ pub enum Key {
     AgentsStatsAnswers,
     /// Title of the table of the sessions and tokens of each profile in the statistics of a project.
     AgentsStatsByProfile,
-    /// Title of the block of the usage windows at the start and the end of a session whose agent writes them.
-    AgentsStatsLimits,
     /// Shown under the spinner while the statistics are read.
     AgentsStatsReading,
     /// Title of the column of the money an API key profile spent, and the label of its sum.
@@ -1566,8 +1564,6 @@ pub enum Key {
     AgentsFieldPath,
     /// The statistics could not be read; the reason follows. Placeholder: `{error}`.
     TplAgentsStatsFailed,
-    /// How much of a usage window was used at the start and at the end of a session, such as "12 % → 31 %". Placeholders: `{start}`, `{end}`.
-    TplAgentsLimitChange,
     /// A date with its year and clock time, such as "Nov 16, 2026, 09:00". Placeholders: `{date}` (the month and the day), `{year}`, `{time}`.
     TplAgentsDateTime,
     /// Palette entry that opens Agents mode with the New session dialog in the folder of the focused terminal tab.
@@ -2025,7 +2021,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 939] = [
+    pub(super) const ALL: [Self; 937] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2672,7 +2668,6 @@ impl Key {
         Self::AgentsStatsLength,
         Self::AgentsStatsAnswers,
         Self::AgentsStatsByProfile,
-        Self::AgentsStatsLimits,
         Self::AgentsStatsReading,
         Self::AgentsColumnCost,
         Self::AgentsFoundTitle,
@@ -2749,7 +2744,6 @@ impl Key {
         Self::AgentsSessionInfo,
         Self::AgentsFieldPath,
         Self::TplAgentsStatsFailed,
-        Self::TplAgentsLimitChange,
         Self::TplAgentsDateTime,
         Self::PaletteNewAgentSessionHere,
         Self::FilesNewAgentSession,

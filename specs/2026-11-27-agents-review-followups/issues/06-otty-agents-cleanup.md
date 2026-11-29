@@ -1,6 +1,6 @@
 # 06 otty-agents without leftovers from before plugins
 
-Status: ready-for-agent
+Status: done
 
 Moved from issue 17 of `specs/2026-11-25-agents-review`. Line
 numbers are at `06a5af23`.
@@ -129,3 +129,12 @@ API).
   host and process).
 - 2026-11-29: steps 1–5 done (the shape of the API, first commit); steps
   6–10 are next.
+- 2026-11-29: steps 6–10 done (second commit): folders `plugin/` and
+  `prices/`, and no file outside `plugin/` imports the host or the process
+  crate; one `FileMemory::refresh` with a keep rule, its stamps from the
+  host's listing; the price fetch sends a plain `GET` with no `headers`
+  field (the host's client sends what a part asks, so it stays apart); the
+  Codex stand-in of the fixtures is the one stand-in agent; the dead API
+  is gone, with `Agent::has_stats` and the walk of a single source in
+  `AccountUsage::Limits`. `Registry` stays outside `plugin/` (the core
+  crates use it); only `registry_of` is in it.

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::error::SourceError;
-use crate::file_memory::{FileMemory, ReadFiles, try_read_if_changed};
+use crate::file_memory::{FileMemory, KeepRule};
 use crate::file_stamp::FileStamp;
 use crate::session::{AgentSession, SessionId};
 
@@ -104,44 +104,22 @@ impl JoinedSession {
     }
 }
 
-/// The sessions the files `paths` of `config_dir` tell about, newest
-/// first.
+/// The sessions the files `listed` of `config_dir` tell about, each file
+/// with the stamp it was listed with, newest first.
 ///
 /// A file is read with `read_file` only when it is new or changed since
-/// the last read kept in `memory`; a file that is gone is skipped and
+/// the last read kept in `memory`; a file that is no longer listed is
 /// forgotten. When `read_file` fails, so does the read: the files read
 /// before it are kept, and the one that failed is read again next time.
 pub(crate) fn read_session_files(
     memory: &FileMemory<Vec<FoundSession>>,
     config_dir: &Path,
-    paths: Vec<PathBuf>,
-    mut read_file: impl FnMut(&Path) -> Result<Vec<FoundSession>, SourceError>,
+    listed: Vec<(PathBuf, FileStamp)>,
+    read_file: impl FnMut(&Path) -> Result<Vec<FoundSession>, SourceError>,
 ) -> Result<Vec<AgentSession>, SourceError> {
-    let mut previous = memory.take(config_dir);
-
-    let mut read = ReadFiles::new();
-    for path in paths {
-        let Ok(metadata) = std::fs::metadata(&path) else {
-            continue;
-        };
-        let stamp = FileStamp::of(&metadata);
-
-        match try_read_if_changed(&mut previous, &path, stamp, &mut read_file) {
-            Ok(file) => {
-                read.insert(path, file);
-            },
-            Err(error) => {
-                read.extend(previous);
-                memory.keep(config_dir, read);
-                return Err(error);
-            },
-        }
-    }
-
-    let sessions = joined(read.values().map(|file| file.content()));
-    memory.keep(config_dir, read);
-
-    Ok(sessions)
+    memory.refresh(config_dir, listed, KeepRule::Listed, read_file, |read| {
+        joined(read.values().map(|file| file.content()))
+    })
 }
 
 /// The files of `config_dir` that the last read of the sessions kept in
@@ -245,7 +223,7 @@ mod tests {
 
     use super::*;
     use crate::error::Unavailable;
-    use crate::testing::{NOW, TempDir, at, set_file_time, write_file};
+    use crate::testing::{NOW, TempDir, at, listed, set_file_time, write_file};
 
     /// A made-up config folder whose session files each hold lines of
     /// `id folder title seconds`, where `-` stands for "not named".
@@ -294,12 +272,16 @@ mod tests {
             memory: &FileMemory<Vec<FoundSession>>,
             names: &[&str],
         ) -> Result<Vec<AgentSession>, SourceError> {
-            let paths = names.iter().map(|name| self.path(name)).collect();
+            let paths: Vec<PathBuf> =
+                names.iter().map(|name| self.path(name)).collect();
             self.opened.borrow_mut().clear();
 
-            read_session_files(memory, self.temp.path(), paths, |path| {
-                self.read_file(path)
-            })
+            read_session_files(
+                memory,
+                self.temp.path(),
+                listed(&paths),
+                |path| self.read_file(path),
+            )
         }
 
         fn read_file(

@@ -72,7 +72,7 @@ impl LimitsViewModel {
                     value,
                     read_at,
                     failure,
-                } => (value.value(), read_at, failure),
+                } => (value, read_at, failure),
             };
 
         let (windows, credits) = match value.billing() {

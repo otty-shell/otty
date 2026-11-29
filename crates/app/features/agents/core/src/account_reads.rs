@@ -57,7 +57,7 @@ impl AccountRead {
         let mut limits = AccountLimits::default();
 
         if let Some((AccountUsage::Limits(answer), read_at)) = &self.last_good {
-            let read = match answer.value().is_nothing() {
+            let read = match answer.is_nothing() {
                 true => LimitsRead::NoSources,
                 false => LimitsRead::Answered(answer.clone()),
             };
@@ -135,7 +135,7 @@ impl AccountRead {
         read_at: SystemTime,
     ) {
         let gave_something = match &usage {
-            Ok(AccountUsage::Limits(answer)) => !answer.value().is_nothing(),
+            Ok(AccountUsage::Limits(answer)) => !answer.is_nothing(),
             Ok(AccountUsage::Balance(_)) => true,
             Err(_) => false,
         };

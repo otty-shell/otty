@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 
 use jiff::civil::Date;
 
-use crate::local_time::{is_in_last_days, is_in_month_of};
+use crate::local_time::is_in_last_days;
+#[cfg(test)]
+use crate::local_time::is_in_month_of;
 use crate::money_estimate::MoneyTotal;
 use crate::provider::ProviderRef;
 use crate::token_count::TokenCount;
@@ -31,16 +33,6 @@ impl Spend {
     /// The tokens spent today.
     pub fn today(&self) -> TokenCount {
         self.last_days(1)
-    }
-
-    /// The tokens spent in the last 7 days, today included.
-    pub fn last_7_days(&self) -> TokenCount {
-        self.last_days(7)
-    }
-
-    /// The tokens spent in the last 30 days, today included.
-    pub fn last_30_days(&self) -> TokenCount {
-        self.last_days(COUNTED_DAYS)
     }
 
     /// Each of the last 30 days, oldest first and today last, for the bars
@@ -69,25 +61,6 @@ impl Spend {
     /// today by the hour.
     pub fn today_by_hour(&self) -> &[HourSpend] {
         &self.hours
-    }
-
-    /// The tokens of each model in the current month, the most first.
-    pub fn this_month_by_model(&self) -> Vec<ModelTokens> {
-        let Some(today) = self.today_date() else {
-            return Vec::new();
-        };
-
-        models_of(
-            self.days
-                .iter()
-                .filter(|day| is_in_month_of(day.date, today)),
-        )
-    }
-
-    /// The tokens of each model in the last 30 days, today included, the
-    /// most first: the same days as [`last_30_days`](Self::last_30_days).
-    pub fn last_30_days_by_model(&self) -> Vec<ModelTokens> {
-        models_of(self.last_30_days_by_day().iter())
     }
 
     /// Spend from its parts: `days` one entry for each day up to today,
@@ -138,6 +111,40 @@ impl Spend {
     /// The date of today: the last of the days.
     fn today_date(&self) -> Option<Date> {
         self.days.last().map(|day| day.date)
+    }
+}
+
+/// What only the tests ask of a spend: the app shows today, the bars of
+/// the last 30 days and the projects.
+#[cfg(test)]
+impl Spend {
+    /// The tokens spent in the last 7 days, today included.
+    pub(crate) fn last_7_days(&self) -> TokenCount {
+        self.last_days(7)
+    }
+
+    /// The tokens spent in the last 30 days, today included.
+    pub(crate) fn last_30_days(&self) -> TokenCount {
+        self.last_days(COUNTED_DAYS)
+    }
+
+    /// The tokens of each model in the current month, the most first.
+    pub(crate) fn this_month_by_model(&self) -> Vec<ModelTokens> {
+        let Some(today) = self.today_date() else {
+            return Vec::new();
+        };
+
+        models_of(
+            self.days
+                .iter()
+                .filter(|day| is_in_month_of(day.date, today)),
+        )
+    }
+
+    /// The tokens of each model in the last 30 days, today included, the
+    /// most first: the same days as [`last_30_days`](Self::last_30_days).
+    pub(crate) fn last_30_days_by_model(&self) -> Vec<ModelTokens> {
+        models_of(self.last_30_days_by_day().iter())
     }
 }
 
@@ -443,6 +450,7 @@ pub(crate) fn merge_models<'a>(
 }
 
 /// The tokens of each model over `days`, added up, the most first.
+#[cfg(test)]
 fn models_of<'a>(days: impl Iterator<Item = &'a DaySpend>) -> Vec<ModelTokens> {
     merge_models(days.flat_map(|day| day.models.iter()))
 }

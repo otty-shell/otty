@@ -11,11 +11,11 @@ use otty_plugin_process::{AgentCalls, CalledPart};
 
 use crate::error::{SourceError, Unavailable};
 use crate::file_memory::FileMemory;
-use crate::part_need::PartNeed;
-use crate::plugin_places::place_items;
-use crate::plugin_values::{part_profile, time_of};
+use crate::plugin::part_need::called_part_need;
+use crate::plugin::places::{listed_stamps, place_items};
+use crate::plugin::read_failure::read_failure;
+use crate::plugin::values::{part_profile, time_of};
 use crate::profile::Profile;
-use crate::read_failure::read_failure;
 use crate::session::AgentSession;
 use crate::session_files::{
     FoundSession, PanelFiles, panel_files, read_session_files,
@@ -83,13 +83,13 @@ impl PluginSessions {
         let asked = part_profile(profile);
         let places = calls.session_places(&asked)?;
         let items = place_items(&self.part, &places);
-        let paths = items.keys().cloned().collect();
+        let listed = listed_stamps(&items);
 
         let mut failed_call = None;
         let sessions = read_session_files(
             &self.memory,
             profile.config_dir(),
-            paths,
+            listed,
             |path| {
                 let Some(item) = items.get(path) else {
                     return Ok(Vec::new());
@@ -139,7 +139,7 @@ pub(crate) fn read_error(
 ) -> SourceError {
     let need = match error {
         ReadError::NotSupported => return not_supported,
-        ReadError::NeedsUser(need) => PartNeed::of_called_part(part, need),
+        ReadError::NeedsUser(need) => called_part_need(part, need),
         _ => None,
     };
 

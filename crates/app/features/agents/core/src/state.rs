@@ -35,7 +35,6 @@ pub(crate) struct AgentsState {
     agents: AgentList,
     registry: Arc<Registry>,
     plugin_notes: PluginNotes,
-    stats_agents: Vec<AgentId>,
     env: AgentEnv,
     plugins_folder: Option<PathBuf>,
     is_active: bool,
@@ -278,13 +277,11 @@ impl AgentsState {
         env: AgentEnv,
     ) -> Self {
         let profiles = Profiles::new(Arc::clone(&registry));
-        let stats_agents = stats_agents(&agents);
 
         Self {
             agents,
             registry,
             plugin_notes: PluginNotes::default(),
-            stats_agents,
             env,
             plugins_folder: None,
             is_active: false,
@@ -338,7 +335,6 @@ impl AgentsState {
     pub(crate) fn replace_readers(&mut self, readers: AgentReaders) {
         self.are_plugins_loading = false;
         self.profiles.set_readers(Arc::clone(&readers.registry));
-        self.stats_agents = stats_agents(&readers.agents);
         self.agents = readers.agents;
         self.registry = readers.registry;
         self.env = readers.env;
@@ -578,9 +574,9 @@ impl AgentsState {
     }
 
     /// Whether the agent with the id `id` reads the statistics of a session
-    /// and of a project (spec Decision 14).
+    /// and of a project (spec Decision 14): every agent OTTY knows does.
     pub(crate) fn has_stats(&self, id: &AgentId) -> bool {
-        self.stats_agents.contains(id)
+        self.agent(id).is_some()
     }
 
     /// The profiles and what was read of them, to start reads and take
@@ -978,13 +974,4 @@ enum Selection {
     /// The profile of this agent with this name. Names are unique, and the
     /// name finds the profile again after the profiles are read again.
     Profile { agent: AgentId, name: String },
-}
-
-/// The agents of `agents` whose statistics OTTY can read.
-fn stats_agents(agents: &AgentList) -> Vec<AgentId> {
-    agents
-        .iter()
-        .filter(|agent| agent.has_stats())
-        .map(|agent| agent.entry().id().clone())
-        .collect()
 }

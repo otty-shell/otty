@@ -56,25 +56,6 @@ impl Dollars {
         Self { micro_dollars }
     }
 
-    /// An amount of `cents` whole cents; `None` when it is too large to
-    /// keep.
-    ///
-    /// ```
-    /// use otty_agents::Dollars;
-    ///
-    /// let budget = Dollars::from_cents(4_950);
-    ///
-    /// assert_eq!(
-    ///     budget.map(|budget| budget.micro_dollars()),
-    ///     Some(49_500_000)
-    /// );
-    /// ```
-    pub fn from_cents(cents: u64) -> Option<Self> {
-        let micro_dollars = cents.checked_mul(MICRO_DOLLARS_IN_CENT)?;
-
-        Some(Self::from_micro_dollars(micro_dollars))
-    }
-
     /// An amount of `dollars` written as a plain number, such as `49.5`,
     /// to the nearest micro-dollar; `None` for an amount below zero or not
     /// a number. An amount too large to keep stays at the largest one.
@@ -151,15 +132,6 @@ mod tests {
         assert_eq!(cents(5_000), 1);
         assert_eq!(cents(12_400_000), 1_240);
         assert_eq!(cents(u64::MAX), u64::MAX / 10_000);
-    }
-
-    #[test]
-    fn cents_are_ten_thousand_micro_dollars_each() {
-        assert_eq!(
-            Dollars::from_cents(4_950),
-            Some(Dollars::from_micro_dollars(49_500_000))
-        );
-        assert_eq!(Dollars::from_cents(u64::MAX), None);
     }
 
     #[test]

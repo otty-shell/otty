@@ -7,7 +7,6 @@
 
 use crate::account::Account;
 use crate::agent::{Agent, AgentEntry, AgentId};
-use crate::plugin_provider::PluginProvider;
 use crate::provider::{ProviderEntry, ProviderId, ProviderRef};
 
 /// The agents and providers OTTY knows right now: one entry per agent id,
@@ -25,7 +24,6 @@ use crate::provider::{ProviderEntry, ProviderId, ProviderRef};
 ///
 /// let host = ProviderRef::Host("api.example.com".into());
 ///
-/// assert!(registry.is_same_provider(&host, &ProviderRef::of_id("cloud")));
 /// assert_eq!(
 ///     registry.provider_of(&host).map(|entry| entry.name()),
 ///     Some("Cloud")
@@ -58,23 +56,6 @@ impl Registry {
         self.providers.iter().find(|entry| entry.id() == id)
     }
 
-    /// Every provider part that serves `reference`, in the order of the
-    /// registry: the parts with its id, or every part that serves its
-    /// host, whatever its id (issue 31).
-    pub fn readers_of(&self, reference: &ProviderRef) -> Vec<&ProviderEntry> {
-        let host = reference
-            .as_host()
-            .map(|host| host.trim().to_ascii_lowercase());
-
-        self.providers
-            .iter()
-            .filter(|entry| match &host {
-                Some(host) => entry.serves_host(host),
-                None => reference.as_id() == Some(entry.id()),
-            })
-            .collect()
-    }
-
     /// The provider part that reads `account`: the part that found it, of
     /// its plugin and its provider id; `None` when that part is not in the
     /// registry now.
@@ -86,9 +67,7 @@ impl Registry {
     }
 
     /// The first provider whose servers are at `host`: `host` is one of its
-    /// domains or ends with `.` and one. It names and draws a host; the
-    /// accounts known by a host are read by every part that serves it
-    /// ([`Registry::readers_of`]).
+    /// domains or ends with `.` and one. It names and draws a host.
     pub fn provider_of_host(&self, host: &str) -> Option<&ProviderEntry> {
         let host = host.trim().to_ascii_lowercase();
 
@@ -119,28 +98,6 @@ impl Registry {
             Some(entry) => Some(entry.price_name()),
             None => reference.as_id().map(ProviderId::as_str),
         }
-    }
-
-    /// Whether `one` and `other` name the same provider: the same
-    /// reference, or a part serves both, as a host is the provider of each
-    /// id whose part serves it (issue 31). Two ids are two providers.
-    pub fn is_same_provider(
-        &self,
-        one: &ProviderRef,
-        other: &ProviderRef,
-    ) -> bool {
-        if one == other {
-            return true;
-        }
-
-        let ids_of_one: Vec<&ProviderId> = self
-            .readers_of(one)
-            .into_iter()
-            .map(ProviderEntry::id)
-            .collect();
-        self.readers_of(other)
-            .into_iter()
-            .any(|entry| ids_of_one.contains(&entry.id()))
     }
 
     /// The page where the user sees the use of `account`, from the entry
@@ -188,20 +145,6 @@ impl Registry {
         }
 
         registry
-    }
-
-    /// The registry of the agent parts `agents` and the provider parts
-    /// `providers` that are on (spec Decision 4): each serves its ids and
-    /// hosts.
-    pub fn of_readers(
-        agents: &[Box<dyn Agent>],
-        providers: &[PluginProvider],
-    ) -> Self {
-        let agents = agents.iter().map(|agent| agent.entry().clone());
-        let providers =
-            providers.iter().map(|provider| provider.entry().clone());
-
-        Self::new(agents.collect(), providers.collect())
     }
 
     /// The same registry without the agent `id`, as when its part is off.
@@ -259,10 +202,10 @@ mod tests {
     fn an_agent_and_a_provider_are_found_by_their_ids() {
         let registry = registry();
 
-        let agent = registry.agent(&AgentId::new("coder"));
+        let agent = registry.agent(&AgentId::new("codex"));
         let cloud = registry.provider(&ProviderId::new("example-cloud"));
 
-        assert_eq!(agent.map(AgentEntry::name), Some("Coder"));
+        assert_eq!(agent.map(AgentEntry::name), Some("Codex"));
         assert_eq!(cloud.map(ProviderEntry::name), Some("example-cloud"));
         assert!(registry.agent(&AgentId::new("cursor")).is_none());
         assert!(registry.provider(&ProviderId::new("mistral")).is_none());
@@ -327,60 +270,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_host_is_the_same_provider_as_the_id_of_an_entry_that_serves_it() {
-        let registry = registry();
-        let cloud = ProviderRef::Host(String::from("api.example.com"));
-        let gateway = ProviderRef::Host(String::from("gateway.example.org"));
-        let by_id = ProviderRef::of_id("example-cloud");
-
-        assert!(registry.is_same_provider(&cloud, &by_id));
-        assert!(registry.is_same_provider(&by_id, &cloud));
-        assert!(registry.is_same_provider(&gateway, &gateway));
-        assert!(!registry.is_same_provider(&gateway, &by_id));
-        assert!(
-            !registry
-                .is_same_provider(&cloud, &ProviderRef::of_id("other-cloud"))
-        );
-
-        let without =
-            registry.without_provider(&ProviderId::new("example-cloud"));
-        assert!(!without.is_same_provider(&cloud, &by_id));
-    }
-
-    /// Issue 31: a host two plugins serve under two provider ids is the
-    /// same provider as each id, while the two ids stay two providers.
-    #[test]
-    fn a_host_two_plugins_serve_under_two_ids_is_each_of_them() {
-        let fork = ProviderEntry::new(
-            ProviderId::new("cloud-fork"),
-            "Cloud Fork",
-            PluginPart::new("fork", "Fork", "0.1.0", "", "cloud-fork"),
-        )
-        .with_hosts(["api.example.com"]);
-        let registry = Registry::new(
-            Vec::new(),
-            vec![
-                provider("example-cloud", &["example.com"]),
-                fork,
-                provider("other-cloud", &["example.net"]),
-            ],
-        );
-        let host = ProviderRef::Host(String::from("api.example.com"));
-        let cloud = ProviderRef::of_id("example-cloud");
-        let fork = ProviderRef::of_id("cloud-fork");
-
-        let readers: Vec<_> = registry
-            .readers_of(&host)
-            .iter()
-            .map(|entry| entry.id().as_str())
-            .collect();
-        assert_eq!(readers, ["example-cloud", "cloud-fork"]);
-        assert!(registry.is_same_provider(&host, &cloud));
-        assert!(registry.is_same_provider(&host, &fork));
-        assert!(!registry.is_same_provider(&cloud, &fork));
-    }
-
     /// Spec 2026-11-23-accounts-apart-from-profiles, Decision 1: an
     /// account is read by the part that found it, of its plugin and its
     /// provider id; with that part gone it has no reader, so nothing is
@@ -430,7 +319,7 @@ mod tests {
                 .with_hosts(hosts.iter().copied())
         };
         let registry = Registry::new(
-            vec![agent("coder", "Coder"), agent("coder", "Other Coder")],
+            vec![agent("codex", "Codex"), agent("codex", "Other Codex")],
             vec![
                 provider("example-cloud", &["example.com"]),
                 provider("example-cloud", &["example.com"]),
@@ -441,14 +330,20 @@ mod tests {
 
         let names: Vec<_> =
             registry.agents().iter().map(AgentEntry::name).collect();
-        let readers: Vec<_> = registry
-            .readers_of(&ProviderRef::Host("api.example.com".to_string()))
+        let providers: Vec<_> = registry
+            .providers()
             .iter()
-            .map(|entry| entry.part().plugin())
+            .map(|entry| (entry.id().as_str(), entry.part().plugin()))
             .collect();
-        assert_eq!(names, ["Coder"]);
-        assert_eq!(registry.providers().len(), 3);
-        assert_eq!(readers, ["example", "fork"]);
+        assert_eq!(names, ["Codex"]);
+        assert_eq!(
+            providers,
+            [
+                ("example-cloud", "example"),
+                ("example-cloud", "fork"),
+                ("other-cloud", "example"),
+            ]
+        );
     }
 
     /// Spec "What the UI shows": the profiles of an agent with no entry
@@ -464,7 +359,8 @@ mod tests {
         };
         let mut agents = test_agents();
         agents.push(made_up());
-        let registry = Registry::of_readers(&agents, &[])
+        let entries = agents.iter().map(|agent| agent.entry().clone());
+        let registry = Registry::new(entries.collect(), Vec::new())
             .without_agent(&AgentId::new("test-agent"));
         let mut listed_agents = test_agents();
         listed_agents.push(made_up());
@@ -475,7 +371,7 @@ mod tests {
             .map(|agent| agent.entry().id().as_str().to_string())
             .collect();
 
-        assert_eq!(listed, ["coder"]);
+        assert_eq!(listed, ["codex"]);
     }
 
     /// Spec "What the UI shows": with no entry for an agent its profiles
@@ -483,16 +379,16 @@ mod tests {
     /// come back with the entry.
     #[test]
     fn the_saved_profiles_of_an_agent_come_back_with_its_entry() {
-        let agent = AgentId::new("coder");
+        let agent = AgentId::new("codex");
         let work = Profile::added(
             agent.clone(),
-            "Coder (Work)",
-            PathBuf::from("/no/such/home/.coder-work"),
+            "Codex (Work)",
+            PathBuf::from("/no/such/home/.codex-work"),
         );
         let old = Profile::added(
             agent.clone(),
-            "Coder (Old)",
-            PathBuf::from("/no/such/home/.coder-old"),
+            "Codex (Old)",
+            PathBuf::from("/no/such/home/.codex-old"),
         );
         let added = [work, old];
         let env = AgentEnv::new(PathBuf::from("/no/such/home"));
@@ -510,7 +406,7 @@ mod tests {
         assert!(names(&without).is_empty());
         assert_eq!(
             names(&registry()),
-            ["Coder", "Coder (Work)", "Coder (Old)"]
+            ["Codex", "Codex (Work)", "Codex (Old)"]
         );
     }
 }
