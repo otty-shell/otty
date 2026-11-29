@@ -12,6 +12,7 @@
 //! for it closes, or shows why it failed, and the profiles are read again
 //! ([`save_answered`]).
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -22,6 +23,8 @@ use otty_app_i18n::{self as i18n, Key};
 use super::AgentsState;
 use crate::accounts::{self, Accounts, key_dialog};
 use crate::event::AgentsOutcome;
+use crate::failure_text::save_error_text;
+use crate::file_errors::SaveError;
 use crate::freshness::Which;
 use crate::prices::ListPrices;
 use crate::profiles::{Profiles, profile_dialog};
@@ -80,31 +83,29 @@ impl AgentsState {
 
     /// The keys the user gave for `account` after needs of plugin parts
     /// asked for them; none while `agents.json` is not read.
-    pub(crate) fn given_keys_of(&self, account: &Account) -> Vec<GivenKey> {
+    pub(crate) fn given_keys_of(&self, account: &Account) -> &[GivenKey] {
         accounts::given_keys_of(self.saved(), account)
     }
 
     /// OTTY's own logins `account` was found in, as `agents.json` keeps
     /// them: made by the part that found the account. None before
     /// `agents.json` is read.
-    pub(crate) fn own_logins_of(&self, account: &Account) -> Vec<OwnLogin> {
-        let Some(saved) = self.saved() else {
-            return Vec::new();
-        };
+    pub(crate) fn own_logins_of<'a>(
+        &'a self,
+        account: &'a Account,
+    ) -> impl Iterator<Item = &'a OwnLogin> {
+        let logins = self.saved().map_or(&[][..], SavedProfiles::own_logins);
 
-        saved
-            .own_logins()
+        logins
             .iter()
             .filter(|login| login.is_of(account.plugin(), account.provider()))
             .filter(|login| account.is_found_in_own_login(login.id()))
-            .cloned()
-            .collect()
     }
 
     /// Whether `account` has OTTY's own login: its menu then has Log in
     /// again and Remove, and its page and row the mark.
     pub(crate) fn has_own_login(&self, account: &Account) -> bool {
-        !self.own_logins_of(account).is_empty()
+        self.own_logins_of(account).next().is_some()
     }
 
     /// The profiles and what was read of them, to start reads and take
@@ -156,11 +157,25 @@ impl AgentsState {
         &mut self,
         change: impl FnOnce(&Self, SavedProfiles) -> SavedProfiles,
     ) -> Option<AgentsOutcome> {
+        self.change_saved_creating(None, change)
+    }
+
+    /// [`Self::change_saved`], with the config folder `create_dir` of a
+    /// new profile created before the new content is written, as the
+    /// profile dialog asks when OTTY makes the folder.
+    pub(crate) fn change_saved_creating(
+        &mut self,
+        create_dir: Option<PathBuf>,
+        change: impl FnOnce(&Self, SavedProfiles) -> SavedProfiles,
+    ) -> Option<AgentsOutcome> {
         let saved = self.saved.clone()?;
 
         let changed = change(self, saved);
         self.apply_saved(changed.clone());
-        Some(save(changed))
+        Some(AgentsOutcome::SaveProfiles {
+            saved: changed,
+            create_dir,
+        })
     }
 
     /// Start a count of the tokens of each shown profile whose config
@@ -305,10 +320,11 @@ impl AgentsState {
 /// profiles are read again.
 pub(crate) fn save_answered(
     state: &mut AgentsState,
-    result: Result<(), String>,
+    result: Result<(), SaveError>,
 ) -> Vec<AgentsOutcome> {
     if let Err(error) = result {
-        let text = i18n::with_error(Key::TplAgentsSaveFailed, &error);
+        let reason = save_error_text(&error);
+        let text = i18n::with_error(Key::TplAgentsSaveFailed, &reason);
         let Some(status) = state.waiting_save_mut() else {
             return vec![AgentsOutcome::Failed(text)];
         };
@@ -327,15 +343,56 @@ pub(crate) fn save_answered(
     vec![AgentsOutcome::LoadProfiles]
 }
 
-/// The outcome that writes `saved` to `agents.json`.
-pub(crate) fn save(saved: SavedProfiles) -> AgentsOutcome {
-    AgentsOutcome::SaveProfiles {
-        saved,
-        create_dir: None,
-    }
-}
-
 /// The notice that a change is not saved: `agents.json` could not be read.
 pub(crate) fn unread_file() -> AgentsOutcome {
     AgentsOutcome::Failed(i18n::t(Key::AgentsSavedFileUnread).to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::event::{AgentsIntent, AgentsOutcome};
+    use crate::reducer::reduce;
+    use crate::saved_profiles::SavedProfiles;
+    use crate::testing::{
+        claude, claude_work, connected, profiles_loaded_from,
+        with_saved_profiles,
+    };
+
+    #[test]
+    fn a_saved_change_reads_the_profiles_again_after_the_read_on_its_way() {
+        let mut state = with_saved_profiles(
+            &[(claude_work(), connected())],
+            SavedProfiles::default().with_added(claude_work()),
+        );
+        let _ = reduce(&mut state, AgentsIntent::RemoveProfile(claude_work()));
+        let _ = reduce(&mut state, AgentsIntent::RemoveConfirmed);
+        let _ = reduce(&mut state, AgentsIntent::Refresh);
+
+        let saved = reduce(&mut state, AgentsIntent::ProfilesSaved(Ok(())));
+        let loaded = reduce(
+            &mut state,
+            profiles_loaded_from(&[], SavedProfiles::default()),
+        );
+
+        assert!(saved.is_empty(), "a read is on its way");
+        assert_eq!(loaded, vec![AgentsOutcome::LoadProfiles]);
+    }
+
+    #[test]
+    fn a_failed_save_without_the_dialog_is_told() {
+        let mut state = with_saved_profiles(
+            &[(claude(), connected())],
+            SavedProfiles::default(),
+        );
+
+        let outcomes = reduce(
+            &mut state,
+            AgentsIntent::ProfilesSaved(Err(crate::testing::disk_full())),
+        );
+
+        assert_eq!(
+            outcomes,
+            vec![AgentsOutcome::Failed(crate::testing::disk_full_text())]
+        );
+    }
 }

@@ -23,6 +23,7 @@ use crate::profiles::Profiles;
 use crate::profiles::profile_dialog::ProfileDialog;
 use crate::profiles::profile_state::ProfileState;
 use crate::real_failures::ToldProblems;
+use crate::remove_dialog::Removal;
 use crate::rename_dialog::RenameDialog;
 use crate::save_status::SaveStatus;
 use crate::saved_profiles::SavedProfiles;
@@ -56,8 +57,7 @@ pub(crate) struct AgentsState {
     selection: Option<Selection>,
     table: SessionsTable,
     dialog: Option<ProfileDialog>,
-    removing: Option<Profile>,
-    removing_own_login: Option<Account>,
+    removal: Option<Removal>,
     fix_tabs: Vec<u64>,
     login_tabs: Vec<(u64, OwnLogin)>,
     is_keyring_dialog_open: bool,
@@ -132,13 +132,8 @@ impl AgentsState {
     }
 
     /// The profile the user is asked to confirm the removal of.
-    pub(crate) fn removing(&self) -> Option<&Profile> {
-        self.removing.as_ref()
-    }
-
-    /// The account whose own login the remove dialog asks about.
-    pub(crate) fn removing_own_login(&self) -> Option<&Account> {
-        self.removing_own_login.as_ref()
+    pub(crate) fn removal(&self) -> Option<&Removal> {
+        self.removal.as_ref()
     }
 
     /// Whether the keyring dialog asks the user to allow the read of the
@@ -304,8 +299,7 @@ impl AgentsState {
             selection: None,
             table: SessionsTable::default(),
             dialog: None,
-            removing: None,
-            removing_own_login: None,
+            removal: None,
             fix_tabs: Vec::new(),
             login_tabs: Vec::new(),
             is_keyring_dialog_open: false,
@@ -374,10 +368,10 @@ impl AgentsState {
                 }
             },
             AppPlace::AgentsAccount { plugin, account } => {
-                let found = self.accounts.all().into_iter().find(|listed| {
+                let found = self.accounts.all().iter().find(|listed| {
                     listed.plugin() == plugin && listed.key().id() == account
                 });
-                if let Some(found) = found {
+                if let Some(found) = found.cloned() {
                     self.select_account(found);
                 }
             },
@@ -451,26 +445,28 @@ impl AgentsState {
 
     /// The selected account, hidden or not, while it is found in a shown
     /// profile.
-    pub(crate) fn selected_account(&self) -> Option<Account> {
+    pub(crate) fn selected_account(&self) -> Option<&Account> {
         let Some(Selection::Account(selected)) = &self.selection else {
             return None;
         };
 
         self.accounts
             .all()
-            .into_iter()
+            .iter()
             .find(|account| account.is_same_account(selected))
     }
 
     /// The accounts the lists show: those not hidden, and the hidden ones
     /// too while they are shown, in the order of the profiles.
-    pub(crate) fn listed_accounts(&self) -> Vec<Account> {
-        let mut accounts = self.accounts.all();
-
-        if !self.is_showing_hidden_accounts {
-            accounts.retain(|account| !self.is_account_hidden(account));
-        }
-        accounts
+    pub(crate) fn listed_accounts(&self) -> Vec<&Account> {
+        self.accounts
+            .all()
+            .iter()
+            .filter(|account| {
+                self.is_showing_hidden_accounts
+                    || !self.is_account_hidden(account)
+            })
+            .collect()
     }
 
     /// The hidden profiles the lists show after the others: all of them
@@ -791,23 +787,13 @@ impl AgentsState {
     }
 
     /// Ask to confirm the removal of `profile`.
-    pub(crate) fn ask_removal(&mut self, profile: Profile) {
-        self.removing = Some(profile);
+    pub(crate) fn ask_removal(&mut self, removal: Removal) {
+        self.removal = Some(removal);
     }
 
     /// Stop asking about a removal and return the profile it was about.
-    pub(crate) fn take_removing(&mut self) -> Option<Profile> {
-        self.removing.take()
-    }
-
-    /// Ask the user to confirm the removal of the own login of `account`.
-    pub(crate) fn ask_own_login_removal(&mut self, account: Account) {
-        self.removing_own_login = Some(account);
-    }
-
-    /// Take the account whose own login removal was asked about.
-    pub(crate) fn take_own_login_removal(&mut self) -> Option<Account> {
-        self.removing_own_login.take()
+    pub(crate) fn take_removal(&mut self) -> Option<Removal> {
+        self.removal.take()
     }
 
     /// The tab `tab_id` fixes what a profile needs: once it closes, the

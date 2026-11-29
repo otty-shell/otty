@@ -23,6 +23,7 @@ use otty_plugin_types::PluginPart;
 use otty_ui_kit::components::context_menu::MenuPlace;
 
 use crate::event::{AgentsIntent, AgentsOutcome};
+use crate::file_errors::{SaveError, SavedFileError};
 use crate::menus::AgentsMenu;
 use crate::model::{
     ApiPricesMarkViewModel, Breakdown, BreakdownLine, EntryIcon, MoneyKind,
@@ -426,13 +427,14 @@ pub(crate) fn fresh_profiles_loaded(
 }
 
 /// The answer of a profiles read that found `profiles` and could not read
-/// `agents.json` for the reason `problem`, when there is one.
+/// `agents.json` because the JSON reader said `problem`, when there is
+/// one.
 pub(crate) fn profiles_loaded_with_problem(
     profiles: &[(Profile, ProfileStatus)],
     problem: Option<&str>,
 ) -> AgentsIntent {
     AgentsIntent::ProfilesLoaded(LoadedProfiles {
-        problem: problem.map(str::to_string),
+        problem: problem.map(|problem| SavedFileError::Json(problem.into())),
         ..loaded_profiles(profiles, SavedProfiles::default())
     })
 }
@@ -1356,4 +1358,16 @@ pub(crate) fn reduce_launched(
     let outcomes = reduce(state, intent);
 
     answer_launches(state, outcomes)
+}
+
+/// A save of `agents.json` that failed: the disk is full.
+pub(crate) fn disk_full() -> SaveError {
+    SaveError::File(SavedFileError::Io(String::from("disk full")))
+}
+
+/// What the user is told of [`disk_full`].
+pub(crate) fn disk_full_text() -> String {
+    let io_error = i18n::t(Key::ErrIoPrefix);
+
+    i18n::with_error(Key::TplAgentsSaveFailed, &format!("{io_error}disk full"))
 }

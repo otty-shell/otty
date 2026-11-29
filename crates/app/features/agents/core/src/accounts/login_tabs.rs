@@ -11,7 +11,8 @@ use otty_app_i18n::{self as i18n, Key};
 
 use crate::accounts::own_login_actions::remove_own_login_folder;
 use crate::event::AgentsOutcome;
-use crate::failure_text::source_error_text;
+use crate::failure_text::{own_folder_error_text, source_error_text};
+use crate::file_errors::OwnFolderError;
 use crate::reads;
 use crate::state::AgentsState;
 use crate::types::CheckedOwnLogin;
@@ -46,10 +47,14 @@ pub(crate) fn checked(
 }
 
 /// The folder of an own login with no account was removed, or why not.
-pub(crate) fn folder_removed(result: Result<(), String>) -> Vec<AgentsOutcome> {
+pub(crate) fn folder_removed(
+    result: Result<(), OwnFolderError>,
+) -> Vec<AgentsOutcome> {
     match result {
         Ok(()) => Vec::new(),
-        Err(text) => vec![AgentsOutcome::Failed(text)],
+        Err(error) => {
+            vec![AgentsOutcome::Failed(own_folder_error_text(&error))]
+        },
     }
 }
 
@@ -79,6 +84,7 @@ mod tests {
     use otty_app_i18n::{self as i18n, Key};
 
     use crate::event::{AgentsIntent, AgentsOutcome};
+    use crate::file_errors::OwnFolderError;
     use crate::reducer::reduce;
     use crate::saved_profiles::SavedProfiles;
     use crate::state::AgentsState;
@@ -164,7 +170,7 @@ mod tests {
         let _ = reduce(&mut state, AgentsIntent::ProfilesLoaded(loaded));
 
         assert_eq!(found, [AgentsOutcome::LoadProfiles]);
-        assert_eq!(state.accounts().shown(state.saved()), [own_account()]);
+        assert_eq!(state.accounts().shown(state.saved()), [&own_account()]);
         assert!(
             state
                 .profiles()
@@ -236,15 +242,20 @@ mod tests {
     #[test]
     fn a_folder_that_could_not_be_removed_is_told() {
         let mut state = logging_in();
+        let busy = OwnFolderError::NotRemoved {
+            folder: PathBuf::from("/plugins/openai/accounts/6f0c1e2a"),
+            reason: String::from("busy"),
+        };
 
         let told = reduce(
             &mut state,
-            AgentsIntent::OwnLoginFolderRemoved(Err(String::from("busy"))),
+            AgentsIntent::OwnLoginFolderRemoved(Err(busy.clone())),
         );
         let fine =
             reduce(&mut state, AgentsIntent::OwnLoginFolderRemoved(Ok(())));
 
-        assert_eq!(told, [AgentsOutcome::Failed(String::from("busy"))]);
+        let text = crate::failure_text::own_folder_error_text(&busy);
+        assert_eq!(told, [AgentsOutcome::Failed(text)]);
         assert!(fine.is_empty());
     }
 }

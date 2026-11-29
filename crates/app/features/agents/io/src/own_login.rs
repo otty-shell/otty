@@ -18,8 +18,9 @@ use std::time::SystemTime;
 use iced::Task;
 use otty_agents::{AgentId, OwnLogin, ProviderId, SourceError};
 use otty_agents_plugins::PluginProvider;
-use otty_app_agents::{AgentsIntent, CheckedOwnLogin, PreparedOwnLogin};
-use otty_app_i18n::{self as i18n, Key};
+use otty_app_agents::{
+    AgentsIntent, CheckedOwnLogin, OwnFolderError, PreparedOwnLogin,
+};
 
 use crate::background::{on_own_thread, read_stopped};
 use crate::plugin_parts::ProviderList;
@@ -111,8 +112,8 @@ pub fn log_in_again(
 
 /// Make the empty folder of `login` in the folder of the installed plugins
 /// `plugins_folder` in the background. The answer comes back as
-/// [`AgentsIntent::OwnLoginFolderMade`] with the error ready to show, in the
-/// user's language.
+/// [`AgentsIntent::OwnLoginFolderMade`] with why it could not be made,
+/// when it could not.
 pub fn make_own_login_folder(
     plugins_folder: &Path,
     login: OwnLogin,
@@ -123,7 +124,7 @@ pub fn make_own_login_folder(
     on_own_thread(
         String::from("making the folder of an own login"),
         move || make_folder(&plugins_folder, &login),
-        || Err(i18n::t(Key::AgentsSaveStopped).to_string()),
+        || Err(OwnFolderError::Stopped),
         move |made| AgentsIntent::OwnLoginFolderMade {
             login: answer,
             made,
@@ -161,8 +162,8 @@ pub fn check_own_login(
 /// everything in it, and nothing else. The folder is kept when it really
 /// lies somewhere else, or when one of `profile_folders` really leads into
 /// it, both through links (issue 09 of spec 2026-11-25-agents-review). The
-/// answer comes back as [`AgentsIntent::OwnLoginFolderRemoved`] with the
-/// error ready to show.
+/// answer comes back as [`AgentsIntent::OwnLoginFolderRemoved`] with why
+/// it was not removed, when it was not.
 pub fn remove_own_login_folder(
     plugins_folder: &Path,
     login: OwnLogin,
@@ -173,7 +174,7 @@ pub fn remove_own_login_folder(
     on_own_thread(
         String::from("removing the folder of an own login"),
         move || remove_folder(&plugins_folder, &login, &profile_folders),
-        || Err(i18n::t(Key::AgentsSaveStopped).to_string()),
+        || Err(OwnFolderError::Stopped),
         AgentsIntent::OwnLoginFolderRemoved,
     )
 }
@@ -223,10 +224,14 @@ fn new_login_id() -> String {
 
 /// Make the empty folder of `login` in `plugins_folder`, and the folders
 /// before it. A folder that is there already is not taken.
-fn make_folder(plugins_folder: &Path, login: &OwnLogin) -> Result<(), String> {
+fn make_folder(
+    plugins_folder: &Path,
+    login: &OwnLogin,
+) -> Result<(), OwnFolderError> {
     let folder = login.folder_in(plugins_folder);
-    let not_made = |error: std::io::Error| {
-        folder_text(Key::TplAgentsOwnFolderNotMade, &folder, &error)
+    let not_made = |error: std::io::Error| OwnFolderError::NotMade {
+        folder: folder.clone(),
+        reason: format!("{error}"),
     };
 
     if let Some(accounts) = folder.parent() {
@@ -259,19 +264,11 @@ fn remove_folder(
     plugins_folder: &Path,
     login: &OwnLogin,
     profile_folders: &[PathBuf],
-) -> Result<(), String> {
+) -> Result<(), OwnFolderError> {
     let folder = login.folder_in(plugins_folder);
-    let not_removed = |error: std::io::Error| {
-        folder_text(Key::TplAgentsOwnFolderNotRemoved, &folder, &error)
-    };
-    let kept = |reason: Key| {
-        i18n::filled(
-            Key::TplAgentsOwnFolderNotRemoved,
-            &[
-                ("path", &folder.display().to_string()),
-                ("error", i18n::t(reason)),
-            ],
-        )
+    let not_removed = |error: std::io::Error| OwnFolderError::NotRemoved {
+        folder: folder.clone(),
+        reason: format!("{error}"),
     };
 
     let real = match std::fs::canonicalize(&folder) {
@@ -284,14 +281,14 @@ fn remove_folder(
     let real_plugins =
         std::fs::canonicalize(plugins_folder).map_err(not_removed)?;
     if real != login.folder_in(&real_plugins) {
-        return Err(kept(Key::AgentsOwnFolderLeadsOut));
+        return Err(OwnFolderError::LeadsOut(folder));
     }
     let is_used = profile_folders
         .iter()
         .filter_map(|profile| std::fs::canonicalize(profile).ok())
         .any(|profile| profile.starts_with(&real));
     if is_used {
-        return Err(kept(Key::AgentsOwnFolderUsedByProfile));
+        return Err(OwnFolderError::UsedByProfile(folder));
     }
 
     match std::fs::remove_dir_all(&folder) {
@@ -299,18 +296,6 @@ fn remove_folder(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(not_removed(error)),
     }
-}
-
-/// The text `key` of `folder` and the system's reason `error`, in the
-/// user's language.
-fn folder_text(key: Key, folder: &Path, error: &std::io::Error) -> String {
-    i18n::filled(
-        key,
-        &[
-            ("path", &folder.display().to_string()),
-            ("error", &format!("{error}")),
-        ],
-    )
 }
 
 #[cfg(test)]
@@ -420,17 +405,6 @@ mod tests {
         assert!(kept.folder_in(plugins.path()).join("y.json").exists());
     }
 
-    /// The line of a folder of `login` in `plugins` kept for `reason`.
-    fn kept_line(plugins: &Path, login: &OwnLogin, reason: Key) -> String {
-        i18n::filled(
-            Key::TplAgentsOwnFolderNotRemoved,
-            &[
-                ("path", &login.folder_in(plugins).display().to_string()),
-                ("error", i18n::t(reason)),
-            ],
-        )
-    }
-
     /// Issue 09 of spec 2026-11-25-agents-review: a profile whose folder
     /// is a link into the own login's folder, or a folder below a link to
     /// it, keeps that folder: Remove never deletes a profile's folder. An
@@ -455,8 +429,7 @@ mod tests {
         let through_link = remove_folder(&plugins, &login, &[link]);
         let through_folder_link =
             remove_folder(&plugins, &login, &[unrelated.clone(), below]);
-        let line =
-            kept_line(&plugins, &login, Key::AgentsOwnFolderUsedByProfile);
+        let line = OwnFolderError::UsedByProfile(folder.clone());
 
         assert_eq!(through_link, Err(line.clone()));
         assert_eq!(through_folder_link, Err(line));
@@ -486,7 +459,7 @@ mod tests {
 
         assert_eq!(
             removed,
-            Err(kept_line(&plugins, &login, Key::AgentsOwnFolderLeadsOut))
+            Err(OwnFolderError::LeadsOut(login.folder_in(&plugins)))
         );
         assert!(elsewhere.join("a1/notes.txt").exists());
     }

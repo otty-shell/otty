@@ -16,7 +16,7 @@ use crate::state::AgentsState;
 use crate::types::{FolderAsker, LoadedFolder};
 use crate::{
     found_report, keyring_dialog, menu_actions, need, reads, real_failures,
-    removed_plugin, rename_dialog,
+    remove_dialog, removed_plugin, rename_dialog,
 };
 
 /// Reduce an Agents intent into state changes and the outcomes the binary
@@ -68,8 +68,8 @@ pub(super) fn reduce(
             vec![AgentsOutcome::OpenPlugins(PluginsPlace::List)]
         },
         AgentsIntent::ProfilesLoaded(loaded) => {
-            let check = real_failures::profiles(loaded.problem.as_deref());
-            let mut outcomes = state.told_mut().tell(vec![check]);
+            let check = real_failures::profiles(loaded.problem.as_ref());
+            let mut outcomes = state.told_mut().tell(check);
 
             let to_read = state.apply_profiles(loaded);
             // A read must follow when `agents.json` changed during this
@@ -94,7 +94,7 @@ pub(super) fn reduce(
         },
         AgentsIntent::ProfilesReadStopped => {
             let check = real_failures::profiles_read_stopped();
-            let mut outcomes = state.told_mut().tell(vec![check]);
+            let mut outcomes = state.told_mut().tell(check);
 
             state.profiles_mut().end_stopped_read();
             if state.profiles_mut().take_reload_wanted() {
@@ -112,7 +112,7 @@ pub(super) fn reduce(
             state.forget_selection_that_left();
             state.select_first_profile_if_none();
 
-            state.told_mut().tell(vec![check])
+            state.told_mut().tell(check)
         },
         AgentsIntent::SpendLoaded(loaded) => {
             if !is_still_shown(state, &loaded.profile, "tokens") {
@@ -123,7 +123,9 @@ pub(super) fn reduce(
             reads::count_at_new_prices(state)
         },
         AgentsIntent::BillLoaded(loaded) => {
-            if state.given_keys_of(&loaded.organization) != loaded.given {
+            if state.given_keys_of(&loaded.organization)
+                != loaded.given.as_slice()
+            {
                 let name = loaded.organization.name();
                 log::debug!(
                     "a bill read with keys no longer given dropped: {name}"
@@ -138,7 +140,7 @@ pub(super) fn reduce(
             let check = real_failures::prices(&loaded);
             state.apply_prices(loaded);
 
-            let mut outcomes = state.told_mut().tell(vec![check]);
+            let mut outcomes = state.told_mut().tell(check);
             outcomes.extend(reads::count_at_new_prices(state));
             outcomes
         },
@@ -148,7 +150,7 @@ pub(super) fn reduce(
             let check = real_failures::account_usage(&loaded, &name);
             state.accounts_mut().apply_usage(loaded);
 
-            let mut outcomes = state.told_mut().tell(vec![check]);
+            let mut outcomes = state.told_mut().tell(check);
             outcomes.extend(reads::after_account_usage(state));
             outcomes
         },
@@ -274,18 +276,12 @@ pub(super) fn reduce(
         AgentsIntent::PageOpened(result) => menu_actions::page_opened(result),
         AgentsIntent::RemoveProfile(profile) => {
             let _ = state.close_menu();
-            profile_actions::ask_removal(state, profile);
+            remove_dialog::open_for_profile(state, profile);
             Vec::new()
         },
-        AgentsIntent::RemoveConfirmed => {
-            if state.removing_own_login().is_some() {
-                return own_login_actions::confirm_removal(state);
-            }
-            profile_actions::confirm_removal(state)
-        },
+        AgentsIntent::RemoveConfirmed => remove_dialog::confirm(state),
         AgentsIntent::RemoveCancelled => {
-            let _ = state.take_removing();
-            let _ = state.take_own_login_removal();
+            remove_dialog::cancel(state);
             Vec::new()
         },
         AgentsIntent::OpenAddProfile => profile_dialog::open_add(state),
@@ -478,6 +474,7 @@ mod tests {
     use iced::{Point, Size};
     use jiff::tz::TimeZone;
     use otty_agents::{AgentCommand, KeyRef, ProfileStatus};
+    use otty_app_i18n::{self as i18n, Key};
     use otty_ui_kit::components::context_menu::MenuPlace;
 
     use super::*;
@@ -593,15 +590,21 @@ mod tests {
                 profiles: Vec::new(),
                 hidden_profiles: Vec::new(),
                 saved: None,
-                problem: Some(String::from("Could not read")),
+                problem: Some(crate::SavedFileError::Io(String::from(
+                    "Permission denied",
+                ))),
                 time_zone: None,
                 read_at: at(0),
             }),
         );
 
+        let io_error = i18n::t(Key::ErrIoPrefix);
         assert_eq!(
             outcomes,
-            vec![AgentsOutcome::Failed(String::from("Could not read"))]
+            vec![AgentsOutcome::Failed(i18n::with_error(
+                Key::TplAgentsProfilesReadFailed,
+                &format!("{io_error}Permission denied")
+            ))]
         );
     }
 
@@ -1321,7 +1324,10 @@ mod tests {
         ));
         assert_eq!(after_log_in, None);
         assert_eq!(open_menu(&state), None);
-        assert_eq!(state.removing(), Some(&claude_work()));
+        assert_eq!(
+            state.removal(),
+            Some(&crate::remove_dialog::Removal::Profile(claude_work()))
+        );
     }
 
     #[test]
@@ -1674,11 +1680,11 @@ mod tests {
             .selected_profile()
             .map(|shown| shown.profile().clone());
         let _ = reduce(&mut state, AgentsIntent::OpenPlace(login));
-        let account = state.selected_account();
+        let account = state.selected_account().cloned();
         let _ = reduce(&mut state, AgentsIntent::OpenPlace(gone));
 
         assert_eq!(profile, Some(codex_work()));
         assert_eq!(account, Some(chatgpt_login()));
-        assert_eq!(state.selected_account(), Some(chatgpt_login()));
+        assert_eq!(state.selected_account(), Some(&chatgpt_login()));
     }
 }

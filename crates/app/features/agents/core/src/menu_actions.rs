@@ -11,7 +11,7 @@ use crate::accounts::own_login_actions;
 use crate::event::{AccountAction, AgentsOutcome, ProfileAction};
 use crate::menus::AgentsMenu;
 use crate::state::AgentsState;
-use crate::{hiding, rename_dialog};
+use crate::{hiding, remove_dialog, rename_dialog};
 
 /// Open `menu` at the pointer; it takes the keyboard.
 pub(crate) fn open(
@@ -44,7 +44,7 @@ pub(crate) fn act_on_account(
             own_login_actions::log_in_again(state, &account)
         },
         AccountAction::Remove => {
-            own_login_actions::ask_removal(state, account);
+            remove_dialog::open_for_own_login(state, account);
             Vec::new()
         },
         AccountAction::OpenUsagePage => state

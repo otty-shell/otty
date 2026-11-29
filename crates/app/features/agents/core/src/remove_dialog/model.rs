@@ -2,6 +2,7 @@ use otty_agents::{Account, FoundIn};
 use otty_app_domain::folder_path::tilde_path;
 use otty_app_i18n::{self as i18n, Key};
 
+use super::state::Removal;
 use crate::state::AgentsState;
 
 /// The dialog that asks before an added profile is removed: it says that
@@ -19,11 +20,12 @@ pub(crate) struct RemoveDialogViewModel {
 impl RemoveDialogViewModel {
     /// Build the dialog; `None` while no removal is asked about.
     pub(crate) fn from_state(state: &AgentsState) -> Option<Self> {
-        if let Some(account) = state.removing_own_login() {
-            return Some(Self::of_own_login(state, account));
-        }
-
-        let profile = state.removing()?;
+        let profile = match state.removal()? {
+            Removal::Profile(profile) => profile,
+            Removal::OwnLogin(account) => {
+                return Some(Self::of_own_login(state, account));
+            },
+        };
         let folder = profile.config_dir().display().to_string();
 
         Some(Self {

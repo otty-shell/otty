@@ -1,6 +1,6 @@
 # 07 Agents core grouped, one save path
 
-Status: ready-for-agent
+Status: done
 
 Moved from issue 18 of `specs/2026-11-25-agents-review`. Line
 numbers are at `06a5af23`.
@@ -98,4 +98,11 @@ In `crates/app/features/agents/core/src` (outside `model/` and `view/`):
   at once (test first); `LastGood` for the tokens, the usage and the
   limits, which are kept, not replayed; `SaveStatus` for the key, Rename
   and profile dialogs. Part c is open.
+- 2026-11-29: owner moved the profile dialog to `change_saved` too (test
+  first: an added profile stays in a change made before its save
+  answers). Part c (problems 8, 9, 10) done: io gives `SavedFileError`,
+  `SaveError` and `OwnFolderError` as data and the core writes them in
+  `failure_text.rs`, the texts unchanged; the accounts, the selected
+  account, the own logins and the given keys are borrowed; one
+  `Option<Removal>` in `remove_dialog/`; `tell(Check)`. Issue done.
 

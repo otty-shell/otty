@@ -4214,7 +4214,6 @@ dependencies = [
  "otty-app-agents",
  "otty-app-browser",
  "otty-app-domain",
- "otty-app-i18n",
  "otty-app-login-shell",
  "otty-app-plugin-host",
  "otty-app-shell",

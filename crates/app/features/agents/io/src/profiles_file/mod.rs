@@ -7,22 +7,21 @@ mod own_logins;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use otty_app_agents::SavedProfiles;
-use otty_app_i18n::{self as i18n, Key};
+use otty_app_agents::{SavedFileError, SavedProfiles};
 use thiserror::Error;
 
 use self::file_content::{from_json, to_json};
 
-/// Why `agents.json` could not be read or written. Its text is in the
-/// user's language, as the user is told it.
+/// Why `agents.json` could not be read or written. Its text is for the
+/// log; the feature writes what the user is told from [`SavedFileError`].
 #[derive(Debug, Error)]
 pub(crate) enum ProfilesFileError {
     /// The file or its folder could not be read or written.
-    #[error("{}{}", i18n::t(Key::ErrIoPrefix), .0)]
+    #[error("the file could not be read or written: {0}")]
     Io(#[from] std::io::Error),
     /// The file is not the layout of `agents.json`, or the profiles can
     /// not be written as text; carries what the JSON reader said.
-    #[error("{}{}", i18n::t(Key::ErrJsonPrefix), .0)]
+    #[error("the file is not the layout of agents.json: {0}")]
     Json(String),
 }
 
@@ -32,16 +31,34 @@ impl From<serde_json::Error> for ProfilesFileError {
     }
 }
 
-/// Read the saved profiles in `config_dir`, with the text that tells the
-/// user when the file could not be read. A missing file is the first
-/// start: no changes and nothing to tell. A file that can not be read
-/// gives no changes and the text.
-pub(crate) fn read_saved(config_dir: &Path) -> (SavedProfiles, Option<String>) {
+/// The error as the feature takes it: the system's reason or what the
+/// JSON reader said, as data.
+impl From<ProfilesFileError> for SavedFileError {
+    fn from(error: ProfilesFileError) -> Self {
+        match error {
+            ProfilesFileError::Io(error) => Self::Io(format!("{error}")),
+            ProfilesFileError::Json(reason) => Self::Json(reason),
+        }
+    }
+}
+
+/// Read the saved profiles in `config_dir`, with why the file could not
+/// be read. A missing file is the first start: no changes and nothing to
+/// tell. A file that can not be read gives no changes and why.
+pub(crate) fn read_saved(
+    config_dir: &Path,
+) -> (SavedProfiles, Option<SavedFileError>) {
     let path = profiles_file(config_dir);
 
     match read_file(&path) {
         Ok(saved) => (saved, None),
-        Err(err) => (SavedProfiles::default(), Some(problem(&path, &err))),
+        Err(err) => {
+            log::warn!(
+                "{}: {err}; using the default agent profiles",
+                path.display()
+            );
+            (SavedProfiles::default(), Some(err.into()))
+        },
     }
 }
 
@@ -79,17 +96,6 @@ fn read_file(path: &Path) -> Result<SavedProfiles, ProfilesFileError> {
     };
 
     Ok(from_json(&text)?)
-}
-
-/// Log why the file at `path` could not be read and return the text that
-/// tells the user.
-fn problem(path: &Path, error: &ProfilesFileError) -> String {
-    log::warn!(
-        "{}: {error}; using the default agent profiles",
-        path.display()
-    );
-
-    i18n::with_error(Key::TplAgentsProfilesReadFailed, &format!("{error}"))
 }
 
 /// Return the path of the saved profiles in `config_dir`.
@@ -144,12 +150,10 @@ mod tests {
 
         assert_eq!(saved, SavedProfiles::default());
         let problem = problem.expect("the user is told");
-        let start = i18n::with_error(
-            Key::TplAgentsProfilesReadFailed,
-            i18n::t(Key::ErrJsonPrefix),
+        assert!(
+            matches!(&problem, SavedFileError::Json(reason) if !reason.is_empty()),
+            "{problem:?}"
         );
-        assert!(problem.starts_with(&start), "{problem}");
-        assert!(problem.len() > start.len());
     }
 
     #[test]
@@ -182,7 +186,7 @@ mod tests {
 
         let error = written.expect_err("a file is in place of the folder");
         assert!(matches!(error, ProfilesFileError::Io(_)), "{error:?}");
-        assert!(format!("{error}").starts_with(i18n::t(Key::ErrIoPrefix)));
+        assert!(matches!(SavedFileError::from(error), SavedFileError::Io(_)));
     }
 
     #[test]
@@ -195,10 +199,6 @@ mod tests {
 
         assert_eq!(saved, SavedProfiles::default());
         let problem = problem.expect("the user is told");
-        let start = i18n::with_error(
-            Key::TplAgentsProfilesReadFailed,
-            i18n::t(Key::ErrIoPrefix),
-        );
-        assert!(problem.starts_with(&start), "{problem}");
+        assert!(matches!(problem, SavedFileError::Io(_)), "{problem:?}");
     }
 }

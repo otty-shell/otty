@@ -19,14 +19,14 @@ pub(crate) struct ProfileEdit {
 /// `saved` with one more profile of `agent` the user added, named `name`,
 /// in `config_dir`.
 pub(crate) fn added(
-    saved: &SavedProfiles,
+    saved: SavedProfiles,
     agent: AgentId,
     name: String,
     config_dir: PathBuf,
 ) -> SavedProfiles {
     let profile = Profile::added(agent, name, config_dir);
 
-    saved.clone().with_added(profile)
+    saved.with_added(profile)
 }
 
 /// `saved` with `editing`, a profile of the agent whose own name is
@@ -34,13 +34,12 @@ pub(crate) fn added(
 /// differs from the agent's own ([`SavedProfiles::with_default_edited`]);
 /// an added profile is replaced whole, in its place.
 pub(crate) fn edited(
-    saved: &SavedProfiles,
+    saved: SavedProfiles,
     agent_name: &str,
     editing: &Profile,
     edit: ProfileEdit,
 ) -> SavedProfiles {
     let agent = editing.agent();
-    let saved = saved.clone();
 
     if editing.is_default() {
         let profile =
@@ -55,12 +54,12 @@ pub(crate) fn edited(
 /// `saved` without the added `profile`. Nothing else changes, and a
 /// default profile can not be removed.
 pub(crate) fn removed(
-    saved: &SavedProfiles,
+    saved: SavedProfiles,
     profile: &Profile,
 ) -> SavedProfiles {
     if profile.is_default() {
-        return saved.clone();
+        return saved;
     }
 
-    saved.clone().without_added(profile.agent(), profile.name())
+    saved.without_added(profile.agent(), profile.name())
 }

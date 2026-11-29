@@ -141,7 +141,7 @@ fn renamed(state: &AgentsState, saved: SavedProfiles) -> SavedProfiles {
                 config_dir: profile.config_dir().to_path_buf(),
             };
             let agent_name = state.agent_name(profile.agent());
-            profile_changes::edited(&saved, agent_name, profile, edit)
+            profile_changes::edited(saved, agent_name, profile, edit)
         },
     }
 }
@@ -332,17 +332,14 @@ mod tests {
 
         let outcomes = reduce(
             &mut state,
-            AgentsIntent::ProfilesSaved(Err(String::from("disk full"))),
+            AgentsIntent::ProfilesSaved(Err(crate::testing::disk_full())),
         );
 
         assert!(outcomes.is_empty());
         let dialog = state.rename().expect("the dialog stays open");
         assert_eq!(
             dialog.save_status().error(),
-            Some(
-                i18n::with_error(Key::TplAgentsSaveFailed, "disk full")
-                    .as_str()
-            )
+            Some(crate::testing::disk_full_text().as_str())
         );
         assert!(!dialog.save_status().is_saving());
     }

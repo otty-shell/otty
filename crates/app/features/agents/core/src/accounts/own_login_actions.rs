@@ -17,7 +17,7 @@ use crate::accounts::add_account_dialog::log_in_label;
 use crate::event::AgentsOutcome;
 use crate::failure_text::source_error_text;
 use crate::saved_profiles::SavedProfiles;
-use crate::state::{AgentsState, unread_file};
+use crate::state::AgentsState;
 use crate::types::PreparedOwnLogin;
 
 /// Ask the part for the login command of the first own login of
@@ -26,7 +26,7 @@ pub(crate) fn log_in_again(
     state: &AgentsState,
     account: &Account,
 ) -> Vec<AgentsOutcome> {
-    let Some(login) = state.own_logins_of(account).into_iter().next() else {
+    let Some(login) = state.own_logins_of(account).next().cloned() else {
         return Vec::new();
     };
 
@@ -48,41 +48,6 @@ pub(crate) fn log_in_again_prepared(
         }],
         Err(error) => vec![AgentsOutcome::Failed(source_error_text(&error))],
     }
-}
-
-/// Ask to confirm the removal of the own login of `account`; an account
-/// with none can not be removed.
-pub(crate) fn ask_removal(state: &mut AgentsState, account: Account) {
-    if !state.has_own_login(&account) {
-        return;
-    }
-
-    state.ask_own_login_removal(account);
-}
-
-/// Remove the own logins of the account the user confirmed: their entries
-/// leave `agents.json` and their folders are deleted. Nothing else goes,
-/// and the save reads the accounts again.
-pub(crate) fn confirm_removal(state: &mut AgentsState) -> Vec<AgentsOutcome> {
-    let Some(account) = state.take_own_login_removal() else {
-        return Vec::new();
-    };
-    let logins = state.own_logins_of(&account);
-
-    let Some(save) = state.change_saved(|_, saved| {
-        logins
-            .iter()
-            .fold(saved, |saved, login| saved.without_own_login(login.id()))
-    }) else {
-        return vec![unread_file()];
-    };
-    let mut outcomes = vec![save];
-    outcomes.extend(
-        logins
-            .into_iter()
-            .map(|login| remove_own_login_folder(state, login)),
-    );
-    outcomes
 }
 
 /// The removal of the folder of `login`, with the config folders of the
@@ -355,7 +320,7 @@ mod tests {
             .skip_while(|fact| fact.label != source)
             .take_while(|fact| fact.label == source || fact.label.is_empty())
             .collect();
-        assert_eq!(state.accounts().shown(state.saved()), [chatgpt_login()]);
+        assert_eq!(state.accounts().shown(state.saved()), [&chatgpt_login()]);
         assert_eq!(
             sources,
             [&FactViewModel::new(

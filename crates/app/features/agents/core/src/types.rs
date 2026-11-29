@@ -10,6 +10,7 @@ use otty_agents::{
     SessionStats, SourceError, SourceFailure, Spend,
 };
 
+use crate::file_errors::SavedFileError;
 use crate::saved_profiles::SavedProfiles;
 
 /// The agents OTTY knows, shared by the feature and the reads that run on
@@ -68,9 +69,9 @@ pub struct LoadedProfiles {
     /// What `agents.json` holds; `None` when it could not be read, so the
     /// feature does not write over it.
     pub saved: Option<SavedProfiles>,
-    /// Why `agents.json` could not be read, ready to show; the profiles
-    /// are then the defaults.
-    pub problem: Option<String>,
+    /// Why `agents.json` could not be read; the profiles are then the
+    /// defaults.
+    pub problem: Option<SavedFileError>,
     /// The user's time zone, read with the profiles, before any limits;
     /// `None` when it could not be read. The dashboard writes its times in
     /// it.

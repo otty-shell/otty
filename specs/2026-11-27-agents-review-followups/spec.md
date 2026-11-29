@@ -36,7 +36,7 @@ the plugin work moved to `specs/2026-11-27-plugins-on-trust`.
 | 04 | [Core crates build without wasmtime and the installer](issues/04-core-crates-without-engine.md) | arch | 14 | done |
 | 05 | [Plugins core keeps snapshots, not live engine handles](issues/05-plugins-core-snapshots.md) | arch | 15 | done |
 | 06 | [otty-agents without leftovers from before plugins](issues/06-otty-agents-cleanup.md) | arch, dup | 17 | done |
-| 07 | [Agents core grouped, one save path](issues/07-agents-core-structure.md) | arch, dup | 18 | ready-for-agent |
+| 07 | [Agents core grouped, one save path](issues/07-agents-core-structure.md) | arch, dup | 18 | done |
 | 08 | [Binary and io crates without copies of plugin data](issues/08-binary-and-io-copies.md) | arch, dup | 19 | ready-for-agent |
 | 09 | [Repeated UI blocks move to the kit](issues/09-ui-blocks-to-kit.md) | dup | 20 | ready-for-agent |
 | 10 | [View models: one rule, one place](issues/10-view-model-rules.md) | dup, rules | 21 | ready-for-agent |

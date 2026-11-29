@@ -42,18 +42,18 @@ impl Accounts {
     /// The accounts the provider parts found, hidden ones too, each once
     /// however many profiles it was found in, in the order the parts gave
     /// them.
-    pub(crate) fn all(&self) -> Vec<Account> {
-        self.found.accounts().to_vec()
+    pub(crate) fn all(&self) -> &[Account] {
+        self.found.accounts()
     }
 
     /// The accounts the provider parts found that the user did not hide in
     /// `saved`, the content of `agents.json`, in the order the parts gave
     /// them.
-    pub(crate) fn shown(&self, saved: Option<&SavedProfiles>) -> Vec<Account> {
-        let mut accounts = self.all();
-
-        accounts.retain(|account| !is_hidden(saved, account));
-        accounts
+    pub(crate) fn shown(&self, saved: Option<&SavedProfiles>) -> Vec<&Account> {
+        self.all()
+            .iter()
+            .filter(|account| !is_hidden(saved, account))
+            .collect()
     }
 
     /// What the provider parts asked the user that belongs to no account.
@@ -106,10 +106,7 @@ impl Accounts {
             .accounts()
             .iter()
             .filter(|account| {
-                let before = earlier
-                    .map(|saved| saved.given_keys_of(account))
-                    .unwrap_or_default();
-                before != given_keys_of(saved, account).as_slice()
+                given_keys_of(earlier, account) != given_keys_of(saved, account)
             })
             .cloned()
             .collect();
@@ -203,6 +200,7 @@ impl Accounts {
         self.shown(saved)
             .into_iter()
             .filter(|account| registry.reader_of(account).is_some())
+            .cloned()
             .collect()
     }
 }
@@ -218,13 +216,11 @@ pub(crate) fn is_hidden(
 
 /// The keys the user gave in `saved` for `account` after needs of plugin
 /// parts asked for them; none while `agents.json` is not read.
-pub(crate) fn given_keys_of(
-    saved: Option<&SavedProfiles>,
+pub(crate) fn given_keys_of<'a>(
+    saved: Option<&'a SavedProfiles>,
     account: &Account,
-) -> Vec<GivenKey> {
-    saved
-        .map(|saved| saved.given_keys_of(account).to_vec())
-        .unwrap_or_default()
+) -> &'a [GivenKey] {
+    saved.map_or(&[], |saved| saved.given_keys_of(account))
 }
 
 /// Each account of `accounts` with the keys the user gave for it in
@@ -236,7 +232,7 @@ fn with_given_keys(
     accounts
         .into_iter()
         .map(|account| {
-            let given = given_keys_of(saved, &account);
+            let given = given_keys_of(saved, &account).to_vec();
             (account, given)
         })
         .collect()

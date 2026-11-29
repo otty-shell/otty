@@ -31,7 +31,7 @@ impl AllAccountsViewModel {
         let rows = state
             .listed_accounts()
             .into_iter()
-            .map(|account| AccountTableRowViewModel::of(state, account))
+            .map(|account| AccountTableRowViewModel::of(state, account.clone()))
             .collect();
 
         Self {

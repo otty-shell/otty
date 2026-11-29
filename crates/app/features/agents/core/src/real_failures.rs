@@ -18,7 +18,8 @@ use otty_agents::{AccountKey, Profile, SourceError, SourceFailure, SourceId};
 use otty_app_i18n::{self as i18n, Key};
 
 use crate::event::AgentsOutcome;
-use crate::failure_text::failure_reasons;
+use crate::failure_text::{failure_reasons, saved_file_error_text};
+use crate::file_errors::SavedFileError;
 use crate::types::{
     LoadedAccountUsage, LoadedPrices, LoadedSessions, SessionsRead,
 };
@@ -30,25 +31,24 @@ pub(crate) struct ToldProblems {
 }
 
 impl ToldProblems {
-    /// Take the checks of one answer and return the notifications of the
-    /// problems that are there and were not told yet. A problem that is
+    /// Take the check of one answer and return the notification of its
+    /// problem when it is there and was not told yet. A problem that is
     /// gone is forgotten.
-    pub(crate) fn tell(&mut self, checks: Vec<Check>) -> Vec<AgentsOutcome> {
-        let mut outcomes = Vec::new();
+    pub(crate) fn tell(&mut self, check: Check) -> Vec<AgentsOutcome> {
+        let Check { problem, text } = check;
+        let was_told = self.told.contains(&problem);
 
-        for Check { problem, text } in checks {
-            let was_told = self.told.contains(&problem);
-            match text {
-                Some(text) if !was_told => {
-                    self.told.push(problem);
-                    outcomes.push(AgentsOutcome::Failed(text));
-                },
-                Some(_) => {},
-                None => self.told.retain(|told| *told != problem),
-            }
+        match text {
+            Some(text) if !was_told => {
+                self.told.push(problem);
+                vec![AgentsOutcome::Failed(text)]
+            },
+            Some(_) => Vec::new(),
+            None => {
+                self.told.retain(|told| *told != problem);
+                Vec::new()
+            },
         }
-
-        outcomes
     }
 }
 
@@ -77,11 +77,18 @@ enum Problem {
 }
 
 /// The check of a read of the profiles that could not read `agents.json`
-/// for the reason `problem`, ready to show; `None` when it could.
-pub(crate) fn profiles(problem: Option<&str>) -> Check {
+/// because of `problem`; `None` when it could.
+pub(crate) fn profiles(problem: Option<&SavedFileError>) -> Check {
+    let text = problem.map(|problem| {
+        i18n::with_error(
+            Key::TplAgentsProfilesReadFailed,
+            &saved_file_error_text(problem),
+        )
+    });
+
     Check {
         problem: Problem::ProfilesFileUnreadable,
-        text: problem.map(str::to_string),
+        text,
     }
 }
 
@@ -94,7 +101,10 @@ pub(crate) fn profiles_read_stopped() -> Check {
         i18n::t(Key::AgentsReadStopped),
     );
 
-    profiles(Some(&text))
+    Check {
+        problem: Problem::ProfilesFileUnreadable,
+        text: Some(text),
+    }
 }
 
 /// The check of a read of the sessions: a folder that is there but could
@@ -267,15 +277,20 @@ mod tests {
             ))
         };
 
-        let first = read(Some("Could not read agents.json"));
-        let again = read(Some("Could not read agents.json"));
+        let first = read(Some("expected value"));
+        let again = read(Some("expected value"));
         let mended = read(None);
-        let broken_again = read(Some("Could not read agents.json"));
+        let broken_again = read(Some("expected value"));
 
-        assert_eq!(first, ["Could not read agents.json"]);
+        let json_error = i18n::t(Key::ErrJsonPrefix);
+        let expected = i18n::with_error(
+            Key::TplAgentsProfilesReadFailed,
+            &format!("{json_error}expected value"),
+        );
+        assert_eq!(first, std::slice::from_ref(&expected));
         assert!(again.is_empty(), "the same problem is told once");
         assert!(mended.is_empty());
-        assert_eq!(broken_again, ["Could not read agents.json"]);
+        assert_eq!(broken_again, [expected]);
     }
 
     #[test]

@@ -117,7 +117,7 @@ mod tests {
         )
     }
 
-    fn same_accounts(accounts: &[Account], expected: &[Account]) -> bool {
+    fn same_accounts(accounts: &[&Account], expected: &[Account]) -> bool {
         accounts.len() == expected.len()
             && accounts
                 .iter()
@@ -318,7 +318,9 @@ mod tests {
         assert!(state.is_account_hidden(&tealcloud_copy("tealcloud-fork")));
         assert!(!state.is_account_hidden(&tealcloud_copy("tealcloud")));
         assert!(same_accounts(
-            &own_reads_at_start(report_shown()),
+            &own_reads_at_start(report_shown())
+                .iter()
+                .collect::<Vec<_>>(),
             &[
                 chatgpt_login(),
                 tealcloud_copy("tealcloud"),
@@ -326,7 +328,7 @@ mod tests {
             ]
         ));
         assert!(same_accounts(
-            &own_reads_at_start(fork_hidden),
+            &own_reads_at_start(fork_hidden).iter().collect::<Vec<_>>(),
             &[chatgpt_login(), tealcloud_copy("tealcloud")]
         ));
     }

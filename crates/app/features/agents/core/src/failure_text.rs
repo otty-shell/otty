@@ -4,13 +4,19 @@
 //!
 //! `otty-agents` gives the reasons as data; this module writes them. Text
 //! that came from outside, such as the system's reason a file could not be
-//! read, is put in as it came.
+//! read, is put in as it came. The errors of the files Agents mode keeps,
+//! `agents.json` and the folders of new profiles and own logins, are
+//! written here too.
+
+use std::path::Path;
 
 use otty_agents::{
     KeyRef, SourceError, SourceFailure, SourceId, Unavailable, Unexpected,
 };
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_types::PluginFailureKind;
+
+use crate::file_errors::{OwnFolderError, SaveError, SavedFileError};
 
 /// `error` in the user's language, such as "not available: no session
 /// files" or "network error: connection refused".
@@ -158,6 +164,70 @@ pub(crate) fn named_failure(name: &str, reason: &str) -> String {
     )
 }
 
+/// Why `agents.json` could not be read or written, such as "I/O error:
+/// Permission denied".
+pub(crate) fn saved_file_error_text(error: &SavedFileError) -> String {
+    let (prefix, reason) = match error {
+        SavedFileError::Io(reason) => (i18n::t(Key::ErrIoPrefix), reason),
+        SavedFileError::Json(reason) => (i18n::t(Key::ErrJsonPrefix), reason),
+    };
+
+    format!("{prefix}{reason}")
+}
+
+/// Why the profiles could not be saved, such as "The folder
+/// /home/user/.claude-work already has files".
+pub(crate) fn save_error_text(error: &SaveError) -> String {
+    match error {
+        SaveError::NotAFolder(path) => {
+            i18n::filled(Key::TplAgentsNotAFolder, &[("path", &shown(path))])
+        },
+        SaveError::FolderNotEmpty(path) => i18n::filled(
+            Key::TplAgentsFolderHasFiles,
+            &[("path", &shown(path))],
+        ),
+        SaveError::FolderNotCreated { path, reason } => i18n::filled(
+            Key::TplAgentsFolderNotCreated,
+            &[("path", &shown(path)), ("error", reason)],
+        ),
+        SaveError::File(error) => saved_file_error_text(error),
+        SaveError::Stopped => i18n::t(Key::AgentsSaveStopped).to_string(),
+    }
+}
+
+/// Why the folder of an own login could not be made or removed, with the
+/// folder.
+pub(crate) fn own_folder_error_text(error: &OwnFolderError) -> String {
+    let (key, folder, reason) = match error {
+        OwnFolderError::NotMade { folder, reason } => {
+            (Key::TplAgentsOwnFolderNotMade, folder, reason.as_str())
+        },
+        OwnFolderError::NotRemoved { folder, reason } => {
+            (Key::TplAgentsOwnFolderNotRemoved, folder, reason.as_str())
+        },
+        OwnFolderError::LeadsOut(folder) => (
+            Key::TplAgentsOwnFolderNotRemoved,
+            folder,
+            i18n::t(Key::AgentsOwnFolderLeadsOut),
+        ),
+        OwnFolderError::UsedByProfile(folder) => (
+            Key::TplAgentsOwnFolderNotRemoved,
+            folder,
+            i18n::t(Key::AgentsOwnFolderUsedByProfile),
+        ),
+        OwnFolderError::Stopped => {
+            return i18n::t(Key::AgentsSaveStopped).to_string();
+        },
+    };
+
+    i18n::filled(key, &[("path", &shown(folder)), ("error", reason)])
+}
+
+/// `path` as the user is shown it.
+fn shown(path: &Path) -> String {
+    path.display().to_string()
+}
+
 /// What an answer has that the code does not expect, such as "the answer
 /// is not a JSON object".
 fn unexpected_text(reason: &Unexpected) -> String {
@@ -303,6 +373,49 @@ mod tests {
         for error in every_failure() {
             assert_eq!(source_error_text(&error), error.to_string());
         }
+    }
+
+    /// Issue 07 of spec 2026-11-27-agents-review-followups: the errors of
+    /// the files Agents mode keeps read as the io crate wrote them before,
+    /// with the folder and the system's reason.
+    #[test]
+    fn the_errors_of_the_files_name_the_folder_and_the_reason() {
+        let folder = PathBuf::from("/home/user/.claude-semrush");
+        let not_created = SaveError::FolderNotCreated {
+            path: folder.clone(),
+            reason: String::from("Permission denied"),
+        };
+        let disk_full =
+            SaveError::File(SavedFileError::Io(String::from("disk full")));
+        let not_removed = OwnFolderError::NotRemoved {
+            folder: folder.clone(),
+            reason: String::from("busy"),
+        };
+
+        assert_eq!(
+            save_error_text(&SaveError::FolderNotEmpty(folder.clone())),
+            "the folder /home/user/.claude-semrush already has files in it"
+        );
+        assert_eq!(
+            save_error_text(&not_created),
+            "can not create the folder /home/user/.claude-semrush: \
+             Permission denied"
+        );
+        assert_eq!(save_error_text(&disk_full), "I/O error: disk full");
+        assert_eq!(save_error_text(&SaveError::Stopped), "the save stopped");
+        assert_eq!(
+            saved_file_error_text(&SavedFileError::Json(String::from("EOF"))),
+            "JSON error: EOF"
+        );
+        assert_eq!(
+            own_folder_error_text(&not_removed),
+            "Could not remove the folder /home/user/.claude-semrush: busy"
+        );
+        assert_eq!(
+            own_folder_error_text(&OwnFolderError::LeadsOut(folder)),
+            "Could not remove the folder /home/user/.claude-semrush: it \
+             leads out of the folder of OTTY's own logins of its plugin"
+        );
     }
 
     /// It switches the language of the whole process, so it runs alone in

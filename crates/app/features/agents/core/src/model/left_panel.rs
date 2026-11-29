@@ -75,8 +75,8 @@ impl AccountsSectionViewModel {
             .map(|account| {
                 AccountRowViewModel::from_account(
                     state,
-                    account,
-                    selected.as_ref(),
+                    account.clone(),
+                    selected,
                 )
             })
             .collect();

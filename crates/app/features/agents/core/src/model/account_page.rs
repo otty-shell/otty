@@ -217,7 +217,7 @@ mod tests {
             .find(|found| found.is_same_account(&account))
             .expect("the account is found");
 
-        AccountPageViewModel::of(state, found, now())
+        AccountPageViewModel::of(state, found.clone(), now())
     }
 
     /// Spec 2026-11-23, Decision 1: the page of a login two profiles use

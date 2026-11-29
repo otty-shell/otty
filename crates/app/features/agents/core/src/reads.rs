@@ -1254,7 +1254,7 @@ mod tests {
             ),
         );
 
-        assert!(state.accounts().shown(state.saved()).contains(&unserved));
+        assert!(state.accounts().shown(state.saved()).contains(&&unserved));
         assert!(
             own_reads(loaded).iter().all(|account| *account != unserved),
             "an account no part serves is not read"

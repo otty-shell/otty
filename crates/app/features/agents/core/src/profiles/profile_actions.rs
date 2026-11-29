@@ -1,10 +1,10 @@
-//! What the buttons of a profile do: log it in and remove it.
+//! What the buttons of a profile do: log it in. Its removal is asked in
+//! the remove dialog.
 
 use otty_agents::{PartNeedAction, Profile, ProfileStatus};
 
 use crate::event::AgentsOutcome;
-use crate::profiles::profile_changes;
-use crate::state::{AgentsState, unread_file};
+use crate::state::AgentsState;
 
 /// The terminal tab that logs `profile` in, with the command the need of
 /// its agent part runs (spec 2026-11-19-agent-plugins, issue 20). A
@@ -35,50 +35,18 @@ pub(crate) fn log_in(
     }]
 }
 
-/// Ask to confirm the removal of an added `profile`; a default profile can
-/// not be removed.
-pub(crate) fn ask_removal(state: &mut AgentsState, profile: Profile) {
-    if profile.is_default() {
-        return;
-    }
-
-    state.ask_removal(profile);
-}
-
-/// Remove the profile the user confirmed from `agents.json`; the change
-/// shows at once. Its config folder and its sessions stay on disk.
-pub(crate) fn confirm_removal(state: &mut AgentsState) -> Vec<AgentsOutcome> {
-    let Some(profile) = state.take_removing() else {
-        return Vec::new();
-    };
-
-    let save = state
-        .change_saved(|_, saved| profile_changes::removed(&saved, &profile));
-    vec![save.unwrap_or_else(unread_file)]
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
 
     use otty_agents::{AgentCommand, ProfileStatus};
-    use otty_app_i18n::{self as i18n, Key};
 
-    use super::*;
     use crate::event::AgentsIntent;
     use crate::reducer::reduce;
     use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
-        claude, claude_work, codex, codex_work, connected, open_fix_tab,
-        profiles_loaded_from, with_saved_profiles,
+        claude, codex, codex_work, connected, open_fix_tab, with_saved_profiles,
     };
-
-    fn save(saved: SavedProfiles) -> Vec<AgentsOutcome> {
-        vec![AgentsOutcome::SaveProfiles {
-            saved,
-            create_dir: None,
-        }]
-    }
 
     #[test]
     fn log_in_runs_the_login_of_a_default_and_an_added_profile() {
@@ -125,114 +93,6 @@ mod tests {
 
         assert!(outcomes.is_empty());
         assert!(unknown.is_empty());
-    }
-
-    #[test]
-    fn a_saved_change_reads_the_profiles_again_after_the_read_on_its_way() {
-        let mut state = with_saved_profiles(
-            &[(claude_work(), connected())],
-            SavedProfiles::default().with_added(claude_work()),
-        );
-        let _ = reduce(&mut state, AgentsIntent::RemoveProfile(claude_work()));
-        let _ = reduce(&mut state, AgentsIntent::RemoveConfirmed);
-        let _ = reduce(&mut state, AgentsIntent::Refresh);
-
-        let saved = reduce(&mut state, AgentsIntent::ProfilesSaved(Ok(())));
-        let loaded = reduce(
-            &mut state,
-            profiles_loaded_from(&[], SavedProfiles::default()),
-        );
-
-        assert!(saved.is_empty(), "a read is on its way");
-        assert_eq!(loaded, vec![AgentsOutcome::LoadProfiles]);
-    }
-
-    #[test]
-    fn a_failed_save_without_the_dialog_is_told() {
-        let mut state = with_saved_profiles(
-            &[(claude(), connected())],
-            SavedProfiles::default(),
-        );
-
-        let outcomes = reduce(
-            &mut state,
-            AgentsIntent::ProfilesSaved(Err(String::from("disk full"))),
-        );
-
-        assert_eq!(
-            outcomes,
-            vec![AgentsOutcome::Failed(i18n::with_error(
-                Key::TplAgentsSaveFailed,
-                "disk full"
-            ))]
-        );
-    }
-
-    #[test]
-    fn removing_asks_first_and_only_drops_the_entry() {
-        let saved = SavedProfiles::default()
-            .with_added(claude_work())
-            .with_added(codex_work());
-        let mut state = with_saved_profiles(
-            &[(claude_work(), connected()), (codex_work(), connected())],
-            saved,
-        );
-
-        let asked =
-            reduce(&mut state, AgentsIntent::RemoveProfile(codex_work()));
-        let asking = state.removing().cloned();
-        let removed = reduce(&mut state, AgentsIntent::RemoveConfirmed);
-
-        assert!(asked.is_empty());
-        assert_eq!(asking, Some(codex_work()));
-        assert_eq!(
-            removed,
-            save(SavedProfiles::default().with_added(claude_work()))
-        );
-        assert_eq!(state.removing(), None);
-    }
-
-    /// Issue 07 of spec 2026-11-27-agents-review-followups: a removal
-    /// shows in the state at once, before its save answers, as every other
-    /// change of `agents.json` does, so a second removal right after it
-    /// does not bring the first profile back.
-    #[test]
-    fn a_removal_shows_at_once_so_the_next_one_keeps_it() {
-        let saved = SavedProfiles::default()
-            .with_added(claude_work())
-            .with_added(codex_work());
-        let mut state = with_saved_profiles(
-            &[(claude_work(), connected()), (codex_work(), connected())],
-            saved,
-        );
-
-        let _ = reduce(&mut state, AgentsIntent::RemoveProfile(claude_work()));
-        let _ = reduce(&mut state, AgentsIntent::RemoveConfirmed);
-        let at_once = state.saved().cloned();
-        let _ = reduce(&mut state, AgentsIntent::RemoveProfile(codex_work()));
-        let next = reduce(&mut state, AgentsIntent::RemoveConfirmed);
-
-        assert_eq!(
-            at_once,
-            Some(SavedProfiles::default().with_added(codex_work()))
-        );
-        assert_eq!(next, save(SavedProfiles::default()));
-    }
-
-    #[test]
-    fn a_removal_can_be_cancelled_and_a_default_profile_is_never_removed() {
-        let mut state = with_saved_profiles(
-            &[(claude(), connected()), (claude_work(), connected())],
-            SavedProfiles::default().with_added(claude_work()),
-        );
-
-        let _ = reduce(&mut state, AgentsIntent::RemoveProfile(claude_work()));
-        let _ = reduce(&mut state, AgentsIntent::RemoveCancelled);
-        let after_cancel = reduce(&mut state, AgentsIntent::RemoveConfirmed);
-        let _ = reduce(&mut state, AgentsIntent::RemoveProfile(claude()));
-
-        assert!(after_cancel.is_empty());
-        assert_eq!(state.removing(), None);
     }
 
     #[test]

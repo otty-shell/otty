@@ -12,6 +12,7 @@ use otty_ui_kit::components::tag_search::TagSearchAction;
 
 use crate::accounts::add_account_dialog::AddAccountIntent;
 use crate::accounts::key_dialog::KeyDialogIntent;
+use crate::file_errors::{OwnFolderError, SaveError};
 use crate::need::NeedAction;
 use crate::profiles::profile_dialog::ProfileDialogIntent;
 use crate::rename_dialog::RenameIntent;
@@ -221,13 +222,12 @@ pub enum AgentsIntent {
     /// The provider part picked in Add account gave the login command of
     /// a new own login, or why it could not.
     OwnLoginPrepared(PreparedOwnLogin),
-    /// The folder of `login` was made, or why it could not be, ready to
-    /// show.
+    /// The folder of `login` was made, or why it could not be.
     OwnLoginFolderMade {
         /// The own login whose folder was asked for.
         login: OwnLogin,
         /// Whether the folder was made.
-        made: Result<(), String>,
+        made: Result<(), OwnFolderError>,
     },
     /// The tab of [`AgentsOutcome::OpenLoginTab`] opened as the tab
     /// `tab_id`: once it closes, OTTY asks for the accounts of `login`.
@@ -241,8 +241,8 @@ pub enum AgentsIntent {
     /// own login whose tab closed.
     OwnLoginChecked(CheckedOwnLogin),
     /// The folder of an own login with no account was removed, or why it
-    /// could not be, ready to show.
-    OwnLoginFolderRemoved(Result<(), String>),
+    /// could not be.
+    OwnLoginFolderRemoved(Result<(), OwnFolderError>),
     /// Log in again of the header of an account's page was pressed: run
     /// the login of its own login again in the same folder (issue 09 of
     /// spec 2026-11-23-accounts-apart-from-profiles).
@@ -262,8 +262,8 @@ pub enum AgentsIntent {
     EditProfile(Profile),
     /// The profile dialog was used.
     Dialog(ProfileDialogIntent),
-    /// `agents.json` was written; the error is ready to show.
-    ProfilesSaved(Result<(), String>),
+    /// `agents.json` was written, or why it was not.
+    ProfilesSaved(Result<(), SaveError>),
     /// Done, the cross or Esc of the Found by OTTY report: close it and
     /// remember in `agents.json` that it was shown.
     CloseFoundReport,

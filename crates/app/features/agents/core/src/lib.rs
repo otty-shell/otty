@@ -136,6 +136,7 @@ mod accounts;
 mod ctx;
 mod event;
 mod failure_text;
+mod file_errors;
 mod folder_field;
 mod found_report;
 mod freshness;
@@ -178,6 +179,7 @@ pub use ctx::AgentsCtx;
 pub use event::{
     AccountAction, AgentsIntent, AgentsOutcome, ProfileAction, SessionAction,
 };
+pub use file_errors::{OwnFolderError, SaveError, SavedFileError};
 pub use folder_field::FolderFieldIntent;
 use iced::widget::Id;
 use iced::{Element, Subscription};
@@ -331,9 +333,7 @@ impl Agents {
         if self.state.rename().is_some() {
             return Some(AgentsOverlay::RenameDialog);
         }
-        if self.state.removing().is_some()
-            || self.state.removing_own_login().is_some()
-        {
+        if self.state.removal().is_some() {
             return Some(AgentsOverlay::RemoveDialog);
         }
         if self.state.is_keyring_dialog_open() {

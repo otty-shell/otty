@@ -65,7 +65,9 @@ impl<'a> MainAreaViewModel<'a> {
 
         if let Some(account) = state.selected_account() {
             return Self::Account(Box::new(AccountPageViewModel::of(
-                state, account, now,
+                state,
+                account.clone(),
+                now,
             )));
         }
         if let Some(shown) = state.selected_profile() {

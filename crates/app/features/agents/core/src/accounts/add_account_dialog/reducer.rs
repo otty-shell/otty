@@ -5,7 +5,8 @@ use otty_app_i18n::{self as i18n, Key};
 use super::event::AddAccountIntent;
 use super::state::{AddAccountDialog, ReadyLogin};
 use crate::event::AgentsOutcome;
-use crate::failure_text::source_error_text;
+use crate::failure_text::{own_folder_error_text, source_error_text};
+use crate::file_errors::OwnFolderError;
 use crate::state::{AgentsState, unread_file};
 use crate::types::PreparedOwnLogin;
 
@@ -81,7 +82,7 @@ pub(crate) fn prepared(
 pub(crate) fn folder_made(
     state: &mut AgentsState,
     login: OwnLogin,
-    made: Result<(), String>,
+    made: Result<(), OwnFolderError>,
 ) -> Vec<AgentsOutcome> {
     let Some(dialog) = state.add_account_mut() else {
         return Vec::new();
@@ -93,7 +94,7 @@ pub(crate) fn folder_made(
     }
 
     if let Err(error) = made {
-        dialog.fail(error);
+        dialog.fail(own_folder_error_text(&error));
         return Vec::new();
     }
 
@@ -421,18 +422,23 @@ mod tests {
     fn a_folder_that_could_not_be_made_stays_in_the_dialog() {
         let mut state = ready_to_log_in();
         let _ = send(&mut state, AddAccountIntent::Continued);
+        let not_made = OwnFolderError::NotMade {
+            folder: PathBuf::from("/plugins/anthropic/accounts/6f0c1e2a"),
+            reason: String::from("disk full"),
+        };
 
         let made = reduce_all(
             &mut state,
             AgentsIntent::OwnLoginFolderMade {
                 login: anthropic_login(),
-                made: Err(String::from("disk full")),
+                made: Err(not_made.clone()),
             },
         );
 
         let dialog = state.add_account().expect("the dialog stays");
+        let told = crate::failure_text::own_folder_error_text(&not_made);
         assert!(made.is_empty(), "{made:?}");
-        assert_eq!(dialog.error(), Some("disk full"));
+        assert_eq!(dialog.error(), Some(told.as_str()));
         assert!(can_continue(&state));
     }
 

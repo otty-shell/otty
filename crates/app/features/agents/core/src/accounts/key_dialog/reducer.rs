@@ -256,7 +256,7 @@ mod tests {
 
         let _ = reduce_all(
             &mut state,
-            AgentsIntent::ProfilesSaved(Err(String::from("disk full"))),
+            AgentsIntent::ProfilesSaved(Err(crate::testing::disk_full())),
         );
 
         let dialog = state.key_dialog().expect("the dialog stays");

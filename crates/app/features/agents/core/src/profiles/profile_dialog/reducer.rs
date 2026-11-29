@@ -7,6 +7,7 @@ use super::event::{FolderChoice, ProfileDialogIntent};
 use super::state::ProfileDialog;
 use crate::event::AgentsOutcome;
 use crate::profiles::profile_changes::{self, ProfileEdit};
+use crate::saved_profiles::SavedProfiles;
 use crate::state::AgentsState;
 
 /// Open the dialog that adds a profile, with the first agent OTTY knows.
@@ -135,7 +136,23 @@ fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
         return Vec::new();
     }
 
-    let Some(saved) = state.saved() else {
+    // An `agents.json` that could not be read shows in the dialog, before
+    // the agent of an edited profile is checked.
+    let is_unread = state.saved().is_none();
+    let is_agent_unknown = dialog
+        .editing()
+        .is_some_and(|editing| state.agent(editing.agent()).is_none());
+    if !is_unread && is_agent_unknown {
+        return Vec::new();
+    }
+
+    let create_dir = (dialog.editing().is_none()
+        && dialog.folder_choice() == FolderChoice::Create)
+        .then(|| config_dir.clone());
+    let change = |state: &AgentsState, saved| {
+        with_dialog_profile(state, saved, config_dir)
+    };
+    let Some(save) = state.change_saved_creating(create_dir, change) else {
         if let Some(dialog) = state.dialog_mut() {
             dialog
                 .save_status_mut()
@@ -143,38 +160,37 @@ fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
         }
         return Vec::new();
     };
-    let name = dialog.name().trim().to_string();
-    let (saved, create_dir) = match dialog.editing() {
-        None => {
-            let create_dir = (dialog.folder_choice() == FolderChoice::Create)
-                .then(|| config_dir.clone());
-            let saved = profile_changes::added(
-                saved,
-                dialog.agent().clone(),
-                name,
-                config_dir,
-            );
-            (saved, create_dir)
-        },
-        Some(editing) => {
-            if state.agent(editing.agent()).is_none() {
-                return Vec::new();
-            }
-            let edit = ProfileEdit { name, config_dir };
-            let saved = profile_changes::edited(
-                saved,
-                state.agent_name(editing.agent()),
-                editing,
-                edit,
-            );
-            (saved, None)
-        },
-    };
-
     if let Some(dialog) = state.dialog_mut() {
         dialog.save_status_mut().start();
     }
-    vec![AgentsOutcome::SaveProfiles { saved, create_dir }]
+    vec![save]
+}
+
+/// `saved` with the profile of the open dialog of `state`, its config
+/// folder at `config_dir`: a new profile, or the edited one.
+fn with_dialog_profile(
+    state: &AgentsState,
+    saved: SavedProfiles,
+    config_dir: PathBuf,
+) -> SavedProfiles {
+    let Some(dialog) = state.dialog() else {
+        return saved;
+    };
+
+    let name = dialog.name().trim().to_string();
+    match dialog.editing() {
+        None => profile_changes::added(
+            saved,
+            dialog.agent().clone(),
+            name,
+            config_dir,
+        ),
+        Some(editing) => {
+            let edit = ProfileEdit { name, config_dir };
+            let agent_name = state.agent_name(editing.agent());
+            profile_changes::edited(saved, agent_name, editing, edit)
+        },
+    }
 }
 
 /// The folder proposed for a new profile of `agent` named `name`.
@@ -202,7 +218,7 @@ mod tests {
     use crate::reducer::reduce as reduce_agents;
     use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
-        claude, claude_id, claude_work, codex, codex_id, connected,
+        claude, claude_id, claude_work, codex, codex_id, codex_work, connected,
         folder_looked_up, folder_query, with_saved_profiles,
     };
     use crate::types::{FolderAsker, FolderQuery};
@@ -464,17 +480,14 @@ mod tests {
 
         let outcomes = reduce_agents(
             &mut state,
-            AgentsIntent::ProfilesSaved(Err(String::from("disk full"))),
+            AgentsIntent::ProfilesSaved(Err(crate::testing::disk_full())),
         );
 
         assert!(outcomes.is_empty());
         let dialog = state.dialog().expect("the dialog stays open");
         assert_eq!(
             dialog.save_status().error(),
-            Some(
-                i18n::with_error(Key::TplAgentsSaveFailed, "disk full")
-                    .as_str()
-            )
+            Some(crate::testing::disk_full_text().as_str())
         );
         assert!(!dialog.save_status().is_saving());
     }
@@ -501,7 +514,9 @@ mod tests {
                 accounts: otty_agents::FoundAccounts::default(),
                 hidden_profiles: Vec::new(),
                 saved: None,
-                problem: Some(String::from("broken")),
+                problem: Some(crate::SavedFileError::Json(String::from(
+                    "broken",
+                ))),
                 time_zone: None,
                 read_at: std::time::SystemTime::UNIX_EPOCH,
             }),
@@ -565,6 +580,37 @@ mod tests {
                 SavedProfiles::default().with_default_changes(
                     DefaultProfileChanges::new(codex_id())
                 ),
+                None
+            )
+        );
+    }
+
+    /// Issue 07 of spec 2026-11-27-agents-review-followups: the profile a
+    /// dialog adds shows in `agents.json` at once, before its save
+    /// answers, so another change right after it keeps the profile.
+    #[test]
+    fn an_added_profile_shows_at_once_so_the_next_change_keeps_it() {
+        let mut state = with_saved_profiles(
+            &[(claude(), connected()), (codex_work(), connected())],
+            SavedProfiles::default().with_added(codex_work()),
+        );
+        let _ = opened_add(&mut state);
+        type_name(&mut state, "Semrush");
+        let _ = send(&mut state, ProfileDialogIntent::Submitted);
+
+        let _ = reduce_agents(
+            &mut state,
+            AgentsIntent::RemoveProfile(codex_work()),
+        );
+        let next = reduce_agents(&mut state, AgentsIntent::RemoveConfirmed);
+
+        assert_eq!(
+            next,
+            save(
+                SavedProfiles::default().with_added(claude_added(
+                    "Semrush",
+                    "/home/user/.claude-semrush"
+                )),
                 None
             )
         );

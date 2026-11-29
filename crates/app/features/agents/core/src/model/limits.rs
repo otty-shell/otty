@@ -321,7 +321,7 @@ mod tests {
             state.accounts().shown(state.saved()).into_iter().next()?;
 
         LimitsViewModel::from_limits(
-            state.accounts().limits(&account, state.registry())?,
+            state.accounts().limits(account, state.registry())?,
             now(),
             Some(&moscow()),
         )
