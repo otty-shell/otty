@@ -105,3 +105,23 @@ otherwise.
 - `model/account_numbers.rs` is `model/account_usage.rs` since 9a684adf.
 - 2026-11-28: the `stopped()` sentence of point 5 is gone: followup 02
   made it `InstallError::Stopped`, translated.
+- 2026-11-29, owner: three commits, no behaviour change except the
+  number format below:
+  a) points 1–4, 6 and 9: one `spent_this_month`, public `is_host_of`,
+     `share_of`, `UsagePeriod::days()`, one `estimate_text`, `Default`
+     for the empty `MoneyViewModel`, a `TokenCount` method, one
+     failure-kind text, one size text, `reset_time.rs` renamed or split;
+  b) points 5 and 7: number, money, list and size helpers in
+     `otty-app-i18n`; numbers follow the language: digit grouping and
+     the decimal sign come from the language, K/M/B are i18n keys (as now
+     in English, short local forms elsewhere, such as «тыс.», «млн»,
+     «млрд»), the `$` sign stays (sums are always dollars); list joins
+     through i18n; `InstallError::Disk` carries what OTTY was doing and
+     the system reason as data, and `words.rs` builds the sentence; also
+     `InstalledFilesError::Manifest(String)` becomes typed; duplicate
+     keys merged, Plugins gets its own keys;
+  c) point 8: icons built once as `svg::Handle` (or `Arc<[u8]>`),
+     accounts by reference; no cache after the reducer unless profiling
+     shows a need.
+  Paths moved after 07 (every Agents dialog has its own folder) and 09.
+
