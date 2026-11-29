@@ -46,3 +46,4 @@ the plugin work moved to `specs/2026-11-27-plugins-on-trust`.
 | 14 | [Agents core builds without the engine](issues/14-agents-plugin-crate.md) | arch | new | done |
 | 15 | [Errors one way](issues/15-errors-one-way.md) | rules | new | done |
 | 16 | [Typed errors across the plugin process](issues/16-typed-errors-across-the-process.md) | rules | new | done |
+| 17 | [The errors that cross the plugin process live in otty-plugin-types](issues/17-process-errors-in-types.md) | rules | new | ready-for-agent |
