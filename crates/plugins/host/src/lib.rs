@@ -77,8 +77,8 @@ pub use crate::call_terminals::TerminalHandle;
 pub use crate::calls::{
     CallBatch, CallError, CallKind, CallState, WaitListener,
 };
-pub use crate::contract::{ContractError, ExportedApi};
-pub use crate::engine::{EngineError, LoadError, PluginEngine, TICK};
+pub use crate::contract::ExportedApi;
+pub use crate::engine::{PluginEngine, TICK};
 pub use crate::memory_cap::MEMORY_CAP;
 /// A file `files.list` found: its path, size and change time.
 pub use crate::operations::v0_1::otty::host::files::FileInfo;

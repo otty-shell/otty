@@ -299,7 +299,7 @@ impl Installer {
                 self.forget_compiled(&sha256_hex(bytes));
             }
             remove_folder(&staging);
-            return Err(InstallError::Compile(error.to_string()));
+            return Err(InstallError::Compile(error));
         }
 
         (self.report)(InstallStep::PuttingInPlace);

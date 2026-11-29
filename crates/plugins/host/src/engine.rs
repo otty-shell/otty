@@ -8,12 +8,13 @@ use std::thread;
 use std::time::Duration;
 
 use otty_plugin_manifest::{Environment, Manifest};
+use otty_plugin_types::{EngineError, LoadError};
 use wasmtime::component::{HasSelf, Linker};
 use wasmtime::{Config, Engine};
 
 use crate::cache::CompiledCache;
 use crate::calls::CallState;
-use crate::contract::{ContractError, ContractExports, ExportedApi};
+use crate::contract::{ContractExports, ExportedApi};
 use crate::imports::refused_imports;
 use crate::operations::v0_1::Operations;
 use crate::outside::Outside;
@@ -227,60 +228,6 @@ impl Starters {
     }
 }
 
-/// Why the engine could not be set up. It crosses the plugin process as it
-/// is; a reason of wasmtime or the system is kept as its text.
-#[derive(
-    Debug,
-    Clone,
-    PartialEq,
-    Eq,
-    thiserror::Error,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-pub enum EngineError {
-    /// wasmtime refused the settings, or WASI could not be linked.
-    #[error("The plugin engine could not be set up: {0}")]
-    Setup(String),
-    /// The ticker thread could not start.
-    #[error("The plugin engine's clock could not start: {0}")]
-    Ticker(String),
-}
-
-/// Why a plugin was not loaded, in plain words. It crosses the plugin
-/// process as it is; a reason of wasmtime or the system is kept as its
-/// text.
-#[derive(
-    Debug,
-    Clone,
-    PartialEq,
-    Eq,
-    thiserror::Error,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-pub enum LoadError {
-    /// The `.wasm` file could not be read.
-    #[error("The plugin's .wasm can not be read: {0}")]
-    Read(String),
-    /// The `.wasm` is not a component wasmtime can compile.
-    #[error("The plugin's .wasm is not a component OTTY can run: {0}")]
-    Compile(String),
-    /// The component imports what OTTY does not give, by name.
-    #[error("The plugin uses what OTTY does not give: {}", .0.join(", "))]
-    RefusedImports(Vec<String>),
-    /// The contracts the component exports do not fit the manifest's
-    /// parts, or one needs a newer OTTY.
-    #[error("{0}")]
-    Contracts(#[from] ContractError),
-    /// An allowed import is not one this OTTY gives.
-    #[error("The plugin needs what this OTTY does not give: {0}")]
-    Link(String),
-    /// The plugin's log could not be set up.
-    #[error("The plugin's log could not be set up: {0}")]
-    Log(String),
-}
-
 /// Starts the thread that moves the epoch on every [`TICK`] while the
 /// engine or one of its plugins lives.
 fn start_ticker(shared: Weak<EngineShared>) -> Result<(), EngineError> {
@@ -301,6 +248,7 @@ fn start_ticker(shared: Weak<EngineShared>) -> Result<(), EngineError> {
 #[cfg(test)]
 mod tests {
     use otty_plugin_manifest::PartRef;
+    use otty_plugin_types::ContractError;
 
     use super::*;
     use crate::cache::LoadKind;

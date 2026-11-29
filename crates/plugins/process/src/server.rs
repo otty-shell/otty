@@ -18,8 +18,9 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 use std::thread;
 
-use otty_plugin_host::{EngineError, LoadedPlugin, PluginEngine};
+use otty_plugin_host::{LoadedPlugin, PluginEngine};
 use otty_plugin_manifest::{Environment, Manifest};
+use otty_plugin_types::{EngineError, Refusal};
 use serde::Serialize;
 
 use crate::batch_thread::{BatchWork, start_batch};
@@ -31,7 +32,6 @@ use crate::message::{
 use crate::outbox::Outbox;
 use crate::plugin_slot::PluginSlot;
 use crate::price_asks::PriceAsks;
-use crate::refusal::Refusal;
 
 /// How [`serve`] ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -437,8 +437,8 @@ fn compile(
 
 #[cfg(test)]
 mod tests {
-    use otty_plugin_host::{ContractError, LoadError};
     use otty_plugin_manifest::{ManifestError, PartRef};
+    use otty_plugin_types::{ContractError, LoadError};
 
     use super::*;
     use crate::testing::{MINIMAL_MANIFEST, TempDir, host_fixture};

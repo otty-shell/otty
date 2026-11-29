@@ -1,6 +1,6 @@
 # 17 The errors that cross the plugin process live in otty-plugin-types
 
-Status: ready-for-agent
+Status: done
 
 Decided with the owner on 2026-11-29, after 16 (8a6a5e6d). Line numbers
 are at `8a6a5e6d`.
@@ -42,3 +42,18 @@ After 16, `Refusal`, `Unanswered` (or what of it is plain), `LoadError`,
 6. `BUILD_ID` stays unless the messages change; if they do, bump it.
 
 ## Comments
+- 2026-11-29: `Refusal`, `Unanswered`, `RequestError`, the host's
+  `LoadError` and `EngineError`, and `ContractError` moved to
+  `otty-plugin-types`; nothing in them needs the engine. `Unanswered`'s
+  `call_error` uses the host's `CallError`, so it stays in the process as
+  a function. The process's own load error (paused at load, no answer)
+  stays in the process: the installer does not need it.
+- 2026-11-29: `CompilerError` moved to `otty-plugin-types` as well, since
+  `InstallError::Compile` holds it; the `PluginCompiler` trait stays in
+  `otty-plugin-releases`. `CompilerError::Process` holds the process's
+  `RequestError`, and a contract misfit found at install is
+  `Compile(Load(Contracts(..)))`.
+- 2026-11-29: the JSON of the messages is the same, so `BUILD_ID` stays
+  `protocol-6`.
+- 2026-11-29: the process's own `LoadError` is renamed `PluginLoadError`,
+  so it does not share a name with the engine's `LoadError`.

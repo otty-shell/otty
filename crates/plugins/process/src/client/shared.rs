@@ -19,15 +19,15 @@ use std::time::{Duration, Instant};
 use otty_plugin_host::agents::prices::PriceList;
 use otty_plugin_host::{PartHealth, PluginLog};
 use otty_plugin_manifest::{Manifest, PartRef};
-use otty_plugin_types::ProcessStop;
+use otty_plugin_types::{ProcessStop, Refusal, Unanswered};
 use serde::de::DeserializeOwned;
 
 use super::records::PluginRecord;
 use super::running::{Pending, Running};
 use super::stops::{Ending, failure_of, stop_of, stop_text};
 use super::threads::{read_answers, watch_deadlines, write_requests};
-use super::unanswered::{Reply, Unanswered};
-use super::{LoadError, ProcessCommand, Start};
+use super::unanswered::Reply;
+use super::{PluginLoadError, ProcessCommand, Start};
 use crate::blame::Blame;
 use crate::child::{ChildProcess, Spawner};
 use crate::message::{
@@ -35,7 +35,6 @@ use crate::message::{
     ToProcess,
 };
 use crate::process_health::ProcessHealth;
-use crate::refusal::Refusal;
 use crate::server::VERSION_MISMATCH_EXIT;
 use crate::stop_window::StopWindow;
 
@@ -139,14 +138,14 @@ impl Shared {
         manifest: Manifest,
         wasm: Vec<u8>,
         env: PluginEnv,
-    ) -> Result<(u64, LoadAnswer, PluginLog), LoadError> {
+    ) -> Result<(u64, LoadAnswer, PluginLog), PluginLoadError> {
         let plugin = manifest.plugin().id().to_string();
         let handle = self.next_id();
 
         {
             let mut state = self.lock();
             if state.paused_at_load.contains(&plugin) {
-                return Err(LoadError::PausedAtLoad(plugin));
+                return Err(PluginLoadError::PausedAtLoad(plugin));
             }
             let record =
                 PluginRecord::new(manifest, Arc::new(Bytes(wasm)), env);
@@ -165,8 +164,8 @@ impl Shared {
             Ok(Ok(answer)) => {
                 return Ok((handle, answer, self.record_log(handle)));
             },
-            Ok(Err(reason)) => LoadError::Refused(reason),
-            Err(error) => LoadError::Unanswered(error),
+            Ok(Err(reason)) => PluginLoadError::Refused(reason),
+            Err(error) => PluginLoadError::Unanswered(error),
         };
         self.forget(handle);
         Err(failed)

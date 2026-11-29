@@ -3,7 +3,9 @@
 The plain values of OTTY plugins that the app shows and keeps: a part of
 a plugin and why a call into it failed, why the plugin process stopped,
 the installed plugins as `plugins.json` records them, an install plan,
-the steps of an install and the report of an update check.
+the steps of an install and the report of an update check. The errors
+of the engine and the plugin process live here too, so the installer
+keeps them as values without depending on the process.
 
 It is a separate crate so that Plugins mode and Agents mode show these
 values without building the engine or the installer: the plugin host,

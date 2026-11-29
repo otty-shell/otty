@@ -18,9 +18,8 @@ use otty_plugin_host::agents::prices::{ModelPrice, ProviderRef};
 use otty_plugin_host::agents::provider::{Account, DayRange, LoginFolder};
 use otty_plugin_host::{CallKind, LoadKind};
 use otty_plugin_manifest::{Environment, PartRef};
+use otty_plugin_types::Refusal;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-use crate::refusal::Refusal;
 
 /// The build of OTTY and of the plugin process, which must be the same:
 /// the protocol version, bumped by hand with each change of these

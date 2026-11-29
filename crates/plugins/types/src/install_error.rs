@@ -3,6 +3,7 @@
 
 use otty_plugin_manifest::{Contract, ContractVersion, ManifestError, PartRef};
 
+use crate::compiler_error::CompilerError;
 use crate::icon_problem::IconProblem;
 
 /// Why an install, an update, a reload or a change was refused. The text
@@ -115,7 +116,7 @@ pub enum InstallError {
     },
     /// The `.wasm` does not match the manifest or does not compile.
     #[error("{0}")]
-    Compile(String),
+    Compile(CompilerError),
     /// A file or folder could not be read or written.
     #[error("{0}")]
     Disk(String),

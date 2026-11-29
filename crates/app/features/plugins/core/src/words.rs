@@ -73,9 +73,10 @@ pub(crate) fn error_text(error: &InstallError) -> String {
             Key::TplPluginsErrorOtherPlugin,
             &[("expected", expected), ("found", found)],
         ),
-        InstallError::Compile(reason) => {
-            i18n::filled(Key::TplPluginsErrorCompile, &[("error", reason)])
-        },
+        InstallError::Compile(reason) => i18n::filled(
+            Key::TplPluginsErrorCompile,
+            &[("error", &reason.to_string())],
+        ),
         InstallError::NotInstalled(id) => {
             i18n::filled(Key::TplPluginsErrorNotInstalled, &[("id", id)])
         },

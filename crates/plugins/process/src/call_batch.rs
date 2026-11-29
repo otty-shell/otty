@@ -18,6 +18,7 @@ use otty_plugin_host::agents::provider::{
 use otty_plugin_manifest::{PartKind, PartRef};
 use serde::de::DeserializeOwned;
 
+use crate::client::call_error;
 use crate::message::{
     AgentCall, BatchRef, GivenKey, PartCall, ProviderCall, Request,
 };
@@ -100,7 +101,7 @@ impl<'plugin> CallBatch<'plugin> {
         self.plugin
             .process()
             .ask::<Result<T, CallError>>(Request::Call { batch, call }, prices)
-            .map_err(|error| error.call_error())?
+            .map_err(|error| call_error(&error))?
     }
 }
 

@@ -33,13 +33,13 @@ use std::sync::Arc;
 use otty_plugin_host::PartHealth;
 use otty_plugin_host::agents::prices::PriceList;
 use otty_plugin_manifest::{Environment, Manifest, PartRef};
+use otty_plugin_types::{Refusal, RequestError, Unanswered};
 use serde::de::DeserializeOwned;
 
 use self::shared::Shared;
-pub use self::unanswered::Unanswered;
+pub(crate) use self::unanswered::call_error;
 use crate::message::{EngineSetup, PluginEnv, Request};
 use crate::process_health::ProcessHealth;
-use crate::refusal::Refusal;
 use crate::running_plugin::RunningPlugin;
 
 /// How the plugin process is started.
@@ -131,7 +131,7 @@ impl PluginProcess {
         manifest: Manifest,
         wasm: Vec<u8>,
         env: &Environment,
-    ) -> Result<RunningPlugin, LoadError> {
+    ) -> Result<RunningPlugin, PluginLoadError> {
         let plugin_env = PluginEnv::of(env);
 
         let (handle, answer, log) =
@@ -246,9 +246,11 @@ impl PluginProcess {
     }
 }
 
-/// Why a plugin was not loaded.
+/// Why the plugin process did not load a plugin for OTTY. The engine's
+/// own reason is the `LoadError` of `otty-plugin-types` inside the
+/// refusal.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum LoadError {
+pub enum PluginLoadError {
     /// The process refused it, with the engine's reason, such as a
     /// `.wasm` that imports what OTTY does not give.
     #[error("{0}")]
@@ -263,15 +265,4 @@ pub enum LoadError {
     /// The process did not answer.
     #[error("The plugin process did not load it: {0}")]
     Unanswered(Unanswered),
-}
-
-/// Why a request of OTTY's, such as a compile, was not done.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum RequestError {
-    /// The process refused it, with why.
-    #[error("{0}")]
-    Refused(#[from] Refusal),
-    /// The process did not answer.
-    #[error("{0}")]
-    Unanswered(#[from] Unanswered),
 }

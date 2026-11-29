@@ -20,7 +20,7 @@ use otty_plugin_host::agents::prices::{
 use otty_plugin_host::{CallError, FileInfo};
 use otty_plugin_manifest::{Environment, Manifest, PartRef};
 use otty_plugin_process::{
-    CalledPart, EngineSetup, LoadError, PluginProcess, ProcessCommand,
+    CalledPart, EngineSetup, PluginLoadError, PluginProcess, ProcessCommand,
     RunningPlugin,
 };
 use otty_plugin_types::{PluginFailureKind, ProcessStop};
@@ -88,7 +88,7 @@ fn try_load(
     process: &PluginProcess,
     id: &str,
     parts: &[&str],
-) -> Result<RunningPlugin, LoadError> {
+) -> Result<RunningPlugin, PluginLoadError> {
     let env = Environment::new(PathBuf::from("/home/test-user"));
 
     process.load_wasm(manifest(id, parts), b"made-up".to_vec(), &env)
@@ -353,8 +353,8 @@ fn a_plugin_that_crashes_while_it_loads_is_left_out() {
     }
     let again = detect(&other, "agent", "home");
 
-    assert!(matches!(crashed, Err(LoadError::Unanswered(_))));
-    assert!(matches!(retried, Err(LoadError::PausedAtLoad(_))));
+    assert!(matches!(crashed, Err(PluginLoadError::Unanswered(_))));
+    assert!(matches!(retried, Err(PluginLoadError::PausedAtLoad(_))));
     assert_eq!(again, Ok(ProfileStatus::Found));
     assert_eq!(process.health().stop(), None);
 }

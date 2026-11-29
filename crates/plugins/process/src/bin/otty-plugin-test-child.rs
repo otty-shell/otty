@@ -41,11 +41,12 @@ use otty_plugin_host::agents::agent::{
 };
 use otty_plugin_host::agents::prices::ModelPrice;
 use otty_plugin_host::{CallError, LoadKind};
+use otty_plugin_process::VERSION_MISMATCH_EXIT;
 use otty_plugin_process::frame::{read_frame, write_frame};
 use otty_plugin_process::message::{
     AgentCall, FromProcess, LoadAnswer, PartCall, Request, ToProcess,
 };
-use otty_plugin_process::{Refusal, VERSION_MISMATCH_EXIT};
+use otty_plugin_types::Refusal;
 
 /// The prices OTTY was asked for, by question, waiting for their answer.
 type PriceWaits = Arc<Mutex<HashMap<u64, Sender<Option<ModelPrice>>>>>;

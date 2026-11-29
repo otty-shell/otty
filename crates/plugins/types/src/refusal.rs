@@ -3,11 +3,15 @@
 //! start, a load, a compile or the removal of a compiled copy. The errors
 //! of the engine, the loader and the manifest cross as values; a reason
 //! of the system, such as an I/O error, can not cross as it is, so its
-//! text is kept as data.
+//! text is kept as data. The plugin process makes it; it lives here so the
+//! installer reads it without the process (issue 17 of spec
+//! 2026-11-27-agents-review-followups).
 
-use otty_plugin_host::{EngineError, LoadError};
 use otty_plugin_manifest::ManifestError;
 use serde::{Deserialize, Serialize};
+
+use crate::engine_error::EngineError;
+use crate::load_error::LoadError;
 
 /// Why the plugin process did not do a request of OTTY's.
 #[derive(
@@ -64,12 +68,12 @@ pub enum Refusal {
 
 #[cfg(test)]
 mod tests {
-    use otty_plugin_host::ContractError;
     use otty_plugin_manifest::{
         Contract, ContractVersion, PartRef, ProgramPlaceError,
     };
 
     use super::*;
+    use crate::contract_error::ContractError;
 
     /// Issue 16 of spec 2026-11-27-agents-review-followups: the errors of
     /// the manifest, the loader and the engine cross the channel as

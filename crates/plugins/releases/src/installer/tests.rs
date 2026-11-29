@@ -1,19 +1,19 @@
 use std::time::{Duration, SystemTime};
 
-use otty_plugin_host::{LoadError, PluginEngine};
+use otty_plugin_host::PluginEngine;
 use otty_plugin_manifest::{PartRef, PluginVersion};
 use otty_plugin_types::{
-    InstallStep, InstalledPart, OFFICIAL_ORGANIZATION, Source, Trust,
-    UpdateOutcome, UpdateReport,
+    CompilerError, InstallStep, InstalledPart, LoadError,
+    OFFICIAL_ORGANIZATION, Source, Trust, UpdateOutcome, UpdateReport,
 };
 
 use super::*;
-use crate::compiler::{CompilerError, MockPluginCompiler};
+use crate::compiler::MockPluginCompiler;
 use crate::package::{MANIFEST_FILE, sha256_hex};
 use crate::testing::{
     FakeGithub, FakeRelease, TempDir, agent_only_wasm, download_steps,
-    example_files, needs_agent_0_2, places_in, rebuilt_wasm, recorded,
-    step_recorder, test_installer, write_folder,
+    example_files, needs_agent_0_2, no_provider_contract_error, places_in,
+    rebuilt_wasm, recorded, step_recorder, test_installer, write_folder,
 };
 
 const REPO: &str = "someone/otty-plugin-example";
@@ -854,9 +854,8 @@ fn a_reinstall_reports_its_steps_and_a_failed_compile_ends_them() {
     let steps = recorded(&steps);
     assert_eq!(
         reinstalled,
-        Err(InstallError::Compile(String::from(
-            "The plugin's .wasm is not a component OTTY can run: it does not \
-             run"
+        Err(InstallError::Compile(CompilerError::Load(
+            LoadError::Compile(String::from("it does not run"))
         )))
     );
     assert_eq!(steps.first(), Some(&InstallStep::ListingReleases));
@@ -892,10 +891,7 @@ fn the_real_engine_compiles_the_template_and_a_wasm_that_does_not_serve_a_part_i
     let compiled = std::fs::read_dir(&cache).expect("the cache").count();
     installer.remove("example").expect("removed");
 
-    assert!(
-        matches!(&refused, Err(InstallError::Compile(reason)) if reason.contains("`agents.provider` contract")),
-        "{refused:?}"
-    );
+    assert_eq!(refused, Err(no_provider_contract_error()));
     assert_eq!(compiled, 1);
     assert_eq!(std::fs::read_dir(&cache).expect("the cache").count(), 0);
 }

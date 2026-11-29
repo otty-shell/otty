@@ -170,7 +170,7 @@ mod tests {
     use super::*;
     use crate::testing::{
         FakeGithub, FakeRelease, agent_only_wasm, needs_agent_0_2,
-        needs_agent_0_2_error,
+        needs_agent_0_2_error, no_provider_contract_error,
     };
 
     const REPO: &str = "someone/otty-plugin-example";
@@ -299,14 +299,7 @@ mod tests {
 
         let error = pick(&github, false).expect_err("refused");
 
-        assert_eq!(
-            error,
-            InstallError::Compile(
-                "The provider part `example-cloud` needs the \
-                 `agents.provider` contract, but the .wasm does not export it"
-                    .to_string()
-            )
-        );
+        assert_eq!(error, no_provider_contract_error());
     }
 
     #[test]

@@ -6,7 +6,9 @@ use otty_plugin_manifest::{Contract, ContractVersion, PluginVersion};
 use otty_plugin_types::fixtures::{
     example_manifest, install_plan, report, with_part_on,
 };
-use otty_plugin_types::{InstallPlan, InstallStep, ProcessStop, Source};
+use otty_plugin_types::{
+    CompilerError, InstallPlan, InstallStep, LoadError, ProcessStop, Source,
+};
 use otty_ui_kit::components::context_menu::MenuPlace;
 
 use super::*;
@@ -1362,7 +1364,9 @@ fn a_failed_install_ends_its_progress_and_says_why() {
     let _ = reduce(&mut state, PluginsIntent::Found(Ok(Box::new(fork_plan()))));
     let _ = reduce(&mut state, PluginsIntent::Install);
     let _ = reduce(&mut state, PluginsIntent::Progressed(downloading_wasm()));
-    let failure = InstallError::Compile(String::from("it does not run"));
+    let failure = InstallError::Compile(CompilerError::Load(
+        LoadError::Compile(String::from("it does not run")),
+    ));
 
     let _ = reduce(&mut state, PluginsIntent::Changed(Err(failure.clone())));
     let after = match DialogViewModel::from_state(&state) {

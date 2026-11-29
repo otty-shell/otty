@@ -7,7 +7,8 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 use std::thread;
 
-use otty_plugin_host::{EngineError, PluginEngine};
+use otty_plugin_host::PluginEngine;
+use otty_plugin_types::EngineError;
 
 use crate::client::{PluginProcess, ProcessCommand};
 use crate::message::EngineSetup;

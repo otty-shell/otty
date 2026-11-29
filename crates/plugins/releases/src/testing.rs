@@ -9,8 +9,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use otty_plugin_manifest::{Contract, ContractVersion};
-use otty_plugin_types::{InstallError, InstallStep};
+use otty_plugin_manifest::{Contract, ContractVersion, PartRef};
+use otty_plugin_types::{
+    CompilerError, ContractError, InstallError, InstallStep, LoadError,
+};
 use serde_json::json;
 
 use crate::compiler::MockPluginCompiler;
@@ -202,6 +204,15 @@ pub(crate) fn needs_agent_0_2_error() -> InstallError {
         contract: Contract::Agent,
         version: ContractVersion::new(0, 2),
     }
+}
+
+/// Why the example plugin with [`agent_only_wasm`] is refused: its
+/// provider part `example-cloud` has no contract in the `.wasm`.
+pub(crate) fn no_provider_contract_error() -> InstallError {
+    let missing =
+        ContractError::PartWithoutContract(PartRef::provider("example-cloud"));
+
+    InstallError::Compile(CompilerError::Load(LoadError::Contracts(missing)))
 }
 
 /// The example's `.wasm` with the agent contract 0.2 in place of 0.1: the

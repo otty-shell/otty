@@ -4,10 +4,9 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use otty_plugin_types::ProcessStop;
+use otty_plugin_types::{ProcessStop, Unanswered};
 
 use super::running::Pending;
-use super::unanswered::Unanswered;
 use crate::blame::Stop;
 
 /// How a process ended.
@@ -121,6 +120,7 @@ mod tests {
     use otty_plugin_host::CallError;
 
     use super::super::running::testing::{begun, load, pending, quick};
+    use super::super::unanswered::call_error;
     use super::*;
 
     fn exited() -> Ending {
@@ -203,7 +203,7 @@ mod tests {
 
         assert!(matches!(culprit_why, Unanswered::Crashed(_)));
         assert!(matches!(
-            other_why.call_error(),
+            call_error(&other_why),
             CallError::ProcessStopped(_)
         ));
     }

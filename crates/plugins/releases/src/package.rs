@@ -9,11 +9,11 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
-use otty_plugin_host::{ContractError, ExportedApi};
+use otty_plugin_host::ExportedApi;
 use otty_plugin_manifest::Manifest;
 use otty_plugin_types::{
-    FileHashes, InstallError, InstallPlan, InstallStep, MAX_ICON_BYTES,
-    PlanFiles, ReleaseFile, Source,
+    CompilerError, ContractError, FileHashes, InstallError, InstallPlan,
+    InstallStep, LoadError, MAX_ICON_BYTES, PlanFiles, ReleaseFile, Source,
 };
 use sha2::{Digest, Sha256};
 
@@ -206,7 +206,9 @@ pub(crate) fn check_contracts(
         Err(ContractError::NeedsNewerOtty { contract, version }) => {
             Err(InstallError::NeedsNewerOtty { contract, version })
         },
-        Err(error) => Err(InstallError::Compile(error.to_string())),
+        Err(error) => Err(InstallError::Compile(CompilerError::Load(
+            LoadError::Contracts(error),
+        ))),
     }
 }
 
@@ -329,7 +331,7 @@ mod tests {
     use crate::testing::make_fifo;
     use crate::testing::{
         TempDir, agent_only_wasm, example_files, needs_agent_0_2_error,
-        wasm_with_agent_0_2, write_folder,
+        no_provider_contract_error, wasm_with_agent_0_2, write_folder,
     };
 
     /// A local folder the made-up plugin of a test comes from.
@@ -405,10 +407,7 @@ mod tests {
 
         let error = of_folder(folder.path(), &|_| {}).expect_err("refused");
 
-        assert!(
-            matches!(&error, InstallError::Compile(reason) if reason.contains("provider part `example-cloud`")),
-            "{error}"
-        );
+        assert_eq!(error, no_provider_contract_error());
     }
 
     /// Issue 07 of spec 2026-11-27-plugins-on-trust: a FIFO in place of a

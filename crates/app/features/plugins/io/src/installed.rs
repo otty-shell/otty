@@ -7,12 +7,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use otty_app_plugins::ListedPlugin;
 use otty_plugin_manifest::{Manifest, PartKind};
-use otty_plugin_process::{PluginProcess, Refusal, RequestError};
+use otty_plugin_process::PluginProcess;
 use otty_plugin_releases::{
-    CompilerError, InstalledFiles, Installer, Places, PluginCompiler,
-    UreqClient,
+    InstalledFiles, Installer, Places, PluginCompiler, UreqClient,
 };
-use otty_plugin_types::InstallError;
+use otty_plugin_types::{CompilerError, InstallError, Refusal, RequestError};
 
 /// The file of the config folder that records the installed plugins.
 const PLUGINS_FILE: &str = "plugins.json";
@@ -152,7 +151,7 @@ fn first_icon(manifest: &Manifest, folder: &Path) -> Option<Vec<u8>> {
 
 /// Why the plugin process did not check, compile or remove a plugin, as
 /// the installer counts it: the engine's and the manifest's errors as
-/// they are, any other reason of the process as its text.
+/// they are, any other reason of the process as the process's value.
 fn compiler_error(error: RequestError) -> CompilerError {
     match error {
         RequestError::Refused(Refusal::Load(error)) => {
@@ -164,15 +163,15 @@ fn compiler_error(error: RequestError) -> CompilerError {
         RequestError::Refused(Refusal::RemoveCompiled(reason)) => {
             CompilerError::RemoveCompiled(reason)
         },
-        _ => CompilerError::Process(error.to_string()),
+        _ => CompilerError::Process(error),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use otty_app_testing::temp_dir::TempDir;
-    use otty_plugin_host::LoadError;
     use otty_plugin_process::fixtures::in_thread_process;
+    use otty_plugin_types::{LoadError, Unanswered};
 
     use super::*;
 
@@ -242,5 +241,26 @@ mod tests {
             ),
             "{compiled:?}"
         );
+    }
+
+    /// Issue 17 of spec 2026-11-27-agents-review-followups: any other
+    /// reason of the plugin process, such as a request that took too long
+    /// or an engine that is not set up, reaches the installer as the
+    /// process's value, not as its text.
+    #[test]
+    fn any_other_reason_of_the_process_is_kept_as_its_value() {
+        let reasons = [
+            RequestError::Unanswered(Unanswered::TooSlow(
+                std::time::Duration::from_secs(30),
+            )),
+            RequestError::Refused(Refusal::NoEngine),
+        ];
+
+        for reason in reasons {
+            assert_eq!(
+                compiler_error(reason.clone()),
+                CompilerError::Process(reason)
+            );
+        }
     }
 }

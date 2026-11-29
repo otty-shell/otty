@@ -7,9 +7,8 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use otty_plugin_manifest::{
-    Contract, ContractVersion, Manifest, PartKind, PartRef,
-};
+use otty_plugin_manifest::{Contract, ContractVersion, Manifest};
+use otty_plugin_types::{ContractError, LoadError};
 use semver::Version;
 use wasmtime::component::InstancePre;
 use wasmtime::wasmparser::{BinaryReaderError, Parser, Payload};
@@ -17,7 +16,6 @@ use wasmtime::wasmparser::{BinaryReaderError, Parser, Payload};
 use crate::agents::agent::AgentExports;
 use crate::agents::provider::ProviderExports;
 use crate::calls::CallState;
-use crate::engine::LoadError;
 use crate::language::LanguageExports;
 
 /// A version of the agent contract this OTTY has bindings for.
@@ -294,58 +292,6 @@ impl fmt::Display for ExportedApi {
 
         formatter.write_str(&listed.join(", "))
     }
-}
-
-/// Why the contracts a plugin's `.wasm` exports are refused, in plain
-/// words for Plugins mode.
-#[derive(
-    Debug,
-    Clone,
-    PartialEq,
-    Eq,
-    thiserror::Error,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-pub enum ContractError {
-    /// The bytes are not a component.
-    #[error("The plugin's .wasm can not be read as a component: {0}")]
-    Unreadable(String),
-    /// One contract is exported in two versions.
-    #[error("The .wasm exports the `{0}` contract twice")]
-    ExportedTwice(Contract),
-    /// A contract is exported with a version that is not semver.
-    #[error(
-        "The .wasm exports the `{contract}` contract as `{version}`, which \
-         is not a version such as 0.1.0"
-    )]
-    BadExportVersion {
-        /// The contract.
-        contract: Contract,
-        /// The version as the export name writes it.
-        version: String,
-    },
-    /// A contract is exported in a version this OTTY does not know.
-    #[error("Needs a newer OTTY ({contract} contract {version})")]
-    NeedsNewerOtty {
-        /// The contract.
-        contract: Contract,
-        /// The exported version, without its patch.
-        version: ContractVersion,
-    },
-    /// A part's contract is not exported.
-    #[error(
-        "The {0} needs the `{key}` contract, but the .wasm does not export it",
-        key = .0.kind().key()
-    )]
-    PartWithoutContract(PartRef),
-    /// A contract of a kind of part is exported, but no part of that kind
-    /// is declared.
-    #[error(
-        "The .wasm exports the `{key}` contract, but the plugin has no {0} part",
-        key = .0.key()
-    )]
-    ContractWithoutPart(PartKind),
 }
 
 #[cfg(test)]

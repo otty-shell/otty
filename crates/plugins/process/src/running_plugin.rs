@@ -7,9 +7,10 @@ use std::path::PathBuf;
 use otty_plugin_host::agents::agent::HostError;
 use otty_plugin_host::{CallError, FileInfo, LoadKind, PartHealth, PluginLog};
 use otty_plugin_manifest::{Environment, Manifest, PartRef};
+use otty_plugin_types::Unanswered;
 
 use crate::call_batch::CallBatch;
-use crate::client::{PluginProcess, Unanswered};
+use crate::client::{PluginProcess, call_error};
 use crate::message::{LoadAnswer, Request};
 
 /// A plugin loaded by a [`PluginProcess`], ready to be called part by
@@ -151,7 +152,7 @@ impl RunningPlugin {
         };
         self.process
             .ask::<Result<bool, CallError>>(request, None)
-            .map_err(|error| error.call_error())?
+            .map_err(|error| call_error(&error))?
     }
 
     /// Starts a batch of calls into the part `part`; they share one

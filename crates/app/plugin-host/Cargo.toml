@@ -26,6 +26,8 @@ otty-libterm = { path = "../../libterm", version = "0.1.0" }
 # starts, which this crate implements.
 otty-plugin-host ={ path = "../../plugins/host", version = "0.1.0" }
 otty-plugin-process = { path = "../../plugins/process", version = "0.1.0" }
+# Why the engine could not be set up, a plain value the process sends.
+otty-plugin-types = { path = "../../plugins/types", version = "0.1.0" }
 
 # Asks an agent's program to stop with `SIGTERM` before it is killed, and
 # (`process`, approved by the owner 2026-11-27) asks Linux to kill the
