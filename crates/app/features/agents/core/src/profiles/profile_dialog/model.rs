@@ -130,7 +130,7 @@ impl<'a> ProfileDialogViewModel<'a> {
             highlighted: dialog
                 .typed_folder()
                 .and_then(FolderSuggestions::highlighted),
-            error: dialog.error(),
+            error: dialog.save_status().error(),
             submit_label: i18n::t(submit),
             can_submit: checks.can_submit(),
         })

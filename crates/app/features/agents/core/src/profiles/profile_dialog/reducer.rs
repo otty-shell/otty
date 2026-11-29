@@ -29,6 +29,22 @@ pub(crate) fn open_edit(
     Vec::new()
 }
 
+/// Close the dialog after its save and select its profile, under its new
+/// name. Nothing happens while no dialog waits for a save.
+pub(crate) fn close_after_save(state: &mut AgentsState) {
+    let is_saving = state
+        .dialog()
+        .is_some_and(|dialog| dialog.save_status().is_saving());
+    if !is_saving {
+        return;
+    }
+    let Some(dialog) = state.take_dialog() else {
+        return;
+    };
+
+    state.select_named(dialog.agent().clone(), dialog.name().trim());
+}
+
 /// Reduce what the user does in the open profile dialog. The checks of the
 /// name and the folder run as the user types; Add or Save does nothing
 /// while one fails.
@@ -121,7 +137,9 @@ fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
 
     let Some(saved) = state.saved() else {
         if let Some(dialog) = state.dialog_mut() {
-            dialog.fail(i18n::t(Key::AgentsSavedFileUnread).to_string());
+            dialog
+                .save_status_mut()
+                .fail(i18n::t(Key::AgentsSavedFileUnread).to_string());
         }
         return Vec::new();
     };
@@ -154,7 +172,7 @@ fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     };
 
     if let Some(dialog) = state.dialog_mut() {
-        dialog.start_saving();
+        dialog.save_status_mut().start();
     }
     vec![AgentsOutcome::SaveProfiles { saved, create_dir }]
 }
@@ -361,7 +379,11 @@ mod tests {
             let outcomes = send(&mut state, ProfileDialogIntent::Submitted);
 
             assert!(outcomes.is_empty(), "{name} in {path}");
-            assert!(state.dialog().is_some_and(|dialog| !dialog.is_saving()));
+            assert!(
+                state
+                    .dialog()
+                    .is_some_and(|dialog| !dialog.save_status().is_saving())
+            );
         }
     }
 
@@ -448,13 +470,13 @@ mod tests {
         assert!(outcomes.is_empty());
         let dialog = state.dialog().expect("the dialog stays open");
         assert_eq!(
-            dialog.error(),
+            dialog.save_status().error(),
             Some(
                 i18n::with_error(Key::TplAgentsSaveFailed, "disk full")
                     .as_str()
             )
         );
-        assert!(!dialog.is_saving());
+        assert!(!dialog.save_status().is_saving());
     }
 
     #[test]
@@ -491,7 +513,9 @@ mod tests {
 
         assert!(outcomes.is_empty());
         assert_eq!(
-            state.dialog().and_then(ProfileDialog::error),
+            state
+                .dialog()
+                .and_then(|dialog| dialog.save_status().error()),
             Some(i18n::t(Key::AgentsSavedFileUnread))
         );
     }

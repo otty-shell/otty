@@ -5,8 +5,7 @@ use super::key_place_field::KeyPlaceField;
 use super::state::KeyDialog;
 use crate::event::AgentsOutcome;
 use crate::menu_actions;
-use crate::profiles::profile_actions::{save, unread_file};
-use crate::state::AgentsState;
+use crate::state::{AgentsState, unread_file};
 
 /// Open the dialog of the key `ask` the plugin named `plugin` asks for,
 /// given for `account`, with the place given before under its slot.
@@ -63,7 +62,10 @@ pub(crate) fn reduce(
 /// Close the dialog after its save. Nothing happens while no dialog
 /// waits for a save.
 pub(crate) fn close_after_save(state: &mut AgentsState) {
-    if state.key_dialog().is_some_and(KeyDialog::is_saving) {
+    if state
+        .key_dialog()
+        .is_some_and(|dialog| dialog.save_status().is_saving())
+    {
         let _ = state.take_key_dialog();
     }
 }
@@ -76,7 +78,8 @@ pub(crate) fn can_submit(state: &AgentsState) -> bool {
     };
 
     let home = state.env().home();
-    !dialog.is_saving() && matches!(dialog.key().key_place(home), Ok(Some(_)))
+    !dialog.save_status().is_saving()
+        && matches!(dialog.key().key_place(home), Ok(Some(_)))
 }
 
 /// Save the typed place as the key given for the account under the
@@ -93,23 +96,19 @@ fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     let Ok(Some(key)) = dialog.key().key_place(state.env().home()) else {
         return Vec::new();
     };
-    let Some(saved) = state.saved() else {
+    let account = dialog.account().clone();
+    let slot = dialog.ask().slot().to_string();
+
+    let Some(save) = state.change_saved(|_, saved| {
+        saved.with_given_key_of(&account, &slot, Some(key))
+    }) else {
         return vec![unread_file()];
     };
-
-    let account = dialog.account().clone();
-    let changed = saved.clone().with_given_key_of(
-        &account,
-        dialog.ask().slot(),
-        Some(key),
-    );
-
     if let Some(dialog) = state.key_dialog_mut() {
-        dialog.start_saving();
+        dialog.save_status_mut().start();
     }
-    state.apply_saved(changed.clone());
     state.accounts_mut().forget_read(&account);
-    vec![save(changed)]
+    vec![save]
 }
 
 #[cfg(test)]
@@ -261,9 +260,10 @@ mod tests {
         );
 
         let dialog = state.key_dialog().expect("the dialog stays");
-        assert!(!dialog.is_saving());
+        assert!(!dialog.save_status().is_saving());
         assert!(
             dialog
+                .save_status()
                 .error()
                 .is_some_and(|error| error.contains("disk full"))
         );

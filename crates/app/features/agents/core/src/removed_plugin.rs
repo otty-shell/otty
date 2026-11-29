@@ -14,7 +14,6 @@
 
 use crate::event::AgentsOutcome;
 use crate::keyring_dialog;
-use crate::profiles::profile_actions::save;
 use crate::state::AgentsState;
 
 /// Forget everything kept for the removed plugin `plugin`: take the
@@ -27,17 +26,15 @@ pub(crate) fn forget(
 ) -> Vec<AgentsOutcome> {
     let mut outcomes = keyring_dialog::take_back(state, plugin);
 
-    let Some(saved) = state.saved() else {
-        return outcomes;
-    };
-    let changed = saved.clone().without_plugin(plugin);
-    if changed == *saved {
+    let keeps_nothing = state
+        .saved()
+        .is_none_or(|saved| saved.clone().without_plugin(plugin) == *saved);
+    if keeps_nothing {
         return outcomes;
     }
 
-    state.apply_saved(changed.clone());
-
-    outcomes.push(save(changed));
+    outcomes
+        .extend(state.change_saved(|_, saved| saved.without_plugin(plugin)));
     outcomes
 }
 
@@ -99,12 +96,9 @@ mod tests {
     #[test]
     fn a_removed_plugin_takes_its_accounts_and_given_keys_with_it() {
         let mut state = with_billed_claude();
-        let named = state
-            .saved()
-            .cloned()
-            .expect("agents.json is read")
-            .with_account_name(&organization(), Some(String::from("Acme")));
-        state.apply_saved(named);
+        let _ = state.change_saved(|_, saved| {
+            saved.with_account_name(&organization(), Some(String::from("Acme")))
+        });
 
         let outcomes = removed(&mut state, "anthropic");
 

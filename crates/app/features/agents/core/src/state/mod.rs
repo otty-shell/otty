@@ -12,6 +12,7 @@ use otty_app_domain::place::AppPlace;
 use otty_app_domain::plugins::PluginNotes;
 use otty_ui_kit::components::context_menu::MenuPlace;
 use otty_ui_kit::components::tag_search::TagSchema;
+pub(crate) use read_data::{save_answered, unread_file};
 
 use crate::accounts::Accounts;
 use crate::accounts::add_account_dialog::AddAccountDialog;
@@ -23,6 +24,7 @@ use crate::profiles::profile_dialog::ProfileDialog;
 use crate::profiles::profile_state::ProfileState;
 use crate::real_failures::ToldProblems;
 use crate::rename_dialog::RenameDialog;
+use crate::save_status::SaveStatus;
 use crate::saved_profiles::SavedProfiles;
 use crate::sessions::new_session_dialog::NewSessionDialog;
 use crate::sessions::project_search::ProjectSearch;
@@ -770,6 +772,22 @@ impl AgentsState {
     /// Close the dialog of a key a plugin part asks for and return it.
     pub(crate) fn take_key_dialog(&mut self) -> Option<KeyDialog> {
         self.key_dialog.take()
+    }
+
+    /// How the save goes of the open dialog that waits for one: the
+    /// profile dialog, else the Rename dialog, else the key dialog, in the
+    /// order they lie on top of each other. `None` while no dialog waits.
+    pub(crate) fn waiting_save_mut(&mut self) -> Option<&mut SaveStatus> {
+        let statuses = [
+            self.dialog.as_mut().map(ProfileDialog::save_status_mut),
+            self.rename.as_mut().map(RenameDialog::save_status_mut),
+            self.key_dialog.as_mut().map(KeyDialog::save_status_mut),
+        ];
+
+        statuses
+            .into_iter()
+            .flatten()
+            .find(|status| status.is_saving())
     }
 
     /// Ask to confirm the removal of `profile`.

@@ -7,31 +7,27 @@ use std::time::SystemTime;
 
 use otty_agents::{Limits, PartNeed, SourceError, SourceFailure};
 
+use crate::last_good::LastGood;
 use crate::types::LimitsRead;
 
 /// The limits of one subscription: the last good answer and when it was
-/// read, why the latest read failed, whether anything reads them, and
-/// when the latest read ended.
+/// read, why the latest read failed, and whether anything reads them.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct AccountLimits {
-    last_good: Option<(Limits, SystemTime)>,
-    failures: Option<Vec<SourceFailure>>,
+    answers: LastGood<Limits, Vec<SourceFailure>>,
     has_sources: bool,
-    read_at: Option<SystemTime>,
 }
 
 impl AccountLimits {
     /// The last answer of a part and when it was read; it stays when a
     /// later read fails.
     pub(crate) fn last_good(&self) -> Option<(&Limits, SystemTime)> {
-        self.last_good
-            .as_ref()
-            .map(|(answer, read_at)| (answer, *read_at))
+        self.answers.answer()
     }
 
     /// Why the part failed at the latest read, when it gave no limits.
     pub(crate) fn failures(&self) -> Option<&[SourceFailure]> {
-        self.failures.as_deref()
+        self.answers.failure().map(Vec::as_slice)
     }
 
     /// Whether anything reads the limits. `false` once a read found that
@@ -40,16 +36,11 @@ impl AccountLimits {
         self.has_sources
     }
 
-    /// When the latest read ended; `None` before the first one.
-    pub(crate) fn read_at(&self) -> Option<SystemTime> {
-        self.read_at
-    }
-
     /// What the provider part asks the user to do when it gave no limits
     /// at the latest read, such as log in again (spec
     /// 2026-11-19-agent-plugins, issue 20).
     pub(crate) fn needs(&self) -> Vec<&PartNeed> {
-        let Some(failures) = &self.failures else {
+        let Some(failures) = self.answers.failure() else {
             return Vec::new();
         };
 
@@ -59,20 +50,17 @@ impl AccountLimits {
     /// Take the result of a read that ended at `read_at`. An answer
     /// replaces the last good one. A failure keeps it and says why.
     pub(crate) fn apply(&mut self, limits: LimitsRead, read_at: SystemTime) {
-        self.read_at = Some(read_at);
-
         match limits {
             LimitsRead::Answered(answer) => {
-                self.last_good = Some((answer, read_at));
-                self.failures = None;
+                self.answers.answered(answer, read_at);
                 self.has_sources = true;
             },
             LimitsRead::Failed(failures) => {
-                self.failures = Some(failures);
+                self.answers.failed(failures);
                 self.has_sources = true;
             },
             LimitsRead::NoSources => {
-                self.failures = None;
+                self.answers.forget_failure();
                 self.has_sources = false;
             },
         }
@@ -84,10 +72,8 @@ impl Default for AccountLimits {
     /// read.
     fn default() -> Self {
         Self {
-            last_good: None,
-            failures: None,
+            answers: LastGood::default(),
             has_sources: true,
-            read_at: None,
         }
     }
 }
@@ -139,7 +125,6 @@ mod tests {
         };
         assert_eq!(limits.last_good(), Some((&expected, at(10))));
         assert_eq!(limits.failures(), None);
-        assert_eq!(limits.read_at(), Some(at(10)));
     }
 
     #[test]

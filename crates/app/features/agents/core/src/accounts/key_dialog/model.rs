@@ -80,7 +80,7 @@ impl<'a> KeyDialogViewModel<'a> {
                 dialog.key().choice(),
             ),
             key_error,
-            error: dialog.error().map(String::from),
+            error: dialog.save_status().error().map(String::from),
             can_submit: can_submit(state),
         })
     }

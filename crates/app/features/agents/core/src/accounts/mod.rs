@@ -73,7 +73,7 @@ impl Accounts {
         &self,
         account: &Account,
         registry: &Registry,
-    ) -> Option<AccountLimits> {
+    ) -> Option<&AccountLimits> {
         registry.reader_of(account)?;
         self.reads.of(account)?.limits()
     }

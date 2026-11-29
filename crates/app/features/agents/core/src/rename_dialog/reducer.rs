@@ -5,9 +5,9 @@ use super::event::RenameIntent;
 use super::state::{RenameDialog, RenameTarget};
 use crate::accounts::naming::{account_name, own_account_name};
 use crate::event::AgentsOutcome;
-use crate::profiles::profile_actions;
 use crate::profiles::profile_changes::{self, ProfileEdit};
-use crate::state::AgentsState;
+use crate::saved_profiles::SavedProfiles;
+use crate::state::{AgentsState, unread_file};
 
 /// Open the dialog of `account` with the name it is shown by; its field
 /// takes the keyboard. The name is kept by the account's plugin and id.
@@ -58,7 +58,10 @@ pub(crate) fn reduce(
 /// stays on screen under its new name. Nothing happens while no dialog
 /// waits for a save.
 pub(crate) fn close_after_save(state: &mut AgentsState) {
-    if !state.rename().is_some_and(RenameDialog::is_saving) {
+    if !state
+        .rename()
+        .is_some_and(|dialog| dialog.save_status().is_saving())
+    {
         return;
     }
     let Some(dialog) = state.take_rename() else {
@@ -87,44 +90,60 @@ fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     if !dialog.can_save() {
         return Vec::new();
     }
-    let Some(saved) = state.saved() else {
-        return vec![profile_actions::unread_file()];
+
+    // Save is off with no name, so a name of a profile that can not be
+    // saved is one another profile has. An `agents.json` that could not
+    // be read is told first.
+    let is_name_taken = match dialog.target() {
+        RenameTarget::Profile(profile) => {
+            let others = state.profiles().all();
+            check_profile_name(dialog.name().trim(), Some(profile), &others)
+                .is_err()
+        },
+        _ => false,
+    };
+    if is_name_taken && state.saved().is_some() {
+        let text = i18n::t(Key::AgentsErrorNameTaken).to_string();
+        if let Some(dialog) = state.rename_mut() {
+            dialog.save_status_mut().fail(text);
+        }
+        return Vec::new();
+    }
+
+    let Some(save) = state.change_saved(renamed) else {
+        return vec![unread_file()];
+    };
+    if let Some(dialog) = state.rename_mut() {
+        dialog.save_status_mut().start();
+    }
+    vec![save]
+}
+
+/// `saved` with the name typed in the open dialog of `state`: the user's
+/// own name of an account, none when it is empty or the account's own,
+/// or an edit of a profile.
+fn renamed(state: &AgentsState, saved: SavedProfiles) -> SavedProfiles {
+    let Some(dialog) = state.rename() else {
+        return saved;
     };
 
     let name = dialog.name().trim().to_string();
-    let changed = match dialog.target() {
+    match dialog.target() {
         RenameTarget::Account(account) => {
             let is_own = name.is_empty()
                 || name == own_account_name(state.registry(), account);
             let name = (!is_own).then_some(name);
-            saved.clone().with_account_name(account, name)
+            saved.with_account_name(account, name)
         },
         RenameTarget::Profile(profile) => {
-            // Save is off with no name, so a name that can not be saved is
-            // one another profile has.
-            let others = state.profiles().all();
-            if check_profile_name(&name, Some(profile), &others).is_err() {
-                let text = i18n::t(Key::AgentsErrorNameTaken).to_string();
-                if let Some(dialog) = state.rename_mut() {
-                    dialog.fail(text);
-                }
-                return Vec::new();
-            }
-
             let edit = ProfileEdit {
                 name,
                 config_dir: profile.config_dir().to_path_buf(),
             };
             let agent_name = state.agent_name(profile.agent());
-            profile_changes::edited(saved, agent_name, profile, edit)
+            profile_changes::edited(&saved, agent_name, profile, edit)
         },
-    };
-
-    state.apply_saved(changed.clone());
-    if let Some(dialog) = state.rename_mut() {
-        dialog.start_saving();
     }
-    vec![profile_actions::save(changed)]
 }
 
 #[cfg(test)]
@@ -299,7 +318,10 @@ mod tests {
 
         assert!(outcomes.is_empty());
         let dialog = state.rename().expect("the dialog stays open");
-        assert_eq!(dialog.error(), Some(i18n::t(Key::AgentsErrorNameTaken)));
+        assert_eq!(
+            dialog.save_status().error(),
+            Some(i18n::t(Key::AgentsErrorNameTaken))
+        );
     }
 
     #[test]
@@ -316,13 +338,13 @@ mod tests {
         assert!(outcomes.is_empty());
         let dialog = state.rename().expect("the dialog stays open");
         assert_eq!(
-            dialog.error(),
+            dialog.save_status().error(),
             Some(
                 i18n::with_error(Key::TplAgentsSaveFailed, "disk full")
                     .as_str()
             )
         );
-        assert!(!dialog.is_saving());
+        assert!(!dialog.save_status().is_saving());
     }
 
     #[test]

@@ -39,7 +39,7 @@ impl<'a> RenameDialogViewModel<'a> {
             title: i18n::t(title),
             text: i18n::t(text),
             name: dialog.name(),
-            error: dialog.error().map(String::from),
+            error: dialog.save_status().error().map(String::from),
             can_save: dialog.can_save(),
         })
     }

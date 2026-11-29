@@ -8,8 +8,7 @@
 use otty_agents::{Account, Profile};
 
 use crate::event::AgentsOutcome;
-use crate::profiles::profile_actions::{save, unread_file};
-use crate::state::AgentsState;
+use crate::state::{AgentsState, unread_file};
 
 /// Save `account` hidden, or shown again. The change shows at once; the
 /// page of the account gives way to All accounts when it is hidden. It is
@@ -19,20 +18,19 @@ pub(crate) fn set_account_hidden(
     account: &Account,
     is_hidden: bool,
 ) -> Vec<AgentsOutcome> {
-    let Some(saved) = state.saved() else {
-        return vec![unread_file()];
-    };
-
-    let changed = saved.clone().with_account_hidden(account, is_hidden);
     let is_on_screen = state
         .selected_account()
         .is_some_and(|selected| selected.is_same_account(account));
 
+    let Some(save) = state
+        .change_saved(|_, saved| saved.with_account_hidden(account, is_hidden))
+    else {
+        return vec![unread_file()];
+    };
     if is_hidden && is_on_screen {
         state.select_all_accounts();
     }
-    state.apply_saved(changed.clone());
-    vec![save(changed)]
+    vec![save]
 }
 
 /// Save `profile` hidden, or shown again. A hidden profile stops being
@@ -43,20 +41,19 @@ pub(crate) fn set_profile_hidden(
     profile: &Profile,
     is_hidden: bool,
 ) -> Vec<AgentsOutcome> {
-    let Some(saved) = state.saved() else {
-        return vec![unread_file()];
-    };
-
-    let changed = saved.clone().with_profile_hidden(profile, is_hidden);
     let is_on_screen = state
         .selected_profile()
         .is_some_and(|selected| selected.profile() == profile);
 
+    let Some(save) = state
+        .change_saved(|_, saved| saved.with_profile_hidden(profile, is_hidden))
+    else {
+        return vec![unread_file()];
+    };
     if is_hidden && is_on_screen {
         state.select_all_profiles();
     }
-    state.apply_saved(changed.clone());
-    vec![save(changed)]
+    vec![save]
 }
 
 #[cfg(test)]

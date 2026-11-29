@@ -5,18 +5,27 @@
 //! and `agents.json` at once, and new list prices or keys change what the
 //! profiles and the accounts want read, so the changes that touch more
 //! than one of them live here.
+//!
+//! A change of `agents.json` the user makes shows at once and is then
+//! written ([`AgentsState::change_saved`]); nothing is written over a file
+//! that could not be read. Once the save answers, the dialog that waited
+//! for it closes, or shows why it failed, and the profiles are read again
+//! ([`save_answered`]).
 
 use std::sync::Arc;
 use std::time::SystemTime;
 
 use jiff::tz::TimeZone;
 use otty_agents::{Account, ApiPrices, GivenKey, OwnLogin, Profile};
+use otty_app_i18n::{self as i18n, Key};
 
 use super::AgentsState;
-use crate::accounts::{self, Accounts};
+use crate::accounts::{self, Accounts, key_dialog};
+use crate::event::AgentsOutcome;
 use crate::freshness::Which;
 use crate::prices::ListPrices;
-use crate::profiles::Profiles;
+use crate::profiles::{Profiles, profile_dialog};
+use crate::rename_dialog;
 use crate::saved_profiles::SavedProfiles;
 use crate::types::{LoadedPrices, LoadedProfiles};
 
@@ -139,30 +148,19 @@ impl AgentsState {
         to_read
     }
 
-    /// Take `saved`, the new content of `agents.json` the user's choice
-    /// made, before it is written, so the choice shows at once. A shown
-    /// profile it hides leaves the shown ones with what was read of it, and
-    /// its sessions leave the projects; a profile it shows again is read
-    /// with the next read of the profiles. An account whose given keys it
-    /// changes is read again.
-    pub(crate) fn apply_saved(&mut self, saved: SavedProfiles) {
-        self.profiles.hide_as_saved(&saved);
+    /// Change `agents.json` as the user chose: `change` gets the state and
+    /// the content read, and gives the new content, which shows at once
+    /// and is written by the outcome returned. `None` when the file could
+    /// not be read: nothing changes, and nothing is written over it.
+    pub(crate) fn change_saved(
+        &mut self,
+        change: impl FnOnce(&Self, SavedProfiles) -> SavedProfiles,
+    ) -> Option<AgentsOutcome> {
+        let saved = self.saved.clone()?;
 
-        let earlier_saved = self.saved.replace(saved);
-        self.accounts.forget_reads_with_other_keys(
-            earlier_saved.as_ref(),
-            self.saved.as_ref(),
-        );
-    }
-
-    /// Remember in what `agents.json` holds that the Found by OTTY report
-    /// was shown, and return the new content to save; `None` when the file
-    /// could not be read, so it is not written over.
-    pub(crate) fn mark_found_report_shown(&mut self) -> Option<SavedProfiles> {
-        let saved = self.saved.take()?.with_found_report_shown();
-
-        self.saved = Some(saved.clone());
-        Some(saved)
+        let changed = change(self, saved);
+        self.apply_saved(changed.clone());
+        Some(save(changed))
     }
 
     /// Start a count of the tokens of each shown profile whose config
@@ -267,6 +265,22 @@ impl AgentsState {
         )
     }
 
+    /// Take `saved`, the new content of `agents.json`, before it is
+    /// written, so the choice shows at once. A shown profile it hides
+    /// leaves the shown ones with what was read of it, and its sessions
+    /// leave the projects; a profile it shows again is read with the next
+    /// read of the profiles. An account whose given keys it changes is
+    /// read again.
+    fn apply_saved(&mut self, saved: SavedProfiles) {
+        self.profiles.hide_as_saved(&saved);
+
+        let earlier_saved = self.saved.replace(saved);
+        self.accounts.forget_reads_with_other_keys(
+            earlier_saved.as_ref(),
+            self.saved.as_ref(),
+        );
+    }
+
     /// The prices the agent parts price at, from the latest prices read
     /// and the registry. When they changed, every shown profile wants a
     /// new count of its tokens, whose money follows the new prices, and
@@ -283,4 +297,45 @@ impl AgentsState {
         self.profiles.wait_for_prices();
         self.accounts.wait_for_prices();
     }
+}
+
+/// Take the answer of a save of `agents.json`. The dialog that waited for
+/// it closes, and the profile it named is selected; a failure stays in
+/// the dialog that waits, or is told when none waits. After a save the
+/// profiles are read again.
+pub(crate) fn save_answered(
+    state: &mut AgentsState,
+    result: Result<(), String>,
+) -> Vec<AgentsOutcome> {
+    if let Err(error) = result {
+        let text = i18n::with_error(Key::TplAgentsSaveFailed, &error);
+        let Some(status) = state.waiting_save_mut() else {
+            return vec![AgentsOutcome::Failed(text)];
+        };
+
+        status.fail(text);
+        return Vec::new();
+    }
+
+    profile_dialog::close_after_save(state);
+    rename_dialog::close_after_save(state);
+    key_dialog::close_after_save(state);
+
+    if !state.profiles_mut().start_reload() {
+        return Vec::new();
+    }
+    vec![AgentsOutcome::LoadProfiles]
+}
+
+/// The outcome that writes `saved` to `agents.json`.
+pub(crate) fn save(saved: SavedProfiles) -> AgentsOutcome {
+    AgentsOutcome::SaveProfiles {
+        saved,
+        create_dir: None,
+    }
+}
+
+/// The notice that a change is not saved: `agents.json` could not be read.
+pub(crate) fn unread_file() -> AgentsOutcome {
+    AgentsOutcome::Failed(i18n::t(Key::AgentsSavedFileUnread).to_string())
 }

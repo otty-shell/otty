@@ -1,6 +1,7 @@
 use otty_agents::{Account, KeyAsk};
 
 use super::key_place_field::{KeyPlaceChoice, KeyPlaceField};
+use crate::save_status::SaveStatus;
 
 /// The open dialog of a key a plugin part asks for, given for an account.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -9,8 +10,7 @@ pub(crate) struct KeyDialog {
     plugin: String,
     ask: KeyAsk,
     key: KeyPlaceField,
-    error: Option<String>,
-    is_saving: bool,
+    save: SaveStatus,
 }
 
 impl KeyDialog {
@@ -34,14 +34,9 @@ impl KeyDialog {
         &self.key
     }
 
-    /// Why the key was not saved, ready to show.
-    pub(crate) fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-
-    /// Whether the dialog waits for its save.
-    pub(crate) fn is_saving(&self) -> bool {
-        self.is_saving
+    /// How the save the dialog waits for goes.
+    pub(crate) fn save_status(&self) -> &SaveStatus {
+        &self.save
     }
 
     /// The dialog of the key `ask` the plugin named `plugin` asks for,
@@ -57,8 +52,7 @@ impl KeyDialog {
             plugin,
             ask,
             key,
-            error: None,
-            is_saving: false,
+            save: SaveStatus::default(),
         }
     }
 
@@ -66,25 +60,18 @@ impl KeyDialog {
     /// earlier failure no longer shows.
     pub(crate) fn pick_key_choice(&mut self, choice: KeyPlaceChoice) {
         self.key.pick(choice);
-        self.error = None;
+        self.save.forget_failure();
     }
 
     /// Take `text` as the path of the key file or the name of the
     /// variable; an earlier failure no longer shows.
     pub(crate) fn type_key(&mut self, text: String) {
         self.key.set_text(text);
-        self.error = None;
+        self.save.forget_failure();
     }
 
-    /// Wait for the save of the key; an earlier failure no longer shows.
-    pub(crate) fn start_saving(&mut self) {
-        self.is_saving = true;
-        self.error = None;
-    }
-
-    /// Show `text` as why the save failed, and let the dialog save again.
-    pub(crate) fn fail(&mut self, text: String) {
-        self.error = Some(text);
-        self.is_saving = false;
+    /// How the save the dialog waits for goes, to change it.
+    pub(crate) fn save_status_mut(&mut self) -> &mut SaveStatus {
+        &mut self.save
     }
 }

@@ -12,7 +12,6 @@ use otty_app_i18n::{self as i18n, Key};
 use crate::accounts::own_login_actions::remove_own_login_folder;
 use crate::event::AgentsOutcome;
 use crate::failure_text::source_error_text;
-use crate::profiles::profile_actions::save;
 use crate::reads;
 use crate::state::AgentsState;
 use crate::types::CheckedOwnLogin;
@@ -57,13 +56,10 @@ pub(crate) fn folder_removed(result: Result<(), String>) -> Vec<AgentsOutcome> {
 /// No account in the folder of `login`: its entry goes from
 /// `agents.json`, its folder is removed, and the user is told.
 fn no_login(state: &mut AgentsState, login: OwnLogin) -> Vec<AgentsOutcome> {
-    let mut outcomes = Vec::new();
-
-    if let Some(saved) = state.saved() {
-        let changed = saved.clone().without_own_login(login.id());
-        state.apply_saved(changed.clone());
-        outcomes.push(save(changed));
-    }
+    let mut outcomes: Vec<AgentsOutcome> = state
+        .change_saved(|_, saved| saved.without_own_login(login.id()))
+        .into_iter()
+        .collect();
 
     outcomes.push(remove_own_login_folder(state, login));
     outcomes.push(AgentsOutcome::Failed(

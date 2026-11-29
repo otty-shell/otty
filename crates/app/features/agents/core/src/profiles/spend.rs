@@ -9,6 +9,7 @@ use std::time::SystemTime;
 use otty_agents::{FormatChange, SourceError, Spend};
 
 use crate::freshness::ReadState;
+use crate::last_good::LastGood;
 use crate::types::SpendCount;
 
 /// The tokens of one profile: the last good count and when it was made,
@@ -16,8 +17,7 @@ use crate::types::SpendCount;
 /// bookkeeping of the counts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ProfileSpend {
-    last_good: Option<(Spend, SystemTime)>,
-    failure: Option<SourceError>,
+    counts: LastGood<Spend, SourceError>,
     has_counter: bool,
     reads: ReadState,
     waits_for_prices: bool,
@@ -27,20 +27,18 @@ impl ProfileSpend {
     /// The last good count and when it was made; it stays when a later
     /// count fails.
     pub(crate) fn last_good(&self) -> Option<(&Spend, SystemTime)> {
-        self.last_good
-            .as_ref()
-            .map(|(spend, counted_at)| (spend, *counted_at))
+        self.counts.answer()
     }
 
     /// Why the latest count failed, when it did.
     pub(crate) fn failure(&self) -> Option<&SourceError> {
-        self.failure.as_ref()
+        self.counts.failure()
     }
 
     /// How the agent changed the format of its files, when the latest count
     /// failed because of it (spec 2026-11-19, Decision 9).
     pub(crate) fn format_change(&self) -> Option<&FormatChange> {
-        match &self.failure {
+        match self.counts.failure() {
             Some(SourceError::FormatChanged(change)) => Some(change.as_ref()),
             _ => None,
         }
@@ -89,16 +87,15 @@ impl ProfileSpend {
 
         match spend {
             SpendCount::Counted(spend) => {
-                self.last_good = Some((spend, counted_at));
-                self.failure = None;
+                self.counts.answered(spend, counted_at);
                 self.has_counter = true;
             },
             SpendCount::Failed(error) => {
-                self.failure = Some(error);
+                self.counts.failed(error);
                 self.has_counter = true;
             },
             SpendCount::NoCounter => {
-                self.failure = None;
+                self.counts.forget_failure();
                 self.has_counter = false;
             },
         }
@@ -109,8 +106,7 @@ impl Default for ProfileSpend {
     /// Nothing counted yet, by an agent that may count tokens.
     fn default() -> Self {
         Self {
-            last_good: None,
-            failure: None,
+            counts: LastGood::default(),
             has_counter: true,
             reads: ReadState::default(),
             waits_for_prices: false,

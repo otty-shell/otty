@@ -296,7 +296,7 @@ pub(super) fn reduce(
         },
         AgentsIntent::Dialog(intent) => profile_dialog::reduce(state, intent),
         AgentsIntent::ProfilesSaved(result) => {
-            profile_actions::saved(state, result)
+            crate::state::save_answered(state, result)
         },
         AgentsIntent::VersionLoaded(loaded) => {
             state.profiles_mut().apply_program_version(loaded);

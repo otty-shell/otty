@@ -16,9 +16,8 @@ use otty_agents::{Account, OwnLogin};
 use crate::accounts::add_account_dialog::log_in_label;
 use crate::event::AgentsOutcome;
 use crate::failure_text::source_error_text;
-use crate::profiles::profile_actions::{save, unread_file};
 use crate::saved_profiles::SavedProfiles;
-use crate::state::AgentsState;
+use crate::state::{AgentsState, unread_file};
 use crate::types::PreparedOwnLogin;
 
 /// Ask the part for the login command of the first own login of
@@ -69,16 +68,15 @@ pub(crate) fn confirm_removal(state: &mut AgentsState) -> Vec<AgentsOutcome> {
         return Vec::new();
     };
     let logins = state.own_logins_of(&account);
-    let Some(saved) = state.saved() else {
+
+    let Some(save) = state.change_saved(|_, saved| {
+        logins
+            .iter()
+            .fold(saved, |saved, login| saved.without_own_login(login.id()))
+    }) else {
         return vec![unread_file()];
     };
-
-    let changed = logins.iter().fold(saved.clone(), |saved, login| {
-        saved.without_own_login(login.id())
-    });
-    state.apply_saved(changed.clone());
-
-    let mut outcomes = vec![save(changed)];
+    let mut outcomes = vec![save];
     outcomes.extend(
         logins
             .into_iter()

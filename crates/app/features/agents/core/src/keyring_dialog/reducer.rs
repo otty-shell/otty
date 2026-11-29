@@ -2,9 +2,8 @@ use otty_agents::Registry;
 use otty_plugin_types::PluginPart;
 
 use crate::event::AgentsOutcome;
-use crate::profiles::profile_actions::{save, unread_file};
 use crate::saved_profiles::SavedProfiles;
-use crate::state::AgentsState;
+use crate::state::{AgentsState, unread_file};
 
 /// The names of the parts of `registry` that name a service of the system
 /// keyring and whose plugins `saved` does not allow yet, such as "Coder,
@@ -64,18 +63,20 @@ pub(crate) fn open_dialog(state: &mut AgentsState) {
 /// read the keyring at once.
 pub(crate) fn allow(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     state.set_keyring_dialog_open(false);
-    let Some(saved) = state.saved() else {
+
+    let Some(save) = state.change_saved(|state, saved| {
+        keyring_parts(state.registry()).fold(saved, |saved, (part, _, _)| {
+            saved.with_keyring_allowed_for(part.plugin())
+        })
+    }) else {
         return vec![unread_file()];
     };
+    let allowed = state
+        .saved()
+        .map(|saved| allowed_plugins(state.registry(), saved))
+        .unwrap_or_default();
 
-    let mut changed = saved.clone();
-    for (part, _, _) in keyring_parts(state.registry()) {
-        changed = changed.with_keyring_allowed_for(part.plugin());
-    }
-    let allowed = allowed_plugins(state.registry(), &changed);
-    state.apply_saved(changed.clone());
-
-    let mut outcomes = vec![save(changed)];
+    let mut outcomes = vec![save];
     outcomes.extend(give(state, allowed));
     outcomes
 }

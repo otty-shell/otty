@@ -14,7 +14,7 @@ mod view;
 
 pub use event::{FolderChoice, ProfileDialogIntent};
 pub(crate) use model::ProfileDialogViewModel;
-pub(crate) use reducer::{open_add, open_edit, reduce};
+pub(crate) use reducer::{close_after_save, open_add, open_edit, reduce};
 pub(crate) use state::ProfileDialog;
 #[cfg(feature = "test-ids")]
 pub(crate) use view::CONFIG_FOLDER_ID;

@@ -92,4 +92,10 @@ In `crates/app/features/agents/core/src` (outside `model/` and `view/`):
   dialog, the own login queries on the state, account naming in
   `accounts/naming.rs` with `tpl_agents_account_name`, `EntryIcon` out of
   state; parts b and c are open.
+- 2026-11-29: part b (problems 4, 5, 6) done: `AgentsState::change_saved`
+  for every change of `agents.json` but the profile dialog's (it may
+  create a folder and fails in the dialog), so a confirmed removal shows
+  at once (test first); `LastGood` for the tokens, the usage and the
+  limits, which are kept, not replayed; `SaveStatus` for the key, Rename
+  and profile dialogs. Part c is open.
 

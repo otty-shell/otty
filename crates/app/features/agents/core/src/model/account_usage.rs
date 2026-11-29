@@ -77,7 +77,7 @@ fn limits(
 ) -> Option<AccountUsageViewModel> {
     let account_limits = state.accounts().limits(account, state.registry())?;
     let limits =
-        LimitsViewModel::from_limits(&account_limits, now, state.time_zone())?;
+        LimitsViewModel::from_limits(account_limits, now, state.time_zone())?;
 
     if limits.credits.is_some() {
         return Some(AccountUsageViewModel::Credits(limits));

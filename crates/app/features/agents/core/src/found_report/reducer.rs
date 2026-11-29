@@ -33,14 +33,10 @@ pub(crate) fn close(state: &mut AgentsState) -> Vec<AgentsOutcome> {
         return Vec::new();
     }
 
-    let Some(saved) = state.mark_found_report_shown() else {
-        return Vec::new();
-    };
-
-    vec![AgentsOutcome::SaveProfiles {
-        saved,
-        create_dir: None,
-    }]
+    state
+        .change_saved(|_, saved| saved.with_found_report_shown())
+        .into_iter()
+        .collect()
 }
 
 /// Close the report, then do what the need's button asks.

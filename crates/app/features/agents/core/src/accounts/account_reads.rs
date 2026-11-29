@@ -4,7 +4,9 @@
 //! organization, and the bill of an organization. The provider part that
 //! found the account reads them, in the folders it found it in; no profile
 //! takes part. Each account is read once, and the last good numbers stay,
-//! with their time, when a later read fails.
+//! with their time, when a later read fails. The limits of a subscription
+//! are kept as each read leaves them, not made again when they are
+//! shown.
 
 use std::time::SystemTime;
 
@@ -16,14 +18,15 @@ use otty_agents::{
 use crate::accounts::bill::AccountBill;
 use crate::accounts::limits::AccountLimits;
 use crate::freshness::{ReadState, Which};
+use crate::last_good::LastGood;
 use crate::types::{LimitsRead, LoadedAccountUsage, LoadedBill};
 
 /// What was read of one account.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct AccountRead {
     account: Account,
-    last_good: Option<(AccountUsage, SystemTime)>,
-    failure: Option<SourceError>,
+    usage: LastGood<AccountUsage, SourceError>,
+    limits: Option<AccountLimits>,
     reads: ReadState,
     may_start_programs: bool,
     waits_for_programs: bool,
@@ -37,14 +40,14 @@ pub(crate) struct AccountRead {
 impl AccountRead {
     /// Why the latest read of the usage failed, when it did.
     pub(crate) fn failure(&self) -> Option<&SourceError> {
-        self.failure.as_ref()
+        self.usage.failure()
     }
 
     /// The last good money left or key limit and when it was read.
     pub(crate) fn balance(&self) -> Option<(&Balance, SystemTime)> {
-        match &self.last_good {
+        match self.usage.answer() {
             Some((AccountUsage::Balance(balance), read_at)) => {
-                Some((balance, *read_at))
+                Some((balance, read_at))
             },
             _ => None,
         }
@@ -53,31 +56,8 @@ impl AccountRead {
     /// The limits of a subscription its provider part read; `None` before
     /// any read that told of them. A part with no way to read the limits,
     /// or no part that reads the account, is nothing to show.
-    pub(crate) fn limits(&self) -> Option<AccountLimits> {
-        let mut limits = AccountLimits::default();
-
-        if let Some((AccountUsage::Limits(answer), read_at)) = &self.last_good {
-            let read = match answer.is_nothing() {
-                true => LimitsRead::NoSources,
-                false => LimitsRead::Answered(answer.clone()),
-            };
-            limits.apply(read, *read_at);
-        }
-        if let Some(failure) = &self.failure {
-            let read_at = self.reads.read_at()?;
-            let read = match failure {
-                SourceError::NotAvailable(Unavailable::NoAccountSource) => {
-                    LimitsRead::NoSources
-                },
-                _ => LimitsRead::Failed(vec![SourceFailure::new(
-                    SourceId::ProviderPart,
-                    failure.clone(),
-                )]),
-            };
-            limits.apply(read, read_at);
-        }
-
-        limits.read_at().map(|_| limits)
+    pub(crate) fn limits(&self) -> Option<&AccountLimits> {
+        self.limits.as_ref()
     }
 
     /// What was read of the bill of the organization the account is.
@@ -89,8 +69,8 @@ impl AccountRead {
     fn new(account: Account) -> Self {
         Self {
             account,
-            last_good: None,
-            failure: None,
+            usage: LastGood::default(),
+            limits: None,
             reads: ReadState::default(),
             may_start_programs: true,
             waits_for_programs: false,
@@ -145,10 +125,14 @@ impl AccountRead {
 
         match usage {
             Ok(usage) => {
-                self.last_good = Some((usage, read_at));
-                self.failure = None;
+                self.limits = answered_limits(&usage, read_at);
+                self.usage.answered(usage, read_at);
             },
-            Err(failure) => self.failure = Some(failure),
+            Err(failure) => {
+                let limits = self.limits.get_or_insert_default();
+                limits.apply(failed_limits(&failure), read_at);
+                self.usage.failed(failure);
+            },
         }
     }
 }
@@ -305,6 +289,41 @@ impl AccountReads {
     }
 }
 
+/// The limits an answer of the usage read at `read_at` leaves: those of
+/// a subscription, with nothing to show when its part had no way to read
+/// them; `None` for the money of a key or an organization.
+fn answered_limits(
+    usage: &AccountUsage,
+    read_at: SystemTime,
+) -> Option<AccountLimits> {
+    let AccountUsage::Limits(answer) = usage else {
+        return None;
+    };
+
+    let read = match answer.is_nothing() {
+        true => LimitsRead::NoSources,
+        false => LimitsRead::Answered(answer.clone()),
+    };
+    let mut limits = AccountLimits::default();
+    limits.apply(read, read_at);
+    Some(limits)
+}
+
+/// What a failed read of the usage tells of the limits: nothing reads
+/// them when no source of the account is there, else the provider part
+/// failed with `failure`.
+fn failed_limits(failure: &SourceError) -> LimitsRead {
+    match failure {
+        SourceError::NotAvailable(Unavailable::NoAccountSource) => {
+            LimitsRead::NoSources
+        },
+        _ => LimitsRead::Failed(vec![SourceFailure::new(
+            SourceId::ProviderPart,
+            failure.clone(),
+        )]),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use otty_agents::Amount;
@@ -397,13 +416,19 @@ mod tests {
             Ok(limits_usage(five_hour_limits(42.0))),
             at(10),
         ));
-        let answered = reads.of(&chatgpt_login()).and_then(AccountRead::limits);
+        let answered = reads
+            .of(&chatgpt_login())
+            .and_then(AccountRead::limits)
+            .cloned();
         reads.apply(loaded(
             chatgpt_login(),
             Err(crate::testing::login_expired()),
             at(20),
         ));
-        let expired = reads.of(&chatgpt_login()).and_then(AccountRead::limits);
+        let expired = reads
+            .of(&chatgpt_login())
+            .and_then(AccountRead::limits)
+            .cloned();
 
         assert!(
             answered

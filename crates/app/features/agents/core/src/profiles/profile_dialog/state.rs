@@ -6,6 +6,7 @@ use super::event::FolderChoice;
 use super::folder::{FolderProblem, check_folder};
 use crate::event::AgentsOutcome;
 use crate::folder_field::{FolderFieldIntent, FolderSuggestions, full_folder};
+use crate::save_status::SaveStatus;
 use crate::types::FolderAsker;
 
 /// The open profile dialog: what is typed and picked in it, and how its
@@ -20,8 +21,7 @@ pub(crate) struct ProfileDialog {
     typed: FolderSuggestions,
     new_path: String,
     is_new_path_typed: bool,
-    error: Option<String>,
-    is_saving: bool,
+    save: SaveStatus,
 }
 
 impl ProfileDialog {
@@ -72,14 +72,9 @@ impl ProfileDialog {
             .unwrap_or_default()
     }
 
-    /// Why the last save failed, ready to show.
-    pub(crate) fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-
-    /// Whether the dialog waits for its save.
-    pub(crate) fn is_saving(&self) -> bool {
-        self.is_saving
+    /// How the save the dialog waits for goes.
+    pub(crate) fn save_status(&self) -> &SaveStatus {
+        &self.save
     }
 
     /// The dialog that adds a profile of `agent`. The folder starts as a
@@ -97,8 +92,7 @@ impl ProfileDialog {
             ),
             new_path: String::new(),
             is_new_path_typed: false,
-            error: None,
-            is_saving: false,
+            save: SaveStatus::default(),
         }
     }
 
@@ -193,7 +187,7 @@ impl ProfileDialog {
                 .err();
         let folder = self.folder(home, profiles, plugins_folder);
         let can_submit =
-            !self.is_saving && name_problem.is_none() && folder.is_ok();
+            !self.save.is_saving() && name_problem.is_none() && folder.is_ok();
 
         DialogChecks {
             name_problem,
@@ -202,16 +196,9 @@ impl ProfileDialog {
         }
     }
 
-    /// Mark the save as started.
-    pub(crate) fn start_saving(&mut self) {
-        self.is_saving = true;
-        self.error = None;
-    }
-
-    /// The save failed: show why and let the user try again.
-    pub(crate) fn fail(&mut self, error: String) {
-        self.is_saving = false;
-        self.error = Some(error);
+    /// How the save the dialog waits for goes, to change it.
+    pub(crate) fn save_status_mut(&mut self) -> &mut SaveStatus {
+        &mut self.save
     }
 
     /// Propose the path of the new folder from the name, while the user

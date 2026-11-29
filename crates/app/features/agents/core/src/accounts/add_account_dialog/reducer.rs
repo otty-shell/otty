@@ -6,8 +6,7 @@ use super::event::AddAccountIntent;
 use super::state::{AddAccountDialog, ReadyLogin};
 use crate::event::AgentsOutcome;
 use crate::failure_text::source_error_text;
-use crate::profiles::profile_actions::{save, unread_file};
-use crate::state::AgentsState;
+use crate::state::{AgentsState, unread_file};
 use crate::types::PreparedOwnLogin;
 
 /// Open the Add account dialog on the first provider part that is on,
@@ -105,16 +104,16 @@ pub(crate) fn folder_made(
     else {
         return Vec::new();
     };
-    let Some(saved) = state.saved() else {
-        return vec![unread_file()];
-    };
     let title = log_in_label(state.registry(), &login);
     let folder = state.env().home().to_path_buf();
 
-    let changed = saved.clone().with_own_login(login.clone());
-    state.apply_saved(changed.clone());
+    let Some(save) =
+        state.change_saved(|_, saved| saved.with_own_login(login.clone()))
+    else {
+        return vec![unread_file()];
+    };
     vec![
-        save(changed),
+        save,
         AgentsOutcome::OpenLoginTab {
             login,
             title,

@@ -1,5 +1,7 @@
 use otty_agents::{Account, Profile};
 
+use crate::save_status::SaveStatus;
+
 /// What the Rename dialog names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RenameTarget {
@@ -15,8 +17,7 @@ pub(crate) enum RenameTarget {
 pub(crate) struct RenameDialog {
     target: RenameTarget,
     name: String,
-    error: Option<String>,
-    is_saving: bool,
+    save: SaveStatus,
 }
 
 impl RenameDialog {
@@ -30,14 +31,9 @@ impl RenameDialog {
         &self.name
     }
 
-    /// Why the name was not saved, ready to show.
-    pub(crate) fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-
-    /// Whether the dialog waits for its save.
-    pub(crate) fn is_saving(&self) -> bool {
-        self.is_saving
+    /// How the save the dialog waits for goes.
+    pub(crate) fn save_status(&self) -> &SaveStatus {
+        &self.save
     }
 
     /// Whether Save acts: no save is on its way, and a profile has a name.
@@ -48,7 +44,7 @@ impl RenameDialog {
             RenameTarget::Profile(_) => !self.name.trim().is_empty(),
         };
 
-        !self.is_saving && has_name
+        !self.save.is_saving() && has_name
     }
 
     /// The dialog of `target`, with `name` in the field.
@@ -56,8 +52,7 @@ impl RenameDialog {
         Self {
             target,
             name,
-            error: None,
-            is_saving: false,
+            save: SaveStatus::default(),
         }
     }
 
@@ -65,18 +60,11 @@ impl RenameDialog {
     /// shows.
     pub(crate) fn type_name(&mut self, name: String) {
         self.name = name;
-        self.error = None;
+        self.save.forget_failure();
     }
 
-    /// Wait for the save of the name; an earlier failure no longer shows.
-    pub(crate) fn start_saving(&mut self) {
-        self.is_saving = true;
-        self.error = None;
-    }
-
-    /// Show `text` as why the save failed, and let Save act again.
-    pub(crate) fn fail(&mut self, text: String) {
-        self.error = Some(text);
-        self.is_saving = false;
+    /// How the save the dialog waits for goes, to change it.
+    pub(crate) fn save_status_mut(&mut self) -> &mut SaveStatus {
+        &mut self.save
     }
 }
