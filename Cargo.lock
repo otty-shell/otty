@@ -4199,6 +4199,7 @@ dependencies = [
  "otty-app-theme",
  "otty-plugin-types",
  "otty-ui-kit",
+ "thiserror 2.0.18",
 ]
 
 [[package]]

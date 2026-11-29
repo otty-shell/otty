@@ -4,13 +4,16 @@
 use std::path::{Component, Path, PathBuf};
 
 use otty_app_domain::folder_path::expand_home;
+use thiserror::Error;
 
 /// What is wrong with a typed path.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub(crate) enum PathProblem {
     /// No path was typed or picked.
+    #[error("no path was typed")]
     Empty,
     /// The path is not a full path, such as `work/.coder`.
+    #[error("the path is not a full path")]
     NotFull,
 }
 

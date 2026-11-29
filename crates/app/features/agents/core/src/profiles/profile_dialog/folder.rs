@@ -6,21 +6,26 @@ use otty_agents::{
     AgentId, Profile, ProfileInputError, check_profile_config_dir,
     is_own_login_folder,
 };
+use thiserror::Error;
 
 use crate::folder_field::PathProblem;
 
 /// What is wrong with the config folder of the profile dialog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub(crate) enum FolderProblem {
     /// No path was typed or picked.
+    #[error("no config folder was typed")]
     Empty,
     /// The path is not a full path, such as `work/.coder`.
+    #[error("the config folder is not a full path")]
     NotFull,
     /// Another profile of the same agent already uses the folder.
+    #[error("another profile of the agent uses the config folder")]
     Taken,
     /// The folder is inside OTTY's own login folders of a plugin, which
     /// Remove of an own login deletes (issue 13 of spec
     /// 2026-11-23-accounts-apart-from-profiles).
+    #[error("the config folder is inside OTTY's own login folders")]
     OwnLogin,
 }
 

@@ -7,6 +7,8 @@
 
 use std::path::PathBuf;
 
+use thiserror::Error;
+
 /// Why `agents.json` could not be read or written.
 ///
 /// # Example
@@ -21,13 +23,15 @@ use std::path::PathBuf;
 ///     SavedFileError::Json(String::from("Permission denied"))
 /// );
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SavedFileError {
     /// The file or its folder could not be read or written, with the
     /// system's reason.
+    #[error("agents.json could not be read or written: {0}")]
     Io(String),
     /// The file is not the layout of `agents.json`, or the profiles can
     /// not be written as text, with what the JSON reader said.
+    #[error("agents.json is not the layout OTTY writes: {0}")]
     Json(String),
 }
 
@@ -44,14 +48,17 @@ pub enum SavedFileError {
 ///
 /// assert_ne!(error, SaveError::Stopped);
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SaveError {
     /// The config folder of a new profile is there and is no folder.
+    #[error("{} is not a folder", .0.display())]
     NotAFolder(PathBuf),
     /// The config folder of a new profile already holds files.
+    #[error("the folder {} already has files in it", .0.display())]
     FolderNotEmpty(PathBuf),
     /// The config folder of a new profile could not be created, with the
     /// system's reason.
+    #[error("can not create the folder {}: {reason}", path.display())]
     FolderNotCreated {
         /// The folder.
         path: PathBuf,
@@ -59,8 +66,10 @@ pub enum SaveError {
         reason: String,
     },
     /// `agents.json` could not be written.
-    File(SavedFileError),
+    #[error(transparent)]
+    File(#[from] SavedFileError),
     /// The save stopped before it answered.
+    #[error("the save stopped")]
     Stopped,
 }
 
@@ -80,9 +89,10 @@ pub enum SaveError {
 ///     OwnFolderError::UsedByProfile(folder)
 /// );
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum OwnFolderError {
     /// The folder could not be made, with the system's reason.
+    #[error("could not make the folder {}: {reason}", folder.display())]
     NotMade {
         /// The folder.
         folder: PathBuf,
@@ -90,6 +100,7 @@ pub enum OwnFolderError {
         reason: String,
     },
     /// The folder could not be removed, with the system's reason.
+    #[error("could not remove the folder {}: {reason}", folder.display())]
     NotRemoved {
         /// The folder.
         folder: PathBuf,
@@ -98,9 +109,12 @@ pub enum OwnFolderError {
     },
     /// The folder is kept: through a link it lies outside the folder of
     /// its plugin.
+    #[error("the folder {} leads out of its plugin's own logins", .0.display())]
     LeadsOut(PathBuf),
     /// The folder is kept: the config folder of a profile leads into it.
+    #[error("the folder {} is used by a profile", .0.display())]
     UsedByProfile(PathBuf),
     /// The work stopped before it answered.
+    #[error("the work on the folder stopped")]
     Stopped,
 }

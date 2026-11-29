@@ -8,6 +8,7 @@ use std::path::Path;
 
 use otty_agents::KeyRef;
 use otty_app_i18n::{self as i18n, Key};
+use thiserror::Error;
 
 use crate::folder_field::{PathProblem, full_path};
 
@@ -123,11 +124,13 @@ impl KeyPlaceField {
 }
 
 /// What is wrong with the typed place of a key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub(crate) enum KeyPlaceProblem {
     /// The path of the key file is not a full path.
+    #[error("the path of the key file is not a full path")]
     KeyPathNotFull,
     /// The variable is not a name of an environment variable.
+    #[error("the name is not a name of an environment variable")]
     VariableName,
 }
 

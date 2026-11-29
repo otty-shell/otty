@@ -26,7 +26,8 @@ rust-version = { workspace = true }
 # `jiff` gives the dates and the user's time zone the dashboard writes its
 # times in; otty-app-agents-io reads the time zone and passes it in.
 # `otty-app-shell` writes a command as a line for the user's shell, which a
-# need and Add account show.
+# need and Add account show. `thiserror` gives the error types their text
+# for the log; the words the user reads are in `failure_text.rs`.
 [dependencies]
 iced = { workspace = true, features = ["svg", "tokio"] }
 jiff = { workspace = true }
@@ -39,6 +40,7 @@ otty-app-slots = { path = "../../../slots", version = "0.1.0" }
 otty-app-theme = { path = "../../../theme", version = "0.1.0" }
 otty-plugin-types = { path = "../../../../plugins/types", version = "0.1.0" }
 otty-ui-kit = { path = "../../../../ui/kit", version = "0.1.0" }
+thiserror = { workspace = true }
 
 # `test-ids`: the ids of the widgets the tests of the binary press or type
 # in. Only the dev-dependencies of the binary turn it on.
