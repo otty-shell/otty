@@ -12,5 +12,5 @@ process, never the window: OTTY kills a call that runs far past its
 deadline, starts the process again and loads the plugins again from the
 compile cache, and pauses a plugin that keeps stopping it. It must not
 depend on `iced` or on any crate under `crates/app/`, so the process loads
-no window, GPU or font code; `otty-agents` and the app's plugin crates use
-it in place of the engine.
+no window, GPU or font code; `otty-agents-plugins` and the app's plugin
+crates use it in place of the engine.

@@ -5,21 +5,18 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use otty_agents::{
+    AgentSession, FileMemory, FoundSession, PanelFiles, Profile, SourceError,
+    Unavailable, panel_files, read_session_files,
+};
 use otty_plugin_host::CallError;
 use otty_plugin_host::agents::agent::{HostError, ReadError, Session};
 use otty_plugin_process::{AgentCalls, CalledPart};
 
-use crate::error::{SourceError, Unavailable};
-use crate::file_memory::FileMemory;
-use crate::plugin::part_need::called_part_need;
-use crate::plugin::places::{listed_stamps, place_items};
-use crate::plugin::read_failure::read_failure;
-use crate::plugin::values::{part_profile, time_of};
-use crate::profile::Profile;
-use crate::session::AgentSession;
-use crate::session_files::{
-    FoundSession, PanelFiles, panel_files, read_session_files,
-};
+use crate::part_need::called_part_need;
+use crate::places::{listed_stamps, place_items};
+use crate::read_failure::read_failure;
+use crate::values::{part_profile, time_of};
 
 /// The name of the read of a part's sessions in reports.
 const READ_SESSIONS: &str = "read-sessions";

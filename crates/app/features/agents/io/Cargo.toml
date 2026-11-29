@@ -11,13 +11,13 @@ edition = { workspace = true }
 rust-version = { workspace = true }
 
 # The I/O crate of Agents mode: it depends on its feature (for the Intent)
-# and on what the I/O needs, never on another feature. `otty-agents` reads
-# the profiles and the sessions through the plugin process,
-# `otty-app-login-shell` keeps the environment of the user's login shell,
-# whose `PATH` finds a program the way the agent tab starts it and which
-# gives the admin key variable, and `otty-app-shell` writes a command as a
-# line to copy. Its own clippy.toml has no I/O bans. The reads are
-# blocking, so they run on a thread of their own.
+# and on what the I/O needs, never on another feature. `otty-agents` and
+# `otty-agents-plugins` read the profiles and the sessions through the
+# plugin process, `otty-app-login-shell` keeps the environment of the
+# user's login shell, whose `PATH` finds a program the way the agent tab
+# starts it and which gives the admin key variable, and `otty-app-shell`
+# writes a command as a line to copy. Its own clippy.toml has no I/O bans.
+# The reads are blocking, so they run on a thread of their own.
 [dependencies]
 iced = { workspace = true }
 # Reads the user's time zone from the system: `tz-system` asks the `TZ`
@@ -27,6 +27,9 @@ iced = { workspace = true }
 jiff = { workspace = true, features = ["tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 log = { workspace = true }
 otty-agents = { path = "../../../../agents", version = "0.1.0" }
+# The agent and provider parts of the plugins as agents and providers,
+# called through the plugin process.
+otty-agents-plugins = { path = "../../../../agents-plugins", version = "0.1.0" }
 otty-app-agents = { path = "../core", version = "0.1.0" }
 # Opens the pages Agents mode asks for in the user's browser.
 otty-app-browser = { path = "../../../browser", version = "0.1.0" }

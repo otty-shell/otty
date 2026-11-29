@@ -10,15 +10,13 @@ use std::time::SystemTime;
 use jiff::ToSpan;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
+use otty_agents::{
+    Account, Bill, DayCost, Dollars, GivenKey, LocalNow, SourceError,
+    Unavailable, days_before, read_given_keys,
+};
 use otty_plugin_host::agents::provider::{Bill as PartBill, DayRange};
 
-use crate::account::Account;
-use crate::bill::{Bill, DayCost};
-use crate::dollars::Dollars;
-use crate::error::{SourceError, Unavailable};
-use crate::given_key::{GivenKey, read_given_keys};
-use crate::local_time::{LocalNow, days_before};
-use crate::plugin::provider::PluginProvider;
+use crate::provider::PluginProvider;
 
 /// The days of a bill: today and the 30 days before it.
 const DAYS: i32 = 31;
@@ -113,13 +111,11 @@ pub fn read_bill(
 
 #[cfg(test)]
 mod tests {
+    use otty_agents::{AccountKind, KeyRef, ProviderId};
     use otty_plugin_host::agents::provider::{DayCost as PartDay, Money};
 
     use super::*;
-    use crate::account::AccountKind;
-    use crate::given_key::KeyRef;
-    use crate::plugin::provider::MockProviderPartCalls;
-    use crate::provider::ProviderId;
+    use crate::provider::MockProviderPartCalls;
     use crate::testing::{NOW, at, dollars, organization};
 
     fn part_day(day: &str, amount: f64, currency: &str) -> PartDay {

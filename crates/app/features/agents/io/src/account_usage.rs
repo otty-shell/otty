@@ -11,7 +11,8 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use iced::Task;
-use otty_agents::{Account, ApiPrices, GivenKey, PluginProvider};
+use otty_agents::{Account, ApiPrices, GivenKey};
+use otty_agents_plugins::PluginProvider;
 use otty_app_agents::{AgentsIntent, LoadedAccountUsage};
 use otty_app_login_shell::LoginEnvironment;
 
@@ -113,7 +114,7 @@ fn read_account_usage(
     prices: &Arc<ApiPrices>,
     env_var: impl Fn(&str) -> Option<String>,
 ) -> LoadedAccountUsage {
-    let usage = otty_agents::read_account_usage(
+    let usage = otty_agents_plugins::read_account_usage(
         providers,
         &account,
         given,

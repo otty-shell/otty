@@ -1,7 +1,7 @@
 //! A plugin process for the tests of the crates that call real plugins,
-//! such as `otty-agents`: the server runs on threads of the test's own
-//! process, over pipes, so a test needs no binary to start. Only with
-//! the `fixtures` feature.
+//! such as `otty-agents-plugins`: the server runs on threads of the
+//! test's own process, over pipes, so a test needs no binary to start.
+//! Only with the `fixtures` feature.
 
 use std::io::{self, Read, Write};
 use std::path::Path;

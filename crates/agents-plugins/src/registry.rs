@@ -1,9 +1,9 @@
 //! The registry of the parts that are on (spec Decision 4): each agent
 //! part and provider part puts its entry in it.
 
-use crate::agent::Agent;
-use crate::plugin::provider::PluginProvider;
-use crate::registry::Registry;
+use otty_agents::{Agent, Registry};
+
+use crate::provider::PluginProvider;
 
 /// The registry of the agent parts `agents` and the provider parts
 /// `providers` that are on: each serves its ids and hosts.

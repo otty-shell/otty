@@ -1,8 +1,9 @@
 //! Values for the tests of the crates that use this one, behind the
 //! `fixtures` feature: the answer of a walk over made-up sources, the
-//! file a price source keeps its copy in, a change of the format of the
-//! session files, also one a plugin part saw, and stand-ins for the agents
-//! the official plugins read.
+//! file a price source keeps its copy in, made-up LiteLLM prices, a change
+//! of the format of the session files, also one a plugin part saw, a key
+//! given for a read, and stand-ins for the agents the official plugins
+//! read.
 
 pub(crate) mod stand_in;
 
@@ -13,8 +14,11 @@ use otty_plugin_types::PluginPart;
 pub use self::stand_in::{claude_code_stand_in, codex_stand_in, not_logged_in};
 use crate::command::AgentCommand;
 use crate::error::SourceError;
+use crate::given_key::GivenSecret;
 use crate::part_need::{KeyAsk, PartNeed, PartNeedAction};
+use crate::prices::litellm::read_litellm;
 use crate::prices::price_source::PriceSource;
+use crate::prices::price_table::PriceTable;
 use crate::record_format::{
     FormatChange, RecordCounts, RecordFormat, format_change as judged,
 };
@@ -61,6 +65,40 @@ pub fn walked<T>(
 /// ```
 pub fn kept_price_file(kept_dir: &Path) -> PathBuf {
     PriceSource::new(kept_dir).kept_file()
+}
+
+/// The prices of `json`, made-up rows in the layout of the LiteLLM price
+/// table, as a [`PriceSource`] reads them.
+///
+/// # Panics
+///
+/// When `json` is not such a table.
+///
+/// ```
+/// use otty_agents::fixtures::litellm_table;
+///
+/// let table = litellm_table(
+///     br#"{"m": {"input_cost_per_token": 1e-06, "output_cost_per_token": 0.0}}"#,
+/// );
+///
+/// assert!(table.price_of("m", None).is_some());
+/// ```
+pub fn litellm_table(json: &[u8]) -> PriceTable {
+    read_litellm(json).expect("a table in the LiteLLM layout")
+}
+
+/// The made-up key `secret` given under `slot`, as a read gets it.
+///
+/// ```
+/// use otty_agents::fixtures::given_secret;
+///
+/// let given = given_secret("admin", "sk-made-up");
+///
+/// assert_eq!(given.slot(), "admin");
+/// assert_eq!(given.secret().secret(), "sk-made-up");
+/// ```
+pub fn given_secret(slot: &str, secret: &str) -> GivenSecret {
+    GivenSecret::made_up(slot, secret)
 }
 
 /// A change of the format of made-up session files of an agent tested up

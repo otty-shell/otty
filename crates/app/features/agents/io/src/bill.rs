@@ -8,7 +8,8 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use iced::Task;
-use otty_agents::{Account, GivenKey, PluginProvider};
+use otty_agents::{Account, GivenKey};
+use otty_agents_plugins::PluginProvider;
 use otty_app_agents::{AgentsIntent, LoadedBill};
 use otty_app_login_shell::LoginEnvironment;
 
@@ -100,8 +101,13 @@ fn read_bill(
     now: SystemTime,
     env_var: impl Fn(&str) -> Option<String>,
 ) -> LoadedBill {
-    let bill =
-        otty_agents::read_bill(providers, &organization, &given, now, env_var);
+    let bill = otty_agents_plugins::read_bill(
+        providers,
+        &organization,
+        &given,
+        now,
+        env_var,
+    );
 
     LoadedBill {
         organization,

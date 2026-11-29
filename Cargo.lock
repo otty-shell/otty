@@ -4159,15 +4159,27 @@ dependencies = [
  "jiff",
  "log",
  "mockall",
- "otty-plugin-host",
  "otty-plugin-manifest",
- "otty-plugin-process",
  "otty-plugin-types",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "thiserror 2.0.18",
  "ureq",
+]
+
+[[package]]
+name = "otty-agents-plugins"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "log",
+ "mockall",
+ "otty-agents",
+ "otty-plugin-host",
+ "otty-plugin-manifest",
+ "otty-plugin-process",
+ "otty-plugin-types",
 ]
 
 [[package]]
@@ -4198,6 +4210,7 @@ dependencies = [
  "jiff",
  "log",
  "otty-agents",
+ "otty-agents-plugins",
  "otty-app-agents",
  "otty-app-browser",
  "otty-app-domain",

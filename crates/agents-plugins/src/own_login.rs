@@ -5,11 +5,9 @@
 
 use std::path::Path;
 
-use crate::account::Account;
-use crate::command::AgentCommand;
-use crate::error::{SourceError, Unavailable};
-use crate::own_login::OwnLogin;
-use crate::plugin::provider::PluginProvider;
+use otty_agents::{Account, AgentCommand, OwnLogin, SourceError, Unavailable};
+
+use crate::provider::PluginProvider;
 
 /// The agent's official login command for `login`, pointed at its folder
 /// in `plugins_folder`, as the provider part of `providers` that made it
@@ -68,13 +66,11 @@ pub fn own_login_accounts(
 mod tests {
     use std::path::PathBuf;
 
+    use otty_agents::{AccountKind, AgentId, FoundIn, ProviderId};
     use otty_plugin_host::agents::provider::LoginFolder;
 
     use super::*;
-    use crate::account::{AccountKind, FoundIn};
-    use crate::agent::AgentId;
-    use crate::plugin::provider::MockProviderPartCalls;
-    use crate::provider::ProviderId;
+    use crate::provider::MockProviderPartCalls;
 
     const PLUGINS_FOLDER: &str = "/home/user/.local/share/otty/plugins";
 

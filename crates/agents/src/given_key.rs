@@ -182,24 +182,24 @@ impl GivenKey {
 
 /// A key the user gave, read for one read of a part, with its slot.
 #[derive(Debug)]
-pub(crate) struct GivenSecret {
+pub struct GivenSecret {
     slot: String,
     secret: KeySecret,
 }
 
 impl GivenSecret {
     /// The part's own name for the key.
-    pub(crate) fn slot(&self) -> &str {
+    pub fn slot(&self) -> &str {
         &self.slot
     }
 
     /// The key, read for this read only.
-    pub(crate) fn secret(&self) -> &KeySecret {
+    pub fn secret(&self) -> &KeySecret {
         &self.secret
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "fixtures"))]
 impl GivenSecret {
     /// The made-up key `secret` given under `slot`, for the tests.
     pub(crate) fn made_up(slot: &str, secret: &str) -> Self {
@@ -218,12 +218,12 @@ pub struct KeySecret {
 
 impl KeySecret {
     /// The key, to put into the header of the request.
-    pub(crate) fn secret(&self) -> &str {
+    pub fn secret(&self) -> &str {
         &self.secret
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "fixtures"))]
 impl KeySecret {
     /// A made-up key for the tests.
     pub(crate) fn made_up(secret: &str) -> Self {
@@ -242,7 +242,7 @@ impl fmt::Debug for KeySecret {
 /// Each key of `given`, read from its file or its variable for one read,
 /// with its slot; `env_var` gives the value of a variable. A key that is
 /// not where the user keeps it fails the read, so the user sees why.
-pub(crate) fn read_given_keys(
+pub fn read_given_keys(
     given: &[GivenKey],
     env_var: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Vec<GivenSecret>, SourceError> {

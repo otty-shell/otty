@@ -272,7 +272,7 @@ impl ConfigFolder {
 /// A coding agent OTTY knows (spec Decision 4).
 ///
 /// It is a trait because each agent part of a plugin is one
-/// ([`PluginAgent`](crate::PluginAgent)), and the tests of this crate and
+/// (`PluginAgent` of `otty-agents-plugins`), and the tests of this crate and
 /// of the app give made-up agents in their place. A read the agent can
 /// not do fails with why, such as no session files.
 ///

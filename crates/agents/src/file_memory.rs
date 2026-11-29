@@ -77,7 +77,7 @@ impl KeepRule {
 /// An agent keeps one, shared with the sources it gives, behind a lock, so
 /// it outlives each source.
 #[derive(Debug)]
-pub(crate) struct FileMemory<T> {
+pub struct FileMemory<T> {
     folders: Mutex<HashMap<PathBuf, ReadFiles<T>>>,
 }
 
@@ -173,7 +173,7 @@ impl<T> FileMemory<T> {
     /// Forgets what was read in every config folder, so the next refresh
     /// reads every file again, such as when what a file tells depends on
     /// prices that changed.
-    pub(crate) fn forget(&self) {
+    pub fn forget(&self) {
         let mut folders =
             self.folders.lock().unwrap_or_else(PoisonError::into_inner);
 

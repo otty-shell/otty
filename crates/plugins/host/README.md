@@ -41,10 +41,10 @@ the part until Try again (`PartHealth`, counted by `CalledPart` of
 Plugins mode, and the report of a failure (`PluginFailure` of
 `otty-plugin-types`, whose kind the host gives a failed call) names the
 plugin, its version and repository, the part, the call and the kind of
-error, never a value. What a domain's parts answer is the domain's: `otty-agents`
-turns the `read-error` of the `agents` contracts into a short tag of the
-report. So Plugins mode lists the parts of any domain without
-knowing one.
+error, never a value. What a domain's parts answer is the domain's:
+`otty-agents-plugins` turns the `read-error` of the `agents` contracts
+into a short tag of the report. So Plugins mode lists the parts of any
+domain without knowing one.
 
 A plugin reads keys as text, as it reads any file. The system keyring is
 read only for the plugins the user allowed, since a read may make the

@@ -38,7 +38,7 @@ const LONGEST_FIELD_NAME: usize = 40;
 /// version of the agent the reader was checked against, and the plugin
 /// part that reads it, when a plugin does.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct RecordFormat {
+pub struct RecordFormat {
     file_kind: Cow<'static, str>,
     tested_version: Cow<'static, str>,
     plugin: Option<PluginPart>,
@@ -62,10 +62,7 @@ impl RecordFormat {
 
     /// The files and databases the plugin part `part` reads, up to the
     /// agent's version `tested_version` its manifest names, if any.
-    pub(crate) fn of_plugin(
-        part: PluginPart,
-        tested_version: Option<&str>,
-    ) -> Self {
+    pub fn of_plugin(part: PluginPart, tested_version: Option<&str>) -> Self {
         Self {
             file_kind: Cow::Borrowed("the spend places of the plugin part"),
             tested_version: Cow::Owned(
@@ -80,7 +77,7 @@ impl RecordFormat {
 /// ones it understood, the agent's version written in the file, and what
 /// it could not read in the others.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct RecordCounts {
+pub struct RecordCounts {
     seen: u64,
     understood: u64,
     version: Option<String>,
@@ -99,7 +96,7 @@ impl RecordCounts {
     /// names of the fields it `missing` and found in their place
     /// (`fields`). A text that does not look like the name of a field is
     /// left out: the report never holds a value.
-    pub(crate) fn of_plugin(
+    pub fn of_plugin(
         seen: u64,
         understood: u64,
         version: Option<&str>,
@@ -129,7 +126,7 @@ impl RecordCounts {
 
     /// One record of the kind was seen and understood.
     #[cfg(any(test, feature = "fixtures"))]
-    pub(crate) fn add_understood(&mut self) {
+    pub fn add_understood(&mut self) {
         self.seen += 1;
         self.understood += 1;
     }
@@ -140,7 +137,7 @@ impl RecordCounts {
     /// it was looked for in (empty for the record itself). Only the names
     /// of the fields of `found` are kept, never their values.
     #[cfg(any(test, feature = "fixtures"))]
-    pub(crate) fn add_not_understood(
+    pub fn add_not_understood(
         &mut self,
         missing: &'static str,
         place: &str,
@@ -167,7 +164,7 @@ impl RecordCounts {
 
     /// The agent's `version` was written in the file; the last one read
     /// stays.
-    pub(crate) fn saw_version(&mut self, version: &str) {
+    pub fn saw_version(&mut self, version: &str) {
         if !version.is_empty() && self.version.as_deref() != Some(version) {
             self.version = Some(version.to_string());
         }

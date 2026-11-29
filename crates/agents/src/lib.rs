@@ -48,13 +48,14 @@
 //! Limits, credits and bills belong to an [`Account`]: a subscription, a
 //! key or an organization at a provider (spec
 //! 2026-11-23-accounts-apart-from-profiles, Decisions 5 and 8). Each
-//! provider part finds its own accounts with [`find_accounts`], in the
-//! folders of the shown profiles of the agent parts of its own plugin that
-//! its manifest names, and gives each a stable id ([`AccountKey`]). OTTY
-//! joins no accounts: two plugins that read one provider give two
-//! accounts (Decision 1). [`read_account_usage`] reads the [`Balance`]
+//! provider part finds its own accounts (`find_accounts` of
+//! `otty-agents-plugins`), in the folders of the shown profiles of the
+//! agent parts of its own plugin that its manifest names, and gives each a
+//! stable id ([`AccountKey`]). OTTY joins no accounts: two plugins that
+//! read one provider give two accounts (Decision 1).
+//! `read_account_usage` reads the [`Balance`]
 //! of a key or the [`Limits`] of a subscription through the part that
-//! found it, in the folders it was found in, and [`read_bill`] reads the
+//! found it, in the folders it was found in, and `read_bill` reads the
 //! real [`Bill`] of an organization the same way. Where a part reads the
 //! usage from is its business; with no way that works it answers
 //! nothing. Nothing links the tokens of a profile to an account: an
@@ -63,9 +64,9 @@
 //!
 //! An [`OwnLogin`] is OTTY's own login of a provider part (Decision 6):
 //! a folder of OTTY's own, `<data dir>/accounts/<id>/`, where the agent's
-//! official login command ran, [`log_in_command`]. The part finds
+//! official login command ran, `log_in_command`. The part finds
 //! accounts there as in a profile folder ([`FoundIn::OwnLogin`],
-//! [`own_login_accounts`]); the folder is never a profile.
+//! `own_login_accounts`); the folder is never a profile.
 //!
 //! What the user must do for an agent or a provider comes from its part
 //! as a [`PartNeed`], in the language the host tells the part: a profile
@@ -82,26 +83,24 @@
 //! where OTTY found it: a plugin has full access (ADR 0002). An
 //! [`AgentCommand`] shows whole, every variable and every word quoted.
 //!
-//! [`read_bill`], [`read_session_stats`] and [`read_project_stats`] find
-//! the source of an agent with [`agent_of`] and read through it;
+//! [`read_session_stats`] and [`read_project_stats`] find the source of
+//! an agent with [`agent_of`] and read through it, as `read_bill` does;
 //! [`profile_status`] tells the state of a profile.
 //!
 //! The [`Registry`] is the one list of the agents and providers OTTY knows
 //! right now: names, icons, usage pages and hosts come only from it (spec
 //! 2026-11-19-agent-plugins, "Links in the interface"). The parts of the
-//! plugins that are on fill it ([`registry_of`]).
+//! plugins that are on fill it (`registry_of`).
 //!
-//! A [`PluginAgent`] is an agent part of a plugin as an [`Agent`]: OTTY
-//! walks the spend places it names, reads only the files that changed,
-//! counts an answer once and judges "format changed" from what the part
-//! saw. A [`PluginProvider`] finds the accounts of its part and reads
-//! their usage, the part reading the logins itself. A
-//! trap or a missed deadline fails that read only, as a `PluginFailure`
-//! of `otty-plugin-host`, which calls the parts of any domain; three in a
-//! row pause the part (`PartHealth`). This crate turns only what the
-//! `agents.agent` and `agents.provider` parts answer into its own types.
-//! Everything that calls the plugin engine or the plugin process is in the
-//! folder `plugin/`; the list prices are in `prices/`.
+//! The agent and provider parts of plugins are called in
+//! `otty-agents-plugins` (issue 14 of spec
+//! 2026-11-27-agents-review-followups): its `PluginAgent` is an agent
+//! part as an [`Agent`], and its `PluginProvider` finds and reads the
+//! accounts of a provider part. It turns what the parts answer into the
+//! types of this crate, and counts the files a part lists with
+//! [`FileMemory`], [`count_spend`] and [`read_session_files`], so this
+//! crate builds without the plugin engine. The list prices are in
+//! `prices/`.
 //!
 //! The crate knows nothing about the window and reads no environment
 //! itself: the app passes in an [`AgentEnv`] with the home folder, and runs
@@ -132,7 +131,6 @@ mod money_estimate;
 mod own_login;
 mod part_need;
 mod percent;
-mod plugin;
 mod prices;
 mod profile;
 mod profile_check;
@@ -152,7 +150,6 @@ mod stats;
 mod stats_tally;
 #[cfg(test)]
 mod testing;
-mod timestamp;
 mod token_count;
 mod walk;
 
@@ -170,25 +167,25 @@ pub use crate::config_dir::{
 pub use crate::dollars::Dollars;
 pub use crate::env::AgentEnv;
 pub use crate::error::{SourceError, Unavailable, Unexpected};
-pub use crate::given_key::{GivenKey, KeyRef, KeySecret};
+pub use crate::file_memory::FileMemory;
+pub use crate::file_stamp::FileStamp;
+pub use crate::given_key::{
+    GivenKey, GivenSecret, KeyRef, KeySecret, read_given_keys,
+};
 pub use crate::launch_error::LaunchError;
 pub use crate::limits::{
     Billing, Credits, ExtraUsage, LimitWindow, Limits, UsageWindows, WindowId,
 };
-pub use crate::local_time::LocalNow;
-pub use crate::money_estimate::{MoneyByKind, MoneyTotal};
+pub use crate::local_time::{LocalNow, days_before};
+pub use crate::money_estimate::{AnswerCost, MoneyByKind, MoneyTotal};
 pub use crate::own_login::{OwnLogin, is_own_login_folder};
 pub use crate::part_need::{KeyAsk, PartNeed, PartNeedAction};
 pub use crate::percent::Percent;
-pub use crate::plugin::account_usage::{find_accounts, read_account_usage};
-pub use crate::plugin::agent::PluginAgent;
-pub use crate::plugin::bill::read_bill;
-pub use crate::plugin::own_login::{log_in_command, own_login_accounts};
-pub use crate::plugin::provider::PluginProvider;
-pub use crate::plugin::registry::registry_of;
 pub use crate::prices::api_prices::ApiPrices;
 pub use crate::prices::price_source::{FetchedPrices, PriceSource};
-pub use crate::prices::price_table::{ModelPrice, PriceTable, TokenPrices};
+pub use crate::prices::price_table::{
+    LongPromptPrice, ModelPrice, PriceTable, TokenPrices,
+};
 pub use crate::profile::{Profile, ProfileStatus};
 pub use crate::profile_check::{
     ProfileInputError, check_profile_config_dir, check_profile_name,
@@ -196,18 +193,25 @@ pub use crate::profile_check::{
 pub use crate::profile_list::{
     DefaultProfileChanges, profile_status, profiles,
 };
-pub use crate::program_place::{ProgramPlace, find_program};
+pub use crate::program_place::{ProgramPlace, find_program, is_program_file};
 pub use crate::project::{Project, ProjectSession, projects};
 pub use crate::provider::{LogInWith, ProviderEntry, ProviderId, ProviderRef};
-pub use crate::record_format::FormatChange;
+pub use crate::record_format::{FormatChange, RecordCounts, RecordFormat};
 pub use crate::registry::Registry;
 pub use crate::session::{AgentSession, SessionId};
+pub use crate::session_files::{
+    FoundSession, PanelFiles, panel_files, read_session_files,
+};
 pub use crate::source_id::SourceId;
 pub use crate::spend::{
     DaySpend, HourSpend, ModelTokens, ProjectModelTokens, ProjectTokens, Spend,
 };
+pub use crate::spend_files::{
+    CountedAnswer, FileSpend, count_spend, read_every_file,
+};
 pub use crate::stats::{
     ProjectStats, SessionStats, read_project_stats, read_session_stats,
 };
+pub use crate::stats_tally::{project_stats, session_stats};
 pub use crate::token_count::TokenCount;
 pub use crate::walk::{Answer, SourceFailure};

@@ -3,6 +3,9 @@
 //! returns for a terminal tab the user sees, started the way the plugin
 //! starts its programs (issue 32).
 
+use otty_agents::{
+    AgentCommand, KeyAsk, LaunchError, PartNeed, PartNeedAction,
+};
 use otty_plugin_host::agents::agent::{
     Command as PartCommand, KeyAsk as PartKeyAsk, Need,
     NeedAction as PartAction,
@@ -10,10 +13,6 @@ use otty_plugin_host::agents::agent::{
 use otty_plugin_manifest::is_plugin_page;
 use otty_plugin_process::CalledPart;
 use otty_plugin_types::PluginPart;
-
-use crate::command::AgentCommand;
-use crate::launch_error::LaunchError;
-use crate::part_need::{KeyAsk, PartNeed, PartNeedAction};
 
 /// The need `need` that `part` gave, `None` when OTTY can not show it: a
 /// page to open that is not an `https` page, or a key to ask for with no
@@ -120,7 +119,7 @@ mod tests {
     use otty_plugin_manifest::PartRef;
 
     use super::*;
-    use crate::plugin::testing::TemplateHome;
+    use crate::testing::TemplateHome;
 
     fn part() -> PluginPart {
         PluginPart::new("example", "Example", "0.1.0", "", "example-agent")

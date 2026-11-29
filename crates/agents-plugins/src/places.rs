@@ -6,11 +6,11 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use otty_agents::FileStamp;
 use otty_plugin_host::agents::agent::{Place, PlaceItem};
 use otty_plugin_process::CalledPart;
 
-use crate::file_stamp::FileStamp;
-use crate::plugin::values::time_of;
+use crate::values::time_of;
 
 /// The files of `places` of `part`, by path, each as the part is asked to
 /// read it: with its size, its change time and the kind of its place. A

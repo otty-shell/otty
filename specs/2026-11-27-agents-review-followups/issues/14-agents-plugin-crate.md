@@ -1,6 +1,6 @@
 # 14 Agents core builds without the engine
 
-Status: ready-for-agent
+Status: done
 Blocked by: 06
 
 Decided with the owner on 2026-11-29, after 04.
@@ -49,3 +49,15 @@ No behaviour change.
     needs a wrapper type or the impl moves.
   - The clippy bans reach the moved functions through the re-exports of
     `otty_agents::`; point them at the new crate.
+- 2026-11-29, done: the crate is `crates/agents-plugins`, beside
+  `crates/agents`, so no crate sits inside the folder of another. The
+  counting of the files a part lists (`FileMemory`, `count_spend`,
+  `read_session_files` and the rest) stays in `otty-agents` and became
+  public: it is the agents' logic, needs no engine, and its tests stay
+  there. Only the reading of the parts' times moved. A private wrapper,
+  `PartPrices`, gives the parts the price list. The limit lets only
+  `otty-app-agents-io` depend on the new crate: `otty-app-plugin-host`
+  must not know the agents domain, and the binary does not use it (an
+  unused wrapper is a `cargo deny` warning). The newly public
+  `read_given_keys` and `is_program_file` read files, so both are banned
+  in the core crates and the binary.

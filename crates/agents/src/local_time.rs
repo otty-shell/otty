@@ -86,7 +86,7 @@ impl LocalNow {
 }
 
 /// The date `count` days before `date`.
-pub(crate) fn days_before(date: Date, count: i32) -> Date {
+pub fn days_before(date: Date, count: i32) -> Date {
     Span::new()
         .try_days(count)
         .map_or(Date::MIN, |back| date.saturating_sub(back))

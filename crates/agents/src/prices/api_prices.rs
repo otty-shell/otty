@@ -45,7 +45,7 @@ impl ApiPrices {
     /// The price of `model` served by `provider`: the row of who served
     /// it, named as the registry names the provider to the price table,
     /// else the maker's row ([`PriceTable::price_of`]).
-    pub(crate) fn model_price(
+    pub fn model_price(
         &self,
         model: &str,
         provider: Option<&ProviderRef>,

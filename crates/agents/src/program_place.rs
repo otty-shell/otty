@@ -85,7 +85,7 @@ pub fn find_program(
 }
 
 /// Whether `path` is a file its owner, group or anyone may run.
-pub(crate) fn is_program_file(path: &Path) -> bool {
+pub fn is_program_file(path: &Path) -> bool {
     let Ok(metadata) = std::fs::metadata(path) else {
         return false;
     };

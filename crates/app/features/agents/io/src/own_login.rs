@@ -16,7 +16,8 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use iced::Task;
-use otty_agents::{AgentId, OwnLogin, PluginProvider, ProviderId, SourceError};
+use otty_agents::{AgentId, OwnLogin, ProviderId, SourceError};
+use otty_agents_plugins::PluginProvider;
 use otty_app_agents::{AgentsIntent, CheckedOwnLogin, PreparedOwnLogin};
 use otty_app_i18n::{self as i18n, Key};
 
@@ -192,7 +193,7 @@ fn ask_login_command(
     on_own_thread(
         format!("asking {} for its login", login.provider().as_str()),
         move || {
-            let command = otty_agents::log_in_command(
+            let command = otty_agents_plugins::log_in_command(
                 &providers,
                 &login,
                 &plugins_folder,
@@ -241,8 +242,11 @@ fn has_account(
     plugins_folder: &Path,
     login: &OwnLogin,
 ) -> Result<bool, SourceError> {
-    let accounts =
-        otty_agents::own_login_accounts(providers, login, plugins_folder)?;
+    let accounts = otty_agents_plugins::own_login_accounts(
+        providers,
+        login,
+        plugins_folder,
+    )?;
 
     Ok(!accounts.is_empty())
 }

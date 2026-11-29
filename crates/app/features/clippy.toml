@@ -64,7 +64,6 @@ disallowed-methods = [
     { path = "otty_agents::Agent::session_stats", reason = "a feature reads no agent; its io crate does it" },
     { path = "otty_agents::Agent::project_stats", reason = "a feature reads no agent; its io crate does it" },
     { path = "otty_agents::profile_status", reason = "a feature reads no agent; its io crate does it" },
-    { path = "otty_agents::read_bill", reason = "a feature reads no agent; its io crate does it" },
     { path = "otty_agents::read_session_stats", reason = "a feature reads no agent; its io crate does it" },
     { path = "otty_agents::read_project_stats", reason = "a feature reads no agent; its io crate does it" },
     { path = "otty_agents::profiles", reason = "a feature reads no agent; its io crate does it" },
@@ -72,14 +71,23 @@ disallowed-methods = [
     { path = "otty_agents::find_program", reason = "a feature touches no files; its io crate finds the agents' programs" },
     { path = "otty_agents::KeyRef::read", reason = "a feature reads no key; its io crate does it" },
     { path = "otty_agents::PriceSource::read", reason = "a feature reads no prices; its io crate does it" },
-    { path = "otty_agents::find_accounts", reason = "a feature runs no plugin; its io crate asks the provider parts" },
-    { path = "otty_agents::read_account_usage", reason = "a feature runs no plugin; its io crate asks the provider parts" },
-    { path = "otty_agents::own_login_accounts", reason = "a feature runs no plugin; its io crate asks the provider parts" },
-    { path = "otty_agents::log_in_command", reason = "a feature runs no plugin; its io crate asks the provider parts" },
+    { path = "otty_agents::read_given_keys", reason = "a feature reads no key; its io crate does it" },
+    { path = "otty_agents::is_program_file", reason = "a feature touches no files; its io crate finds the agents' programs" },
+
+    # The reads through the agent and provider parts are in
+    # otty-agents-plugins (issue 14 of spec
+    # 2026-11-27-agents-review-followups). No core crate depends on it (a
+    # crate dependency limit in deny.toml); these bans stay as a second
+    # line.
+    { path = "otty_agents_plugins::read_bill", reason = "a feature reads no agent; its io crate does it" },
+    { path = "otty_agents_plugins::find_accounts", reason = "a feature runs no plugin; its io crate asks the provider parts" },
+    { path = "otty_agents_plugins::read_account_usage", reason = "a feature runs no plugin; its io crate asks the provider parts" },
+    { path = "otty_agents_plugins::own_login_accounts", reason = "a feature runs no plugin; its io crate asks the provider parts" },
+    { path = "otty_agents_plugins::log_in_command", reason = "a feature runs no plugin; its io crate asks the provider parts" },
 
     # The plugin process is started, set up and called in the io crates and
-    # the binary. Agents mode reaches it through otty-agents (issue 14 of
-    # spec 2026-11-27-agents-review-followups cuts that path); the plain
+    # the binary. Since issue 14 of spec 2026-11-27-agents-review-followups
+    # no core crate reaches it, not even through otty-agents; the plain
     # values a feature shows are in otty-plugin-types.
     { path = "otty_plugin_process::PluginProcess::load_wasm", reason = "a feature runs no plugin; its io crate loads them" },
     { path = "otty_plugin_process::PluginProcess::compile", reason = "a feature runs no plugin; otty-app-plugins-io compiles them" },

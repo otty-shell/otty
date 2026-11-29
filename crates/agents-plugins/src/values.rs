@@ -4,6 +4,10 @@
 
 use std::time::{Duration, SystemTime};
 
+use otty_agents::{
+    Billing, Credits, LimitWindow, Limits, Profile, ProviderRef, TokenCount,
+    UsageWindows, WindowId,
+};
 use otty_plugin_host::agents::agent::{
     Profile as PartProfile, ProviderRef as PartProviderRef,
     TokenCount as PartTokenCount,
@@ -12,13 +16,7 @@ use otty_plugin_host::agents::provider::{
     AccountUsage as PartUsage, Credits as PartCredits,
 };
 
-use crate::limits::{
-    Billing, Credits, LimitWindow, Limits, UsageWindows, WindowId,
-};
-use crate::profile::Profile;
-use crate::provider::ProviderRef;
 use crate::timestamp::time_from_millis;
-use crate::token_count::TokenCount;
 
 /// `profile` as an agent part is asked about it: the agent's id, the
 /// folder, and whether it is the agent's default folder.

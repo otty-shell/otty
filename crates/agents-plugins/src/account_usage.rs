@@ -9,15 +9,12 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::account::Account;
-use crate::account_usage::{AccountUsage, FoundAccounts};
-use crate::agent::Agent;
-use crate::error::{SourceError, Unavailable};
-use crate::given_key::{GivenKey, read_given_keys};
-use crate::own_login::OwnLogin;
-use crate::plugin::provider::PluginProvider;
-use crate::prices::api_prices::ApiPrices;
-use crate::profile::Profile;
+use otty_agents::{
+    Account, AccountUsage, Agent, ApiPrices, FoundAccounts, GivenKey, OwnLogin,
+    Profile, SourceError, Unavailable, read_given_keys,
+};
+
+use crate::provider::PluginProvider;
 
 /// The accounts each provider part of `providers` finds in the folders of
 /// `profiles`, the shown profiles: only in those of the agent parts of its own
@@ -86,17 +83,15 @@ pub fn read_account_usage(
 mod tests {
     use std::path::PathBuf;
 
+    use otty_agents::{
+        AccountKind, AccountUsage, AgentId, FoundIn, KeyRef, ProviderId,
+    };
     use otty_plugin_host::agents::provider::{
         AccountUsage as PartUsage, Money,
     };
 
     use super::*;
-    use crate::account::{AccountKind, FoundIn};
-    use crate::account_usage::AccountUsage;
-    use crate::agent::AgentId;
-    use crate::given_key::KeyRef;
-    use crate::plugin::provider::MockProviderPartCalls;
-    use crate::provider::ProviderId;
+    use crate::provider::MockProviderPartCalls;
     use crate::testing::{MockAgent, chatgpt_login, made_up_part};
 
     fn no_variables(_: &str) -> Option<String> {
@@ -145,7 +140,7 @@ mod tests {
     /// The made-up agent part `coder` of the plugin `example`.
     fn coder() -> Box<dyn Agent> {
         let mut agent = MockAgent::new();
-        let entry = crate::agent::AgentEntry::new(
+        let entry = otty_agents::AgentEntry::new(
             AgentId::new("coder"),
             "Coder",
             "coder",
@@ -181,7 +176,7 @@ mod tests {
                 .returning(move |_| Ok((vec![account.clone()], Vec::new())));
             PluginProvider::made_up(id, &["coder"], calls)
         };
-        let profile = crate::Profile::added(
+        let profile = otty_agents::Profile::added(
             AgentId::new("coder"),
             "Coder",
             PathBuf::from("/home/user/.coder"),
@@ -215,7 +210,7 @@ mod tests {
         working
             .expect_accounts()
             .returning(|_| Ok((vec![chatgpt_login("made-up")], Vec::new())));
-        let profile = crate::Profile::added(
+        let profile = otty_agents::Profile::added(
             AgentId::new("coder"),
             "Coder",
             PathBuf::from("/home/user/.coder"),

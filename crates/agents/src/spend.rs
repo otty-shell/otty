@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use jiff::civil::Date;
 
 use crate::local_time::is_in_last_days;
-#[cfg(test)]
+#[cfg(any(test, feature = "fixtures"))]
 use crate::local_time::is_in_month_of;
 use crate::money_estimate::MoneyTotal;
 use crate::provider::ProviderRef;
@@ -128,8 +128,19 @@ impl Spend {
         self.last_days(COUNTED_DAYS)
     }
 
+    /// The tokens of each model in the last 30 days, today included, the
+    /// most first: the same days as [`last_30_days`](Self::last_30_days).
+    pub(crate) fn last_30_days_by_model(&self) -> Vec<ModelTokens> {
+        models_of(self.last_30_days_by_day().iter())
+    }
+}
+
+/// What the tests of this crate and of the crates that use it ask of a
+/// spend, behind the `fixtures` feature.
+#[cfg(any(test, feature = "fixtures"))]
+impl Spend {
     /// The tokens of each model in the current month, the most first.
-    pub(crate) fn this_month_by_model(&self) -> Vec<ModelTokens> {
+    pub fn this_month_by_model(&self) -> Vec<ModelTokens> {
         let Some(today) = self.today_date() else {
             return Vec::new();
         };
@@ -139,12 +150,6 @@ impl Spend {
                 .iter()
                 .filter(|day| is_in_month_of(day.date, today)),
         )
-    }
-
-    /// The tokens of each model in the last 30 days, today included, the
-    /// most first: the same days as [`last_30_days`](Self::last_30_days).
-    pub(crate) fn last_30_days_by_model(&self) -> Vec<ModelTokens> {
-        models_of(self.last_30_days_by_day().iter())
     }
 }
 
@@ -450,7 +455,7 @@ pub(crate) fn merge_models<'a>(
 }
 
 /// The tokens of each model over `days`, added up, the most first.
-#[cfg(test)]
+#[cfg(any(test, feature = "fixtures"))]
 fn models_of<'a>(days: impl Iterator<Item = &'a DaySpend>) -> Vec<ModelTokens> {
     merge_models(days.flat_map(|day| day.models.iter()))
 }

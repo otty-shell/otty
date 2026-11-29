@@ -16,7 +16,7 @@ use crate::stats::{ProjectStats, SessionStats};
 /// that name it: its first and last answer, the tokens of each model, and
 /// its tokens by day and today by the hour up to `now`. An answer written
 /// more than once counts once, as in the totals.
-pub(crate) fn session_stats(
+pub fn session_stats(
     files: &[&FileSpend],
     session: &SessionId,
     now: &LocalNow,
@@ -40,10 +40,7 @@ pub(crate) fn session_stats(
 /// given in it, over the whole history: its first and last answer and the
 /// tokens of each model. An answer written more than once counts once, as
 /// in the totals.
-pub(crate) fn project_stats(
-    files: &[&FileSpend],
-    folder: &Path,
-) -> ProjectStats {
+pub fn project_stats(files: &[&FileSpend], folder: &Path) -> ProjectStats {
     let files: Vec<FileSpend> = files
         .iter()
         .map(|file| {

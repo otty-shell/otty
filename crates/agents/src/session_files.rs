@@ -19,7 +19,7 @@ use crate::session::{AgentSession, SessionId};
 /// What one file told about one session: its id, and the folder and the
 /// title when the file names them.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct FoundSession {
+pub struct FoundSession {
     id: String,
     folder: Option<PathBuf>,
     title: Option<String>,
@@ -28,7 +28,7 @@ pub(crate) struct FoundSession {
 
 impl FoundSession {
     /// The session `id`, which changed at `changed_at` as the file tells.
-    pub(crate) fn new(id: impl Into<String>, changed_at: SystemTime) -> Self {
+    pub fn new(id: impl Into<String>, changed_at: SystemTime) -> Self {
         Self {
             id: id.into(),
             folder: None,
@@ -38,12 +38,12 @@ impl FoundSession {
     }
 
     /// The same session, which ran in `folder`.
-    pub(crate) fn with_folder(self, folder: Option<PathBuf>) -> Self {
+    pub fn with_folder(self, folder: Option<PathBuf>) -> Self {
         Self { folder, ..self }
     }
 
     /// The same session, titled `title`.
-    pub(crate) fn with_title(self, title: Option<String>) -> Self {
+    pub fn with_title(self, title: Option<String>) -> Self {
         Self { title, ..self }
     }
 }
@@ -52,7 +52,7 @@ impl FoundSession {
 /// of the sessions kept them, and those of them tied to the sessions of
 /// one statistics panel (issue 22).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct PanelFiles {
+pub struct PanelFiles {
     session_files: HashSet<PathBuf>,
     tied: HashSet<PathBuf>,
 }
@@ -66,7 +66,7 @@ impl PanelFiles {
     /// answers that file holds, so it may hold answers of any session,
     /// and leaving it out would show a session or a project smaller than
     /// it is.
-    pub(crate) fn of(&self, answer_files: Vec<PathBuf>) -> Vec<PathBuf> {
+    pub fn of(&self, answer_files: Vec<PathBuf>) -> Vec<PathBuf> {
         let all_are_session_files = answer_files
             .iter()
             .all(|path| self.session_files.contains(path));
@@ -111,7 +111,7 @@ impl JoinedSession {
 /// the last read kept in `memory`; a file that is no longer listed is
 /// forgotten. When `read_file` fails, so does the read: the files read
 /// before it are kept, and the one that failed is read again next time.
-pub(crate) fn read_session_files(
+pub fn read_session_files(
     memory: &FileMemory<Vec<FoundSession>>,
     config_dir: &Path,
     listed: Vec<(PathBuf, FileStamp)>,
@@ -126,7 +126,7 @@ pub(crate) fn read_session_files(
 /// `memory`, and those that tell about a session `wanted` picks among the
 /// sessions the list shows, such as the one of a session panel or those
 /// in the folder of a project panel.
-pub(crate) fn panel_files(
+pub fn panel_files(
     memory: &FileMemory<Vec<FoundSession>>,
     config_dir: &Path,
     wanted: impl Fn(&AgentSession) -> bool,

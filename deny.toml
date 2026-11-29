@@ -40,7 +40,15 @@ deny = [
     # The plugin process (otty-app-plugin-host) starts the plugins' programs
     # and hidden terminals with the traits of otty-plugin-host, so it does
     # not depend on otty-agents either.
-    { crate = "otty-agents", wrappers = ["otty-app-agents", "otty-app-agents-io", "otty"] },
+    # otty-agents-plugins calls the agent and provider parts with the types
+    # of otty-agents.
+    { crate = "otty-agents", wrappers = ["otty-agents-plugins", "otty-app-agents", "otty-app-agents-io", "otty"] },
+    # The agent and provider parts of plugins as agents and providers
+    # (issue 14 of spec 2026-11-27-agents-review-followups): they run
+    # through the plugin process, so only the Agents io crate calls them;
+    # the binary takes them from it. Agents core uses only the data of
+    # otty-agents and builds without the engine.
+    { crate = "otty-agents-plugins", wrappers = ["otty-app-agents-io"] },
 
     # Crate dependency limits of the plugin crates (issue 04 of spec
     # 2026-11-27-agents-review-followups): the engine, the plugin process
@@ -48,10 +56,11 @@ deny = [
     # install plugins. The core crates (otty-app-agents, otty-app-plugins)
     # and otty-plugin-types are not among them: they take the plain values
     # from otty-plugin-types, so they build without wasmtime and the
-    # installer. otty-app-agents still reaches the engine through
-    # otty-agents, until issue 14 of that spec.
-    { crate = "otty-plugin-host", wrappers = ["otty-plugin-process", "otty-plugin-releases", "otty-agents", "otty-app-agents-io", "otty-app-plugins-io", "otty-app-plugin-host"] },
-    { crate = "otty-plugin-process", wrappers = ["otty-agents", "otty-app-agents-io", "otty-app-plugins-io", "otty-app-plugin-host", "otty"] },
+    # installer. otty-agents is not among them either since issue 14 of that
+    # spec: the parts are called in otty-agents-plugins, so otty-app-agents
+    # reaches no engine through otty-agents.
+    { crate = "otty-plugin-host", wrappers = ["otty-plugin-process", "otty-plugin-releases", "otty-agents-plugins", "otty-app-agents-io", "otty-app-plugins-io", "otty-app-plugin-host"] },
+    { crate = "otty-plugin-process", wrappers = ["otty-agents-plugins", "otty-app-agents-io", "otty-app-plugins-io", "otty-app-plugin-host", "otty"] },
     { crate = "otty-plugin-releases", wrappers = ["otty-app-agents-io", "otty-app-plugins-io"] },
     # The engine itself: only otty-plugin-host and wasmtime's own WASI
     # crates use wasmtime directly, so no other crate, otty-plugin-types

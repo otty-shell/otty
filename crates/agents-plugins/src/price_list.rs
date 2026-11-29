@@ -4,19 +4,29 @@
 //! model's API price in micro-dollars, so it can price the tokens of an
 //! answer whose cost the agent did not write.
 
+use std::sync::Arc;
+
+use otty_agents::{ApiPrices, ModelPrice, TokenPrices};
 use otty_plugin_host::agents::prices::{
     LongPromptPrice as PartLongPrompt, ModelPrice as PartPrice, PriceList,
     ProviderRef as PartProviderRef, TokenPrices as PartTokenPrices,
 };
 
-use crate::plugin::values::provider_of;
-use crate::prices::api_prices::ApiPrices;
-use crate::prices::price_table::{ModelPrice, TokenPrices};
+use crate::values::provider_of;
 
-impl PriceList for ApiPrices {
+/// OTTY's [`ApiPrices`] as the price list of the agent contract. The
+/// contract's trait and the prices live in other crates, so the trait is
+/// implemented for this wrapper (Rust's orphan rule).
+struct PartPrices {
+    prices: Arc<ApiPrices>,
+}
+
+impl PriceList for PartPrices {
     /// The price of `model` served by `provider`: the row of who served
     /// it, named as the registry names the provider to the price table,
     /// else the maker's row ([`PriceTable::price_of`]).
+    ///
+    /// [`PriceTable::price_of`]: otty_agents::PriceTable::price_of
     fn price_of(
         &self,
         model: &str,
@@ -24,10 +34,18 @@ impl PriceList for ApiPrices {
     ) -> Option<PartPrice> {
         let provider = provider.as_ref().map(provider_of);
 
-        let price = self.model_price(model, provider.as_ref())?;
+        let price = self.prices.model_price(model, provider.as_ref())?;
 
         Some(part_price(price))
     }
+}
+
+/// `prices` as the price list of the agent contract, which a part asks
+/// while it reads.
+pub(crate) fn price_list(prices: &Arc<ApiPrices>) -> Arc<dyn PriceList> {
+    Arc::new(PartPrices {
+        prices: Arc::clone(prices),
+    })
 }
 
 /// `price` as the agent contract gives it, in millionths of a US dollar
@@ -55,11 +73,10 @@ fn part_token_prices(prices: &TokenPrices) -> PartTokenPrices {
 mod tests {
     use std::sync::Arc;
 
+    use otty_agents::fixtures::litellm_table;
+    use otty_agents::{PriceTable, ProviderEntry, ProviderId, Registry};
+
     use super::*;
-    use crate::prices::litellm::read_litellm;
-    use crate::prices::price_table::PriceTable;
-    use crate::provider::{ProviderEntry, ProviderId};
-    use crate::registry::Registry;
     use crate::testing::{made_up_part, token_prices};
 
     /// Made-up prices of one model by its maker and by a cloud the price
@@ -96,7 +113,7 @@ mod tests {
     /// answer, by the provider's id or the host of its server.
     #[test]
     fn the_price_of_who_served_the_answer_is_given() {
-        let prices = ApiPrices::new(table(), registry());
+        let prices = price_list(&Arc::new(ApiPrices::new(table(), registry())));
         let by_id = PartProviderRef::Id("example-cloud".to_string());
         let by_host = PartProviderRef::Host("api.example.com".to_string());
 
@@ -115,7 +132,7 @@ mod tests {
 
     #[test]
     fn with_no_price_of_who_served_it_the_makers_price_is_given() {
-        let prices = ApiPrices::new(table(), registry());
+        let prices = price_list(&Arc::new(ApiPrices::new(table(), registry())));
         let unknown = PartProviderRef::Id("other".to_string());
 
         assert_eq!(input_of(prices.price_of("m", None)), Some(1_000_000));
@@ -127,10 +144,10 @@ mod tests {
 
     #[test]
     fn a_model_the_table_has_no_price_for_gets_none() {
-        let prices = ApiPrices::new(table(), registry());
+        let prices = price_list(&Arc::new(ApiPrices::new(table(), registry())));
 
         assert!(prices.price_of("mystery", None).is_none());
-        assert!(ApiPrices::default().price_of("m", None).is_none());
+        assert!(price_list(&Arc::default()).price_of("m", None).is_none());
     }
 
     /// Made-up rows in the layout of the LiteLLM table (issue 23): the
@@ -169,8 +186,9 @@ mod tests {
         provider: Option<PartProviderRef>,
         registry: Registry,
     ) -> Option<u64> {
-        let table = read_litellm(SERVED_TABLE.as_bytes()).expect("the table");
-        let prices = ApiPrices::new(table, Arc::new(registry));
+        let table = litellm_table(SERVED_TABLE.as_bytes());
+        let prices =
+            price_list(&Arc::new(ApiPrices::new(table, Arc::new(registry))));
 
         input_of(prices.price_of(model, provider))
     }

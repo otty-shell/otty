@@ -8,7 +8,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use otty_agents::{Agent, PluginAgent, PluginProvider, Registry};
+use otty_agents::{Agent, Registry};
+use otty_agents_plugins::{PluginAgent, PluginProvider};
 use otty_plugin_host::{PartHealth, PluginLog};
 use otty_plugin_manifest::{Environment, Manifest, PartKind, PartRef};
 use otty_plugin_process::{PluginProcess, RunningPlugin};
@@ -175,7 +176,8 @@ impl PluginParts {
             .map(|agent| Box::new(agent) as Box<dyn Agent>)
             .collect();
 
-        let registry = otty_agents::registry_of(&agents, &self.providers);
+        let registry =
+            otty_agents_plugins::registry_of(&agents, &self.providers);
         let agents = registry.listed_agents(agents);
         Readers {
             agents,

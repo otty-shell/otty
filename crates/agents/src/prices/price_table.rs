@@ -104,13 +104,13 @@ impl ModelPrice {
     }
 
     /// The prices of a request whose prompt is not long.
-    pub(crate) fn standard(&self) -> &TokenPrices {
+    pub fn standard(&self) -> &TokenPrices {
         &self.standard
     }
 
     /// The prices of a request with a long prompt; `None` when the model
     /// has one price for every prompt.
-    pub(crate) fn long_prompt(&self) -> Option<&LongPromptPrice> {
+    pub fn long_prompt(&self) -> Option<&LongPromptPrice> {
         self.long_prompt.as_ref()
     }
 
@@ -191,7 +191,7 @@ impl ModelPrice {
 
 /// The prices of a model for a request with a long prompt.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct LongPromptPrice {
+pub struct LongPromptPrice {
     over_tokens: u64,
     prices: TokenPrices,
 }
@@ -199,12 +199,12 @@ pub(crate) struct LongPromptPrice {
 impl LongPromptPrice {
     /// The prompt is long when it has more tokens than this: its input
     /// with the part read from or written to the cache.
-    pub(crate) fn over_tokens(&self) -> u64 {
+    pub fn over_tokens(&self) -> u64 {
         self.over_tokens
     }
 
     /// The prices of a request with a long prompt.
-    pub(crate) fn prices(&self) -> &TokenPrices {
+    pub fn prices(&self) -> &TokenPrices {
         &self.prices
     }
 }

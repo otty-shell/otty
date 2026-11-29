@@ -15,7 +15,7 @@ use crate::token_count::TokenCount;
 
 /// What one answer cost, as its agent part priced it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AnswerCost {
+pub enum AnswerCost {
     /// The cost the agent wrote itself, exact, with no parts.
     Written(Dollars),
     /// The tokens at the API price of the model, an estimate, kind by

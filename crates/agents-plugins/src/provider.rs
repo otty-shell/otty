@@ -12,6 +12,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use otty_agents::{
+    Account, AccountKind, AccountUsage, Agent, AgentCommand, AgentId, Amount,
+    ApiPrices, Balance, Bill, Billing, Dollars, ExtraUsage, FoundIn,
+    GivenSecret, KeyLimit, KeySecret, LaunchError, Limits, LogInWith,
+    MoneyByKind, OwnLogin, PartNeed, Profile, ProviderEntry, ProviderId,
+    SourceError, Unavailable, UsageWindows, agent_of, is_program_file,
+};
 use otty_plugin_host::PartHealth;
 use otty_plugin_host::agents::prices::{PriceList, PricedCost};
 use otty_plugin_host::agents::provider::{
@@ -22,28 +29,11 @@ use otty_plugin_manifest::PartRef;
 use otty_plugin_process::{CallBatch, CalledPart, GivenKey, RunningPlugin};
 use otty_plugin_types::PluginFailureKind;
 
-use crate::account::{Account, AccountKind, FoundIn};
-use crate::account_usage::AccountUsage;
-use crate::agent::{Agent, AgentId, agent_of};
-use crate::balance::{Amount, Balance, KeyLimit};
-use crate::bill::Bill;
-use crate::command::AgentCommand;
-use crate::dollars::Dollars;
-use crate::error::{SourceError, Unavailable};
-use crate::given_key::{GivenSecret, KeySecret};
-use crate::launch_error::LaunchError;
-use crate::limits::{Billing, ExtraUsage, Limits, UsageWindows};
-use crate::money_estimate::MoneyByKind;
-use crate::own_login::OwnLogin;
-use crate::part_need::PartNeed;
-use crate::plugin::bill::BillDays;
-use crate::plugin::part_need::{called_part_need, command_to_start};
-use crate::plugin::sessions::read_error;
-use crate::plugin::values::{credits_of, limits_of};
-use crate::prices::api_prices::ApiPrices;
-use crate::profile::Profile;
-use crate::program_place::is_program_file;
-use crate::provider::{LogInWith, ProviderEntry, ProviderId};
+use crate::bill::BillDays;
+use crate::part_need::{called_part_need, command_to_start};
+use crate::price_list::price_list;
+use crate::sessions::read_error;
+use crate::values::{credits_of, limits_of};
 
 /// The name of the read of a part's accounts in reports.
 const READ_ACCOUNTS: &str = "accounts";
@@ -296,7 +286,7 @@ impl PluginProvider {
         }
 
         let given = given_keys(given)?;
-        let prices: Arc<dyn PriceList> = Arc::clone(prices) as _;
+        let prices = price_list(prices);
         let usage = self.calls.read_usage(
             &part_account(account),
             &given,
@@ -692,14 +682,13 @@ fn amount_of(money: &Money) -> Option<Amount> {
 mod tests {
     use std::path::{Path, PathBuf};
 
+    use otty_agents::fixtures::given_secret;
+    use otty_agents::{Credits, ModelPrice, PriceTable};
+
     use super::*;
-    use crate::given_key::GivenSecret;
-    use crate::limits::Credits;
-    use crate::plugin::testing::{TemplateHome, edited, example_manifest};
-    use crate::prices::price_table::{ModelPrice, PriceTable};
     #[cfg(unix)]
     use crate::testing::write_program;
-    use crate::testing::{NOW, at};
+    use crate::testing::{NOW, TemplateHome, at, edited, example_manifest};
 
     /// The made-up agent part `coder` of the plugin `plugin`.
     fn coder_of(plugin: &str) -> Box<dyn Agent> {
@@ -707,7 +696,7 @@ mod tests {
         let part = otty_plugin_types::PluginPart::new(
             plugin, plugin, "0.1.0", "", "coder",
         );
-        let entry = crate::agent::AgentEntry::new(
+        let entry = otty_agents::AgentEntry::new(
             AgentId::new("coder"),
             "Coder",
             "coder",
@@ -1100,7 +1089,7 @@ mod tests {
     #[test]
     fn a_need_of_the_part_is_the_answer_of_the_read_as_it_is() {
         let need = || {
-            Box::new(crate::fixtures::key_need(
+            Box::new(otty_agents::fixtures::key_need(
                 "example",
                 "example-cloud",
                 "admin",
@@ -1135,7 +1124,7 @@ mod tests {
             .returning(|_, _, _, _| Ok(nothing()));
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
-        let given = [GivenSecret::made_up("admin", " sk-made-up-admin-1\n")];
+        let given = [given_secret("admin", " sk-made-up-admin-1\n")];
 
         let usage = provider.read(&key(), &given, true, &prices());
 
@@ -1296,7 +1285,7 @@ mod tests {
     /// bill holds each of them.
     #[test]
     fn a_given_key_reads_the_bill_of_the_31_days_up_to_today() {
-        let given = [GivenSecret::made_up("admin", "sk-made-up-org-key")];
+        let given = [given_secret("admin", "sk-made-up-org-key")];
         let mut calls = MockProviderPartCalls::new();
         calls
             .expect_read_bill()

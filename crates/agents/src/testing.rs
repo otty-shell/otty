@@ -135,25 +135,6 @@ pub(crate) fn made_up_part(part: &str) -> PluginPart {
     PluginPart::new("example", "Example", "0.1.0", "", part)
 }
 
-/// The `meta` record of a session of the template's made-up agent in the
-/// project `cwd`.
-pub(crate) fn meta_line(cwd: &str) -> String {
-    format!(
-        r#"{{"type":"meta","version":"1.4.2","cwd":"{cwd}","title":"Made up"}}"#
-    )
-}
-
-/// An `answer` record of the template's made-up agent with the id `id`,
-/// written `seconds` after the epoch, with 100 input tokens and `output`
-/// output tokens.
-pub(crate) fn answer_line(id: &str, seconds: u64, output: u64) -> String {
-    let at_ms = seconds * 1000;
-
-    format!(
-        r#"{{"type":"answer","id":"{id}","at_ms":{at_ms},"model":"example-large","tokens":{{"input":100,"cached":0,"output":{output}}}}}"#
-    )
-}
-
 /// `amount` whole dollars.
 pub(crate) fn dollars(amount: u64) -> Dollars {
     Dollars::from_micro_dollars(amount * 1_000_000)

@@ -33,7 +33,7 @@ use crate::token_count::TokenCount;
 /// provider, when a plugin part names them for each answer, go before the
 /// ones of its file.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CountedAnswer {
+pub struct CountedAnswer {
     identity: Option<u64>,
     session: Option<String>,
     at: SystemTime,
@@ -89,7 +89,7 @@ impl CountedAnswer {
     }
 
     /// An answer written at `at` by `model`, with no identity.
-    pub(crate) fn new(
+    pub fn new(
         at: SystemTime,
         model: Option<&str>,
         tokens: TokenCount,
@@ -108,29 +108,29 @@ impl CountedAnswer {
 
     /// The same answer, which cost `cost` as its agent part priced it, or
     /// had no price.
-    pub(crate) fn with_cost(self, cost: Option<AnswerCost>) -> Self {
+    pub fn with_cost(self, cost: Option<AnswerCost>) -> Self {
         Self { cost, ..self }
     }
 
     /// The same answer, given in the session `session`.
-    pub(crate) fn with_session(self, session: Option<String>) -> Self {
+    pub fn with_session(self, session: Option<String>) -> Self {
         Self { session, ..self }
     }
 
     /// The same answer, given in the project folder `project`.
-    pub(crate) fn with_project(self, project: Option<PathBuf>) -> Self {
+    pub fn with_project(self, project: Option<PathBuf>) -> Self {
         Self { project, ..self }
     }
 
     /// The same answer, served by `provider`.
-    pub(crate) fn with_provider(self, provider: Option<ProviderRef>) -> Self {
+    pub fn with_provider(self, provider: Option<ProviderRef>) -> Self {
         Self { provider, ..self }
     }
 
     /// The same answer with the identity made of `parts`, such as the ids
     /// of the message and of the request. Only a short hash of the parts
     /// is kept, so many answers take little memory.
-    pub(crate) fn with_identity(self, parts: &impl Hash) -> Self {
+    pub fn with_identity(self, parts: &impl Hash) -> Self {
         let mut hasher = DefaultHasher::new();
         parts.hash(&mut hasher);
 
@@ -144,7 +144,7 @@ impl CountedAnswer {
 /// What one session file told: the project folder it ran in, the answers
 /// of the model in it, and how well its records were understood.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct FileSpend {
+pub struct FileSpend {
     project: Option<PathBuf>,
     answers: Vec<CountedAnswer>,
     records: RecordCounts,
@@ -168,10 +168,7 @@ impl FileSpend {
     }
 
     /// What a file told: its `project` and its `answers`.
-    pub(crate) fn new(
-        project: Option<PathBuf>,
-        answers: Vec<CountedAnswer>,
-    ) -> Self {
+    pub fn new(project: Option<PathBuf>, answers: Vec<CountedAnswer>) -> Self {
         Self {
             project,
             answers,
@@ -180,7 +177,7 @@ impl FileSpend {
     }
 
     /// The same file, whose reader saw and understood `records`.
-    pub(crate) fn with_records(mut self, records: RecordCounts) -> Self {
+    pub fn with_records(mut self, records: RecordCounts) -> Self {
         self.records = records;
         self
     }
@@ -212,7 +209,7 @@ impl FileSpend {
 /// files, the count fails with [`SourceError::FormatChanged`]. When
 /// `read_file` fails, so does the count: the files read before it are
 /// kept, and the one that failed is read again next time.
-pub(crate) fn count_spend(
+pub fn count_spend(
     memory: &FileMemory<FileSpend>,
     config_dir: &Path,
     listed: Vec<(PathBuf, FileStamp)>,
@@ -250,7 +247,7 @@ pub(crate) fn count_spend(
 /// read, by a count or by an earlier call, as kept in `memory`. What was
 /// kept of the files not in `listed` stays kept. When `read_file` fails,
 /// so does the call, and the files read before it are kept.
-pub(crate) fn read_every_file<T>(
+pub fn read_every_file<T>(
     memory: &FileMemory<FileSpend>,
     config_dir: &Path,
     listed: Vec<(PathBuf, FileStamp)>,

@@ -10,6 +10,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use otty_agents::{
+    Agent, AgentCommand, AgentEntry, AgentEnv, AgentId, AgentInstall,
+    AgentSession, ApiPrices, ConfigFolder, LaunchError, LocalNow, Profile,
+    ProfileStatus, ProjectStats, SessionId, SessionStats, SourceError, Spend,
+};
 use otty_plugin_host::PartHealth;
 use otty_plugin_host::agents::agent::{
     Command as PartCommand, ProfilePlace, ProfileStatus as PartStatus,
@@ -17,21 +22,10 @@ use otty_plugin_host::agents::agent::{
 use otty_plugin_manifest::{AgentPart, PartRef, ProgramInstall};
 use otty_plugin_process::{CalledPart, RunningPlugin};
 
-use crate::agent::{Agent, AgentEntry, AgentId, AgentInstall, ConfigFolder};
-use crate::command::AgentCommand;
-use crate::env::AgentEnv;
-use crate::error::SourceError;
-use crate::launch_error::LaunchError;
-use crate::local_time::LocalNow;
-use crate::plugin::part_need::{called_part_need, command_to_start};
-use crate::plugin::sessions::PluginSessions;
-use crate::plugin::spend::PluginSpend;
-use crate::plugin::values::part_profile;
-use crate::prices::api_prices::ApiPrices;
-use crate::profile::{Profile, ProfileStatus};
-use crate::session::{AgentSession, SessionId};
-use crate::spend::Spend;
-use crate::stats::{ProjectStats, SessionStats};
+use crate::part_need::{called_part_need, command_to_start};
+use crate::sessions::PluginSessions;
+use crate::spend::PluginSpend;
+use crate::values::part_profile;
 
 /// One agent part of a loaded plugin as an [`Agent`]. Its sessions, spend
 /// and statistics call the same part; the app keeps one for the whole
@@ -289,14 +283,16 @@ fn agent_install(install: &ProgramInstall) -> AgentInstall {
 
 #[cfg(test)]
 mod tests {
+    use otty_agents::{
+        PartNeedAction, ProgramPlace, find_program, profile_status, profiles,
+    };
+
     use super::*;
-    use crate::part_need::PartNeedAction;
-    use crate::plugin::testing::TemplateHome;
-    use crate::profile_list::{profile_status, profiles};
-    use crate::program_place::{ProgramPlace, find_program};
     #[cfg(unix)]
     use crate::testing::write_program;
-    use crate::testing::{NOW, answer_line, meta_line, write_file};
+    use crate::testing::{
+        NOW, TemplateHome, answer_line, meta_line, write_file,
+    };
 
     const AGENT: &str = "example-agent";
 

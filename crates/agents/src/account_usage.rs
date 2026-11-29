@@ -1,7 +1,7 @@
 //! The accounts the provider parts find, and the usage of one of them
 //! (spec 2026-11-23-accounts-apart-from-profiles, Decisions 5 and 8). Which
 //! way a part reads is its business, and with no way that works it answers
-//! nothing; the reads themselves are in `plugin/account_usage.rs`.
+//! nothing; the reads themselves are in `otty-agents-plugins`.
 
 use crate::account::Account;
 use crate::balance::Balance;

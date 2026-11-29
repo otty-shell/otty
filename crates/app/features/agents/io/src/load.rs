@@ -9,9 +9,10 @@ use std::time::SystemTime;
 
 use iced::Task;
 use otty_agents::{
-    Agent, AgentEnv, AgentId, AgentSession, PluginProvider, Profile,
-    ProgramPlace, SourceFailure, SourceId, agent_of,
+    Agent, AgentEnv, AgentId, AgentSession, Profile, ProgramPlace,
+    SourceFailure, SourceId, agent_of,
 };
+use otty_agents_plugins::PluginProvider;
 use otty_app_agents::{
     AgentList, AgentsIntent, LoadedProfile, LoadedProfiles, LoadedSessions,
     SessionsRead,
@@ -171,7 +172,7 @@ fn read_profiles(
     for provider in providers {
         let _ = provider.find_program(is_found);
     }
-    let accounts = otty_agents::find_accounts(
+    let accounts = otty_agents_plugins::find_accounts(
         agents,
         providers,
         &shown,

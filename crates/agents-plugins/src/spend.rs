@@ -16,6 +16,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use otty_agents::{
+    AnswerCost, ApiPrices, CountedAnswer, Dollars, FileMemory, FileSpend,
+    FileStamp, LocalNow, MoneyByKind, PanelFiles, Profile, ProjectStats,
+    RecordCounts, RecordFormat, SessionId, SessionStats, SourceError, Spend,
+    count_spend, project_stats, read_every_file, session_stats,
+};
 use otty_plugin_host::CallError;
 use otty_plugin_host::agents::agent::{
     AnswerCost as PartCost, HostError, ReadError, Spend as PartSpend,
@@ -23,27 +29,11 @@ use otty_plugin_host::agents::agent::{
 use otty_plugin_host::agents::prices::PriceList;
 use otty_plugin_process::{AgentCalls, CalledPart};
 
-use crate::dollars::Dollars;
-use crate::error::SourceError;
-use crate::file_memory::FileMemory;
-use crate::file_stamp::FileStamp;
-use crate::local_time::LocalNow;
-use crate::money_estimate::{AnswerCost, MoneyByKind};
-use crate::plugin::places::{listed_stamps, place_items};
-use crate::plugin::read_failure::read_failure;
-use crate::plugin::sessions::PluginSessions;
-use crate::plugin::values::{part_profile, provider_of, time_of, tokens_of};
-use crate::prices::api_prices::ApiPrices;
-use crate::profile::Profile;
-use crate::record_format::{RecordCounts, RecordFormat};
-use crate::session::SessionId;
-use crate::session_files::PanelFiles;
-use crate::spend::Spend;
-use crate::spend_files::{
-    CountedAnswer, FileSpend, count_spend, read_every_file,
-};
-use crate::stats::{ProjectStats, SessionStats};
-use crate::stats_tally::{project_stats, session_stats};
+use crate::places::{listed_stamps, place_items};
+use crate::price_list::price_list;
+use crate::read_failure::read_failure;
+use crate::sessions::PluginSessions;
+use crate::values::{part_profile, provider_of, time_of, tokens_of};
 
 /// The name of the read of a part's spend in reports.
 const READ_SPEND: &str = "read-spend";
@@ -262,7 +252,7 @@ impl PluginSpend {
         prices: &Arc<ApiPrices>,
     ) -> Result<Spend, SourceError> {
         self.price_at(prices);
-        let list: Arc<dyn PriceList> = Arc::clone(prices) as _;
+        let list = price_list(prices);
 
         self.part.read(READ_SPEND, |batch| {
             let mut calls = batch.agent()?;
@@ -285,7 +275,7 @@ impl PluginSpend {
             .panel_files(profile, |listed| listed.id() == session)?;
 
         self.price_at(prices);
-        let list: Arc<dyn PriceList> = Arc::clone(prices) as _;
+        let list = price_list(prices);
 
         self.part.read(READ_SPEND, |batch| {
             let mut calls = batch.agent()?;
@@ -309,7 +299,7 @@ impl PluginSpend {
             .panel_files(profile, |listed| listed.folder() == folder)?;
 
         self.price_at(prices);
-        let list: Arc<dyn PriceList> = Arc::clone(prices) as _;
+        let list = price_list(prices);
 
         self.part.read(READ_SPEND, |batch| {
             let mut calls = batch.agent()?;
@@ -344,23 +334,19 @@ fn cost_of(cost: PartCost) -> AnswerCost {
 #[cfg(test)]
 mod tests {
 
+    use otty_agents::{
+        Account, AccountKind, Agent, FoundIn, ModelPrice, ModelTokens,
+        MoneyTotal, PriceTable, ProviderId, ProviderRef, Registry, TokenCount,
+    };
     use otty_plugin_types::PluginFailureKind;
 
     use super::*;
-    use crate::account::{Account, AccountKind, FoundIn};
-    use crate::agent::Agent;
-    use crate::money_estimate::MoneyTotal;
-    use crate::plugin::agent::PluginAgent;
-    use crate::plugin::provider::PluginProvider;
-    use crate::plugin::testing::TemplateHome;
-    use crate::prices::price_table::{ModelPrice, PriceTable};
-    use crate::provider::{ProviderId, ProviderRef};
-    use crate::registry::Registry;
-    use crate::spend::ModelTokens;
+    use crate::agent::PluginAgent;
+    use crate::provider::PluginProvider;
     use crate::testing::{
-        NOW, answer_line, meta_line, no_prices, token_prices, utc_now,
+        NOW, TemplateHome, answer_line, meta_line, no_prices, token_prices,
+        utc_now,
     };
-    use crate::token_count::TokenCount;
 
     const AGENT: &str = "example-agent";
     const HOUR: u64 = 3600;
@@ -694,7 +680,7 @@ mod tests {
         assert!(
             matches!(
                 &other_part,
-                Ok(crate::account_usage::AccountUsage::Balance(balance))
+                Ok(otty_agents::AccountUsage::Balance(balance))
                     if balance.left().is_none()
             ),
             "the provider part read and found no key: {other_part:?}"
@@ -711,7 +697,7 @@ mod tests {
             "dev@example.com",
             AccountKind::Key,
             vec![FoundIn::profile(
-                crate::agent::AgentId::new(AGENT),
+                otty_agents::AgentId::new(AGENT),
                 "/no/such/home/.example-agent",
             )],
         )

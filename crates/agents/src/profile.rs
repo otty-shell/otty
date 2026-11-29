@@ -45,7 +45,7 @@ impl Profile {
     /// variable to find it.
     ///
     /// [`Agent::default_config_dir`]: crate::Agent::default_config_dir
-    pub(crate) fn is_in_default_config_dir(&self) -> bool {
+    pub fn is_in_default_config_dir(&self) -> bool {
         self.is_in_default_config_dir
     }
 

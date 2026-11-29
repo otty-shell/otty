@@ -76,9 +76,14 @@ impl Bill {
     pub(crate) fn last_7_days(&self) -> Dollars {
         self.last_days(7)
     }
+}
 
+/// What the tests of this crate and of the crates that use it ask of a
+/// bill, behind the `fixtures` feature.
+#[cfg(any(test, feature = "fixtures"))]
+impl Bill {
     /// Each day of the bill, oldest first and today last.
-    pub(crate) fn days(&self) -> &[DayCost] {
+    pub fn days(&self) -> &[DayCost] {
         &self.days
     }
 }
