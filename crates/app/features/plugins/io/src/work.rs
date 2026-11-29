@@ -8,8 +8,7 @@ use std::path::PathBuf;
 use std::time::SystemTime;
 
 use iced::Task;
-use iced::futures::channel::mpsc;
-use iced::futures::{SinkExt, StreamExt};
+use otty_app_background::{StepReport, on_own_thread_with_steps};
 use otty_app_plugins::{ChangeAnswer, ListedPlugin, PluginsIntent};
 use otty_plugin_manifest::PartRef;
 use otty_plugin_releases::Installer;
@@ -19,14 +18,6 @@ use otty_plugin_types::{
 
 use crate::installed::{SharedInstaller, listed};
 
-/// How many intents of one work wait for the window before the work waits
-/// too.
-const WAITING_INTENTS: usize = 16;
-
-/// Where a work sends each step it reaches: to the window, as
-/// [`PluginsIntent::Progressed`].
-type Report = Box<dyn Fn(InstallStep) + Send>;
-
 /// What a reload or a reinstall gives: what it did, or why not, and the
 /// installed plugins after it; no plugins when it stopped before it
 /// answered.
@@ -34,12 +25,6 @@ type RedoAnswer = (
     Result<UpdateOutcome, InstallError>,
     Option<Vec<ListedPlugin>>,
 );
-
-/// What the thread of a work sends: each step it reaches, then its answer.
-enum Sent<T> {
-    Step(InstallStep),
-    Answer(T),
-}
 
 /// Finds the newest release of the GitHub repository at `url` this OTTY
 /// can run; answers [`PluginsIntent::Found`].
@@ -154,25 +139,14 @@ pub fn check_updates_if_due(shared: &SharedInstaller) -> Task<PluginsIntent> {
 /// Reads the folder of the local plugin `plugin` again; answers
 /// [`PluginsIntent::Reloaded`].
 pub fn reload(shared: &SharedInstaller, plugin: String) -> Task<PluginsIntent> {
-    let shared = shared.clone();
-    let answer_plugin = plugin.clone();
-
-    on_own_thread(
-        move |report| {
-            let outcome = shared.with(|installer| {
-                installer.with_steps(report, |installer| {
-                    installer.reload_local(&plugin)
-                })
-            });
-            (outcome, Some(shared.plugins()))
-        },
-        stopped_redo,
-        move |(outcome, plugins): RedoAnswer| PluginsIntent::Reloaded {
-            plugin: answer_plugin,
+    redo(shared, plugin, Installer::reload_local, |plugin, answer| {
+        let (outcome, plugins) = answer;
+        PluginsIntent::Reloaded {
+            plugin,
             outcome,
             plugins,
-        },
-    )
+        }
+    })
 }
 
 /// Installs the source of the broken plugin `plugin` again: the newest
@@ -182,24 +156,40 @@ pub fn reinstall(
     shared: &SharedInstaller,
     plugin: String,
 ) -> Task<PluginsIntent> {
+    redo(shared, plugin, Installer::reinstall, |plugin, answer| {
+        let (outcome, plugins) = answer;
+        PluginsIntent::Reinstalled {
+            plugin,
+            outcome,
+            plugins,
+        }
+    })
+}
+
+/// Runs `work`, a reload or a reinstall of the plugin `plugin`, and
+/// answers `answer` of the plugin, what the work did, or why not, and the
+/// installed plugins after it.
+fn redo(
+    shared: &SharedInstaller,
+    plugin: String,
+    work: impl FnOnce(&mut Installer, &str) -> Result<UpdateOutcome, InstallError>
+    + Send
+    + 'static,
+    answer: impl FnOnce(String, RedoAnswer) -> PluginsIntent + Send + 'static,
+) -> Task<PluginsIntent> {
     let shared = shared.clone();
     let answer_plugin = plugin.clone();
 
     on_own_thread(
         move |report| {
             let outcome = shared.with(|installer| {
-                installer.with_steps(report, |installer| {
-                    installer.reinstall(&plugin)
-                })
+                installer
+                    .with_steps(report, |installer| work(installer, &plugin))
             });
             (outcome, Some(shared.plugins()))
         },
         stopped_redo,
-        move |(outcome, plugins): RedoAnswer| PluginsIntent::Reinstalled {
-            plugin: answer_plugin,
-            outcome,
-            plugins,
-        },
+        move |given| answer(answer_plugin, given),
     )
 }
 
@@ -269,51 +259,22 @@ fn stopped_redo() -> RedoAnswer {
     (stopped(), None)
 }
 
-/// Runs `work` on a thread of its own and sends each step it reports,
-/// then `answer` of what it gave, or of what `stopped` gives when the
-/// thread could not start or ended without an answer. Not on the runtime's
-/// blocking pool: closing the runtime waits for that pool, and a download
-/// may be slow.
+/// Runs `work` on a thread of its own and sends each step it reports as
+/// [`PluginsIntent::Progressed`], then `answer` of what it gave, or of what
+/// `stopped` gives when the thread could not start or ended without an
+/// answer.
 fn on_own_thread<T: Send + 'static>(
-    work: impl FnOnce(Report) -> T + Send + 'static,
+    work: impl FnOnce(StepReport<InstallStep>) -> T + Send + 'static,
     stopped: impl FnOnce() -> T + Send + 'static,
     answer: impl FnOnce(T) -> PluginsIntent + Send + 'static,
 ) -> Task<PluginsIntent> {
-    let intents =
-        iced::stream::channel(WAITING_INTENTS, async move |mut output| {
-            let (sender, mut sent) = mpsc::unbounded();
-            let steps = sender.clone();
-            let report: Report = Box::new(move |step| {
-                let _ = steps.unbounded_send(Sent::Step(step));
-            });
-
-            let thread = std::thread::Builder::new()
-                .name(String::from("otty-plugins-io"))
-                .spawn(move || {
-                    let _ = sender.unbounded_send(Sent::Answer(work(report)));
-                });
-            if let Err(error) = thread {
-                log::warn!("no thread for the work on the plugins: {error}");
-            }
-
-            while let Some(next) = sent.next().await {
-                match next {
-                    Sent::Step(step) => {
-                        let _ =
-                            output.send(PluginsIntent::Progressed(step)).await;
-                    },
-                    Sent::Answer(given) => {
-                        let _ = output.send(answer(given)).await;
-                        return;
-                    },
-                }
-            }
-
-            log::warn!("the work on the plugins stopped before it answered");
-            let _ = output.send(answer(stopped())).await;
-        });
-
-    Task::stream(intents)
+    on_own_thread_with_steps(
+        String::from("the work on the plugins"),
+        work,
+        PluginsIntent::Progressed,
+        stopped,
+        answer,
+    )
 }
 
 #[cfg(test)]

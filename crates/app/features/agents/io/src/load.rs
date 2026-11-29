@@ -17,9 +17,10 @@ use otty_app_agents::{
     AgentList, AgentsIntent, LoadedProfile, LoadedProfiles, LoadedSessions,
     SessionsRead,
 };
+use otty_app_background::on_own_thread;
 use otty_app_login_shell::LoginEnvironment;
 
-use crate::background::{failed_because_stopped, on_own_thread};
+use crate::background::failed_because_stopped;
 use crate::plugin_parts::ProviderList;
 use crate::profiles_file::read_saved;
 use crate::time_zone::user_time_zone;

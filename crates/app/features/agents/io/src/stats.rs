@@ -16,8 +16,9 @@ use otty_app_agents::{
     AgentList, AgentsIntent, LoadedProjectStats, LoadedSessionStats,
     ProjectStatsFailure,
 };
+use otty_app_background::on_own_thread;
 
-use crate::background::{on_own_thread, read_stopped};
+use crate::background::read_stopped;
 use crate::time_zone::user_time_zone;
 
 /// Read the statistics of the session `session` of `profile` in the

@@ -1,6 +1,6 @@
 # 08 Binary and io crates without copies of plugin data
 
-Status: ready-for-agent
+Status: done
 
 Moved from issue 19 of `specs/2026-11-25-agents-review`. Line
 numbers are at `06a5af23`.
@@ -100,3 +100,12 @@ Severity: medium
   its routing tests. One `screens::mode_overlays` and one
   `screens::empty_right_panel` for Agents and Plugins; Containers keeps its
   own overlays, which lay a menu over the whole window. No rule differed.
+- 2026-11-29: part c (points 6–7) done; issue done. The background work
+  is one `otty-app-background` crate (`on_own_thread`,
+  `on_own_thread_with_steps`, `wait_for_thread`): no app helper both io
+  crates share may start threads, and they may not depend on each other.
+  One `redo` body for reload and reinstall. Releases: one
+  `newest_release` (list, pick) for the three copies, and
+  `newest_package` on it maps no package to its error. The host's
+  `wasm_hash(bytes)` names the compiled copy, and releases records every
+  file hash with it, so `forget_compiled` can not drift from the cache.

@@ -15,7 +15,6 @@ use otty_plugin_types::{
     CompilerError, ContractError, FileHashes, InstallError, InstallPlan,
     InstallStep, LoadError, MAX_ICON_BYTES, PlanFiles, ReleaseFile, Source,
 };
-use sha2::{Digest, Sha256};
 
 use crate::github::Release;
 use crate::http::{HttpClient, HttpError};
@@ -164,12 +163,12 @@ pub(crate) fn fetch(
     Ok(files)
 }
 
-/// The SHA-256 of `bytes` in lowercase hex.
+/// The SHA-256 of `bytes` in lowercase hex. It is the hash the host keeps
+/// the compiled copy of a `.wasm` under, computed in one place, so the hash
+/// recorded of a `.wasm` always finds that copy when the plugin goes (issue
+/// 08 of spec 2026-11-27-agents-review-followups).
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    otty_plugin_host::wasm_hash(bytes)
 }
 
 /// The SHA-256 of each of `files`, by name.

@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use iced::Task;
 use otty_agents::CreateConfigDirError;
 use otty_app_agents::{AgentsIntent, SaveError, SavedProfiles};
+use otty_app_background::on_own_thread;
 
-use crate::background::on_own_thread;
 use crate::profiles_file::write_saved;
 
 /// Create `create_dir` when there is one, then write `saved` to

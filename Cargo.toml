@@ -16,6 +16,7 @@ members = [
     "crates/plugins/types",
     "crates/plugins/sdk",
     "crates/ui/*",
+    "crates/app/background",
     "crates/app/browser",
     "crates/app/domain",
     "crates/app/i18n",

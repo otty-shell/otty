@@ -9,8 +9,9 @@ use std::time::SystemTime;
 use iced::Task;
 use otty_agents::PriceSource;
 use otty_app_agents::{AgentsIntent, LoadedPrices};
+use otty_app_background::on_own_thread;
 
-use crate::background::{failed_because_stopped, on_own_thread};
+use crate::background::failed_because_stopped;
 
 /// The folder of the kept price table in OTTY's cache folder.
 const PRICES_FOLDER: &str = "prices";

@@ -31,6 +31,8 @@ otty-agents = { path = "../../../../agents", version = "0.1.0" }
 # called through the plugin process.
 otty-agents-plugins = { path = "../../../../agents-plugins", version = "0.1.0" }
 otty-app-agents = { path = "../core", version = "0.1.0" }
+# Runs the reads and writes on a thread of their own.
+otty-app-background = { path = "../../../background", version = "0.1.0" }
 # Opens the pages Agents mode asks for in the user's browser.
 otty-app-browser = { path = "../../../browser", version = "0.1.0" }
 otty-app-domain = { path = "../../../domain", version = "0.1.0" }

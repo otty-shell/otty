@@ -10,9 +10,8 @@ use std::time::Duration;
 use iced::Task;
 use otty_agents::{AgentId, agent_of};
 use otty_app_agents::{AgentList, AgentsIntent, LoadedVersion};
+use otty_app_background::on_own_thread;
 use otty_app_login_shell::{LoginEnvironment, output_with_limit};
-
-use crate::background::on_own_thread;
 
 /// How long a program may take to print its version.
 const VERSION_LIMIT: Duration = Duration::from_secs(10);

@@ -5,12 +5,13 @@
 use std::time::{Duration, SystemTime};
 
 use otty_plugin_types::{
-    FileHashes, InstallError, InstallPlan, InstalledPlugin, RepositoryUrl,
-    SkippedRelease, Source, UpdateOutcome, UpdateReport,
+    FileHashes, InstallError, InstallPlan, InstalledPlugin, SkippedRelease,
+    Source, UpdateOutcome, UpdateReport,
 };
 
-use crate::choose::{list_releases, pick_release};
-use crate::installer::{Installer, remove_folder, version_folder, wasm_hash};
+use crate::installer::{
+    Installer, recorded_wasm_hash, remove_folder, version_folder,
+};
 use crate::package::{self, hashes_of};
 
 /// How often the update check runs on its own.
@@ -101,25 +102,8 @@ impl Installer {
         let Source::Release { url } = installed.source() else {
             return self.reload_local(plugin_id);
         };
-        let repository = RepositoryUrl::parse(url)?;
 
-        let releases =
-            list_releases(self.http.as_ref(), &self.report, &repository)?;
-        let picked = pick_release(
-            self.http.as_ref(),
-            &self.report,
-            &repository,
-            &releases,
-            None,
-            false,
-        )?;
-
-        let Some(package) = picked.package else {
-            return Err(match picked.too_new {
-                Some(skipped) => skipped.needs_newer_otty(),
-                None => InstallError::NoRelease,
-            });
-        };
+        let package = self.newest_package(url, false)?;
 
         self.update_to(plugin_id, &package)
     }
@@ -138,18 +122,8 @@ impl Installer {
         let Source::Release { url } = installed.source() else {
             return Ok((None, None));
         };
-        let repository = RepositoryUrl::parse(url)?;
 
-        let releases =
-            list_releases(self.http.as_ref(), &self.report, &repository)?;
-        let picked = pick_release(
-            self.http.as_ref(),
-            &self.report,
-            &repository,
-            &releases,
-            Some(installed),
-            false,
-        )?;
+        let picked = self.newest_release(url, Some(installed), false)?;
 
         Ok((picked.package, picked.too_new))
     }
@@ -208,7 +182,7 @@ impl Installer {
             ));
         }
         if let Some(old_hash) = old.wasm_sha256()
-            && Some(old_hash) != wasm_hash(&hashes, manifest)
+            && Some(old_hash) != recorded_wasm_hash(&hashes, manifest)
         {
             self.forget_compiled(old_hash);
         }

@@ -14,7 +14,7 @@ use otty_plugin_types::{
     RepositoryUrl,
 };
 
-use crate::choose::{list_releases, pick_release};
+use crate::choose::{Picked, list_releases, pick_release};
 use crate::compiler::PluginCompiler;
 use crate::http::HttpClient;
 use crate::package::{self, hashes_of, sha256_hex};
@@ -117,25 +117,8 @@ impl Installer {
         url: &str,
         include_prereleases: bool,
     ) -> Result<InstallPlan, InstallError> {
-        let repository = RepositoryUrl::parse(url)?;
+        let package = self.newest_package(url, include_prereleases)?;
 
-        let releases =
-            list_releases(self.http.as_ref(), &self.report, &repository)?;
-        let picked = pick_release(
-            self.http.as_ref(),
-            &self.report,
-            &repository,
-            &releases,
-            None,
-            include_prereleases,
-        )?;
-
-        let Some(package) = picked.package else {
-            return Err(match picked.too_new {
-                Some(skipped) => skipped.needs_newer_otty(),
-                None => InstallError::NoRelease,
-            });
-        };
         self.plan_for(package)
     }
 
@@ -210,6 +193,50 @@ impl Installer {
     }
 
     /// The install plan `package`, refused when its id is taken.
+    /// The newest release of the GitHub repository `url` this OTTY can
+    /// run, newer than `installed` when it is given, and the newest release
+    /// skipped for needing a newer OTTY. Pre-releases count only with
+    /// `include_prereleases`.
+    fn newest_release(
+        &self,
+        url: &str,
+        installed: Option<&InstalledPlugin>,
+        include_prereleases: bool,
+    ) -> Result<Picked, InstallError> {
+        let repository = RepositoryUrl::parse(url)?;
+
+        let releases =
+            list_releases(self.http.as_ref(), &self.report, &repository)?;
+
+        pick_release(
+            self.http.as_ref(),
+            &self.report,
+            &repository,
+            &releases,
+            installed,
+            include_prereleases,
+        )
+    }
+
+    /// The package of the newest release of the GitHub repository `url`
+    /// this OTTY can run, or why there is none: no release, or only
+    /// releases that need a newer OTTY.
+    fn newest_package(
+        &self,
+        url: &str,
+        include_prereleases: bool,
+    ) -> Result<InstallPlan, InstallError> {
+        let picked = self.newest_release(url, None, include_prereleases)?;
+
+        let Some(package) = picked.package else {
+            return Err(match picked.too_new {
+                Some(skipped) => skipped.needs_newer_otty(),
+                None => InstallError::NoRelease,
+            });
+        };
+        Ok(package)
+    }
+
     fn plan_for(
         &self,
         package: InstallPlan,
@@ -345,7 +372,7 @@ fn remove_folder(folder: &Path) {
 }
 
 /// The SHA-256 of the `.wasm` among `hashes`.
-fn wasm_hash<'a>(
+fn recorded_wasm_hash<'a>(
     hashes: &'a FileHashes,
     manifest: &Manifest,
 ) -> Option<&'a str> {

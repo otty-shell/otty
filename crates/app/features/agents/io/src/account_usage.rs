@@ -14,9 +14,10 @@ use iced::Task;
 use otty_agents::{Account, ApiPrices, GivenKey};
 use otty_agents_plugins::PluginProvider;
 use otty_app_agents::{AgentsIntent, LoadedAccountUsage};
+use otty_app_background::on_own_thread;
 use otty_app_login_shell::LoginEnvironment;
 
-use crate::background::{on_own_thread, read_stopped};
+use crate::background::read_stopped;
 use crate::plugin_parts::ProviderList;
 
 /// Read the usage of `account` in the background by the provider part

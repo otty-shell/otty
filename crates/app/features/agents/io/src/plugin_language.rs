@@ -8,9 +8,8 @@
 use std::sync::Arc;
 
 use iced::Task;
+use otty_app_background::wait_for_thread;
 use otty_plugin_process::{PluginProcess, RunningPlugin};
-
-use crate::background::wait_for_thread;
 
 /// The loaded plugins whose parts are on and that export the language
 /// receiver, shared by the calls that tell them a new language.

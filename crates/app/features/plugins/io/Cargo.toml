@@ -19,6 +19,8 @@ rust-version = { workspace = true }
 [dependencies]
 iced = { workspace = true }
 log = { workspace = true }
+# Runs each work on a thread of its own, with the steps it reaches.
+otty-app-background = { path = "../../../background", version = "0.1.0" }
 # Opens the repository of a plugin in the user's browser.
 otty-app-browser = { path = "../../../browser", version = "0.1.0" }
 otty-app-domain = { path = "../../../domain", version = "0.1.0" }

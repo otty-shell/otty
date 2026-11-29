@@ -11,10 +11,10 @@ use std::sync::Arc;
 use iced::Task;
 use otty_agents::{AgentEnv, AgentId, ProviderId, Registry};
 use otty_app_agents::AgentReaders;
+use otty_app_background::wait_for_thread;
 use otty_app_domain::plugin_load::{PartsToLoad, PluginLoadFailure};
 use otty_plugin_process::{EngineSetup, PluginProcess, RunningParts};
 
-use crate::background::wait_for_thread;
 use crate::plugin_language::LanguageReceivers;
 use crate::plugin_parts::{PluginParts, ProviderList};
 

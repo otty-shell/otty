@@ -15,7 +15,9 @@ rust-version = { workspace = true }
 # A warning when an old folder or compiled copy can not be removed.
 log = { workspace = true }
 # Checks the `.wasm` of a plugin against its manifest and compiles it into
-# the cache, and removes the compiled copy of a removed plugin.
+# the cache, and removes the compiled copy of a removed plugin. Its
+# `wasm_hash` gives the SHA-256 of each plugin file, recorded per release
+# tag, so the recorded hash of a `.wasm` is the name of its compiled copy.
 otty-plugin-host = { path = "../host", version = "0.1.0" }
 # The manifest, its contract versions and the plugin version (semver)
 # release tags are read as.
@@ -26,9 +28,6 @@ otty-plugin-types = { path = "../types", version = "0.1.0" }
 serde = { workspace = true }
 # The GitHub releases list and `plugins.json`.
 serde_json = { workspace = true }
-# The SHA-256 of each plugin file, recorded per release tag. The version
-# otty-agents and otty-plugin-host use, so no second copy is built.
-sha2 = { version = "0.11.1", default-features = false }
 thiserror = { workspace = true }
 # The GitHub REST API and the release downloads, with no login. The version
 # and features otty-agents uses: rustls with ring and webpki-roots, no

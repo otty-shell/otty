@@ -21,8 +21,9 @@ use otty_agents_plugins::PluginProvider;
 use otty_app_agents::{
     AgentsIntent, CheckedOwnLogin, OwnFolderError, PreparedOwnLogin,
 };
+use otty_app_background::on_own_thread;
 
-use crate::background::{on_own_thread, read_stopped};
+use crate::background::read_stopped;
 use crate::plugin_parts::ProviderList;
 
 /// Make a new own login of the provider part `provider` of the plugin

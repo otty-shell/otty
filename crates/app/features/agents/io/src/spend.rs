@@ -8,8 +8,9 @@ use iced::Task;
 use jiff::tz::TimeZone;
 use otty_agents::{Agent, ApiPrices, LocalNow, Profile};
 use otty_app_agents::{AgentList, AgentsIntent, LoadedSpend, SpendCount};
+use otty_app_background::on_own_thread;
 
-use crate::background::{on_own_thread, read_stopped};
+use crate::background::read_stopped;
 use crate::time_zone::user_time_zone;
 
 /// Count the tokens `profile` spent in the background, with the counter of

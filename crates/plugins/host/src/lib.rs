@@ -71,7 +71,7 @@ mod testing;
 
 pub use crate::agents::agent::AgentCalls;
 pub use crate::agents::provider::ProviderCalls;
-pub use crate::cache::LoadKind;
+pub use crate::cache::{LoadKind, wasm_hash};
 pub use crate::call_programs::TalkHandle;
 pub use crate::call_terminals::TerminalHandle;
 pub use crate::calls::{

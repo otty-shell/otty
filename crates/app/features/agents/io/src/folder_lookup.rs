@@ -7,8 +7,7 @@ use std::path::PathBuf;
 
 use iced::Task;
 use otty_app_agents::{AgentsIntent, FolderQuery, LoadedFolder};
-
-use crate::background::on_own_thread;
+use otty_app_background::on_own_thread;
 
 /// The most folders suggested at once.
 const MOST_SUGGESTIONS: usize = 50;

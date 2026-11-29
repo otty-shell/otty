@@ -113,9 +113,27 @@ impl Hasher for Sha256Hasher {
     }
 }
 
+/// The SHA-256 of `wasm` in lowercase hex: the cache keeps the compiled
+/// copy of `wasm` under it, and
+/// [`PluginEngine::remove_compiled`](crate::PluginEngine::remove_compiled)
+/// takes it. OTTY records the hashes of the files of a plugin with it, so a
+/// recorded hash finds the compiled copy of its `.wasm` (issue 08 of spec
+/// 2026-11-27-agents-review-followups).
+///
+/// # Examples
+///
+/// ```
+/// let hash = otty_plugin_host::wasm_hash(b"abc");
+///
+/// assert_eq!(hash.len(), 64);
+/// ```
+pub fn wasm_hash(wasm: &[u8]) -> String {
+    hex(&Sha256::digest(wasm))
+}
+
 /// The cache file name of `wasm` compiled by `engine`.
 fn file_name(engine: &Engine, wasm: &[u8]) -> String {
-    file_name_of_hash(engine, &hex(&Sha256::digest(wasm)))
+    file_name_of_hash(engine, &wasm_hash(wasm))
 }
 
 /// The cache file name of the `.wasm` whose SHA-256 is `wasm_hash`
@@ -212,10 +230,8 @@ mod tests {
         let engine = engine();
         cache.load(&engine, &wasm()).expect("compiles");
 
-        cache
-            .remove(&engine, &hex(&Sha256::digest(wasm())))
-            .expect("removed");
-        let again = cache.remove(&engine, &hex(&Sha256::digest(wasm())));
+        cache.remove(&engine, &wasm_hash(&wasm())).expect("removed");
+        let again = cache.remove(&engine, &wasm_hash(&wasm()));
 
         assert!(cache_files(folder.path()).is_empty());
         assert!(again.is_ok(), "a missing copy is not an error");
@@ -266,8 +282,19 @@ mod tests {
         let name = file_name(&engine, &wasm);
 
         assert_eq!(name, file_name(&engine, &wasm));
-        assert!(name.starts_with(&hex(&Sha256::digest(&wasm))));
+        assert!(name.starts_with(&wasm_hash(&wasm)));
         assert!(name.ends_with(".cwasm"));
         assert_ne!(name, file_name(&engine, b"other bytes"));
+    }
+
+    /// Issue 08 of spec 2026-11-27-agents-review-followups: the hash of a
+    /// `.wasm` is its SHA-256 in lowercase hex, the hash OTTY records of
+    /// the file and removes its compiled copy by.
+    #[test]
+    fn the_hash_of_a_wasm_is_its_sha256_in_lowercase_hex() {
+        assert_eq!(
+            wasm_hash(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 }

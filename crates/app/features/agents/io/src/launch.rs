@@ -8,8 +8,7 @@ use std::sync::Arc;
 use iced::Task;
 use otty_agents::{LaunchError, agent_of};
 use otty_app_agents::{AgentList, AgentsIntent, LaunchAsk};
-
-use crate::background::on_own_thread;
+use otty_app_background::on_own_thread;
 
 /// Ask the agent of the profile of `ask`, one of `agents`, for its command
 /// in the background; the answer comes back as
