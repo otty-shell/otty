@@ -20,20 +20,20 @@ use otty_ui_kit::components::icon_button::IconButton;
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{fonts, size, spacing, typography};
 
-use super::super::event::AgentsIntent;
-use super::super::model::ProfilePageViewModel;
 use super::{blocks, entry_icon, needs, usage_block};
+use crate::event::AgentsIntent;
+use crate::model::ProfilePageViewModel;
 
 /// Edge of the agent logo before the profile name.
-pub(super) const LOGO_SIZE: f32 = 26.0;
+pub(crate) const LOGO_SIZE: f32 = 26.0;
 /// Gap between the parts of the header (`gap: 12px`).
-pub(super) const HEADER_GAP: f32 = spacing::SPACE_4;
+pub(crate) const HEADER_GAP: f32 = spacing::SPACE_4;
 /// Gap between the buttons of the header.
-pub(super) const BUTTON_GAP: f32 = spacing::SPACE_2;
+pub(crate) const BUTTON_GAP: f32 = spacing::SPACE_2;
 /// Side padding of the page (`padding: 16px 20px`).
-pub(super) const PAGE_PADDING_X: f32 = 20.0;
+pub(crate) const PAGE_PADDING_X: f32 = 20.0;
 /// Gap between the header and the blocks (`gap: 20px`).
-pub(super) const PAGE_GAP: f32 = 20.0;
+pub(crate) const PAGE_GAP: f32 = 20.0;
 
 /// Render the page of a profile: one column as wide as the room, at most a
 /// form's width, centred across the main area and starting at its top.

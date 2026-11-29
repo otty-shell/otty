@@ -4,7 +4,7 @@
 use otty_agents::SourceError;
 use otty_app_i18n::{self as i18n, Key};
 
-use super::super::failure_text::source_error_text;
+use crate::failure_text::source_error_text;
 
 /// Why the latest count of the tokens failed: "Could not count the
 /// tokens: …".

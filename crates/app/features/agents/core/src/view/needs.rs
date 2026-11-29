@@ -26,9 +26,9 @@ use otty_ui_kit::components::tooltip::tooltip;
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{fonts, size, spacing, typography};
 
-use super::super::event::AgentsIntent;
-use super::super::model::NeedViewModel;
-use super::super::need::NeedAction;
+use crate::event::AgentsIntent;
+use crate::model::NeedViewModel;
+use crate::need::NeedAction;
 
 /// Gap between the label and the buttons.
 const SIDE_GAP: f32 = spacing::SPACE_4;
@@ -43,7 +43,7 @@ const FOOT_HEIGHT: f32 = size::CONTROL_MD;
 
 /// Render `needs` as the warning card titled `title`; the button of a
 /// need sends `on_fix` with what the need asks.
-pub(super) fn card<'a>(
+pub(crate) fn card<'a>(
     title: &str,
     needs: Vec<NeedViewModel>,
     on_fix: fn(NeedAction) -> AgentsIntent,
@@ -57,7 +57,7 @@ pub(super) fn card<'a>(
 
 /// Render `needs` as a to-do list split by the rules of a warning card;
 /// the button of a need sends `on_fix` with what the need asks.
-pub(super) fn view<'a>(
+pub(crate) fn view<'a>(
     needs: Vec<NeedViewModel>,
     on_fix: fn(NeedAction) -> AgentsIntent,
     palette: &UiPalette,

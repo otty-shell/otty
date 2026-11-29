@@ -12,15 +12,14 @@ use std::time::SystemTime;
 use otty_agents::{Account, AccountKind};
 use otty_app_i18n::{self as i18n, Key};
 
-use super::super::own_login_actions::has_own_login;
-use super::super::state::AgentsState;
 use super::FactViewModel;
-use super::account_name::short_account_name;
 use super::account_usage::AccountUsageViewModel;
-use super::entry_icon::EntryIcon;
+use super::entry_icon::{EntryIcon, account_icon};
 use super::needs::{NeedViewModel, needs_of_account};
 use super::read_by::account_read_by;
 use super::source::source_text;
+use crate::accounts::naming::{provider_name, short_account_name};
+use crate::state::AgentsState;
 
 /// The page of one account.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,16 +58,16 @@ impl AccountPageViewModel {
         now: SystemTime,
     ) -> Self {
         let page = Self {
-            name: short_account_name(state.profiles().saved(), &account),
-            icon: state.account_icon(&account),
+            name: short_account_name(state.saved(), &account),
+            icon: account_icon(state, &account),
             needs: Vec::new(),
             usage: None,
             info: info(state, &account),
             hidden_note: None,
-            has_own_login: has_own_login(state, &account),
+            has_own_login: state.has_own_login(&account),
             account,
         };
-        if state.profiles().is_account_hidden(&page.account) {
+        if state.is_account_hidden(&page.account) {
             let note = i18n::t(Key::AgentsHiddenAccountNote).to_string();
             return Self {
                 hidden_note: Some(note),
@@ -102,7 +101,7 @@ fn info(state: &AgentsState, account: &Account) -> Vec<FactViewModel> {
     let mut list = vec![
         FactViewModel::new(
             i18n::t(Key::AgentsColumnProvider),
-            state.account_provider_name(account).to_string(),
+            provider_name(state.registry(), account).to_string(),
         ),
         FactViewModel::new(
             i18n::t(Key::AgentsFieldName),
@@ -137,7 +136,7 @@ fn plan(state: &AgentsState, account: &Account) -> Option<String> {
         return Some(plan.to_string());
     }
 
-    let limits = state.profiles().account_limits(account)?;
+    let limits = state.accounts().limits(account, state.registry())?;
     let (answer, _) = limits.last_good()?;
     answer.plan().map(String::from)
 }
@@ -212,8 +211,8 @@ mod tests {
 
     fn page_of(state: &AgentsState, account: Account) -> AccountPageViewModel {
         let found = state
-            .profiles()
             .accounts()
+            .shown(state.saved())
             .into_iter()
             .find(|found| found.is_same_account(&account))
             .expect("the account is found");

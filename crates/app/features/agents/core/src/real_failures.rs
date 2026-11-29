@@ -17,9 +17,9 @@
 use otty_agents::{AccountKey, Profile, SourceError, SourceFailure, SourceId};
 use otty_app_i18n::{self as i18n, Key};
 
-use super::event::AgentsOutcome;
-use super::failure_text::failure_reasons;
-use super::types::{
+use crate::event::AgentsOutcome;
+use crate::failure_text::failure_reasons;
+use crate::types::{
     LoadedAccountUsage, LoadedPrices, LoadedSessions, SessionsRead,
 };
 

@@ -4,13 +4,13 @@ use jiff::tz::TimeZone;
 use otty_agents::{Billing, Credits, ExtraUsage, LimitWindow, Percent};
 use otty_app_i18n::{self as i18n, Key};
 
-use super::super::failure_text::failure_reasons;
-use super::super::limits::AccountLimits;
 use super::age::age_text;
 use super::kept_answer::KeptAnswer;
 use super::numbers::{credits_text, money_text};
 use super::reset_time::resets_text;
 use super::window_name::window_name;
+use crate::accounts::limits::AccountLimits;
+use crate::failure_text::failure_reasons;
 
 /// The Usage block of a subscription or credits profile on its page
 /// (spec Decisions 5, 9 and 10): each usage window with its bar, the extra
@@ -317,11 +317,11 @@ mod tests {
 
     /// The limits of the first account listed.
     fn limits_of(state: &AgentsState) -> Option<LimitsViewModel> {
-        let profiles = state.profiles();
-        let account = profiles.accounts().into_iter().next()?;
+        let account =
+            state.accounts().shown(state.saved()).into_iter().next()?;
 
         LimitsViewModel::from_limits(
-            &profiles.account_limits(&account)?,
+            &state.accounts().limits(&account, state.registry())?,
             now(),
             Some(&moscow()),
         )

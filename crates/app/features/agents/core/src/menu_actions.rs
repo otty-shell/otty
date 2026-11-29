@@ -7,10 +7,11 @@
 use otty_app_domain::web_page::{PageOpenError, WebPage};
 use otty_app_i18n::{self as i18n, Key};
 
-use super::event::{AccountAction, AgentsOutcome, ProfileAction};
-use super::menus::AgentsMenu;
-use super::state::AgentsState;
-use super::{hiding, own_login_actions, rename_dialog};
+use crate::accounts::own_login_actions;
+use crate::event::{AccountAction, AgentsOutcome, ProfileAction};
+use crate::menus::AgentsMenu;
+use crate::state::AgentsState;
+use crate::{hiding, rename_dialog};
 
 /// Open `menu` at the pointer; it takes the keyboard.
 pub(crate) fn open(

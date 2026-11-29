@@ -14,8 +14,8 @@ use otty_ui_kit::components::spinner::Spinner;
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{fonts, spacing, typography};
 
-use super::super::event::AgentsIntent;
-use super::super::model::MainAreaViewModel;
+use crate::event::AgentsIntent;
+use crate::model::MainAreaViewModel;
 
 /// Widget id of the spinner shown while the profiles are read for the
 /// first time.

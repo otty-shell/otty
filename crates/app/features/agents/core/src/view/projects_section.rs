@@ -20,12 +20,12 @@ use otty_ui_kit::components::tree_row::TreeRow;
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{size, spacing};
 
-use super::super::PROJECT_SEARCH;
-use super::super::event::AgentsIntent;
-use super::super::model::{
+use super::left_panel::{note_height, note_text};
+use crate::PROJECT_SEARCH;
+use crate::event::AgentsIntent;
+use crate::model::{
     ProjectRowViewModel, ProjectSearchViewModel, ProjectsSectionViewModel,
 };
-use super::left_panel::{note_height, note_text};
 
 /// The id of the box around the plus of the Projects section that opens
 /// the New session dialog.
@@ -229,7 +229,7 @@ mod tests {
 
     use super::*;
     use crate::model::FilterChipViewModel;
-    use crate::project_filter::ProjectFilterChange;
+    use crate::sessions::project_filter::ProjectFilterChange;
 
     fn project(name: &str, is_missing: bool) -> ProjectRowViewModel {
         ProjectRowViewModel {

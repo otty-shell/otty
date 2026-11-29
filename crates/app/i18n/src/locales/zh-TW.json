@@ -951,6 +951,7 @@
     "agents_plugin_read_sessions": "工作階段",
     "agents_plugin_read_tokens": "權杖",
     "agents_plugin_read_numbers": "帳戶的數字",
-    "agents_open_plugin_repository": "開啟外掛程式存放庫"
+    "agents_open_plugin_repository": "開啟外掛程式存放庫",
+    "tpl_agents_account_name": "{provider} ({name})"
   }
 }

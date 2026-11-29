@@ -4,7 +4,7 @@
 
 use otty_ui_kit::components::status_bar::StatusItem;
 
-use super::super::model::StatusBarViewModel;
+use crate::model::StatusBarViewModel;
 
 /// Build the items of the left side, one text each.
 pub(crate) fn items<Message>(

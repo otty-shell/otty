@@ -10,22 +10,22 @@ use otty_app_domain::plugins::{PluginNotes, PluginsPlace};
 use otty_app_domain::web_page::{PageOpenError, WebPage};
 use otty_ui_kit::components::tag_search::TagSearchAction;
 
-use super::add_account_dialog::AddAccountIntent;
-use super::key_dialog::KeyDialogIntent;
-use super::launch::LaunchAsk;
-use super::need::NeedAction;
-use super::new_session_dialog::NewSessionDialogIntent;
-use super::profile_dialog::ProfileDialogIntent;
-use super::project_filter::ProjectFilterChange;
-use super::rename_dialog::RenameIntent;
-use super::types::{
+use crate::accounts::add_account_dialog::AddAccountIntent;
+use crate::accounts::key_dialog::KeyDialogIntent;
+use crate::need::NeedAction;
+use crate::profiles::profile_dialog::ProfileDialogIntent;
+use crate::rename_dialog::RenameIntent;
+use crate::saved_profiles::SavedProfiles;
+use crate::sessions::launch::LaunchAsk;
+use crate::sessions::new_session_dialog::NewSessionDialogIntent;
+use crate::sessions::project_filter::ProjectFilterChange;
+use crate::types::{
     AgentReaders, CheckedOwnLogin, FolderQuery, LoadedAccountUsage, LoadedBill,
     LoadedFolder, LoadedPrices, LoadedProfiles, LoadedProjectStats,
     LoadedSessionStats, LoadedSessions, LoadedSpend, LoadedVersion,
     PreparedOwnLogin,
 };
-use super::usage::{UsagePeriod, UsageTab};
-use crate::saved_profiles::SavedProfiles;
+use crate::usage::{UsagePeriod, UsageTab};
 
 /// What the agents feature is asked to do: a press in its views, or the
 /// answer of a read the binary ran for it.

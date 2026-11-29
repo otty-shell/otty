@@ -951,6 +951,7 @@
     "agents_plugin_read_sessions": "セッション",
     "agents_plugin_read_tokens": "トークン",
     "agents_plugin_read_numbers": "アカウントの数値",
-    "agents_open_plugin_repository": "プラグインのリポジトリを開く"
+    "agents_open_plugin_repository": "プラグインのリポジトリを開く",
+    "tpl_agents_account_name": "{provider} ({name})"
   }
 }

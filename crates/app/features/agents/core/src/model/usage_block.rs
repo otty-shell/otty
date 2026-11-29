@@ -23,7 +23,6 @@ use otty_agents::{
 };
 use otty_app_i18n::{self as i18n, Key};
 
-use super::super::usage::{UsageChoice, UsagePeriod, UsageTab};
 use super::breakdown::Breakdown;
 use super::money::MoneyKind;
 use super::numbers::{dollars_text, short_count};
@@ -34,6 +33,7 @@ use super::usage_groups::{
     point_count,
 };
 use super::{NOT_READ_YET, UNKNOWN};
+use crate::usage::{UsageChoice, UsagePeriod, UsageTab};
 
 /// The usage block, as the choices of the user and what its subject can
 /// show make it.

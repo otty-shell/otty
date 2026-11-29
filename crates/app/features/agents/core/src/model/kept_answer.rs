@@ -8,7 +8,7 @@ use std::time::SystemTime;
 /// none gave an answer, or the last good answer, greyed with why the
 /// latest read failed when it did.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum KeptAnswer<'a, T, F: ?Sized> {
+pub(crate) enum KeptAnswer<'a, T, F: ?Sized> {
     /// Nothing to draw: no read ended yet.
     Nothing,
     /// No read gave an answer; the latest failed for this reason.
@@ -25,7 +25,7 @@ pub(super) enum KeptAnswer<'a, T, F: ?Sized> {
 impl<'a, T, F: ?Sized> KeptAnswer<'a, T, F> {
     /// What to draw from the `last_good` answer with its time and the
     /// `failure` of the latest read.
-    pub(super) fn new(
+    pub(crate) fn new(
         last_good: Option<(&'a T, SystemTime)>,
         failure: Option<&'a F>,
     ) -> Self {

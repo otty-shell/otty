@@ -25,15 +25,15 @@ use otty_ui_kit::components::tag::{tag, tag_width};
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{fonts, size, spacing, typography};
 
-use super::super::event::AgentsIntent;
-use super::super::model::{
-    AccountTableRowViewModel, AllAccountsViewModel, AllProfilesViewModel,
-    EntryIcon, NeedViewModel, ProfileTableRowViewModel,
-};
 use super::profile_page::{
     BUTTON_GAP, HEADER_GAP, LOGO_SIZE, PAGE_GAP, PAGE_PADDING_X,
 };
 use super::{blocks, entry_icon, needs};
+use crate::event::AgentsIntent;
+use crate::model::{
+    AccountTableRowViewModel, AllAccountsViewModel, AllProfilesViewModel,
+    EntryIcon, NeedViewModel, ProfileTableRowViewModel,
+};
 
 /// Render the All accounts page.
 pub(crate) fn all_accounts<'a>(
@@ -105,7 +105,7 @@ fn page<'a>(
 /// The header of a page: the icon and the title, then Refresh and "⋯",
 /// which sends `menu`, at the right end. The title ends with "…" when it
 /// does not fit.
-pub(super) fn header<'a>(
+pub(crate) fn header<'a>(
     icon: EntryIcon,
     title: impl Into<String>,
     menu: AgentsIntent,
@@ -117,7 +117,7 @@ pub(super) fn header<'a>(
 /// The header of a page as [`header`] draws it, with `mark`, a short tag
 /// right after the title, and `extra`, a button before Refresh, when they
 /// are given. The title gives way first, the tag stays whole.
-pub(super) fn header_with<'a>(
+pub(crate) fn header_with<'a>(
     icon: EntryIcon,
     title: impl Into<String>,
     mark: Option<String>,

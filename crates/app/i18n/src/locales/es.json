@@ -951,6 +951,7 @@
     "agents_plugin_read_sessions": "las sesiones",
     "agents_plugin_read_tokens": "los tokens",
     "agents_plugin_read_numbers": "los números de la cuenta",
-    "agents_open_plugin_repository": "Abrir repositorio del plugin"
+    "agents_open_plugin_repository": "Abrir repositorio del plugin",
+    "tpl_agents_account_name": "{provider} ({name})"
   }
 }

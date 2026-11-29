@@ -9,8 +9,8 @@ use otty_app_domain::plugins::{OffPart, PartSide};
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_types::PluginPart;
 
-use super::super::state::AgentsState;
 use super::FactViewModel;
+use crate::state::AgentsState;
 
 /// "Read by" of an account: the provider part that found it, else a part
 /// that would read it but is off, else no plugin.

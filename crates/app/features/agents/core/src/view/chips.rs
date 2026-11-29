@@ -9,9 +9,9 @@ use otty_ui_kit::components::ellipsis_text::EllipsisText;
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{fonts, radius, size, spacing, typography};
 
-use super::super::event::AgentsIntent;
-use super::super::model::EntryIcon;
 use super::entry_icon;
+use crate::event::AgentsIntent;
+use crate::model::EntryIcon;
 
 /// Edge of the icon of a chip (`size={14}`).
 const CHIP_ICON: f32 = 14.0;
@@ -26,17 +26,17 @@ const CHIP_PADDING: Padding = Padding {
 };
 
 /// What one chip shows and what a press on it sends.
-pub(super) struct Chip {
+pub(crate) struct Chip {
     /// The icon of the agent.
-    pub(super) icon: EntryIcon,
+    pub(crate) icon: EntryIcon,
     /// The name, such as "Coder (Work)".
-    pub(super) name: String,
+    pub(crate) name: String,
     /// What a press sends.
-    pub(super) on_press: AgentsIntent,
+    pub(crate) on_press: AgentsIntent,
 }
 
 /// The chips side by side; those that do not fit go to the next line.
-pub(super) fn view<'a>(
+pub(crate) fn view<'a>(
     chips: Vec<Chip>,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {

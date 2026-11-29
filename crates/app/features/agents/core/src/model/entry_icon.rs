@@ -8,8 +8,12 @@ use std::borrow::Cow;
 use std::fmt;
 
 use iced::widget::svg;
+use otty_agents::{Account, AgentId};
+use otty_app_domain::plugins::PartSide;
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::icons;
+
+use crate::state::AgentsState;
 
 /// How the icon of an agent or a provider is drawn.
 #[derive(Clone, PartialEq, Eq)]
@@ -65,6 +69,53 @@ impl fmt::Debug for EntryIcon {
             Self::Letter(name) => write!(f, "Letter({name:?})"),
             Self::Broken(plugin) => write!(f, "Broken({plugin:?})"),
         }
+    }
+}
+
+/// The icon of the agent with the id `id`: the one of its registry entry,
+/// else the broken plugin icon when a broken plugin would serve it, else
+/// the first letter of its name.
+pub(crate) fn agent_icon(state: &AgentsState, id: &AgentId) -> EntryIcon {
+    let Some(entry) = state.registry().agent(id) else {
+        return icon_without_entry(state, PartSide::Agent, id.as_str());
+    };
+
+    EntryIcon::of(entry.icon(), entry.name())
+}
+
+/// The icon of the provider part that found `account`: the one of its
+/// registry entry, else the broken plugin icon when a broken plugin would
+/// serve it, else the first letter of its id.
+pub(crate) fn account_icon(
+    state: &AgentsState,
+    account: &Account,
+) -> EntryIcon {
+    let provider = account.provider().as_str();
+
+    match state.registry().reader_of(account) {
+        Some(entry) => EntryIcon::of(entry.icon(), entry.name()),
+        None => icon_without_entry(state, PartSide::Provider, provider),
+    }
+}
+
+/// The icon of the agent or provider `id` of `side` that no registry entry
+/// names: the broken plugin icon when a part of a broken plugin would serve
+/// it, else the first letter of `id` (issue 17 of spec
+/// 2026-11-23-accounts-apart-from-profiles).
+fn icon_without_entry(
+    state: &AgentsState,
+    side: PartSide,
+    id: &str,
+) -> EntryIcon {
+    let broken = state
+        .plugin_notes()
+        .broken_parts
+        .iter()
+        .find(|part| part.side == side && part.part == id);
+
+    match broken {
+        Some(part) => EntryIcon::Broken(part.plugin_name.clone()),
+        None => EntryIcon::Letter(id.to_string()),
     }
 }
 
@@ -130,9 +181,9 @@ mod tests {
             )),
         );
 
-        let codex = state.agent_icon(&AgentId::new("codex"));
-        let claude = state.agent_icon(&AgentId::new("claude-code"));
-        let unknown = state.agent_icon(&AgentId::new("coder"));
+        let codex = agent_icon(&state, &AgentId::new("codex"));
+        let claude = agent_icon(&state, &AgentId::new("claude-code"));
+        let unknown = agent_icon(&state, &AgentId::new("coder"));
 
         assert_eq!(codex, EntryIcon::Broken(String::from("OpenAI")));
         assert_eq!(
@@ -164,7 +215,7 @@ mod tests {
             )),
         );
 
-        let icon = state.account_icon(&found_key("tealcloud"));
+        let icon = account_icon(&state, &found_key("tealcloud"));
 
         assert_eq!(icon, EntryIcon::Broken(String::from("Tealcloud")));
         assert_eq!(

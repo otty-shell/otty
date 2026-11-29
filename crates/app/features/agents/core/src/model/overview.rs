@@ -6,14 +6,14 @@
 use otty_agents::{Account, Profile};
 use otty_ui_kit::components::session_row::SessionTone;
 
-use super::super::profile_state::ProfileState;
-use super::super::state::AgentsState;
 use super::UNKNOWN;
-use super::account_name::account_name;
 use super::needs::{NeedViewModel, account_needs, profile_needs};
 use super::short_number::{
     AccountNumber, account_number, hidden_word, profile_number,
 };
+use crate::accounts::naming::{account_name, provider_name};
+use crate::profiles::profile_state::ProfileState;
+use crate::state::AgentsState;
 
 /// The All accounts page: the table Account, Provider, Now and the needs
 /// of the accounts.
@@ -65,14 +65,10 @@ impl AccountTableRowViewModel {
         });
 
         Self {
-            name: account_name(
-                state.registry(),
-                state.profiles().saved(),
-                &account,
-            ),
-            provider: state.account_provider_name(&account).to_string(),
+            name: account_name(state.registry(), state.saved(), &account),
+            provider: provider_name(state.registry(), &account).to_string(),
             now,
-            is_hidden: state.profiles().is_account_hidden(&account),
+            is_hidden: state.is_account_hidden(&account),
             account,
         }
     }

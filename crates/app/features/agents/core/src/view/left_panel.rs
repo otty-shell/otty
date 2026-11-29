@@ -24,12 +24,12 @@ use otty_ui_kit::components::{divider, scrollbar};
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{size, spacing, typography};
 
-use super::super::event::AgentsIntent;
-use super::super::model::{
+use super::{entry_icon, projects_section};
+use crate::event::AgentsIntent;
+use crate::model::{
     AccountRowViewModel, AccountsSectionViewModel, AgentsSectionViewModel,
     AllRowViewModel, LeftPanelViewModel, ProfileRowViewModel,
 };
-use super::{entry_icon, projects_section};
 
 /// The tag of the row of an account with OTTY's own login, as the owner's
 /// prototype shows it: OTTY's name, the same in every language.
@@ -95,7 +95,7 @@ pub(crate) fn view(props: LeftPanelProps<'_>) -> Element<'_, AgentsIntent> {
 }
 
 /// A muted line in place of rows, such as "Looking for agents…".
-pub(super) fn note_text<'a>(
+pub(crate) fn note_text<'a>(
     content: impl text::IntoFragment<'a>,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
@@ -105,7 +105,7 @@ pub(super) fn note_text<'a>(
 }
 
 /// Height of a [`note_text`] line.
-pub(super) fn note_height() -> f32 {
+pub(crate) fn note_height() -> f32 {
     typography::SMALL.line_height() + 2.0 * spacing::SPACE_1
 }
 

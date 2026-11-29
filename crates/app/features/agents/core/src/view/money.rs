@@ -14,12 +14,12 @@ use otty_ui_kit::components::tooltip::{TooltipText, tooltip};
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{spacing, typography};
 
-use super::super::event::AgentsIntent;
-use super::super::model::{
+use super::blocks;
+use crate::event::AgentsIntent;
+use crate::model::{
     MoneyKind, MoneyViewModel, OrganizationBillViewModel,
     SpentAtApiPricesViewModel,
 };
-use super::blocks;
 
 /// The value of a figure OTTY does not know yet.
 const NOT_KNOWN: &str = "—";
@@ -28,7 +28,7 @@ const NOT_KNOWN: &str = "—";
 /// account: a figure for each row the key told, the money spent this
 /// month, the spend at API prices and the bill of an organization, split
 /// by thin rules, then what failed.
-pub(super) fn view<'a>(
+pub(crate) fn view<'a>(
     vm: MoneyViewModel,
     title: &'static str,
     palette: &UiPalette,
@@ -136,7 +136,7 @@ fn kinds_tooltip(spent: &SpentAtApiPricesViewModel) -> TooltipText {
 /// The mark "at API prices" of money of `kind` right under the sums it is
 /// about, at the right end of the block, with its tooltip; `None` for
 /// exact money, which has no mark.
-pub(super) fn mark<'a>(
+pub(crate) fn mark<'a>(
     kind: &MoneyKind,
     palette: &UiPalette,
 ) -> Option<Element<'a, AgentsIntent>> {

@@ -10,16 +10,14 @@ use otty_ui_kit::components::context_menu::context_menu;
 use otty_ui_kit::components::menu::{Menu, MenuItem};
 use otty_ui_kit::palette::UiPalette;
 
-use super::super::event::{
-    AccountAction, AgentsIntent, ProfileAction, SessionAction,
-};
-use super::super::model::{
+use crate::event::{AccountAction, AgentsIntent, ProfileAction, SessionAction};
+use crate::model::{
     AccountMenuViewModel, FilterMenuViewModel, HiddenListMenuViewModel,
     MenuViewModel, NewSessionMenuViewModel, ProfileMenuViewModel,
     SessionMenuViewModel, UsagePeriodMenuViewModel,
 };
-use super::super::project_filter::ProjectFilterChange;
-use super::super::usage::UsagePeriod;
+use crate::sessions::project_filter::ProjectFilterChange;
+use crate::usage::UsagePeriod;
 
 /// The key that continues the selected session, shown after Continue.
 const ENTER_KEY: &str = "Enter";
@@ -376,7 +374,7 @@ mod tests {
     use otty_ui_kit::components::context_menu::MenuPlace;
 
     use super::*;
-    use crate::project_filter::ProjectFilter;
+    use crate::sessions::project_filter::ProjectFilter;
 
     fn codex_id() -> AgentId {
         AgentId::new("codex")

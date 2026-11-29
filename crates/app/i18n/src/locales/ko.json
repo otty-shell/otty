@@ -951,6 +951,7 @@
     "agents_plugin_read_sessions": "세션",
     "agents_plugin_read_tokens": "토큰",
     "agents_plugin_read_numbers": "계정의 숫자",
-    "agents_open_plugin_repository": "플러그인 저장소 열기"
+    "agents_open_plugin_repository": "플러그인 저장소 열기",
+    "tpl_agents_account_name": "{provider} ({name})"
   }
 }

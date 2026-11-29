@@ -23,9 +23,9 @@
 
 use std::time::SystemTime;
 
-use super::event::AgentsOutcome;
-use super::freshness::Which;
-use super::state::AgentsState;
+use crate::event::AgentsOutcome;
+use crate::freshness::Which;
+use crate::state::AgentsState;
 
 /// OTTY started: read the profiles with the mode away, unless they were
 /// read or a read is on its way; the other kinds follow their answer.
@@ -111,7 +111,6 @@ pub(crate) fn load_account_usage(
     let may_start_programs = state.is_active();
 
     state
-        .profiles_mut()
         .start_account_reads(which, may_start_programs)
         .into_iter()
         .map(|(account, given)| AgentsOutcome::LoadAccountUsage {
@@ -140,7 +139,6 @@ pub(crate) fn count_at_new_prices(
     state: &mut AgentsState,
 ) -> Vec<AgentsOutcome> {
     let mut outcomes: Vec<AgentsOutcome> = state
-        .profiles_mut()
         .start_counts_at_new_prices()
         .into_iter()
         .map(AgentsOutcome::LoadSpend)
@@ -159,7 +157,6 @@ fn read_accounts_at_new_prices(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     let may_start_programs = state.is_active();
 
     state
-        .profiles_mut()
         .start_account_reads_at_new_prices(may_start_programs)
         .into_iter()
         .map(|(account, given)| AgentsOutcome::LoadAccountUsage {
@@ -191,7 +188,6 @@ fn load_every_kind(
 /// its way, which starts them once it answers.
 fn load_spend(state: &mut AgentsState, which: Which) -> Vec<AgentsOutcome> {
     state
-        .profiles_mut()
         .start_spend_reads(which)
         .into_iter()
         .map(AgentsOutcome::LoadSpend)
@@ -207,7 +203,6 @@ fn load_prices(
     now: SystemTime,
 ) -> Vec<AgentsOutcome> {
     state
-        .profiles_mut()
         .start_price_read(which, now)
         .map(|fetch_again| AgentsOutcome::LoadPrices { fetch_again })
         .into_iter()
@@ -218,7 +213,6 @@ fn load_prices(
 /// `which` picks, once per organization.
 fn load_bills(state: &mut AgentsState, which: Which) -> Vec<AgentsOutcome> {
     state
-        .profiles_mut()
         .start_bill_reads(which)
         .into_iter()
         .map(|(organization, given)| AgentsOutcome::LoadBill {
@@ -459,8 +453,8 @@ mod tests {
         account: &otty_agents::Account,
     ) -> Option<SystemTime> {
         state
-            .profiles()
-            .account_limits(account)
+            .accounts()
+            .limits(account, state.registry())
             .and_then(|limits| limits.last_good().map(|(_, read_at)| read_at))
     }
 
@@ -586,7 +580,7 @@ mod tests {
     fn new_prices_count_the_tokens_again() {
         let mut state = with_profiles(&[(claude(), connected())]);
         let _ = reduce(&mut state, counted(&claude(), at(10)));
-        let before = Arc::clone(state.profiles().api_prices());
+        let before = Arc::clone(state.api_prices());
 
         let new = reduce(&mut state, good_prices(at(20)));
         let _ = reduce(&mut state, counted(&claude(), at(30)));
@@ -594,9 +588,9 @@ mod tests {
 
         assert_eq!(counts(&new), [&AgentsOutcome::LoadSpend(claude())]);
         assert!(counts(&same).is_empty(), "{same:?}");
-        assert_ne!(state.profiles().api_prices(), &before);
+        assert_ne!(state.api_prices(), &before);
         assert_eq!(
-            state.profiles().api_prices().as_ref(),
+            state.api_prices().as_ref(),
             &ApiPrices::new(price_table(), registry())
         );
     }
@@ -1105,7 +1099,7 @@ mod tests {
             .iter()
             .map(|account| account.plugin().to_string())
             .collect();
-        assert_eq!(state.profiles().accounts().len(), 2);
+        assert_eq!(state.accounts().shown(state.saved()).len(), 2);
         assert_eq!(read, ["openai", "openai-fork"]);
     }
 
@@ -1260,7 +1254,7 @@ mod tests {
             ),
         );
 
-        assert!(state.profiles().accounts().contains(&unserved));
+        assert!(state.accounts().shown(state.saved()).contains(&unserved));
         assert!(
             own_reads(loaded).iter().all(|account| *account != unserved),
             "an account no part serves is not read"

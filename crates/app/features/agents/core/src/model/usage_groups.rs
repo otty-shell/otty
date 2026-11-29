@@ -15,8 +15,8 @@ use otty_agents::{
 };
 use otty_app_domain::folder_path::distinct_folder_names;
 
-use super::super::usage::{UsagePeriod, UsageTab};
 use super::UNKNOWN;
+use crate::usage::{UsagePeriod, UsageTab};
 
 /// Days in the period of 7 days.
 const SEVEN_DAYS: usize = 7;

@@ -4,15 +4,14 @@ use otty_agents::{Account, Profile};
 use otty_app_i18n::{self as i18n, Key};
 use otty_ui_kit::components::session_row::SessionTone;
 
-use super::super::own_login_actions::has_own_login;
-use super::super::profile_state::ProfileState;
-use super::super::state::AgentsState;
-use super::account_name::{own_account_name, short_account_name};
-use super::entry_icon::EntryIcon;
+use super::entry_icon::{EntryIcon, account_icon, agent_icon};
 use super::projects_section::ProjectsSectionViewModel;
 use super::short_number::{
     AccountNumber, account_number, hidden_word, profile_number,
 };
+use crate::accounts::naming::{own_account_name, short_account_name};
+use crate::profiles::profile_state::ProfileState;
+use crate::state::AgentsState;
 
 /// The Agents mode left panel under the switcher: the Accounts section,
 /// the Profiles section and the Projects section (spec 2026-11-19,
@@ -30,10 +29,7 @@ pub(crate) struct LeftPanelViewModel<'a> {
 impl<'a> LeftPanelViewModel<'a> {
     /// Build the left panel for the current state at `now`, the time the
     /// last 30 days of the project filter count back from.
-    pub(in super::super) fn from_state(
-        state: &'a AgentsState,
-        now: SystemTime,
-    ) -> Self {
+    pub(crate) fn from_state(state: &'a AgentsState, now: SystemTime) -> Self {
         Self {
             accounts: AccountsSectionViewModel::from_state(state),
             agents: AgentsSectionViewModel::from_state(state),
@@ -92,7 +88,7 @@ impl AccountsSectionViewModel {
                 is_selected: state.is_all_accounts_selected(),
             }),
             accounts,
-            can_add: state.profiles().saved().is_some(),
+            can_add: state.saved().is_some(),
             note: (!is_loaded).then(|| i18n::t(Key::AgentsLoading)),
         }
     }
@@ -130,7 +126,7 @@ impl AccountRowViewModel {
     ) -> Self {
         let is_selected =
             selected.is_some_and(|selected| selected.is_same_account(&account));
-        let name = short_account_name(state.profiles().saved(), &account);
+        let name = short_account_name(state.saved(), &account);
         let own_name = own_account_name(state.registry(), &account);
         let whole_name = if name == account.name() {
             own_name
@@ -140,11 +136,11 @@ impl AccountRowViewModel {
 
         Self {
             is_selected,
-            icon: state.account_icon(&account),
+            icon: account_icon(state, &account),
             name,
             whole_name,
             number: account_number(state, &account),
-            has_own_login: has_own_login(state, &account),
+            has_own_login: state.has_own_login(&account),
             account,
         }
     }
@@ -227,7 +223,7 @@ impl ProfileRowViewModel {
         Self {
             profile: profile.clone(),
             is_selected,
-            icon: state.agent_icon(profile.agent()),
+            icon: agent_icon(state, profile.agent()),
             name: profile.name().to_string(),
             number,
             tone,
@@ -243,7 +239,7 @@ impl ProfileRowViewModel {
         Self {
             profile: profile.clone(),
             is_selected,
-            icon: state.agent_icon(profile.agent()),
+            icon: agent_icon(state, profile.agent()),
             name: profile.name().to_string(),
             number: Some(hidden_word()),
             tone: SessionTone::Muted,

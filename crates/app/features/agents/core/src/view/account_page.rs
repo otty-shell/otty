@@ -15,12 +15,12 @@ use otty_ui_kit::components::card::Card;
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{size, spacing};
 
-use super::super::event::AgentsIntent;
-use super::super::model::{
-    AccountPageViewModel, AccountUsageViewModel, LimitsViewModel,
-};
 use super::profile_page::{PAGE_GAP, PAGE_PADDING_X};
 use super::{blocks, limits, money, needs, overview};
+use crate::event::AgentsIntent;
+use crate::model::{
+    AccountPageViewModel, AccountUsageViewModel, LimitsViewModel,
+};
 
 /// Render the page of an account: one column as wide as the room, at most
 /// a form's width, centred across the main area and starting at its top.

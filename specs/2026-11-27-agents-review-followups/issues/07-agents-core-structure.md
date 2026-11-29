@@ -87,4 +87,9 @@ In `crates/app/features/agents/core/src` (outside `model/` and `view/`):
 - Line numbers moved again after 06 (8675ac1d, f83e73ba: `SavedProfiles`
   now lives in Agents core under `saved_profiles/`, its JSON in agents
   io) and 14 (2e000934). Find each place again.
+- 2026-11-29: part a (problems 1, 2, 3, 7) done: folders `accounts/`,
+  `profiles/`, `sessions/`, `Accounts` out of `Profiles`, a folder per
+  dialog, the own login queries on the state, account naming in
+  `accounts/naming.rs` with `tpl_agents_account_name`, `EntryIcon` out of
+  state; parts b and c are open.
 

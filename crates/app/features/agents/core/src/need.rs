@@ -7,9 +7,10 @@
 use otty_agents::{Account, AgentCommand, KeyAsk};
 use otty_app_domain::web_page::WebPage;
 
-use super::event::AgentsOutcome;
-use super::state::AgentsState;
-use super::{key_dialog, keyring};
+use crate::accounts::key_dialog;
+use crate::event::AgentsOutcome;
+use crate::keyring_dialog;
+use crate::state::AgentsState;
 
 /// What the button of a need does: the one thing the user can do about it
 /// (spec "Words").
@@ -65,7 +66,7 @@ pub(crate) fn act(
         } => key_dialog::open(state, *account, plugin, ask),
         NeedAction::CopyReport(report) => vec![AgentsOutcome::CopyText(report)],
         NeedAction::AllowKeyring => {
-            keyring::open_dialog(state);
+            keyring_dialog::open_dialog(state);
             Vec::new()
         },
         NeedAction::OpenPage(page) => vec![AgentsOutcome::OpenPage(page)],

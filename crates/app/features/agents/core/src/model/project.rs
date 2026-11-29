@@ -7,14 +7,14 @@ use otty_app_theme::icons;
 use otty_ui_kit::components::data_table::{ColumnSort, TableCell, TableColumn};
 use otty_ui_kit::components::tag_search::{Suggestion, TagKey, TagSearch};
 
-use super::super::menus::AgentsMenu;
-use super::super::sessions_table::{self, TableSession};
-use super::super::state::AgentsState;
-use super::super::stats_dialog::can_show_project_stats;
 use super::age::age_text;
-use super::entry_icon::EntryIcon;
+use super::entry_icon::{EntryIcon, agent_icon};
 use super::reset_time::date_time_text;
 use super::{FactViewModel, UNKNOWN};
+use crate::menus::AgentsMenu;
+use crate::sessions::sessions_table::{self, TableSession};
+use crate::sessions::stats_dialog::can_show_project_stats;
+use crate::state::AgentsState;
 
 /// The project screen: the title row with the folder name and New
 /// session, Project info, the search over the sessions table, and the
@@ -59,7 +59,7 @@ pub(crate) struct ProjectViewModel<'a> {
 impl<'a> ProjectViewModel<'a> {
     /// The screen of the selected `project`, with the ages of its sessions
     /// counted up to `now`.
-    pub(in super::super) fn from_project(
+    pub(crate) fn from_project(
         state: &'a AgentsState,
         project: &'a Project,
         now: SystemTime,
@@ -76,7 +76,7 @@ impl<'a> ProjectViewModel<'a> {
         let rows = shown
             .iter()
             .map(|session| {
-                let icon = state.agent_icon(session.entry().profile().agent());
+                let icon = agent_icon(state, session.entry().profile().agent());
                 cells(session, &icon, now)
             })
             .collect();
@@ -133,7 +133,7 @@ impl ProjectInfoViewModel {
     /// change of the oldest session.
     fn of(state: &AgentsState, project: &Project) -> Self {
         let home = state.env().home();
-        let time_zone = state.profiles().time_zone();
+        let time_zone = state.time_zone();
         let sessions = project.sessions();
         let profiles = state
             .profiles()
@@ -146,7 +146,7 @@ impl ProjectInfoViewModel {
             })
             .map(|shown| ProjectProfileViewModel {
                 profile: shown.profile().clone(),
-                icon: state.agent_icon(shown.profile().agent()),
+                icon: agent_icon(state, shown.profile().agent()),
                 name: shown.profile().name().to_string(),
             })
             .collect();
@@ -299,7 +299,7 @@ mod tests {
         assert!(!project.is_missing);
         assert!(project.can_start);
         assert_eq!(project.columns, session_columns());
-        assert_eq!(project.sort, crate::session_sort::newest_first());
+        assert_eq!(project.sort, crate::sessions::session_sort::newest_first());
         let profile = |icon: &str, name: &str| {
             TableCell::icon_link(
                 crate::testing::agent_icon(icon).svg_or(icons::MODE_AGENTS),

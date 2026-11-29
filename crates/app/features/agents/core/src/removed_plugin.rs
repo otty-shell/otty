@@ -12,10 +12,10 @@
 //! in the keyring before the user allows it. The keys themselves stay in
 //! their files, variables and the system keyring: they are the user's.
 
-use super::event::AgentsOutcome;
-use super::keyring;
-use super::profile_actions::save;
-use super::state::AgentsState;
+use crate::event::AgentsOutcome;
+use crate::keyring_dialog;
+use crate::profiles::profile_actions::save;
+use crate::state::AgentsState;
 
 /// Forget everything kept for the removed plugin `plugin`: take the
 /// keyring back from it and save `agents.json` without its entries. Only
@@ -25,9 +25,9 @@ pub(crate) fn forget(
     state: &mut AgentsState,
     plugin: &str,
 ) -> Vec<AgentsOutcome> {
-    let mut outcomes = keyring::take_back(state, plugin);
+    let mut outcomes = keyring_dialog::take_back(state, plugin);
 
-    let Some(saved) = state.profiles().saved() else {
+    let Some(saved) = state.saved() else {
         return outcomes;
     };
     let changed = saved.clone().without_plugin(plugin);
@@ -35,7 +35,7 @@ pub(crate) fn forget(
         return outcomes;
     }
 
-    state.profiles_mut().apply_saved(changed.clone());
+    state.apply_saved(changed.clone());
 
     outcomes.push(save(changed));
     outcomes
@@ -80,7 +80,7 @@ mod tests {
         let outcomes = removed(&mut state, "openai");
 
         assert_eq!(outcomes, [save(kept.clone())]);
-        assert_eq!(state.profiles().saved(), Some(&kept));
+        assert_eq!(state.saved(), Some(&kept));
     }
 
     /// A removed plugin `agents.json` keeps nothing for changes nothing.
@@ -100,17 +100,16 @@ mod tests {
     fn a_removed_plugin_takes_its_accounts_and_given_keys_with_it() {
         let mut state = with_billed_claude();
         let named = state
-            .profiles()
             .saved()
             .cloned()
             .expect("agents.json is read")
             .with_account_name(&organization(), Some(String::from("Acme")));
-        state.profiles_mut().apply_saved(named);
+        state.apply_saved(named);
 
         let outcomes = removed(&mut state, "anthropic");
 
         assert_eq!(outcomes, [save(SavedProfiles::default())]);
-        assert!(state.profiles().given_keys_of(&organization()).is_empty());
+        assert!(state.given_keys_of(&organization()).is_empty());
     }
 
     /// Issue 07 of spec 2026-11-25-agents-review: a plugin installed after

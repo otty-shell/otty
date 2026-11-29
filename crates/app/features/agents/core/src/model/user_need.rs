@@ -11,26 +11,26 @@ use otty_app_i18n::{self as i18n, Key};
 /// words for its row in the left panel and, for what OTTY finds missing
 /// itself, a hint for its page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct UserNeed {
+pub(crate) struct UserNeed {
     state: &'static str,
     hint: Option<&'static str>,
 }
 
 impl UserNeed {
     /// The need in a few words, such as "needs login".
-    pub(super) fn state(&self) -> &'static str {
+    pub(crate) fn state(&self) -> &'static str {
         self.state
     }
 
     /// What is missing, for the profile page; `None` for a login, whose
     /// need its agent part gives, and for a program, whose need names
     /// where OTTY looked (see `needs.rs`).
-    pub(super) fn hint(&self) -> Option<&'static str> {
+    pub(crate) fn hint(&self) -> Option<&'static str> {
         self.hint
     }
 
     /// What a profile with `status` needs; `None` for a connected one.
-    pub(super) fn of(status: &ProfileStatus) -> Option<Self> {
+    pub(crate) fn of(status: &ProfileStatus) -> Option<Self> {
         let (state, hint) = match status {
             ProfileStatus::NotLoggedIn(_) => (Key::AgentsStateNeedsLogin, None),
             ProfileStatus::ProgramNotFound => {

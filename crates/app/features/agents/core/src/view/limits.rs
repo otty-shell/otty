@@ -10,14 +10,14 @@ use otty_app_i18n::{self as i18n, Key};
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::spacing;
 
-use super::super::event::AgentsIntent;
-use super::super::model::{CreditsViewModel, LimitsViewModel};
 use super::blocks;
+use crate::event::AgentsIntent;
+use crate::model::{CreditsViewModel, LimitsViewModel};
 
 /// Render the card named `title`, "Limits" or "Credits" on the page of an
 /// account: a figure for each window and for the credits, split by thin
 /// rules, then what is old and what failed.
-pub(super) fn view<'a>(
+pub(crate) fn view<'a>(
     vm: LimitsViewModel,
     title: &'static str,
     palette: &UiPalette,

@@ -5,10 +5,10 @@ use otty_agents::Project;
 use otty_app_domain::folder_path::folder_name;
 use otty_app_i18n::{self as i18n, Key};
 
-use super::super::menus::AgentsMenu;
-use super::super::profile_state::ProfileState;
-use super::super::project_filter::{ProjectFilterChange, shown_sessions};
-use super::super::state::AgentsState;
+use crate::menus::AgentsMenu;
+use crate::profiles::profile_state::ProfileState;
+use crate::sessions::project_filter::{ProjectFilterChange, shown_sessions};
+use crate::state::AgentsState;
 
 /// The Projects section: the search field while it is open, then a row for
 /// each project it lets through (spec Decision 6).
@@ -31,10 +31,7 @@ pub(crate) struct ProjectsSectionViewModel<'a> {
 impl<'a> ProjectsSectionViewModel<'a> {
     /// Build the section for the current state at `now`, the time the last
     /// 30 days of the filter count back from.
-    pub(in super::super) fn from_state(
-        state: &'a AgentsState,
-        now: SystemTime,
-    ) -> Self {
+    pub(crate) fn from_state(state: &'a AgentsState, now: SystemTime) -> Self {
         let search = state.search();
         let all = state.profiles().projects();
         let is_missing = |folder: &Path| state.profiles().is_missing(folder);

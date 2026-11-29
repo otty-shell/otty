@@ -12,12 +12,12 @@ use otty_agents::{Account, AccountKind, Billing};
 use otty_app_i18n::{self as i18n, Key};
 use otty_ui_kit::components::session_row::SessionTone;
 
-use super::super::profile_state::ProfileState;
-use super::super::state::AgentsState;
 use super::account_usage::amount_text;
 use super::limits::credits_left;
 use super::numbers::{dollars_text, short_count};
 use super::user_need::UserNeed;
+use crate::profiles::profile_state::ProfileState;
+use crate::state::AgentsState;
 
 /// From this percent on, the most used window is drawn in the waiting
 /// color: the window is nearly used up.
@@ -88,7 +88,7 @@ pub(crate) fn account_number(
     state: &AgentsState,
     account: &Account,
 ) -> Option<AccountNumber> {
-    if state.profiles().is_account_hidden(account) {
+    if state.is_account_hidden(account) {
         return Some(AccountNumber::word(hidden_word(), SessionTone::Muted));
     }
 
@@ -114,7 +114,7 @@ fn limits_now(
     state: &AgentsState,
     account: &Account,
 ) -> Option<(String, SessionTone)> {
-    let limits = state.profiles().account_limits(account)?;
+    let limits = state.accounts().limits(account, state.registry())?;
     if !limits.needs().is_empty() {
         let needs_you = i18n::t(Key::AgentsStateNeedsYou).to_string();
         return Some((needs_you, SessionTone::Failed));
@@ -149,8 +149,7 @@ fn balance_now(
     state: &AgentsState,
     account: &Account,
 ) -> Option<(String, SessionTone)> {
-    let (balance, _) =
-        state.profiles().account_reads().of(account)?.balance()?;
+    let (balance, _) = state.accounts().reads().of(account)?.balance()?;
 
     if let Some(left) = balance.left() {
         let amount = amount_text(left);
@@ -174,7 +173,7 @@ fn money_this_month(
     state: &AgentsState,
     account: &Account,
 ) -> Option<(String, SessionTone)> {
-    let own = state.profiles().account_reads().of(account);
+    let own = state.accounts().reads().of(account);
     let bill = own.and_then(|own| own.bill().answer());
 
     let amount = match bill {

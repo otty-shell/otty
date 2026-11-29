@@ -1,6 +1,6 @@
 use otty_app_i18n::{self as i18n, Key};
 
-use super::super::state::AgentsState;
+use crate::state::AgentsState;
 
 /// The texts of the left side of the Agents mode status bar: the counts of
 /// the projects and of their sessions, or that the profiles are read. The
@@ -13,7 +13,7 @@ pub(crate) struct StatusBarViewModel {
 
 impl StatusBarViewModel {
     /// Build the status bar texts for the current state.
-    pub(in super::super) fn from_state(state: &AgentsState) -> Self {
+    pub(crate) fn from_state(state: &AgentsState) -> Self {
         if !state.profiles().is_loaded() {
             return Self {
                 items: vec![i18n::t(Key::AgentsLoading).to_string()],

@@ -27,13 +27,13 @@ use otty_ui_kit::components::toolbar::{Toolbar, ToolbarItem};
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{fonts, size, spacing, typography};
 
-use super::super::event::AgentsIntent;
-use super::super::model::{
-    ProjectInfoViewModel, ProjectProfileViewModel, ProjectViewModel,
-};
 use super::blocks;
 use super::chips::{self, Chip};
 use super::profile_page::PAGE_GAP;
+use crate::event::AgentsIntent;
+use crate::model::{
+    ProjectInfoViewModel, ProjectProfileViewModel, ProjectViewModel,
+};
 
 /// Smallest width of the search field; it shrinks to it before Refresh
 /// moves into the toolbar's "⋯" menu.
@@ -276,8 +276,8 @@ mod tests {
 
     use super::*;
     use crate::model::{FactViewModel, ProjectViewModel, session_columns};
-    use crate::session_sort::newest_first;
-    use crate::sessions_table;
+    use crate::sessions::session_sort::newest_first;
+    use crate::sessions::sessions_table;
     use crate::testing::{codex, right_click};
 
     /// Width of the main area in the tests.

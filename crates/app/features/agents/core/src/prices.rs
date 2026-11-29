@@ -6,7 +6,7 @@ use std::time::SystemTime;
 
 use otty_agents::{Answer, FetchedPrices, PriceTable, SourceFailure, SourceId};
 
-use super::freshness::{ReadState, Which};
+use crate::freshness::{ReadState, Which};
 
 /// What the walk over the price sources gave.
 type PriceAnswer = Result<Answer<FetchedPrices>, Vec<SourceFailure>>;

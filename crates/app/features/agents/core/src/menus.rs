@@ -4,7 +4,7 @@
 use otty_agents::{Account, Profile};
 use otty_ui_kit::components::context_menu::MenuPlace;
 
-use super::sessions_table::SessionKey;
+use crate::sessions::sessions_table::SessionKey;
 
 /// A menu of Agents mode.
 #[derive(Debug, Clone, PartialEq, Eq)]

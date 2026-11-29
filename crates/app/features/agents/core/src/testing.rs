@@ -1079,7 +1079,7 @@ pub(crate) fn set_prices(state: &mut AgentsState, prices: PriceTable) {
     let fetched = FetchedPrices::new(prices, SystemTime::now());
     let answer = std::iter::once((SourceId::LiteLlmPrices, Ok(fetched)));
 
-    state.profiles_mut().apply_prices(LoadedPrices {
+    state.apply_prices(LoadedPrices {
         prices: otty_agents::fixtures::walked(answer),
         read_at: SystemTime::now(),
     });

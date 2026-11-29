@@ -1,12 +1,11 @@
 use otty_agents::{AgentId, Profile};
 use otty_ui_kit::components::context_menu::MenuPlace;
 
-use super::super::menus::AgentsMenu;
-use super::super::own_login_actions::has_own_login;
-use super::super::project_filter::ProjectFilter;
-use super::super::sessions_table::SessionKey;
-use super::super::state::AgentsState;
-use super::super::usage::UsagePeriod;
+use crate::menus::AgentsMenu;
+use crate::sessions::project_filter::ProjectFilter;
+use crate::sessions::sessions_table::SessionKey;
+use crate::state::AgentsState;
+use crate::usage::UsagePeriod;
 
 /// The open menu of Agents mode, with what it lists.
 #[derive(Debug, Clone, PartialEq)]
@@ -34,7 +33,7 @@ pub(crate) enum MenuViewModel {
 
 impl MenuViewModel {
     /// The open menu; `None` while no menu is open.
-    pub(in super::super) fn from_state(state: &AgentsState) -> Option<Self> {
+    pub(crate) fn from_state(state: &AgentsState) -> Option<Self> {
         let open = state.menu()?;
 
         let vm = match open.menu() {
@@ -63,22 +62,22 @@ impl MenuViewModel {
                     profile: profile.clone(),
                     can_log_in: state.profiles().can_log_in(profile),
                     can_remove: !profile.is_default(),
-                    is_hidden: state.profiles().is_profile_hidden(profile),
+                    is_hidden: state.is_profile_hidden(profile),
                 })
             },
             AgentsMenu::Account(account) => {
                 Self::Account(AccountMenuViewModel {
                     place: open.place(),
-                    is_hidden: state.profiles().is_account_hidden(account),
-                    has_own_login: has_own_login(state, account),
+                    is_hidden: state.is_account_hidden(account),
+                    has_own_login: state.has_own_login(account),
                 })
             },
             AgentsMenu::AllAccounts => {
-                let profiles = state.profiles();
-                let hidden = profiles
-                    .all_accounts()
+                let hidden = state
+                    .accounts()
+                    .all()
                     .iter()
-                    .filter(|account| profiles.is_account_hidden(account))
+                    .filter(|account| state.is_account_hidden(account))
                     .count();
 
                 Self::AllAccounts(HiddenListMenuViewModel {
@@ -245,9 +244,9 @@ mod tests {
 
     use super::*;
     use crate::event::{AgentsIntent, SessionAction};
-    use crate::project_filter::ProjectFilterChange;
     use crate::reducer::reduce;
     use crate::saved_profiles::SavedProfiles;
+    use crate::sessions::project_filter::ProjectFilterChange;
     use crate::testing::{
         agents, chatgpt_login, claude, claude_id, claude_work, codex, codex_id,
         codex_work, connected, env, organization, profiles_with_hidden_loaded,

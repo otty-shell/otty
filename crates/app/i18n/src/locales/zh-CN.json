@@ -951,6 +951,7 @@
     "agents_plugin_read_sessions": "会话",
     "agents_plugin_read_tokens": "令牌",
     "agents_plugin_read_numbers": "账户的数字",
-    "agents_open_plugin_repository": "打开插件仓库"
+    "agents_open_plugin_repository": "打开插件仓库",
+    "tpl_agents_account_name": "{provider} ({name})"
   }
 }

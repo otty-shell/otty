@@ -14,20 +14,20 @@ use otty_ui_kit::components::small_text::small_text;
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{fonts, size, spacing, typography};
 
-use super::super::event::AgentsIntent;
-use super::super::model::{FactViewModel, UsageRowViewModel};
+use crate::event::AgentsIntent;
+use crate::model::{FactViewModel, UsageRowViewModel};
 
 /// Gap between the cards of a page (`gap: 16px`).
-pub(super) const BLOCK_GAP: f32 = spacing::SPACE_5;
+pub(crate) const BLOCK_GAP: f32 = spacing::SPACE_5;
 /// Gap between the parts of a block, such as its bars and its table
 /// (`gap: 10px`).
-pub(super) const TITLE_GAP: f32 = 10.0;
+pub(crate) const TITLE_GAP: f32 = 10.0;
 /// Size of the key of a keyed row, as the keys of the kit `KeyValueList`
 /// (`font-size: 12.5px`).
 const KEY_SIZE: f32 = 12.5;
 /// Each fact as its label and its value; a value that names a plugin
 /// opens its page in Plugins mode.
-pub(super) fn facts<'a>(
+pub(crate) fn facts<'a>(
     facts: Vec<FactViewModel>,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
@@ -50,7 +50,7 @@ pub(super) fn facts<'a>(
 
 /// `content`, such as chips, after its muted `key` in the look of a row of
 /// the facts, so it lines up with them.
-pub(super) fn keyed<'a>(
+pub(crate) fn keyed<'a>(
     key: &'a str,
     content: impl Into<Element<'a, AgentsIntent>>,
     palette: &UiPalette,
@@ -66,7 +66,7 @@ pub(super) fn keyed<'a>(
 
 /// `content`, such as a table, as wide as the block and as tall as a
 /// table with its header and `rows` rows, so the table never scrolls.
-pub(super) fn rows_tall<'a>(
+pub(crate) fn rows_tall<'a>(
     content: impl Into<Element<'a, AgentsIntent>>,
     rows: usize,
 ) -> Element<'a, AgentsIntent> {
@@ -77,7 +77,7 @@ pub(super) fn rows_tall<'a>(
 }
 
 /// The lines under a block: what is old, what failed and what to do.
-pub(super) fn notes<'a>(
+pub(crate) fn notes<'a>(
     muted: impl IntoIterator<Item = String>,
     failure: Option<String>,
     palette: &UiPalette,
@@ -96,7 +96,7 @@ pub(super) fn notes<'a>(
 /// A data card (issue 24 of spec 2026-11-23-accounts-apart-from-profiles):
 /// the kit card titled `title`, with the muted `line` under the title,
 /// such as when its numbers were read, and `body`.
-pub(super) fn card<'a>(
+pub(crate) fn card<'a>(
     title: &'a str,
     line: Option<String>,
     body: impl Into<Element<'a, AgentsIntent>>,
@@ -113,7 +113,7 @@ pub(super) fn card<'a>(
 /// One figure of a usage window or of money, the same for every billing:
 /// its name and when it resets, how much is used, and the bar when it has
 /// a limit.
-pub(super) fn usage_figure<'a>(
+pub(crate) fn usage_figure<'a>(
     row: UsageRowViewModel,
     is_stale: bool,
     palette: &UiPalette,
@@ -134,7 +134,7 @@ pub(super) fn usage_figure<'a>(
 /// lines under it at the left, `value` at the right, and a bar `percent`
 /// full under them when it has a limit; the name muted while the answer
 /// is old.
-pub(super) fn figure<'a>(
+pub(crate) fn figure<'a>(
     name: String,
     explain: Vec<String>,
     value: impl Into<Element<'a, AgentsIntent>>,
@@ -173,7 +173,7 @@ pub(super) fn figure<'a>(
 
 /// The value of a figure, such as "42 % used", on one line; muted while
 /// the answer is old or the value is not known.
-pub(super) fn figure_value<'a>(
+pub(crate) fn figure_value<'a>(
     value: String,
     is_muted: bool,
     palette: &UiPalette,
@@ -195,7 +195,7 @@ pub(super) fn figure_value<'a>(
 }
 
 /// The figures of a data card, one under the other, split by thin rules.
-pub(super) fn figures<'a>(
+pub(crate) fn figures<'a>(
     figures: Vec<Element<'a, AgentsIntent>>,
     palette: &UiPalette,
 ) -> Column<'a, AgentsIntent> {
@@ -212,7 +212,7 @@ pub(super) fn figures<'a>(
 
 /// A bar `percent` full, as wide as the block; muted while the answer is
 /// old.
-pub(super) fn bar<'a>(
+pub(crate) fn bar<'a>(
     percent: u8,
     is_stale: bool,
     palette: &UiPalette,

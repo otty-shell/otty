@@ -26,13 +26,13 @@ use otty_ui_kit::components::tooltip::{TooltipText, tooltip};
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::size;
 
-use super::super::event::AgentsIntent;
-use super::super::model::{
+use super::{blocks, money};
+use crate::event::AgentsIntent;
+use crate::model::{
     Breakdown, BreakdownLine, PeriodPicker, UsageBarViewModel,
     UsageBlockViewModel, UsageTableRowViewModel,
 };
-use super::super::usage::{UsagePeriod, UsageTab};
-use super::{blocks, money};
+use crate::usage::{UsagePeriod, UsageTab};
 
 /// Width of the period drop-down at the right of the title.
 const DROPDOWN_WIDTH: f32 = 112.0;
@@ -50,7 +50,7 @@ const SHARE_MIN_WIDTH: u16 = 56;
 /// 2026-11-23-accounts-apart-from-profiles): the title "Usage" with the
 /// total under it and the period drop-down at the right end of its row,
 /// then the body.
-pub(super) fn card<'a>(
+pub(crate) fn card<'a>(
     vm: UsageBlockViewModel,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {

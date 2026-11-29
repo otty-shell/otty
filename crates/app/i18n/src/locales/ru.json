@@ -951,6 +951,7 @@
     "agents_plugin_read_sessions": "сессии",
     "agents_plugin_read_tokens": "токены",
     "agents_plugin_read_numbers": "цифры аккаунта",
-    "agents_open_plugin_repository": "Открыть репозиторий плагина"
+    "agents_open_plugin_repository": "Открыть репозиторий плагина",
+    "tpl_agents_account_name": "{provider} ({name})"
   }
 }

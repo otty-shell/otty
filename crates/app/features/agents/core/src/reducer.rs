@@ -4,16 +4,19 @@ use otty_agents::Profile;
 use otty_app_domain::mode::Mode;
 use otty_app_domain::plugins::PluginsPlace;
 
-use super::event::{AgentsIntent, AgentsOutcome};
-use super::menus::AgentsMenu;
-use super::model::account_name;
-use super::state::AgentsState;
-use super::types::{FolderAsker, LoadedFolder};
-use super::{
-    add_account_dialog, found_report, key_dialog, keyring, login_tabs,
-    menu_actions, need, new_session_dialog, own_login_actions, profile_actions,
-    profile_dialog, program_version, reads, real_failures, removed_plugin,
-    rename_dialog, session_actions, stats_dialog,
+use crate::accounts::naming::account_name;
+use crate::accounts::{
+    add_account_dialog, key_dialog, login_tabs, own_login_actions,
+};
+use crate::event::{AgentsIntent, AgentsOutcome};
+use crate::menus::AgentsMenu;
+use crate::profiles::{profile_actions, profile_dialog, program_version};
+use crate::sessions::{new_session_dialog, session_actions, stats_dialog};
+use crate::state::AgentsState;
+use crate::types::{FolderAsker, LoadedFolder};
+use crate::{
+    found_report, keyring_dialog, menu_actions, need, reads, real_failures,
+    removed_plugin, rename_dialog,
 };
 
 /// Reduce an Agents intent into state changes and the outcomes the binary
@@ -31,14 +34,14 @@ pub(super) fn reduce(
         },
         AgentsIntent::ModeChanged(_) => reduce(state, AgentsIntent::Leave),
         AgentsIntent::Launched { ask, launched } => {
-            crate::launch::launched(ask, launched)
+            crate::sessions::launch::launched(ask, launched)
         },
         AgentsIntent::LoadInBackground => reads::start_in_background(state),
         AgentsIntent::Enter => {
             state.set_active(true);
             let mut outcomes = reads::on_open(state, SystemTime::now());
             outcomes.extend(program_version::ask(state));
-            outcomes.extend(keyring::ask(state));
+            outcomes.extend(keyring_dialog::ask(state));
             outcomes
         },
         AgentsIntent::Leave => {
@@ -68,7 +71,7 @@ pub(super) fn reduce(
             let check = real_failures::profiles(loaded.problem.as_deref());
             let mut outcomes = state.told_mut().tell(vec![check]);
 
-            let to_read = state.profiles_mut().apply_profiles(loaded);
+            let to_read = state.apply_profiles(loaded);
             // A read must follow when `agents.json` changed during this
             // one, which may have read it before: a profile just saved and
             // selected may be missing from it, so the selection waits.
@@ -83,7 +86,7 @@ pub(super) fn reduce(
                 .extend(to_read.into_iter().map(AgentsOutcome::LoadSessions));
             outcomes.extend(reads::after_profiles(state, SystemTime::now()));
             outcomes.extend(program_version::ask(state));
-            outcomes.extend(keyring::ask(state));
+            outcomes.extend(keyring_dialog::ask(state));
             if is_reload_wanted {
                 outcomes.extend(reads::load_profiles(state));
             }
@@ -120,8 +123,7 @@ pub(super) fn reduce(
             reads::count_at_new_prices(state)
         },
         AgentsIntent::BillLoaded(loaded) => {
-            let profiles = state.profiles();
-            if !profiles.has_given_keys(&loaded.organization, &loaded.given) {
+            if state.given_keys_of(&loaded.organization) != loaded.given {
                 let name = loaded.organization.name();
                 log::debug!(
                     "a bill read with keys no longer given dropped: {name}"
@@ -129,25 +131,22 @@ pub(super) fn reduce(
                 return Vec::new();
             }
 
-            state.profiles_mut().apply_bill(loaded);
+            state.accounts_mut().apply_bill(loaded);
             Vec::new()
         },
         AgentsIntent::PricesLoaded(loaded) => {
             let check = real_failures::prices(&loaded);
-            state.profiles_mut().apply_prices(loaded);
+            state.apply_prices(loaded);
 
             let mut outcomes = state.told_mut().tell(vec![check]);
             outcomes.extend(reads::count_at_new_prices(state));
             outcomes
         },
         AgentsIntent::AccountUsageLoaded(loaded) => {
-            let name = account_name(
-                state.registry(),
-                state.profiles().saved(),
-                &loaded.account,
-            );
+            let name =
+                account_name(state.registry(), state.saved(), &loaded.account);
             let check = real_failures::account_usage(&loaded, &name);
-            state.profiles_mut().apply_account_usage(loaded);
+            state.accounts_mut().apply_usage(loaded);
 
             let mut outcomes = state.told_mut().tell(vec![check]);
             outcomes.extend(reads::after_account_usage(state));
@@ -303,9 +302,9 @@ pub(super) fn reduce(
             state.profiles_mut().apply_program_version(loaded);
             Vec::new()
         },
-        AgentsIntent::AllowKeyring => keyring::allow(state),
+        AgentsIntent::AllowKeyring => keyring_dialog::allow(state),
         AgentsIntent::KeyringNotNow => {
-            keyring::not_now(state);
+            keyring_dialog::not_now(state);
             Vec::new()
         },
         AgentsIntent::CloseFoundReport => found_report::close(state),
@@ -482,8 +481,8 @@ mod tests {
     use otty_ui_kit::components::context_menu::MenuPlace;
 
     use super::*;
-    use crate::project_filter::ProjectFilterChange;
     use crate::saved_profiles::SavedProfiles;
+    use crate::sessions::project_filter::ProjectFilterChange;
     use crate::testing::{
         agents, at, bill_loaded, bill_of, chatgpt_login, claude, claude_login,
         claude_work, codex, codex_work, connected, env, five_hour_limits,
@@ -907,8 +906,8 @@ mod tests {
 
         let read_at = |account: &otty_agents::Account| {
             state
-                .profiles()
-                .account_limits(account)
+                .accounts()
+                .limits(account, state.registry())
                 .and_then(|limits| limits.last_good().map(|(_, at)| at))
         };
         assert_eq!(read_at(&claude_login()), None);
@@ -1122,13 +1121,13 @@ mod tests {
                 read_at: at(0),
             })
         };
-        let before = state.profiles().time_zone().cloned();
+        let before = state.time_zone().cloned();
 
         let _ = reduce(&mut state, read(Some(moscow.clone())));
         let _ = reduce(&mut state, read(None));
 
         assert_eq!(before, None, "not known before the first read");
-        assert_eq!(state.profiles().time_zone(), Some(&moscow));
+        assert_eq!(state.time_zone(), Some(&moscow));
     }
 
     #[test]
@@ -1153,8 +1152,8 @@ mod tests {
     /// The bill of the [`organization`] as it was read.
     fn bill_answer(state: &AgentsState) -> Option<otty_agents::Bill> {
         state
-            .profiles()
-            .account_reads()
+            .accounts()
+            .reads()
             .of(&organization())
             .and_then(|read| read.bill().answer().cloned())
     }
@@ -1246,13 +1245,7 @@ mod tests {
         );
 
         assert!(outcomes.is_empty());
-        assert!(
-            state
-                .profiles()
-                .account_reads()
-                .of(&chatgpt_login())
-                .is_none()
-        );
+        assert!(state.accounts().reads().of(&chatgpt_login()).is_none());
     }
 
     #[test]
@@ -1309,7 +1302,7 @@ mod tests {
         let _ = reduce(
             &mut state,
             AgentsIntent::Dialog(
-                crate::profile_dialog::ProfileDialogIntent::Cancelled,
+                crate::profiles::profile_dialog::ProfileDialogIntent::Cancelled,
             ),
         );
         let _ = open(&mut state);

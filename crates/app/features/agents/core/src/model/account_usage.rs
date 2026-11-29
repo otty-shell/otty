@@ -16,9 +16,6 @@ use otty_agents::{
 };
 use otty_app_i18n::{self as i18n, Key};
 
-use super::super::account_reads::AccountRead;
-use super::super::failure_text::{named_failure, source_error_text};
-use super::super::state::AgentsState;
 use super::limits::{
     LimitsViewModel, UsageRowViewModel, credits_left, updated_text,
 };
@@ -26,6 +23,9 @@ use super::money::{
     MoneyViewModel, OrganizationBillViewModel, SpentAtApiPricesViewModel,
 };
 use super::numbers::{dollars_text, money_text};
+use crate::accounts::account_reads::AccountRead;
+use crate::failure_text::{named_failure, source_error_text};
+use crate::state::AgentsState;
 
 /// The usage block of an account page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,7 +62,7 @@ impl AccountUsageViewModel {
 }
 
 /// The amount `amount` in its currency, such as "$4.20" or "¥110.00".
-pub(super) fn amount_text(amount: &Amount) -> String {
+pub(crate) fn amount_text(amount: &Amount) -> String {
     money_text(amount.value(), Some(amount.currency()))
 }
 
@@ -75,13 +75,9 @@ fn limits(
     account: &Account,
     now: SystemTime,
 ) -> Option<AccountUsageViewModel> {
-    let profiles = state.profiles();
-    let account_limits = profiles.account_limits(account)?;
-    let limits = LimitsViewModel::from_limits(
-        &account_limits,
-        now,
-        profiles.time_zone(),
-    )?;
+    let account_limits = state.accounts().limits(account, state.registry())?;
+    let limits =
+        LimitsViewModel::from_limits(&account_limits, now, state.time_zone())?;
 
     if limits.credits.is_some() {
         return Some(AccountUsageViewModel::Credits(limits));
@@ -98,7 +94,7 @@ fn money(
     account: &Account,
     now: SystemTime,
 ) -> Option<MoneyViewModel> {
-    let own = state.profiles().account_reads().of(account);
+    let own = state.accounts().reads().of(account);
     let spent = spent_money(state, account, own, now);
     let Some(own) = own else {
         return spent;
@@ -289,8 +285,7 @@ fn spent_at_api_prices(
     spent: &Amount,
     by_kind: &MoneyByKind,
 ) -> Option<SpentAtApiPricesViewModel> {
-    let profiles = state.profiles();
-    let prices = profiles.prices().last_good()?;
+    let prices = state.prices().last_good()?;
     let agent = account.found_in().iter().find_map(|place| match place {
         FoundIn::ProfileFolder { agent, .. } => Some(state.agent_name(agent)),
         _ => None,
@@ -301,7 +296,7 @@ fn spent_at_api_prices(
         by_kind,
         agent,
         prices,
-        profiles.time_zone(),
+        state.time_zone(),
     ))
 }
 

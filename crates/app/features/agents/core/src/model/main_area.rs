@@ -1,10 +1,10 @@
 use std::time::SystemTime;
 
-use super::super::state::AgentsState;
 use super::account_page::AccountPageViewModel;
 use super::overview::{AllAccountsViewModel, AllProfilesViewModel};
 use super::profile_page::ProfilePageViewModel;
 use super::project::ProjectViewModel;
+use crate::state::AgentsState;
 
 /// What fills the main area of Agents mode (spec Decision 6).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,10 +36,7 @@ pub(crate) enum MainAreaViewModel<'a> {
 impl<'a> MainAreaViewModel<'a> {
     /// Build the main area for the current state, with the ages of the
     /// sessions counted up to `now`.
-    pub(in super::super) fn from_state(
-        state: &'a AgentsState,
-        now: SystemTime,
-    ) -> Self {
+    pub(crate) fn from_state(state: &'a AgentsState, now: SystemTime) -> Self {
         if state.agents().is_empty() && state.are_plugins_loading() {
             return Self::Loading;
         }

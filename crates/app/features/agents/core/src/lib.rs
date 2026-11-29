@@ -46,6 +46,22 @@
 //! the profile dialog asks for its folders the same way (spec Decision
 //! 17).
 //!
+//! # Layout
+//!
+//! The code is grouped by what it is about. The accounts, the profiles and
+//! the sessions (with the projects made of them) each have a folder with
+//! their own state, what their buttons do and their dialogs; the accounts
+//! are apart from the profiles, as the mode shows them. A dialog that
+//! serves more than one of them, such as Rename, sits at the top. Every
+//! dialog has a folder of its own and splits the same way: what the user
+//! does in it, what it holds, how it changes, what it shows and how it is
+//! drawn; a dialog that holds nothing of its own has no state part. The
+//! state of the whole mode keeps what was read next to what is on screen.
+//! The pages and panels of the screen have their view models and views
+//! apart, and the top holds what every part shares: the intents and
+//! outcomes, the reducer that sends each intent on, which reads start when,
+//! and the real failures.
+//!
 //! # Example
 //!
 //! Entering Agents mode reads the profiles; each profile has its sessions
@@ -116,9 +132,7 @@
 //! assert_eq!(priced, vec![AgentsOutcome::LoadSpend(coder)]);
 //! ```
 
-mod account_reads;
-mod add_account_dialog;
-mod bill;
+mod accounts;
 mod ctx;
 mod event;
 mod failure_text;
@@ -126,40 +140,22 @@ mod folder_field;
 mod found_report;
 mod freshness;
 mod hiding;
-mod key_dialog;
-mod key_place_field;
-mod keyring;
-mod launch;
-mod limits;
-mod login_tabs;
+mod keyring_dialog;
 mod menu_actions;
 mod menus;
 mod model;
 mod need;
-mod new_session_dialog;
-mod own_login_actions;
 mod prices;
-mod profile_actions;
-mod profile_changes;
-mod profile_dialog;
-mod profile_state;
 mod profiles;
-mod program_version;
-mod project_filter;
-mod project_search;
-mod project_summary;
 mod reads;
 mod real_failures;
 mod reducer;
+mod remove_dialog;
 mod removed_plugin;
 mod rename_dialog;
 mod saved_profiles;
-mod session_actions;
-mod session_sort;
-mod sessions_table;
-mod spend;
+mod sessions;
 mod state;
-mod stats_dialog;
 #[cfg(test)]
 mod testing;
 mod types;
@@ -171,7 +167,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-pub use add_account_dialog::AddAccountIntent;
+pub use accounts::add_account_dialog::AddAccountIntent;
+pub use accounts::key_dialog::KeyDialogIntent;
+pub use accounts::key_dialog::key_place_field::KeyPlaceChoice;
+use accounts::naming::own_account_name;
+use accounts::{add_account_dialog, key_dialog};
 pub use ctx::AgentsCtx;
 pub use event::{
     AccountAction, AgentsIntent, AgentsOutcome, ProfileAction, SessionAction,
@@ -179,18 +179,10 @@ pub use event::{
 pub use folder_field::FolderFieldIntent;
 use iced::widget::Id;
 use iced::{Element, Subscription};
-pub use key_dialog::KeyDialogIntent;
-pub use key_place_field::KeyPlaceChoice;
-pub use launch::{LaunchAsk, LaunchThen};
 use model::{
-    AddAccountDialogViewModel, FoundReportViewModel, KeyDialogViewModel,
-    KeyringDialogViewModel, LeftPanelViewModel, MainAreaViewModel,
-    MenuViewModel, RemoveDialogViewModel, RenameDialogViewModel,
-    StatsDialogViewModel, StatusBarViewModel, own_account_name,
+    LeftPanelViewModel, MainAreaViewModel, MenuViewModel, StatusBarViewModel,
 };
 pub use need::NeedAction;
-pub use new_session_dialog::NewSessionDialogIntent;
-use new_session_dialog::NewSessionDialogViewModel;
 use otty_agents::{AgentEnv, ApiPrices, Registry};
 use otty_app_slots::{
     Component, MainArea, MainContent, Overlay, Overlays, StatusBar,
@@ -198,11 +190,14 @@ use otty_app_slots::{
 use otty_app_theme::theme::ThemeProps;
 use otty_ui_kit::components::context_menu::MenuPlace;
 use otty_ui_kit::components::status_bar::StatusItem;
-use profile_dialog::ProfileDialogViewModel;
-pub use profile_dialog::{FolderChoice, ProfileDialogIntent};
-pub use project_filter::ProjectFilterChange;
+use profiles::profile_dialog;
+pub use profiles::profile_dialog::{FolderChoice, ProfileDialogIntent};
 pub use rename_dialog::RenameIntent;
 pub use saved_profiles::{HiddenProfile, SavedAccount, SavedProfiles};
+pub use sessions::launch::{LaunchAsk, LaunchThen};
+pub use sessions::new_session_dialog::NewSessionDialogIntent;
+pub use sessions::project_filter::ProjectFilterChange;
+use sessions::{new_session_dialog, stats_dialog};
 use state::AgentsState;
 pub use types::{
     AgentList, AgentReaders, CheckedOwnLogin, FolderAsker, FolderQuery,
@@ -212,12 +207,7 @@ pub use types::{
     SessionsRead, SpendCount,
 };
 pub use usage::{UsagePeriod, UsageTab};
-use view::{
-    add_account_dialog as add_account_view, found_report as found_view,
-    key_dialog as key_view, keyring_dialog as keyring_view, left_panel,
-    main_area, menus as menu_view, remove_dialog, rename_dialog as rename_view,
-    stats_dialog as stats_view, status_bar,
-};
+use view::{left_panel, main_area, menus as menu_view, status_bar};
 
 /// The id of the search field of the projects in the left panel; the
 /// binary moves the keyboard focus to it on
@@ -226,7 +216,7 @@ pub const PROJECT_SEARCH: Id = Id::new("agents_project_search");
 
 /// The id of the name field of the Rename dialog; the binary moves the
 /// keyboard focus to it on [`AgentsOutcome::FocusRenameField`].
-pub const RENAME_FIELD: Id = rename_view::NAME_FIELD_ID;
+pub const RENAME_FIELD: Id = rename_dialog::NAME_FIELD_ID;
 
 /// The id of the folder field of the New session dialog; the binary moves
 /// the keyboard focus to it on [`AgentsOutcome::FocusNewSessionFolder`].
@@ -310,7 +300,7 @@ impl Agents {
     /// Decision 3). The same value until the prices change, and the
     /// feature then counts the tokens again.
     pub fn api_prices(&self) -> &Arc<ApiPrices> {
-        self.state.profiles().api_prices()
+        self.state.api_prices()
     }
 
     /// Return what the agents look at in the environment: the home folder
@@ -394,7 +384,7 @@ impl Agents {
     /// many go with a plugin. None before `agents.json` is read.
     pub fn own_logins_by_plugin(&self) -> BTreeMap<String, usize> {
         let mut counts = BTreeMap::new();
-        let Some(saved) = self.state.profiles().saved() else {
+        let Some(saved) = self.state.saved() else {
             return counts;
         };
 
@@ -511,7 +501,9 @@ impl Overlays for Agents {
     ) -> Option<Overlay<'a, AgentsIntent>> {
         match self.top_overlay()? {
             AgentsOverlay::ProfileDialog => {
-                let vm = ProfileDialogViewModel::from_state(&self.state)?;
+                let vm = profile_dialog::ProfileDialogViewModel::from_state(
+                    &self.state,
+                )?;
                 let dialog =
                     profile_dialog::view(profile_dialog::ProfileDialogProps {
                         vm,
@@ -521,24 +513,30 @@ impl Overlays for Agents {
                 Some(Overlay::dialog(dialog))
             },
             AgentsOverlay::AddAccountDialog => {
-                let vm = AddAccountDialogViewModel::from_state(&self.state)?;
-                let dialog = add_account_view::view(
-                    add_account_view::AddAccountDialogProps { vm, theme },
+                let vm =
+                    add_account_dialog::AddAccountDialogViewModel::from_state(
+                        &self.state,
+                    )?;
+                let dialog = add_account_dialog::view(
+                    add_account_dialog::AddAccountDialogProps { vm, theme },
                 );
 
                 Some(Overlay::dialog(dialog))
             },
             AgentsOverlay::KeyDialog => {
-                let vm = KeyDialogViewModel::from_state(&self.state)?;
+                let vm =
+                    key_dialog::KeyDialogViewModel::from_state(&self.state)?;
                 let dialog =
-                    key_view::view(key_view::KeyDialogProps { vm, theme });
+                    key_dialog::view(key_dialog::KeyDialogProps { vm, theme });
 
                 Some(Overlay::dialog(dialog))
             },
             AgentsOverlay::RenameDialog => {
-                let vm = RenameDialogViewModel::from_state(&self.state)?;
+                let vm = rename_dialog::RenameDialogViewModel::from_state(
+                    &self.state,
+                )?;
                 let dialog =
-                    rename_view::view(rename_view::RenameDialogProps {
+                    rename_dialog::view(rename_dialog::RenameDialogProps {
                         vm,
                         theme,
                     });
@@ -546,7 +544,9 @@ impl Overlays for Agents {
                 Some(Overlay::dialog(dialog))
             },
             AgentsOverlay::RemoveDialog => {
-                let vm = RemoveDialogViewModel::from_state(&self.state)?;
+                let vm = remove_dialog::RemoveDialogViewModel::from_state(
+                    &self.state,
+                )?;
                 let dialog =
                     remove_dialog::view(remove_dialog::RemoveDialogProps {
                         vm,
@@ -556,9 +556,11 @@ impl Overlays for Agents {
                 Some(Overlay::dialog(dialog))
             },
             AgentsOverlay::KeyringDialog => {
-                let vm = KeyringDialogViewModel::from_state(&self.state)?;
+                let vm = keyring_dialog::KeyringDialogViewModel::from_state(
+                    &self.state,
+                )?;
                 let dialog =
-                    keyring_view::view(keyring_view::KeyringDialogProps {
+                    keyring_dialog::view(keyring_dialog::KeyringDialogProps {
                         vm,
                         theme,
                     });
@@ -566,19 +568,23 @@ impl Overlays for Agents {
                 Some(Overlay::dialog(dialog))
             },
             AgentsOverlay::StatsDialog => {
-                let vm = StatsDialogViewModel::from_state(
+                let vm = stats_dialog::StatsDialogViewModel::from_state(
                     &self.state,
                     SystemTime::now(),
                 )?;
-                let dialog = stats_view::view(stats_view::StatsDialogProps {
-                    vm,
-                    theme,
-                });
+                let dialog =
+                    stats_dialog::view(stats_dialog::StatsDialogProps {
+                        vm,
+                        theme,
+                    });
 
                 Some(Overlay::dialog(dialog))
             },
             AgentsOverlay::NewSessionDialog => {
-                let vm = NewSessionDialogViewModel::from_state(&self.state)?;
+                let vm =
+                    new_session_dialog::NewSessionDialogViewModel::from_state(
+                        &self.state,
+                    )?;
                 let dialog = new_session_dialog::view(
                     new_session_dialog::NewSessionDialogProps { vm, theme },
                 );
@@ -586,11 +592,14 @@ impl Overlays for Agents {
                 Some(Overlay::dialog(dialog))
             },
             AgentsOverlay::FoundReport => {
-                let vm = FoundReportViewModel::from_state(&self.state)?;
-                let dialog = found_view::view(found_view::FoundReportProps {
-                    vm,
-                    theme,
-                });
+                let vm = found_report::FoundReportViewModel::from_state(
+                    &self.state,
+                )?;
+                let dialog =
+                    found_report::view(found_report::FoundReportProps {
+                        vm,
+                        theme,
+                    });
 
                 Some(Overlay::dialog(dialog))
             },

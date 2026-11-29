@@ -2,14 +2,14 @@
 //! menu saves the account or the profile hidden in `agents.json`, Show
 //! again saves it shown, and the "⋯" of All accounts and All profiles
 //! lists the hidden ones, marked hidden, or not. OTTY does not read what
-//! is hidden (`profiles.rs`), and it leaves the lists, the chips and the
-//! needs.
+//! is hidden (`profiles/` and `accounts/`), and it leaves the lists, the
+//! chips and the needs.
 
 use otty_agents::{Account, Profile};
 
-use super::event::AgentsOutcome;
-use super::profile_actions::{save, unread_file};
-use super::state::AgentsState;
+use crate::event::AgentsOutcome;
+use crate::profiles::profile_actions::{save, unread_file};
+use crate::state::AgentsState;
 
 /// Save `account` hidden, or shown again. The change shows at once; the
 /// page of the account gives way to All accounts when it is hidden. It is
@@ -19,7 +19,7 @@ pub(crate) fn set_account_hidden(
     account: &Account,
     is_hidden: bool,
 ) -> Vec<AgentsOutcome> {
-    let Some(saved) = state.profiles().saved() else {
+    let Some(saved) = state.saved() else {
         return vec![unread_file()];
     };
 
@@ -31,7 +31,7 @@ pub(crate) fn set_account_hidden(
     if is_hidden && is_on_screen {
         state.select_all_accounts();
     }
-    state.profiles_mut().apply_saved(changed.clone());
+    state.apply_saved(changed.clone());
     vec![save(changed)]
 }
 
@@ -43,7 +43,7 @@ pub(crate) fn set_profile_hidden(
     profile: &Profile,
     is_hidden: bool,
 ) -> Vec<AgentsOutcome> {
-    let Some(saved) = state.profiles().saved() else {
+    let Some(saved) = state.saved() else {
         return vec![unread_file()];
     };
 
@@ -55,7 +55,7 @@ pub(crate) fn set_profile_hidden(
     if is_hidden && is_on_screen {
         state.select_all_profiles();
     }
-    state.profiles_mut().apply_saved(changed.clone());
+    state.apply_saved(changed.clone());
     vec![save(changed)]
 }
 
@@ -146,7 +146,7 @@ mod tests {
             )]
         );
         assert!(same_accounts(
-            &state.profiles().accounts(),
+            &state.accounts().shown(state.saved()),
             &[chatgpt_login()]
         ));
         assert!(crate::model::account_needs(&state).is_empty());
@@ -215,7 +215,7 @@ mod tests {
             )
         );
         assert_eq!(outcomes, vec![save(report_shown())]);
-        assert!(!state.profiles().is_account_hidden(&chatgpt_login()));
+        assert!(!state.is_account_hidden(&chatgpt_login()));
     }
 
     /// The registry of the tests with a second plugin, Tealcloud Fork, that
@@ -308,7 +308,7 @@ mod tests {
 
         assert_eq!(outcomes, vec![save(fork_hidden.clone())]);
         assert!(same_accounts(
-            &state.profiles().accounts(),
+            &state.accounts().shown(state.saved()),
             &[chatgpt_login(), tealcloud_copy("tealcloud")]
         ));
         assert_eq!(
@@ -318,16 +318,8 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["you@example.com", "dev@example.com"]
         );
-        assert!(
-            state
-                .profiles()
-                .is_account_hidden(&tealcloud_copy("tealcloud-fork"))
-        );
-        assert!(
-            !state
-                .profiles()
-                .is_account_hidden(&tealcloud_copy("tealcloud"))
-        );
+        assert!(state.is_account_hidden(&tealcloud_copy("tealcloud-fork")));
+        assert!(!state.is_account_hidden(&tealcloud_copy("tealcloud")));
         assert!(same_accounts(
             &own_reads_at_start(report_shown()),
             &[

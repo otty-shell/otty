@@ -45,7 +45,7 @@ mod tests {
     use otty_ui_kit::palette::UiPalette;
 
     use super::*;
-    use crate::new_session_dialog::NewSessionDialogIntent;
+    use crate::sessions::new_session_dialog::NewSessionDialogIntent;
 
     const FIELD: Id = Id::new("folder_field_test");
 

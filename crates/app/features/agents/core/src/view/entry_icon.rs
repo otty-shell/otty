@@ -13,12 +13,12 @@ use otty_ui_kit::components::tooltip::tooltip;
 use otty_ui_kit::components::tree_row::TreeRow;
 use otty_ui_kit::palette::UiPalette;
 
-use super::super::event::AgentsIntent;
-use super::super::model::EntryIcon;
+use crate::event::AgentsIntent;
+use crate::model::EntryIcon;
 
 /// `icon` as an `edge` pixels square in `color`; the broken plugin icon
 /// in the warn colour with its tooltip.
-pub(super) fn view<'a>(
+pub(crate) fn view<'a>(
     icon: EntryIcon,
     edge: f32,
     color: Color,
@@ -44,7 +44,7 @@ pub(super) fn view<'a>(
 
 /// `row` with `icon` before its label; the broken plugin icon in the warn
 /// colour. The tooltip of a broken plugin is the caller's, around the row.
-pub(super) fn in_row(
+pub(crate) fn in_row(
     row: TreeRow<AgentsIntent>,
     icon: EntryIcon,
     palette: &UiPalette,

@@ -13,17 +13,17 @@ use otty_agents::{AgentSession, Profile, ProfileStatus, SourceFailure};
 use otty_app_domain::folder_path::tilde_path;
 use otty_app_i18n::{self as i18n, Key};
 
-use super::super::failure_text::failure_reasons;
-use super::super::profile_state::ProfileState;
-use super::super::state::AgentsState;
-use super::super::usage::UsageTab;
-use super::entry_icon::EntryIcon;
+use super::entry_icon::{EntryIcon, agent_icon};
 use super::kept_answer::KeptAnswer;
 use super::needs::{NeedViewModel, needs_of_profile};
 use super::read_by::profile_read_by;
 use super::usage_block::{UsageBlockViewModel, UsageSubject};
 use super::usage_groups::UsageSource;
 use super::{FactViewModel, UNKNOWN};
+use crate::failure_text::failure_reasons;
+use crate::profiles::profile_state::ProfileState;
+use crate::state::AgentsState;
+use crate::usage::UsageTab;
 
 /// The page of one profile.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,7 +61,7 @@ impl ProfilePageViewModel {
 
         Self {
             profile: profile.clone(),
-            icon: state.agent_icon(profile.agent()),
+            icon: agent_icon(state, profile.agent()),
             name: profile.name().to_string(),
             needs: needs_of_profile(state, shown),
             info: info(agent, shown),
@@ -89,7 +89,7 @@ impl ProfilePageViewModel {
 
         Self {
             profile: profile.clone(),
-            icon: state.agent_icon(profile.agent()),
+            icon: agent_icon(state, profile.agent()),
             name: profile.name().to_string(),
             needs: Vec::new(),
             info: Some(i18n::t(Key::AgentsHiddenProfileNote).to_string()),
@@ -114,7 +114,6 @@ fn usage_block(
         return None;
     }
 
-    let profiles = state.profiles();
     let kept = KeptAnswer::new(spend.last_good(), spend.failure());
     let counted = match kept {
         KeptAnswer::Nothing => return None,
@@ -133,9 +132,9 @@ fn usage_block(
         sources: &sources,
         project: None,
         tabs: &UsageTab::PROFILE_PAGE,
-        prices: profiles.prices().last_good(),
+        prices: state.prices().last_good(),
         home: state.env().home(),
-        time_zone: profiles.time_zone(),
+        time_zone: state.time_zone(),
     };
     let block = UsageBlockViewModel::of(&subject, state.usage(), now);
 
@@ -145,7 +144,7 @@ fn usage_block(
             read_at,
             failure: Some(error),
             ..
-        } => block.with_stale(read_at, error, profiles.time_zone()),
+        } => block.with_stale(read_at, error, state.time_zone()),
         _ => block,
     };
     Some(block)

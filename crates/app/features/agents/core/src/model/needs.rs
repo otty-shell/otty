@@ -25,14 +25,14 @@ use otty_app_i18n::{self as i18n, Key};
 use otty_app_shell::command_line;
 use otty_plugin_types::PluginFailure;
 
-use super::super::failure_text::source_error_text;
-use super::super::keyring::parts_to_allow;
-use super::super::need::NeedAction;
-use super::super::profile_state::ProfileState;
-use super::super::state::AgentsState;
-use super::account_name::account_name;
 use super::reset_time::date_time_text;
 use super::user_need::UserNeed;
+use crate::accounts::naming::account_name;
+use crate::failure_text::source_error_text;
+use crate::keyring_dialog::parts_to_allow;
+use crate::need::NeedAction;
+use crate::profiles::profile_state::ProfileState;
+use crate::state::AgentsState;
 
 /// One thing the user is asked to do: where, who asks, what, why, and its
 /// one button when OTTY can do it.
@@ -70,8 +70,8 @@ pub(crate) struct NeedFixViewModel {
 /// which hides accounts until it is read.
 pub(crate) fn account_needs(state: &AgentsState) -> Vec<NeedViewModel> {
     state
-        .profiles()
         .accounts()
+        .shown(state.saved())
         .iter()
         .flat_map(|account| needs_of_account(state, account))
         .chain(found_needs(state))
@@ -125,8 +125,7 @@ fn account_part_needs(
     state: &AgentsState,
     account: &Account,
 ) -> Vec<NeedViewModel> {
-    let profiles = state.profiles();
-    let read = profiles.account_reads().of(account);
+    let read = state.accounts().reads().of(account);
     let usage = read.and_then(|read| need_in(read.failure()));
     let bill = read.and_then(|read| need_in(read.bill().failure()));
 
@@ -137,7 +136,7 @@ fn account_part_needs(
         }
     }
 
-    let place = account_name(state.registry(), profiles.saved(), account);
+    let place = account_name(state.registry(), state.saved(), account);
     needs
         .into_iter()
         .map(|need| part_need_view(need, &place, Some(account), state.shell()))
@@ -279,7 +278,7 @@ fn need_in(failure: Option<&SourceError>) -> Option<&PartNeed> {
 /// login file a part does not understand, about the part's provider.
 fn found_needs(state: &AgentsState) -> Vec<NeedViewModel> {
     state
-        .profiles()
+        .accounts()
         .found_needs()
         .iter()
         .map(|need| {
@@ -299,13 +298,12 @@ fn account_plugin_failed_need(
     state: &AgentsState,
     account: &Account,
 ) -> Option<NeedViewModel> {
-    let own = state.profiles().account_reads().of(account)?;
+    let own = state.accounts().reads().of(account)?;
     let SourceError::PluginFailed(failure) = own.failure()? else {
         return None;
     };
 
-    let place =
-        account_name(state.registry(), state.profiles().saved(), account);
+    let place = account_name(state.registry(), state.saved(), account);
     Some(plugin_failed_need(
         place,
         failure,
@@ -385,7 +383,7 @@ fn plugin_failed_need(
 /// Allow keyring. It names the parts of the plugins not allowed yet
 /// (issue 07 of spec 2026-11-25-agents-review).
 fn keyring_need(state: &AgentsState) -> Option<NeedViewModel> {
-    let saved = state.profiles().saved()?;
+    let saved = state.saved()?;
     let parts = parts_to_allow(state.registry(), saved);
     if parts.is_empty() {
         return None;
@@ -525,9 +523,10 @@ fn format_changed_need(
     let folder = tilde_path(profile.config_dir(), state.env().home());
     let tested = change.tested_version();
 
-    let time = shown.spend().last_good().map(|(_, counted_at)| {
-        date_time_text(counted_at, state.profiles().time_zone())
-    });
+    let time = shown
+        .spend()
+        .last_good()
+        .map(|(_, counted_at)| date_time_text(counted_at, state.time_zone()));
     let line = match (change.plugin(), time) {
         (None, Some(time)) => i18n::filled(
             Key::TplAgentsNeedFormatChangedText,
@@ -1189,7 +1188,7 @@ mod tests {
 
         let needs = profile_needs(&state);
 
-        let since = date_time_text(at(10), state.profiles().time_zone());
+        let since = date_time_text(at(10), state.time_zone());
         assert_eq!(
             needs,
             vec![NeedViewModel {
@@ -1290,7 +1289,7 @@ mod tests {
 
         let needs = profile_needs(&state);
 
-        let since = date_time_text(at(10), state.profiles().time_zone());
+        let since = date_time_text(at(10), state.time_zone());
         assert_eq!(
             needs[0].line,
             i18n::filled(

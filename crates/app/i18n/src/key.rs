@@ -2016,12 +2016,16 @@ pub enum Key {
     /// Line of the dialog before Remove of a plugin with OTTY's own logins:
     /// `{count}` is how many go with it.
     TplPluginsRemoveOwnLogins,
+    /// The own name of an account: `{provider}` is its provider, such as
+    /// "OpenAI", and `{name}` the name its provider part gives it, such as
+    /// an email.
+    TplAgentsAccountName,
 }
 
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 937] = [
+    pub(super) const ALL: [Self; 938] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2959,5 +2963,6 @@ impl Key {
         Self::TplAgentsRemoveAccountText,
         Self::AgentsErrorFolderIsOwnLogin,
         Self::TplPluginsRemoveOwnLogins,
+        Self::TplAgentsAccountName,
     ];
 }
