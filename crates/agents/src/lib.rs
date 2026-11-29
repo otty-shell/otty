@@ -195,7 +195,9 @@ pub use crate::profile_list::{
 };
 pub use crate::program_place::{ProgramPlace, find_program, is_program_file};
 pub use crate::project::{Project, ProjectSession, projects};
-pub use crate::provider::{LogInWith, ProviderEntry, ProviderId, ProviderRef};
+pub use crate::provider::{
+    LogInWith, ProviderEntry, ProviderId, ProviderRef, is_host_of,
+};
 pub use crate::record_format::{FormatChange, RecordCounts, RecordFormat};
 pub use crate::registry::Registry;
 pub use crate::session::{AgentSession, SessionId};

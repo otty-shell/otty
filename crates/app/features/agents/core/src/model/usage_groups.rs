@@ -18,11 +18,6 @@ use otty_app_domain::folder_path::distinct_folder_names;
 use super::UNKNOWN;
 use crate::usage::{UsagePeriod, UsageTab};
 
-/// Days in the period of 7 days.
-const SEVEN_DAYS: usize = 7;
-/// Days in the period of 30 days.
-const THIRTY_DAYS: usize = 30;
-
 /// One row of the table of the usage block: a project, a profile or a
 /// model, with its tokens and their money at each point of the period.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,16 +107,8 @@ pub(crate) fn period_points(
     spend: &Spend,
     period: UsagePeriod,
 ) -> Vec<&[ProjectModelTokens]> {
-    let days = match period {
-        UsagePeriod::Today => {
-            return spend
-                .today_by_hour()
-                .iter()
-                .map(HourSpend::parts)
-                .collect();
-        },
-        UsagePeriod::SevenDays => SEVEN_DAYS,
-        UsagePeriod::ThirtyDays => THIRTY_DAYS,
+    let Some(days) = period.days() else {
+        return spend.today_by_hour().iter().map(HourSpend::parts).collect();
     };
 
     let counted = spend.last_30_days_by_day();

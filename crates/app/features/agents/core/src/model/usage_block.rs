@@ -25,8 +25,8 @@ use otty_app_i18n::{self as i18n, Key};
 
 use super::breakdown::Breakdown;
 use super::money::MoneyKind;
-use super::numbers::{dollars_text, short_count};
-use super::reset_time::{date_text, date_time_text};
+use super::numbers::{dollars_text, estimate_text, short_count};
+use super::time_text::{date_text, date_time_text};
 use super::tokens::count_failed_text;
 use super::usage_groups::{
     UsageGroup, UsageInput, UsageSource, group_usage, period_points,
@@ -412,20 +412,13 @@ fn axis(labels: &[String], period: UsagePeriod) -> Option<(String, String)> {
 /// The total of the period: "400K tokens, ~$12.40 today" or "400K tokens,
 /// ~$12.40 in 7 days".
 fn total_text(amount: &str, period: UsagePeriod) -> String {
-    let days = match period {
-        UsagePeriod::Today => {
-            return i18n::filled(
-                Key::TplAgentsAmountToday,
-                &[("amount", amount)],
-            );
-        },
-        UsagePeriod::SevenDays => "7",
-        UsagePeriod::ThirtyDays => "30",
+    let Some(days) = period.days() else {
+        return i18n::filled(Key::TplAgentsAmountToday, &[("amount", amount)]);
     };
 
     i18n::filled(
         Key::TplAgentsAmountInDays,
-        &[("amount", amount), ("count", days)],
+        &[("amount", amount), ("count", &format!("{days}"))],
     )
 }
 
@@ -439,7 +432,7 @@ fn tokens_and_money_text(
 ) -> String {
     let cell = money_cell_text(money, prices);
     let money = if prices.is_some() && has_price(money) && money.is_estimate() {
-        format!("~{cell}")
+        estimate_text(&cell)
     } else {
         cell
     };

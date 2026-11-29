@@ -315,7 +315,7 @@ fn last_failure_line(
             "{} ({reason})",
             i18n::t(Key::AgentsPluginFailureCouldNotRead)
         ),
-        kind => failure_kind_text(kind).to_string(),
+        kind => i18n::plugin_failure_text(kind).to_string(),
     };
 
     LastFailureViewModel {
@@ -329,25 +329,6 @@ fn last_failure_line(
         ),
         report: failure.report(),
     }
-}
-
-/// The kind of a failed call in the user's language, such as "the plugin
-/// did not finish in time".
-fn failure_kind_text(kind: PluginFailureKind) -> &'static str {
-    let key = match kind {
-        PluginFailureKind::Stopped => Key::AgentsPluginFailureStopped,
-        PluginFailureKind::TooSlow => Key::AgentsPluginFailureTooSlow,
-        PluginFailureKind::Paused => Key::AgentsPluginFailurePaused,
-        PluginFailureKind::CrashedProcess => {
-            Key::AgentsPluginFailureCrashedProcess
-        },
-        PluginFailureKind::Unreachable => Key::AgentsPluginFailureUnreachable,
-        PluginFailureKind::CouldNotRead(_) => {
-            Key::AgentsPluginFailureCouldNotRead
-        },
-    };
-
-    i18n::t(key)
 }
 
 #[cfg(test)]

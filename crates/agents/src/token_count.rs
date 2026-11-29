@@ -48,6 +48,21 @@ impl TokenCount {
             .saturating_add(self.output)
     }
 
+    /// The part of [`input`](Self::input) the model did not write to its
+    /// cache, so that it and [`cache_written`](Self::cache_written) add up
+    /// to the input.
+    ///
+    /// ```
+    /// use otty_agents::TokenCount;
+    ///
+    /// let count = TokenCount::new(100, 0, 5).with_cache_written(80);
+    ///
+    /// assert_eq!(count.input_not_written_to_cache(), 20);
+    /// ```
+    pub fn input_not_written_to_cache(&self) -> u64 {
+        self.input.saturating_sub(self.cache_written)
+    }
+
     /// A count from its parts, with nothing written to the cache.
     ///
     /// ```
@@ -164,5 +179,18 @@ mod tests {
         assert!(TokenCount::default().is_zero());
         assert!(!TokenCount::new(0, 0, 1).is_zero());
         assert!(!TokenCount::default().with_cache_written(1).is_zero());
+    }
+
+    /// The input and the part of it written to the cache add up to the
+    /// input; a count that tells more written than sent writes none of
+    /// the input apart.
+    #[test]
+    fn the_input_not_written_to_the_cache_is_the_rest_of_the_input() {
+        let count = TokenCount::new(100, 0, 5).with_cache_written(80);
+        let over = TokenCount::new(10, 0, 0).with_cache_written(30);
+
+        assert_eq!(count.input_not_written_to_cache(), 20);
+        assert_eq!(TokenCount::new(7, 3, 1).input_not_written_to_cache(), 7);
+        assert_eq!(over.input_not_written_to_cache(), 0);
     }
 }

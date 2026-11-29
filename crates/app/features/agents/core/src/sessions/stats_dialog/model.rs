@@ -16,7 +16,7 @@ use super::state::{StatsRead, StatsSubject};
 use crate::failure_text::{named_failure, source_error_text};
 use crate::model::money::ShownMoney;
 use crate::model::numbers::{digit_groups, short_count};
-use crate::model::reset_time::{date_time_text, duration_text};
+use crate::model::time_text::{date_time_text, duration_text};
 use crate::model::usage_block::{UsageBlockViewModel, UsageSubject};
 use crate::model::usage_groups::UsageSource;
 use crate::model::{FactViewModel, NOT_READ_YET, UNKNOWN};

@@ -20,6 +20,7 @@ pub(crate) mod limits;
 pub(crate) mod login_tabs;
 pub(crate) mod naming;
 pub(crate) mod own_login_actions;
+pub(crate) mod spent_this_month;
 
 use otty_agents::{
     Account, AccountKind, FoundAccounts, GivenKey, PartNeed, Registry,

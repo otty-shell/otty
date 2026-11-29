@@ -25,7 +25,7 @@ use otty_app_i18n::{self as i18n, Key};
 use otty_app_shell::command_line;
 use otty_plugin_types::PluginFailure;
 
-use super::reset_time::date_time_text;
+use super::time_text::date_time_text;
 use super::user_need::UserNeed;
 use crate::accounts::naming::account_name;
 use crate::failure_text::source_error_text;
@@ -607,7 +607,7 @@ mod tests {
 
     use super::*;
     use crate::event::AgentsIntent;
-    use crate::model::reset_time::date_time_text;
+    use crate::model::time_text::date_time_text;
     use crate::reducer::reduce;
     use crate::saved_profiles::SavedProfiles;
     use crate::testing::{

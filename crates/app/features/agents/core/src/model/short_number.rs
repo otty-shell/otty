@@ -14,8 +14,9 @@ use otty_ui_kit::components::session_row::SessionTone;
 
 use super::account_usage::amount_text;
 use super::limits::credits_left;
-use super::numbers::{dollars_text, short_count};
+use super::numbers::{dollars_text, estimate_text, short_count};
 use super::user_need::UserNeed;
+use crate::accounts::spent_this_month::SpentThisMonth;
 use crate::profiles::profile_state::ProfileState;
 use crate::state::AgentsState;
 
@@ -173,18 +174,13 @@ fn money_this_month(
     state: &AgentsState,
     account: &Account,
 ) -> Option<(String, SessionTone)> {
-    let own = state.accounts().reads().of(account);
-    let bill = own.and_then(|own| own.bill().answer());
+    let own = state.accounts().reads().of(account)?;
 
-    let amount = match bill {
-        Some(bill) => dollars_text(bill.this_month()),
-        None => {
-            let (balance, _) = own?.balance()?;
-            let spent = amount_text(balance.spent_this_month()?);
-            match balance.spent_by_kind() {
-                Some(_) => format!("~{spent}"),
-                None => spent,
-            }
+    let amount = match SpentThisMonth::of(own)? {
+        SpentThisMonth::Bill { bill, .. } => dollars_text(bill.this_month()),
+        SpentThisMonth::Counted { amount, .. } => amount_text(amount),
+        SpentThisMonth::AtApiPrices { amount, .. } => {
+            estimate_text(&amount_text(amount))
         },
     };
 

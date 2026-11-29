@@ -264,7 +264,7 @@ fn credits_window(
 
 /// How much of `whole` the `part` is, from 0 to 100; `None` unless both
 /// are known and the whole is above zero.
-fn share_of(part: Option<f64>, whole: Option<f64>) -> Option<u8> {
+pub(crate) fn share_of(part: Option<f64>, whole: Option<f64>) -> Option<u8> {
     let (part, whole) = (part?, whole?);
     if whole <= 0.0 {
         return None;
@@ -283,7 +283,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::model::reset_time::{DAY, HOUR, MINUTE};
+    use crate::model::time_text::{DAY, HOUR, MINUTE};
     use crate::reducer::reduce;
     use crate::saved_profiles::SavedProfiles;
     use crate::state::AgentsState;

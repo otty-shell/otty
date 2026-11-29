@@ -125,3 +125,17 @@ otherwise.
      shows a need.
   Paths moved after 07 (every Agents dialog has its own folder) and 09.
 
+- 2026-11-29: part a done, except one size text: one `SpentThisMonth`
+  (Agents core `accounts/spent_this_month.rs`) for the account page and
+  the lists; public `otty_agents::is_host_of`; `share_of` for the key
+  limit; `UsagePeriod::days()`; one `estimate_text`; `Default` for
+  `MoneyViewModel`; one `UNKNOWN`; `TokenCount::input_not_written_to_cache`;
+  `otty_app_i18n::plugin_failure_text` for both features (i18n now
+  depends on `otty-plugin-types`); `model/time_text.rs` holds the date,
+  clock time and duration texts, `reset_time.rs` only the reset. What no
+  longer held: the two size texts are not the same rule (containers:
+  three significant digits, "1.23 MB", "2.3 kB"; plugins: whole kB and
+  one decimal MB, "1.2 MB", "2 kB"), so one of them can not be used for
+  both without a visible change; left for part b with the owner's choice.
+  The short number and the page took the bill by the same rule already
+  (a read bill always has its time).

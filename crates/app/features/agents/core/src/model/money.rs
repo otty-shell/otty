@@ -13,15 +13,15 @@ use otty_app_i18n::{self as i18n, Key};
 
 use super::breakdown::{Breakdown, BreakdownLine};
 use super::limits::UsageRowViewModel;
-use super::numbers::dollars_text;
-use super::reset_time::date_time_text;
+use super::numbers::{dollars_text, estimate_text};
+use super::time_text::date_time_text;
 
 /// The Money block of an account page (spec 2026-11-19, Decision 5): when
 /// the money was read, then its rows like the usage windows of a
 /// subscription, and the money spent this month, as the provider told
 /// them. There is no budget: OTTY only shows. The last good money stays,
 /// greyed, when a later read fails.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct MoneyViewModel {
     /// When the money was read, such as "Updated 2 min ago".
     pub(crate) updated: Option<String>,
@@ -91,7 +91,7 @@ impl SpentAtApiPricesViewModel {
         });
 
         Self {
-            amount: format!("~{amount}"),
+            amount: estimate_text(amount),
             kinds,
             mark: ApiPricesMarkViewModel::of(prices, time_zone),
             source,

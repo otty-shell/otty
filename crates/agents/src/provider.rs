@@ -295,8 +295,17 @@ impl LogInWith {
     }
 }
 
-/// Whether `host` is `domain` or ends with `.` and `domain`.
-fn is_host_of(host: &str, domain: &str) -> bool {
+/// Whether `host` is `domain` or ends with `.` and `domain`: the rule by
+/// which a provider serves the host of a server. Neither is trimmed nor
+/// put in lower case here.
+///
+/// ```
+/// use otty_agents::is_host_of;
+///
+/// assert!(is_host_of("api.example.com", "example.com"));
+/// assert!(!is_host_of("notexample.com", "example.com"));
+/// ```
+pub fn is_host_of(host: &str, domain: &str) -> bool {
     host == domain
         || host
             .strip_suffix(domain)

@@ -4323,6 +4323,7 @@ dependencies = [
 name = "otty-app-i18n"
 version = "0.1.0"
 dependencies = [
+ "otty-plugin-types",
  "serde",
  "serde_json",
  "sys-locale",

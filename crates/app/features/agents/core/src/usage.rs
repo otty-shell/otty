@@ -38,6 +38,16 @@ impl UsagePeriod {
 
         i18n::t(key)
     }
+
+    /// How many days the period looks back over, today included; `None`
+    /// for today, which is counted by the hour.
+    pub(crate) fn days(self) -> Option<usize> {
+        match self {
+            Self::Today => None,
+            Self::SevenDays => Some(7),
+            Self::ThirtyDays => Some(30),
+        }
+    }
 }
 
 /// What the table of the usage block lists, one row each.
@@ -200,6 +210,13 @@ mod tests {
             UsageTab::ByProfile.to_string(),
             i18n::t(Key::AgentsStatsByProfile)
         );
+    }
+
+    #[test]
+    fn a_period_of_days_counts_its_days_and_today_counts_hours() {
+        assert_eq!(UsagePeriod::Today.days(), None);
+        assert_eq!(UsagePeriod::SevenDays.days(), Some(7));
+        assert_eq!(UsagePeriod::ThirtyDays.days(), Some(30));
     }
 
     #[test]

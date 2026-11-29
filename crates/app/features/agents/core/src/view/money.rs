@@ -18,11 +18,8 @@ use super::blocks;
 use crate::event::AgentsIntent;
 use crate::model::{
     MoneyKind, MoneyViewModel, OrganizationBillViewModel,
-    SpentAtApiPricesViewModel,
+    SpentAtApiPricesViewModel, UNKNOWN,
 };
-
-/// The value of a figure OTTY does not know yet.
-const NOT_KNOWN: &str = "—";
 
 /// Render the card of money named `title`, "Money" on the page of an
 /// account: a figure for each row the key told, the money spent this
@@ -113,7 +110,7 @@ fn organization_bill<'a>(
         },
         OrganizationBillViewModel::WaitsForAdminKey => {
             let waits = i18n::t(Key::AgentsOrganizationBillWaits).to_string();
-            (String::from(NOT_KNOWN), vec![waits], true)
+            (String::from(UNKNOWN), vec![waits], true)
         },
     };
 

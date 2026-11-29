@@ -9,7 +9,7 @@ use otty_ui_kit::components::tag_search::{Suggestion, TagKey, TagSearch};
 
 use super::age::age_text;
 use super::entry_icon::{EntryIcon, agent_icon};
-use super::reset_time::date_time_text;
+use super::time_text::date_time_text;
 use super::{FactViewModel, UNKNOWN};
 use crate::menus::AgentsMenu;
 use crate::sessions::sessions_table::{self, TableSession};
@@ -250,7 +250,7 @@ mod tests {
     use super::*;
     use crate::event::AgentsIntent;
     use crate::model::MainAreaViewModel;
-    use crate::model::reset_time::date_time_text;
+    use crate::model::time_text::date_time_text;
     use crate::reducer::reduce;
     use crate::saved_profiles::SavedProfiles;
     use crate::testing::{

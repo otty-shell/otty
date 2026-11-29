@@ -14,7 +14,6 @@ use otty_agents::{
     KeyRef, SourceError, SourceFailure, SourceId, Unavailable, Unexpected,
 };
 use otty_app_i18n::{self as i18n, Key};
-use otty_plugin_types::PluginFailureKind;
 
 use crate::file_errors::{OwnFolderError, SaveError, SavedFileError};
 
@@ -50,29 +49,10 @@ pub(crate) fn source_error_text(error: &SourceError) -> String {
             &[
                 ("plugin", failure.part().name()),
                 ("version", failure.part().version()),
-                ("reason", plugin_failure_text(failure.kind())),
+                ("reason", i18n::plugin_failure_text(failure.kind())),
             ],
         ),
     }
-}
-
-/// Why a plugin part gave no answer, such as "the plugin did not finish
-/// in time".
-fn plugin_failure_text(kind: PluginFailureKind) -> &'static str {
-    let key = match kind {
-        PluginFailureKind::Stopped => Key::AgentsPluginFailureStopped,
-        PluginFailureKind::TooSlow => Key::AgentsPluginFailureTooSlow,
-        PluginFailureKind::Paused => Key::AgentsPluginFailurePaused,
-        PluginFailureKind::CrashedProcess => {
-            Key::AgentsPluginFailureCrashedProcess
-        },
-        PluginFailureKind::Unreachable => Key::AgentsPluginFailureUnreachable,
-        PluginFailureKind::CouldNotRead(_) => {
-            Key::AgentsPluginFailureCouldNotRead
-        },
-    };
-
-    i18n::t(key)
 }
 
 /// Why a source can not be used here, such as "no session files".
@@ -254,6 +234,7 @@ mod tests {
     use otty_agents::{AgentId, SessionId};
     use otty_app_i18n::Locale;
     use otty_app_testing::alone::is_alone;
+    use otty_plugin_types::PluginFailureKind;
 
     use super::*;
 

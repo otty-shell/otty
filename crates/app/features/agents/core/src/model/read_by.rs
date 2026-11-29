@@ -4,7 +4,7 @@
 //! in Plugins mode; the plugin with "(off)" when its part is off; or
 //! "no plugin".
 
-use otty_agents::{Account, AgentId, ProviderRef};
+use otty_agents::{Account, AgentId, ProviderRef, is_host_of};
 use otty_app_domain::plugins::{OffPart, PartSide};
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_types::PluginPart;
@@ -59,9 +59,9 @@ pub(crate) fn off_provider_part<'a>(
         off.side == PartSide::Provider
             && match provider {
                 ProviderRef::Id(id) => off.part == id.as_str(),
-                ProviderRef::Host(host) => off.hosts.iter().any(|served| {
-                    host == served || host.ends_with(&format!(".{served}"))
-                }),
+                ProviderRef::Host(host) => {
+                    off.hosts.iter().any(|served| is_host_of(host, served))
+                },
             }
     })
 }

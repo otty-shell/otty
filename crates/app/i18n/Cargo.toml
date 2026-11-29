@@ -14,6 +14,9 @@ rust-version = { workspace = true }
 # The only I/O is asking the system for its language, with `sys-locale`.
 # The settings are read by the binary, not here.
 [dependencies]
+# The kinds of a failed call into a plugin part, which Agents mode and
+# Plugins mode both write in words: plain values, no engine.
+otty-plugin-types = { path = "../../plugins/types", version = "0.1.0" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sys-locale = "0.3.2"

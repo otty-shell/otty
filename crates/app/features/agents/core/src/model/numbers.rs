@@ -1,5 +1,5 @@
 //! How the numbers of Agents mode are written: tokens short, money with
-//! cents, credits in groups of three digits.
+//! cents, an estimate with "~", credits in groups of three digits.
 
 use otty_agents::Dollars;
 
@@ -51,6 +51,12 @@ pub(crate) fn money_text(amount: f64, currency: Option<&str>) -> String {
         Some("CNY") => format!("{sign}¥{number}"),
         Some(code) => format!("{sign}{number} {code}"),
     }
+}
+
+/// An amount that is an estimate, such as money at API prices, with "~"
+/// before it: "~$42.10".
+pub(crate) fn estimate_text(amount: &str) -> String {
+    format!("~{amount}")
 }
 
 /// A number of credits, rounded to a whole one and written in groups of
@@ -129,6 +135,11 @@ mod tests {
         assert_eq!(money_text(50.0, None), "$50.00");
         assert_eq!(money_text(1234.5, Some("EUR")), "1 234.50 EUR");
         assert_eq!(money_text(110.0, Some("CNY")), "¥110.00");
+    }
+
+    #[test]
+    fn an_estimate_starts_with_a_tilde() {
+        assert_eq!(estimate_text("$42.10"), "~$42.10");
     }
 
     #[test]

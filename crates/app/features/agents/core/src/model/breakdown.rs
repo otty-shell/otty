@@ -6,7 +6,7 @@
 use otty_agents::{Dollars, FetchedPrices, MoneyTotal, TokenCount};
 use otty_app_i18n::{self as i18n, Key};
 
-use super::numbers::{dollars_text, short_count};
+use super::numbers::{dollars_text, estimate_text, short_count};
 
 /// What some tokens and their money are made of: the lines of the
 /// tooltips of a total, a bar or a cell of the usage block.
@@ -64,10 +64,12 @@ impl BreakdownLine {
 /// The kinds of `tokens` that are not zero. The input is the part not
 /// written to the cache, so the kinds add up to the tokens shown.
 fn token_lines(tokens: &TokenCount) -> Vec<BreakdownLine> {
-    let written = tokens.cache_written().min(tokens.input());
     let kinds = [
-        (Key::AgentsKindInput, tokens.input() - written),
-        (Key::AgentsKindCacheWritten, written),
+        (Key::AgentsKindInput, tokens.input_not_written_to_cache()),
+        (
+            Key::AgentsKindCacheWritten,
+            tokens.cache_written().min(tokens.input()),
+        ),
         (Key::AgentsKindCached, tokens.cached()),
         (Key::AgentsKindOutput, tokens.output()),
     ];
@@ -94,7 +96,7 @@ fn money_lines(money: &MoneyTotal) -> Vec<BreakdownLine> {
         .into_iter()
         .filter(|(_, amount)| has_money(*amount))
         .map(|(key, amount)| {
-            BreakdownLine::of(key, format!("~{}", dollars_text(amount)))
+            BreakdownLine::of(key, estimate_text(&dollars_text(amount)))
         })
         .collect();
     if has_money(money.written_cost()) {

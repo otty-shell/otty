@@ -6,7 +6,7 @@ use std::time::Duration;
 use otty_agents::WindowId;
 use otty_app_i18n::{self as i18n, Key};
 
-use super::reset_time::{DAY, HOUR, MINUTE};
+use super::time_text::{DAY, HOUR, MINUTE};
 
 /// The name of `window`: its length in whole days, else whole hours, else
 /// minutes, and the model it counts alone after a comma, such as "7 days,

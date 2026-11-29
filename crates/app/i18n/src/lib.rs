@@ -29,6 +29,7 @@
 
 mod age;
 mod key;
+mod plugin_failure;
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -36,6 +37,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 pub use age::{short_age, time_ago};
 pub use key::Key;
+pub use plugin_failure::plugin_failure_text;
 use serde::Deserialize;
 
 /// Active locale, encoded as [`Locale::index`].

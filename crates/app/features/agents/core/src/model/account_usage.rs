@@ -17,13 +17,14 @@ use otty_agents::{
 use otty_app_i18n::{self as i18n, Key};
 
 use super::limits::{
-    LimitsViewModel, UsageRowViewModel, credits_left, updated_text,
+    LimitsViewModel, UsageRowViewModel, credits_left, share_of, updated_text,
 };
 use super::money::{
     MoneyViewModel, OrganizationBillViewModel, SpentAtApiPricesViewModel,
 };
 use super::numbers::{dollars_text, money_text};
 use crate::accounts::account_reads::AccountRead;
+use crate::accounts::spent_this_month::SpentThisMonth;
 use crate::failure_text::{named_failure, source_error_text};
 use crate::state::AgentsState;
 
@@ -109,15 +110,7 @@ fn money(
         return None;
     }
 
-    let mut vm = spent.unwrap_or(MoneyViewModel {
-        updated: None,
-        rows: Vec::new(),
-        spent: None,
-        spent_at_api_prices: None,
-        organization_bill: None,
-        is_stale: false,
-        failure: None,
-    });
+    let mut vm = spent.unwrap_or_default();
     rows.append(&mut vm.rows);
     vm.rows = rows;
     if let Some(read_at) = own_read_at {
@@ -167,10 +160,8 @@ fn key_limit_row(key_limit: &KeyLimit) -> UsageRowViewModel {
                 Key::TplAgentsKeyLimitUsed,
                 &[("used", &used), ("limit", &amount_text(limit))],
             );
-            let percent = (limit.value() > 0.0).then(|| {
-                let share = key_limit.used().value() / limit.value() * 100.0;
-                share.clamp(0.0, 100.0).round() as u8
-            });
+            let percent =
+                share_of(Some(key_limit.used().value()), Some(limit.value()));
             (text, percent)
         },
         None => (
@@ -203,10 +194,7 @@ fn own_failure_text(
 }
 
 /// The money spent this month of `account`, from `own`, what was read of
-/// it: from the bill of the organization when it was read, else as the
-/// provider counted it for the account's key, else what the agent's
-/// sessions spent through it at API prices, as its part counted them
-/// (issue 22 of spec 2026-11-23-accounts-apart-from-profiles); with none,
+/// it, by the first source that tells it ([`SpentThisMonth`]); with none,
 /// only why the bill could not be read with the admin key, if it could
 /// not. The bill is the row "Organization bill", which waits for an
 /// admin key on an organization whose bill was not read (issue 24).
@@ -216,54 +204,32 @@ fn spent_money(
     own: Option<&AccountRead>,
     now: SystemTime,
 ) -> Option<MoneyViewModel> {
-    let account_bill = own.map(AccountRead::bill);
-    let bill =
-        account_bill.and_then(|bill| bill.answer().zip(bill.reads().read_at()));
-    let bill_failure =
-        account_bill.and_then(|bill| bill.failure()).map(|error| {
-            i18n::with_error(
-                Key::TplAgentsBillReadFailed,
-                &source_error_text(error),
-            )
-        });
-
-    let counted = own.and_then(|own| {
-        let (balance, read_at) = own.balance()?;
-        Some((balance, balance.spent_this_month()?, read_at))
-    });
-
-    let mut vm = MoneyViewModel {
-        updated: None,
-        rows: Vec::new(),
-        spent: None,
-        spent_at_api_prices: None,
-        organization_bill: None,
-        is_stale: false,
-        failure: None,
+    let mut vm = MoneyViewModel::default();
+    let Some(spent) = own.and_then(SpentThisMonth::of) else {
+        let error = own?.bill().failure()?;
+        vm.failure = Some(i18n::with_error(
+            Key::TplAgentsBillReadFailed,
+            &source_error_text(error),
+        ));
+        return Some(vm);
     };
-    let read_at = match (bill, counted) {
-        (Some((bill, read_at)), _) => {
+
+    match spent {
+        SpentThisMonth::Bill { bill, .. } => {
             let amount = dollars_text(bill.this_month());
             vm.organization_bill =
                 Some(OrganizationBillViewModel::Read(amount));
-            read_at
         },
-        (None, Some((balance, spent, read_at))) => {
-            match balance.spent_by_kind() {
-                Some(by_kind) => {
-                    vm.spent_at_api_prices = Some(spent_at_api_prices(
-                        state, account, spent, by_kind,
-                    )?);
-                },
-                None => vm.spent = Some(amount_text(spent)),
-            }
-            read_at
+        SpentThisMonth::Counted { amount, .. } => {
+            vm.spent = Some(amount_text(amount));
         },
-        (None, None) => {
-            vm.failure = Some(bill_failure?);
-            return Some(vm);
+        SpentThisMonth::AtApiPrices {
+            amount, by_kind, ..
+        } => {
+            vm.spent_at_api_prices =
+                Some(spent_at_api_prices(state, account, amount, by_kind)?);
         },
-    };
+    }
 
     if vm.organization_bill.is_none()
         && account.kind() == AccountKind::Organization
@@ -271,7 +237,7 @@ fn spent_money(
         vm.organization_bill =
             Some(OrganizationBillViewModel::WaitsForAdminKey);
     }
-    vm.updated = Some(updated_text(now, read_at));
+    vm.updated = Some(updated_text(now, spent.read_at()));
     Some(vm)
 }
 
