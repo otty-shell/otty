@@ -86,9 +86,9 @@ impl<'a> ProjectSearchViewModel<'a> {
         let filter = search.filter();
 
         let note = if !search.query().is_empty() {
-            i18n::agents_projects_match(shown, total)
+            projects_count(Key::TplAgentsProjectsMatch, shown, total)
         } else if filter.is_any_on() {
-            i18n::agents_projects_shown(shown, total)
+            projects_count(Key::TplAgentsProjectsShown, shown, total)
         } else {
             i18n::t(Key::AgentsSearchHint).to_string()
         };
@@ -185,6 +185,15 @@ fn chips(state: &AgentsState) -> Vec<FilterChipViewModel> {
     }
 
     chips
+}
+
+/// The note `key` of the projects: `shown` of the `total` projects, such
+/// as "2 of 7 projects match".
+fn projects_count(key: Key, shown: usize, total: usize) -> String {
+    let shown = format!("{shown}");
+    let total = format!("{total}");
+
+    i18n::filled(key, &[("shown", &shown), ("total", &total)])
 }
 
 #[cfg(test)]
@@ -324,7 +333,7 @@ mod tests {
         assert_eq!(rows(&typed), [("otty", 2)]);
         assert_eq!(
             typed.search.map(|search| (search.query, search.note)),
-            Some(("OTT", i18n::agents_projects_match(1, 2)))
+            Some(("OTT", projects_count(Key::TplAgentsProjectsMatch, 1, 2)))
         );
         assert_eq!(typed.count, 2);
     }
@@ -376,7 +385,7 @@ mod tests {
             ]
         );
         assert!(vm.is_funnel_lit);
-        assert_eq!(vm.note, i18n::agents_projects_shown(0, 2));
+        assert_eq!(vm.note, projects_count(Key::TplAgentsProjectsShown, 0, 2));
     }
 
     #[test]

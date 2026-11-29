@@ -116,7 +116,7 @@ pub(crate) fn volume_remove_hint(volume: &Volume) -> Option<String> {
 
     Some(i18n::filled(
         Key::TplContainersVolumeInUseHint,
-        &[("names", &volume.containers().join(", "))],
+        &[("names", &i18n::list(volume.containers()))],
     ))
 }
 

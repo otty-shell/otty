@@ -10,7 +10,6 @@ mod main_area;
 mod menus;
 pub(crate) mod money;
 pub(crate) mod needs;
-pub(crate) mod numbers;
 mod overview;
 mod profile_page;
 mod project;

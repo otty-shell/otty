@@ -25,7 +25,6 @@ use otty_app_i18n::{self as i18n, Key};
 
 use super::breakdown::Breakdown;
 use super::money::MoneyKind;
-use super::numbers::{dollars_text, estimate_text, short_count};
 use super::time_text::{date_text, date_time_text};
 use super::tokens::count_failed_text;
 use super::usage_groups::{
@@ -127,7 +126,7 @@ impl UsageBlockViewModel {
             .map(|group| UsageTableRowViewModel {
                 key: group.key.clone(),
                 name: group.name.clone(),
-                tokens: short_count(group.total_tokens()),
+                tokens: i18n::short_count(group.total_tokens()),
                 money: money_cell_text(&group.total_money(), prices),
                 share: share_text(group.total_tokens(), total_tokens),
                 breakdown: Breakdown::of(
@@ -432,14 +431,14 @@ fn tokens_and_money_text(
 ) -> String {
     let cell = money_cell_text(money, prices);
     let money = if prices.is_some() && has_price(money) && money.is_estimate() {
-        estimate_text(&cell)
+        i18n::estimate(&cell)
     } else {
         cell
     };
 
     i18n::filled(
         Key::TplAgentsTokensAndMoney,
-        &[("tokens", &short_count(tokens)), ("money", &money)],
+        &[("tokens", &i18n::short_count(tokens)), ("money", &money)],
     )
 }
 
@@ -457,7 +456,7 @@ fn money_cell_text(
         return String::from(UNKNOWN);
     }
 
-    dollars_text(money.cost())
+    i18n::dollars(money.cost().cents())
 }
 
 /// Whether some of `money` has a price: it costs something, or no request

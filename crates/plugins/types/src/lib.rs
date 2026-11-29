@@ -49,7 +49,7 @@ pub use crate::compiler_error::CompilerError;
 pub use crate::contract_error::ContractError;
 pub use crate::engine_error::EngineError;
 pub use crate::icon_problem::{IconProblem, MAX_ICON_BYTES};
-pub use crate::install_error::InstallError;
+pub use crate::install_error::{DiskWork, InstallError};
 pub use crate::install_plan::{InstallPlan, PlanFiles, ReleaseFile};
 pub use crate::install_step::InstallStep;
 pub use crate::installed_files_error::InstalledFilesError;

@@ -1,5 +1,6 @@
-//! Short texts for the Containers tables and the inspector: ages, dates, sizes,
-//! IDs, ports, engine names and pull amounts.
+//! Short texts for the Containers tables and the inspector: ages, dates, IDs,
+//! ports, engine names and pull amounts. Sizes are written by
+//! [`otty_app_i18n::byte_size`].
 
 use std::time::Duration;
 
@@ -9,8 +10,6 @@ use otty_containers::{EngineInfo, EngineKind, PortMapping, PullProgress};
 
 /// Shown in a cell that has no value.
 pub(crate) const NO_VALUE: &str = "—";
-/// SI size units, as the Docker CLI uses them.
-const SIZE_UNITS: [&str; 5] = ["B", "kB", "MB", "GB", "TB"];
 /// Characters of an ID that `docker ps` and `docker images` show.
 const SHORT_ID_LENGTH: usize = 12;
 /// Prefix of image and digest IDs.
@@ -52,27 +51,6 @@ pub(crate) fn date_time_text(seconds: i64) -> String {
     };
 
     time.strftime("%Y-%m-%d %H:%M UTC").to_string()
-}
-
-/// A size in bytes with three significant digits and SI units, as the
-/// Docker CLI shows it: "13.3 kB", "192 MB", "1.12 GB".
-pub(crate) fn size_text(bytes: u64) -> String {
-    let mut value = bytes as f64;
-    let mut unit = 0;
-    while value >= 1000.0 && unit < SIZE_UNITS.len() - 1 {
-        value /= 1000.0;
-        unit += 1;
-    }
-
-    let mut number = three_digits(value);
-    // 999.6 kB rounds to "1000"; that is 1 MB.
-    if number == "1000" && unit < SIZE_UNITS.len() - 1 {
-        unit += 1;
-        number = three_digits(value / 1000.0);
-    }
-
-    let unit = SIZE_UNITS[unit];
-    format!("{number} {unit}")
 }
 
 /// The first 12 characters of an ID, without the `sha256:` prefix.
@@ -153,29 +131,10 @@ pub(crate) fn pull_amount(progress: &PullProgress) -> Option<String> {
     Some(i18n::filled(
         Key::TplContainersPullAmount,
         &[
-            ("done", &size_text(progress.downloaded())),
-            ("total", &size_text(progress.total())),
+            ("done", &i18n::byte_size(progress.downloaded())),
+            ("total", &i18n::byte_size(progress.total())),
         ],
     ))
-}
-
-/// `value` with three significant digits and no trailing zeros: "6.69",
-/// "34", "192".
-fn three_digits(value: f64) -> String {
-    let decimals = if value < 10.0 {
-        2
-    } else if value < 100.0 {
-        1
-    } else {
-        0
-    };
-
-    let text = format!("{value:.decimals$}");
-    if !text.contains('.') {
-        return text;
-    }
-
-    text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 #[cfg(test)]
@@ -211,24 +170,6 @@ mod tests {
     #[test]
     fn a_time_too_far_to_be_a_date_has_no_value() {
         assert_eq!(date_time_text(i64::MAX), NO_VALUE);
-    }
-
-    #[test]
-    fn sizes_keep_three_significant_digits() {
-        assert_eq!(size_text(0), "0 B");
-        assert_eq!(size_text(999), "999 B");
-        assert_eq!(size_text(13_312), "13.3 kB");
-        assert_eq!(size_text(6_685_392), "6.69 MB");
-        assert_eq!(size_text(34_000_000), "34 MB");
-        assert_eq!(size_text(192_000_000), "192 MB");
-        assert_eq!(size_text(1_120_000_000), "1.12 GB");
-        assert_eq!(size_text(1_100_000_000), "1.1 GB");
-        assert_eq!(size_text(2_500_000_000_000), "2.5 TB");
-    }
-
-    #[test]
-    fn a_size_just_under_a_unit_rounds_up_into_it() {
-        assert_eq!(size_text(999_999), "1 MB");
     }
 
     #[test]

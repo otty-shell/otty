@@ -135,19 +135,15 @@ fn read_checked(
     Ok(bytes)
 }
 
-/// The manifest in `bytes`, or the reason of the parser, such as "unknown
-/// field `api`".
+/// The manifest in `bytes`, or why the parser refused it.
 fn parse(bytes: &[u8]) -> Result<Manifest, InstalledFilesError> {
     let text = std::str::from_utf8(bytes).map_err(|_| {
-        InstalledFilesError::Manifest("it is not UTF-8 text".to_string())
+        InstalledFilesError::Manifest(ManifestError::Shape(
+            "it is not UTF-8 text".to_string(),
+        ))
     })?;
 
-    Manifest::parse(text).map_err(|error| {
-        InstalledFilesError::Manifest(match error {
-            ManifestError::Shape(reason) => reason,
-            other => other.to_string(),
-        })
-    })
+    Manifest::parse(text).map_err(InstalledFilesError::Manifest)
 }
 
 #[cfg(test)]
@@ -305,7 +301,7 @@ mod tests {
         let missing = InstalledFiles::read(&data.path().join("gone"), &plugin);
 
         assert!(
-            matches!(&unparsed, Err(InstalledFilesError::Manifest(reason)) if reason.contains("unknown field `api`")),
+            matches!(&unparsed, Err(error @ InstalledFilesError::Manifest(_)) if error.to_string().contains("unknown field `api`")),
             "{unparsed:?}"
         );
         assert!(

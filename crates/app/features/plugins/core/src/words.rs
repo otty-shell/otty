@@ -5,7 +5,7 @@
 
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_manifest::{PartKind, PartRef};
-use otty_plugin_types::{InstallError, Trust};
+use otty_plugin_types::{DiskWork, InstallError, Trust};
 
 /// `error` in the user's language.
 pub(crate) fn error_text(error: &InstallError) -> String {
@@ -87,8 +87,11 @@ pub(crate) fn error_text(error: &InstallError) -> String {
         InstallError::NotLocal(id) => {
             i18n::filled(Key::TplPluginsErrorNotLocal, &[("id", id)])
         },
+        InstallError::Disk { doing, reason } => disk_error_text(doing, reason),
+        InstallError::NotRegularFile(path) => {
+            i18n::filled(Key::TplPluginsErrorNotRegularFile, &[("path", path)])
+        },
         InstallError::Stopped => i18n::t(Key::PluginsErrorStopped).to_string(),
-        _ => error.to_string(),
     }
 }
 
@@ -119,8 +122,31 @@ pub(crate) fn trust_note(trust: Trust) -> &'static str {
     }
 }
 
+/// Why OTTY could not do `doing` on the disk, with the system's `reason`.
+fn disk_error_text(doing: &DiskWork, reason: &str) -> String {
+    let key = match doing {
+        DiskWork::ReadPluginsFile => Key::TplPluginsDiskReadPluginsFile,
+        DiskWork::WritePluginsFile => Key::TplPluginsDiskWritePluginsFile,
+        DiskWork::OpenFolder => Key::TplPluginsDiskOpenFolder,
+        DiskWork::CreatePluginFolder => Key::TplPluginsDiskCreatePluginFolder,
+        DiskWork::WritePluginFiles => Key::TplPluginsDiskWritePluginFiles,
+        DiskWork::ReplacePluginFolder => Key::TplPluginsDiskReplacePluginFolder,
+        DiskWork::MovePluginFolder => Key::TplPluginsDiskMovePluginFolder,
+        DiskWork::ReadFile(path) => {
+            return i18n::filled(
+                Key::TplPluginsDiskReadFile,
+                &[("path", path), ("error", reason)],
+            );
+        },
+    };
+
+    i18n::filled(key, &[("error", reason)])
+}
+
 #[cfg(test)]
 mod tests {
+    use otty_app_i18n::Locale;
+    use otty_app_testing::alone::is_alone;
     use otty_plugin_manifest::{Contract, ContractVersion};
 
     use super::*;
@@ -151,6 +177,60 @@ mod tests {
         assert_eq!(
             error_text(&InstallError::Stopped),
             i18n::t(Key::PluginsErrorStopped)
+        );
+    }
+
+    /// Issue 10 of spec 2026-11-27-agents-review-followups: a disk error
+    /// is written from what OTTY was doing and the system's reason, in
+    /// English as the log writes it.
+    #[test]
+    fn a_disk_error_names_what_otty_was_doing_and_why() {
+        let reason = String::from("disk full");
+        let works = [
+            DiskWork::ReadPluginsFile,
+            DiskWork::WritePluginsFile,
+            DiskWork::OpenFolder,
+            DiskWork::CreatePluginFolder,
+            DiskWork::WritePluginFiles,
+            DiskWork::ReplacePluginFolder,
+            DiskWork::MovePluginFolder,
+            DiskWork::ReadFile(String::from("/plugins/example/icon.svg")),
+        ];
+
+        for doing in works {
+            let error = InstallError::Disk {
+                doing,
+                reason: reason.clone(),
+            };
+
+            assert_eq!(error_text(&error), error.to_string());
+        }
+        let not_a_file =
+            InstallError::NotRegularFile(String::from("/plugins/x/icon.svg"));
+        assert_eq!(error_text(&not_a_file), not_a_file.to_string());
+    }
+
+    /// No disk error reaches the user in English: it is written in the
+    /// language of the app. It switches the language of the whole process,
+    /// so it runs alone in a copy of the test program.
+    #[test]
+    fn a_disk_error_is_written_in_the_language_of_the_app() {
+        if !is_alone("a_disk_error_is_written_in_the_language_of_the_app") {
+            return;
+        }
+
+        i18n::set_locale(Locale::Ru);
+
+        assert_eq!(
+            error_text(&InstallError::Disk {
+                doing: DiskWork::WritePluginsFile,
+                reason: String::from("disk full"),
+            }),
+            "OTTY не смог записать plugins.json: disk full"
+        );
+        assert_eq!(
+            error_text(&InstallError::NotRegularFile(String::from("/x.svg"))),
+            "OTTY не смог прочитать /x.svg: это не обычный файл"
         );
     }
 

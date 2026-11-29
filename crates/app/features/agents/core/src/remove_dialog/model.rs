@@ -53,7 +53,7 @@ impl RemoveDialogViewModel {
             title: i18n::t(Key::AgentsRemoveAccountTitle).to_string(),
             text: i18n::filled(
                 Key::TplAgentsRemoveAccountText,
-                &[("path", &folders.join(", "))],
+                &[("path", &i18n::list(&folders))],
             ),
             confirm_label: i18n::t(Key::ButtonRemove),
         }

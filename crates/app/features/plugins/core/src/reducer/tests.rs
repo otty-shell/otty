@@ -7,7 +7,8 @@ use otty_plugin_types::fixtures::{
     example_manifest, install_plan, report, with_part_on,
 };
 use otty_plugin_types::{
-    CompilerError, InstallPlan, InstallStep, LoadError, ProcessStop, Source,
+    CompilerError, DiskWork, InstallPlan, InstallStep, LoadError, ProcessStop,
+    Source,
 };
 use otty_ui_kit::components::context_menu::MenuPlace;
 
@@ -422,9 +423,10 @@ fn a_failed_switch_says_why_on_the_page() {
 
     let outcomes = reduce(
         &mut state,
-        PluginsIntent::Changed(Err(InstallError::Disk(String::from(
-            "OTTY could not write plugins.json: disk full",
-        )))),
+        PluginsIntent::Changed(Err(InstallError::Disk {
+            doing: DiskWork::WritePluginsFile,
+            reason: String::from("disk full"),
+        })),
     );
 
     assert!(outcomes.is_empty());

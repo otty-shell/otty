@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use otty_app_i18n::{self as i18n, Key};
 use otty_containers::{Container, ContainerState, Image};
 
-use super::super::format::{engine_label, size_text};
+use super::super::format::engine_label;
 use super::super::state::{
     ContainersState, EngineState, ListLoad, ResourceList,
 };
@@ -89,7 +89,7 @@ fn counts(engine: &EngineState, resource: ResourceKind) -> String {
             );
             let bytes = images_size(images);
 
-            format!("{total}{PART_SEPARATOR}{}", size_text(bytes))
+            format!("{total}{PART_SEPARATOR}{}", i18n::byte_size(bytes))
         }),
         ResourceKind::Volumes => list_counts(engine.volumes(), |volumes| {
             i18n::one_or_many(
@@ -144,7 +144,6 @@ mod tests {
 
     use super::*;
     use crate::event::ContainersIntent;
-    use crate::format::size_text;
     use crate::reducer::reduce;
     use crate::run::RunFormViewModel;
     use crate::run::event::RunIntent;
@@ -337,7 +336,7 @@ mod tests {
 
         let vm = StatusBarViewModel::from_state(&state);
 
-        assert_eq!(vm.info, format!("2 images, {}", size_text(bytes)));
+        assert_eq!(vm.info, format!("2 images, {}", i18n::byte_size(bytes)));
     }
 
     #[test]
@@ -350,7 +349,10 @@ mod tests {
 
         let vm = StatusBarViewModel::from_state(&state);
 
-        assert_eq!(vm.info, format!("{count} images, {}", size_text(bytes)));
+        assert_eq!(
+            vm.info,
+            format!("{count} images, {}", i18n::byte_size(bytes))
+        );
     }
 
     #[test]

@@ -87,7 +87,7 @@ fn profiles_table<'a>(
         blocks::plain_column(Key::AgentsAgent, 2, 110),
         blocks::plain_column(Key::AgentsProfile, 2, 110),
         blocks::plain_column(Key::AgentsColumnVersion, 1, 70),
-        blocks::plain_column(Key::AgentsColumnFolder, 3, 160),
+        blocks::plain_column(Key::AgentsFieldFolder, 3, 160),
     ];
     let count = rows.len();
 

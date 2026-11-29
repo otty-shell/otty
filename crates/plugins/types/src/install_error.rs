@@ -1,13 +1,17 @@
-//! Why an install, an update or a change of a plugin did not happen, in
-//! plain words for Plugins mode.
+//! Why an install, an update or a change of a plugin did not happen, as
+//! data Plugins mode writes in the user's language. The English text of
+//! each value is for the log.
+
+use std::fmt;
 
 use otty_plugin_manifest::{Contract, ContractVersion, ManifestError, PartRef};
 
 use crate::compiler_error::CompilerError;
 use crate::icon_problem::IconProblem;
 
-/// Why an install, an update, a reload or a change was refused. The text
-/// of each value is a plain reason Plugins mode can show as it is.
+/// Why an install, an update, a reload or a change was refused. Plugins
+/// mode writes each value in the user's language; the English text of
+/// each value is for the log.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum InstallError {
     /// The pasted text is not a GitHub repository link.
@@ -117,9 +121,19 @@ pub enum InstallError {
     /// The `.wasm` does not match the manifest or does not compile.
     #[error("{0}")]
     Compile(CompilerError),
-    /// A file or folder could not be read or written.
-    #[error("{0}")]
-    Disk(String),
+    /// A file or folder could not be read or written: what OTTY was doing
+    /// and the reason the system gave.
+    #[error("OTTY could not {doing}: {reason}")]
+    Disk {
+        /// What OTTY was doing.
+        doing: DiskWork,
+        /// Why, as the system said it.
+        reason: String,
+    },
+    /// A file the plugin names is something else, such as a folder or a
+    /// pipe: it is refused before it is opened.
+    #[error("OTTY could not read {0}: it is not a regular file")]
+    NotRegularFile(String),
     /// No installed plugin has this id.
     #[error("No plugin `{0}` is installed")]
     NotInstalled(String),
@@ -141,20 +155,68 @@ pub enum InstallError {
 }
 
 impl InstallError {
-    /// A disk error, with what OTTY was doing, such as "read
-    /// plugins.json".
+    /// A disk error: OTTY was `doing` it when the system answered `error`.
     ///
     /// ```
-    /// use otty_plugin_types::InstallError;
+    /// use otty_plugin_types::{DiskWork, InstallError};
     ///
     /// let error = std::io::Error::other("no space left");
     ///
     /// assert_eq!(
-    ///     InstallError::disk("write plugins.json", &error).to_string(),
+    ///     InstallError::disk(DiskWork::WritePluginsFile, &error).to_string(),
     ///     "OTTY could not write plugins.json: no space left"
     /// );
     /// ```
-    pub fn disk(doing: &str, error: &std::io::Error) -> Self {
-        Self::Disk(format!("OTTY could not {doing}: {error}"))
+    pub fn disk(doing: DiskWork, error: &std::io::Error) -> Self {
+        Self::Disk {
+            doing,
+            reason: error.to_string(),
+        }
+    }
+}
+
+/// What OTTY was doing on the disk when a file or a folder could not be
+/// read or written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DiskWork {
+    /// Reading `plugins.json`.
+    ReadPluginsFile,
+    /// Writing `plugins.json`.
+    WritePluginsFile,
+    /// Opening the folder of a plugin installed from a folder.
+    OpenFolder,
+    /// Creating the folder the new files of a plugin are written to.
+    CreatePluginFolder,
+    /// Writing the files of a plugin.
+    WritePluginFiles,
+    /// Replacing the folder of a version installed before.
+    ReplacePluginFolder,
+    /// Moving the new folder of a plugin into its place.
+    MovePluginFolder,
+    /// Reading the file at this path.
+    ReadFile(String),
+}
+
+impl fmt::Display for DiskWork {
+    /// The work in English, as the log writes it after "OTTY could not".
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ReadPluginsFile => formatter.write_str("read plugins.json"),
+            Self::WritePluginsFile => formatter.write_str("write plugins.json"),
+            Self::OpenFolder => formatter.write_str("open the folder"),
+            Self::CreatePluginFolder => {
+                formatter.write_str("create the plugin folder")
+            },
+            Self::WritePluginFiles => {
+                formatter.write_str("write the plugin files")
+            },
+            Self::ReplacePluginFolder => {
+                formatter.write_str("replace the plugin folder")
+            },
+            Self::MovePluginFolder => {
+                formatter.write_str("move the plugin folder into place")
+            },
+            Self::ReadFile(path) => write!(formatter, "read {path}"),
+        }
     }
 }

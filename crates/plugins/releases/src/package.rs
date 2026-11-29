@@ -12,8 +12,9 @@ use std::path::Path;
 use otty_plugin_host::ExportedApi;
 use otty_plugin_manifest::Manifest;
 use otty_plugin_types::{
-    CompilerError, ContractError, FileHashes, InstallError, InstallPlan,
-    InstallStep, LoadError, MAX_ICON_BYTES, PlanFiles, ReleaseFile, Source,
+    CompilerError, ContractError, DiskWork, FileHashes, InstallError,
+    InstallPlan, InstallStep, LoadError, MAX_ICON_BYTES, PlanFiles,
+    ReleaseFile, Source,
 };
 
 use crate::github::Release;
@@ -76,7 +77,7 @@ pub(crate) fn of_folder(
 ) -> Result<InstallPlan, InstallError> {
     report(InstallStep::ReadingFolder);
     let folder = fs::canonicalize(folder)
-        .map_err(|error| InstallError::disk("open the folder", &error))?;
+        .map_err(|error| InstallError::disk(DiskWork::OpenFolder, &error))?;
 
     let manifest_bytes =
         read_limited(&folder, MANIFEST_FILE, MAX_MANIFEST_BYTES)?;
@@ -258,15 +259,15 @@ pub(crate) fn read_limited(
         std::io::ErrorKind::NotFound => {
             InstallError::MissingFile(name.to_string())
         },
-        _ => InstallError::disk(&format!("read {}", path.display()), error),
+        _ => InstallError::disk(
+            DiskWork::ReadFile(path.display().to_string()),
+            error,
+        ),
     };
 
     let metadata = fs::metadata(&path).map_err(|error| not_read(&error))?;
     if !metadata.is_file() {
-        return Err(InstallError::Disk(format!(
-            "OTTY could not read {}: it is not a regular file",
-            path.display()
-        )));
+        return Err(InstallError::NotRegularFile(path.display().to_string()));
     }
 
     let file = fs::File::open(&path).map_err(|error| not_read(&error))?;
@@ -275,7 +276,10 @@ pub(crate) fn read_limited(
     file.take(limit + 1)
         .read_to_end(&mut bytes)
         .map_err(|error| {
-            InstallError::disk(&format!("read {}", path.display()), &error)
+            InstallError::disk(
+                DiskWork::ReadFile(path.display().to_string()),
+                &error,
+            )
         })?;
     if bytes.len() as u64 > limit {
         return Err(InstallError::TooLarge {
@@ -426,9 +430,8 @@ mod tests {
         assert!(
             matches!(
                 &error,
-                InstallError::Disk(reason)
-                    if reason.contains("example-cloud.svg")
-                        && reason.ends_with("it is not a regular file")
+                InstallError::NotRegularFile(path)
+                    if path.ends_with("example-cloud.svg")
             ),
             "{error}"
         );

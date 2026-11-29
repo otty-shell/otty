@@ -43,7 +43,7 @@ fn menu(
                 .item(item(Key::Rename, Rename))
                 .item(item(Key::Duplicate, Duplicate))
                 .separator()
-                .item(item(Key::Remove, Remove).danger(true))
+                .item(item(Key::ButtonRemove, Remove).danger(true))
         },
         ContextMenuTarget::Folder(_) => menu
             .item(item(Key::CreateQuickLaunch, CreateCommand))
@@ -144,7 +144,7 @@ mod tests {
 
     #[test]
     fn given_command_menu_when_remove_pressed_then_remove_action_is_sent() {
-        let messages = click_item(command(), false, Key::Remove);
+        let messages = click_item(command(), false, Key::ButtonRemove);
 
         assert!(matches!(
             messages.as_slice(),

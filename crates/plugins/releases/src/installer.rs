@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 
 use otty_plugin_manifest::{Manifest, PartRef};
 use otty_plugin_types::{
-    FileHashes, InstallError, InstallPlan, InstallStep, InstalledPlugin,
-    RepositoryUrl,
+    DiskWork, FileHashes, InstallError, InstallPlan, InstallStep,
+    InstalledPlugin, RepositoryUrl,
 };
 
 use crate::choose::{Picked, list_releases, pick_release};
@@ -302,17 +302,18 @@ impl Installer {
             package.id(),
             &manifest.plugin().version().to_string(),
         );
-        let disk = |doing: &str| {
-            let doing = doing.to_string();
-            move |error: std::io::Error| InstallError::disk(&doing, &error)
+        let disk = |doing: DiskWork| {
+            move |error: std::io::Error| {
+                InstallError::disk(doing.clone(), &error)
+            }
         };
 
         remove_folder(&staging);
         fs::create_dir_all(&staging)
-            .map_err(disk("create the plugin folder"))?;
+            .map_err(disk(DiskWork::CreatePluginFolder))?;
         for (name, bytes) in files {
             fs::write(staging.join(name), bytes)
-                .map_err(disk("write the plugin files"))?;
+                .map_err(disk(DiskWork::WritePluginFiles))?;
         }
 
         (self.report)(InstallStep::Compiling);
@@ -332,10 +333,9 @@ impl Installer {
         (self.report)(InstallStep::PuttingInPlace);
         if target.exists() {
             fs::remove_dir_all(&target)
-                .map_err(disk("replace the plugin folder"))?;
+                .map_err(disk(DiskWork::ReplacePluginFolder))?;
         }
-        fs::rename(&staging, &target)
-            .map_err(disk("move the plugin folder into place"))
+        fs::rename(&staging, &target).map_err(disk(DiskWork::MovePluginFolder))
     }
 
     /// Removes the compiled copy of a `.wasm`; a failure only leaves a

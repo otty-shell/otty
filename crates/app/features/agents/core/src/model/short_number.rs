@@ -14,7 +14,6 @@ use otty_ui_kit::components::session_row::SessionTone;
 
 use super::account_usage::amount_text;
 use super::limits::credits_left;
-use super::numbers::{dollars_text, estimate_text, short_count};
 use super::user_need::UserNeed;
 use crate::accounts::spent_this_month::SpentThisMonth;
 use crate::profiles::profile_state::ProfileState;
@@ -70,7 +69,7 @@ pub(crate) fn profile_number(
     }
 
     let (spend, _) = shown.spend().last_good()?;
-    let today = short_count(spend.today().total());
+    let today = i18n::short_count(spend.today().total());
 
     Some((
         i18n::filled(Key::TplAgentsAmountToday, &[("amount", &today)]),
@@ -177,10 +176,12 @@ fn money_this_month(
     let own = state.accounts().reads().of(account)?;
 
     let amount = match SpentThisMonth::of(own)? {
-        SpentThisMonth::Bill { bill, .. } => dollars_text(bill.this_month()),
+        SpentThisMonth::Bill { bill, .. } => {
+            i18n::dollars(bill.this_month().cents())
+        },
         SpentThisMonth::Counted { amount, .. } => amount_text(amount),
         SpentThisMonth::AtApiPrices { amount, .. } => {
-            estimate_text(&amount_text(amount))
+            i18n::estimate(&amount_text(amount))
         },
     };
 

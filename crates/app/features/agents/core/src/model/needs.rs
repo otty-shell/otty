@@ -395,7 +395,7 @@ fn keyring_need(state: &AgentsState) -> Option<NeedViewModel> {
         title: i18n::after_comma(i18n::t(Key::AgentsNeedKeyringTitle)),
         line: i18n::filled(
             Key::TplAgentsNeedKeyringText,
-            &[("agents", &parts.join(", "))],
+            &[("agents", &i18n::list(&parts))],
         ),
         fix: Some(NeedFixViewModel {
             label: i18n::t(Key::AgentsAllowKeyring).to_string(),
@@ -460,7 +460,7 @@ fn program_not_found_need(
         ),
         false => i18n::filled(
             Key::TplAgentsNeedProgramNotFoundAtPlacesText,
-            &[("program", program), ("places", &places.join(", "))],
+            &[("program", program), ("places", &i18n::list(&places))],
         ),
     };
     let command_text = command.and_then(|command| {

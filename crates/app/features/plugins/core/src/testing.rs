@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use otty_app_domain::plugin_load::{LoadFailure, PluginLoadFailure};
-use otty_plugin_manifest::{Manifest, PartRef};
+use otty_plugin_manifest::{Manifest, ManifestError, PartRef};
 use otty_plugin_types::fixtures::{example_manifest, installed};
 use otty_plugin_types::{
     InstalledFilesError, LastFailure, OFFICIAL_ORGANIZATION, ProcessStop,
@@ -113,8 +113,8 @@ pub(crate) fn released_example() -> ListedPlugin {
 /// 2026-11-23-accounts-apart-from-profiles).
 pub(crate) fn broken_local_example() -> ListedPlugin {
     let mut plugin = local_example();
-    plugin.manifest = Err(InstalledFilesError::Manifest(String::from(
-        "unknown field `api`",
+    plugin.manifest = Err(InstalledFilesError::Manifest(ManifestError::Shape(
+        String::from("unknown field `api`"),
     )));
 
     plugin

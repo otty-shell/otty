@@ -58,7 +58,7 @@ pub(crate) fn install_dialog(
     let authors = (!plugin.authors().is_empty()).then(|| {
         i18n::filled(
             Key::TplPluginsAuthors,
-            &[("authors", &plugin.authors().join(", "))],
+            &[("authors", &i18n::list(plugin.authors()))],
         )
     });
     let parts = manifest

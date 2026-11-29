@@ -24,8 +24,8 @@ impl KeyringDialogViewModel {
         }
         let saved = state.saved()?;
 
-        let parts = parts_to_allow(state.registry(), saved).join(", ");
-        let services = services_to_allow(state.registry(), saved).join(", ");
+        let parts = i18n::list(&parts_to_allow(state.registry(), saved));
+        let services = i18n::list(&services_to_allow(state.registry(), saved));
 
         Some(Self {
             title: i18n::t(Key::AgentsKeyringDialogTitle),

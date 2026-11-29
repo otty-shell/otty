@@ -131,7 +131,10 @@ impl AccountRowViewModel {
         let whole_name = if name == account.name() {
             own_name
         } else {
-            format!("{name}, {own_name}")
+            i18n::filled(
+                Key::TplAgentsAccountWholeName,
+                &[("name", &name), ("own_name", &own_name)],
+            )
         };
 
         Self {

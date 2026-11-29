@@ -16,21 +16,17 @@ use crate::{Key, t};
 ///
 /// assert_eq!(
 ///     plugin_failure_text(PluginFailureKind::TooSlow),
-///     t(Key::AgentsPluginFailureTooSlow)
+///     t(Key::PluginFailureTooSlow)
 /// );
 /// ```
 pub fn plugin_failure_text(kind: PluginFailureKind) -> &'static str {
     let key = match kind {
-        PluginFailureKind::Stopped => Key::AgentsPluginFailureStopped,
-        PluginFailureKind::TooSlow => Key::AgentsPluginFailureTooSlow,
-        PluginFailureKind::Paused => Key::AgentsPluginFailurePaused,
-        PluginFailureKind::CrashedProcess => {
-            Key::AgentsPluginFailureCrashedProcess
-        },
-        PluginFailureKind::Unreachable => Key::AgentsPluginFailureUnreachable,
-        PluginFailureKind::CouldNotRead(_) => {
-            Key::AgentsPluginFailureCouldNotRead
-        },
+        PluginFailureKind::Stopped => Key::PluginFailureStopped,
+        PluginFailureKind::TooSlow => Key::PluginFailureTooSlow,
+        PluginFailureKind::Paused => Key::PluginFailurePaused,
+        PluginFailureKind::CrashedProcess => Key::PluginFailureCrashedProcess,
+        PluginFailureKind::Unreachable => Key::PluginFailureUnreachable,
+        PluginFailureKind::CouldNotRead(_) => Key::PluginFailureCouldNotRead,
     };
 
     t(key)

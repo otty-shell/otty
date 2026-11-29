@@ -9,7 +9,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use otty_plugin_types::{InstallError, InstalledPlugin};
+use otty_plugin_types::{DiskWork, InstallError, InstalledPlugin};
 use serde::{Deserialize, Serialize};
 
 /// The whole of `plugins.json`.
@@ -31,12 +31,16 @@ impl PluginsFile {
                 return Ok(Self::default());
             },
             Err(error) => {
-                return Err(InstallError::disk("read plugins.json", &error));
+                return Err(InstallError::disk(
+                    DiskWork::ReadPluginsFile,
+                    &error,
+                ));
             },
         };
 
-        serde_json::from_slice(&text).map_err(|error| {
-            InstallError::Disk(format!("plugins.json can not be read: {error}"))
+        serde_json::from_slice(&text).map_err(|error| InstallError::Disk {
+            doing: DiskWork::ReadPluginsFile,
+            reason: error.to_string(),
         })
     }
 
@@ -44,12 +48,13 @@ impl PluginsFile {
     /// it, flushed to the disk, then renamed over the old one.
     pub(crate) fn save(&self, path: &Path) -> Result<(), InstallError> {
         let text = serde_json::to_vec_pretty(self).map_err(|error| {
-            InstallError::Disk(format!(
-                "plugins.json can not be written: {error}"
-            ))
+            InstallError::Disk {
+                doing: DiskWork::WritePluginsFile,
+                reason: error.to_string(),
+            }
         })?;
         let disk = |error: std::io::Error| {
-            InstallError::disk("write plugins.json", &error)
+            InstallError::disk(DiskWork::WritePluginsFile, &error)
         };
 
         if let Some(folder) = path.parent() {
@@ -168,7 +173,7 @@ mod tests {
 
         let failed = PluginsFile::default().save(&path);
 
-        assert!(matches!(failed, Err(InstallError::Disk(_))));
+        assert!(matches!(failed, Err(InstallError::Disk { .. })));
         assert_eq!(PluginsFile::load(&path), Ok(one_plugin()));
     }
 }

@@ -288,10 +288,7 @@ fn log_follow<'a>(
 ) -> Element<'a, InspectorIntent> {
     let waiting = lines.pending_count();
     let count = (!lines.is_following() && waiting > 0).then(|| {
-        Element::from(small_text(
-            i18n::containers_logs_new_lines(waiting),
-            palette.text_muted(),
-        ))
+        Element::from(small_text(new_lines_text(waiting), palette.text_muted()))
     });
     let follow = Switch::new(lines.is_following(), palette)
         .label(i18n::t(Key::ContainersLogsFollow))
@@ -321,6 +318,16 @@ fn error_notice<'a>(
         palette,
     )
     .into()
+}
+
+/// The count of log lines that wait while Follow is off, such as "1 new
+/// line" or "12 new lines".
+fn new_lines_text(count: usize) -> String {
+    i18n::one_or_many(
+        Key::ContainersLogsOneNewLine,
+        Key::TplContainersLogsNewLines,
+        count as u64,
+    )
 }
 
 #[cfg(test)]
@@ -365,7 +372,7 @@ mod tests {
     fn the_overview_lists_its_fields() {
         let themes = ThemeManager::new();
         let fields = vec![
-            text_field(Key::ContainersColumnImage, "busybox:1.37"),
+            text_field(Key::ContainersFieldImage, "busybox:1.37"),
             text_field(Key::ContainersFieldCommand, "sleep 3600"),
         ];
         let mut ui = simulator(body(
@@ -373,7 +380,7 @@ mod tests {
             ThemeProps::new(themes.current()),
         ));
 
-        ui.find(i18n::t(Key::ContainersColumnImage)).expect("label");
+        ui.find(i18n::t(Key::ContainersFieldImage)).expect("label");
         ui.find("busybox:1.37").expect("value");
         ui.find("sleep 3600").expect("value");
     }
@@ -386,7 +393,7 @@ mod tests {
 
         vec![
             (
-                i18n::t(Key::ContainersColumnImage),
+                i18n::t(Key::ContainersFieldImage),
                 vec![Piece::Link(
                     String::from("busybox:1.37"),
                     LinkTarget::Item(
@@ -516,7 +523,7 @@ mod tests {
                 ThemeProps::new(themes.current()),
             ));
 
-            ui.find(i18n::containers_logs_new_lines(12))
+            ui.find(new_lines_text(12))
                 .expect("the waiting counter should show");
             ui.click(i18n::t(Key::ContainersLogsFollow))
                 .expect("follow should show");
@@ -540,8 +547,8 @@ mod tests {
             ThemeProps::new(themes.current()),
         ));
 
-        assert!(ui.find(i18n::containers_logs_new_lines(0)).is_err());
-        assert!(ui.find(i18n::containers_logs_new_lines(1)).is_err());
+        assert!(ui.find(new_lines_text(0)).is_err());
+        assert!(ui.find(new_lines_text(1)).is_err());
     }
 
     #[test]
@@ -1366,10 +1373,7 @@ mod tests {
         );
         let mut ui = simulator(container(panel).width(MIN_PANEL).height(600));
 
-        let count = ui
-            .find(i18n::containers_logs_new_lines(3))
-            .expect("waiting count")
-            .bounds();
+        let count = ui.find(new_lines_text(3)).expect("waiting count").bounds();
         let follow = ui
             .find(i18n::t(Key::ContainersLogsFollow))
             .expect("follow switch")

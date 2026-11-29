@@ -139,3 +139,22 @@ otherwise.
   both without a visible change; left for part b with the owner's choice.
   The short number and the page took the bill by the same rule already
   (a read bill always has its time).
+- 2026-11-29: part b done. `otty-app-i18n` writes numbers, sums, sizes
+  and lists (`whole_number`, `rounded_number`, `short_count`, `dollars`,
+  `money`, `estimate`, `byte_size`, `list`): digit groups and the
+  decimal sign follow the language, K/M/B, "~" and the list separator
+  are keys; Containers and Plugins share the Docker size rule (owner);
+  `"{name}, {own_name}"` and `"{kind} ({reason})"` are templates.
+  `InstallError::Disk` carries a `DiskWork` and the system's reason,
+  `NotRegularFile` is its own variant, and `words.rs` has no
+  `to_string()` fallback; `InstalledFilesError::Manifest` holds the
+  `ManifestError`. Keys: `remove` merged into `button_remove`, the column
+  and field names of an image, a driver and a folder merged; Plugins has
+  its own copy-report and clear-search keys; the failure kinds are
+  `plugin_failure_*`, the months `month_*` with `month_short_name`; the
+  Agents and Containers helpers left `i18n/src/lib.rs` for their
+  features. What no longer held: `plugins_remove` and the two remove
+  titles do not mean the same in every language (French, Spanish and
+  Russian say "delete" for a plugin and "take out" for a profile), so
+  they stay apart; the weekday names are not general (Russian writes "в
+  четверг" for a reset), so they moved to Agents mode.

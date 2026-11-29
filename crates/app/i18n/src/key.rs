@@ -156,8 +156,6 @@ pub enum Key {
     Rename,
     /// Duplicate the selected quick launch.
     Duplicate,
-    /// Remove the selected quick launch.
-    Remove,
     /// Create a folder in the quick launch tree.
     CreateFolder,
     /// Create a quick launch entry.
@@ -391,8 +389,6 @@ pub enum Key {
     ContainersColumnName,
     /// Table column: the state of a container.
     ContainersColumnStatus,
-    /// Table column: the image of a container.
-    ContainersColumnImage,
     /// Table column: the ports of a container.
     ContainersColumnPorts,
     /// Table column: how long ago the item was created.
@@ -407,8 +403,6 @@ pub enum Key {
     ContainersColumnSize,
     /// Table column: the containers that use an image or a volume.
     ContainersColumnUsedBy,
-    /// Table column: the driver of a volume or a network.
-    ContainersColumnDriver,
     /// Table column: the scope of a network.
     ContainersColumnScope,
     /// Table column: the subnet of a network.
@@ -1360,29 +1354,29 @@ pub enum Key {
     /// Sunday, as it is written in the reset line "Resets on {day} at {time}".
     AgentsWeekdaySunday,
     /// The short name of the month Jan, as it is written in a reset date.
-    AgentsMonthJan,
+    MonthJan,
     /// The short name of the month Feb, as it is written in a reset date.
-    AgentsMonthFeb,
+    MonthFeb,
     /// The short name of the month Mar, as it is written in a reset date.
-    AgentsMonthMar,
+    MonthMar,
     /// The short name of the month Apr, as it is written in a reset date.
-    AgentsMonthApr,
+    MonthApr,
     /// The short name of the month May, as it is written in a reset date.
-    AgentsMonthMay,
+    MonthMay,
     /// The short name of the month Jun, as it is written in a reset date.
-    AgentsMonthJun,
+    MonthJun,
     /// The short name of the month Jul, as it is written in a reset date.
-    AgentsMonthJul,
+    MonthJul,
     /// The short name of the month Aug, as it is written in a reset date.
-    AgentsMonthAug,
+    MonthAug,
     /// The short name of the month Sep, as it is written in a reset date.
-    AgentsMonthSep,
+    MonthSep,
     /// The short name of the month Oct, as it is written in a reset date.
-    AgentsMonthOct,
+    MonthOct,
     /// The short name of the month Nov, as it is written in a reset date.
-    AgentsMonthNov,
+    MonthNov,
     /// The short name of the month Dec, as it is written in a reset date.
-    AgentsMonthDec,
+    MonthDec,
     /// Name of the first source of the list prices: the LiteLLM price table, fetched at most once a day.
     AgentsSourceLitellmPrices,
     /// Name of the second source of the list prices: the copy of the LiteLLM price table kept from the last good fetch.
@@ -1423,8 +1417,6 @@ pub enum Key {
     AgentsFoundDone,
     /// Column of the version of an agent's program.
     AgentsColumnVersion,
-    /// Column of the config folder of a profile.
-    AgentsColumnFolder,
     /// Column of the places an account was found in.
     AgentsColumnFoundIn,
     /// Column of the number of an account now, such as "42 %".
@@ -1470,19 +1462,19 @@ pub enum Key {
     /// Why a plugin part gave no answer, such as "Example 0.1.0 could not read: the plugin did not finish in time". Placeholders: `{plugin}`, `{version}`, `{reason}`.
     TplAgentsFailurePlugin,
     /// Reason of a plugin failure: the plugin trapped, used too much memory or could not start.
-    AgentsPluginFailureStopped,
+    PluginFailureStopped,
     /// Reason of a plugin failure: the call ran past its deadline.
-    AgentsPluginFailureTooSlow,
+    PluginFailureTooSlow,
     /// Reason of a plugin failure: the part is paused after three failed reads in a row.
-    AgentsPluginFailurePaused,
+    PluginFailurePaused,
     /// Reason of a plugin failure: the plugin is paused because it made the plugin process stop.
-    AgentsPluginFailureCrashedProcess,
+    PluginFailureCrashedProcess,
     /// Reason of a plugin failure: OTTY could not reach the plugin process.
-    AgentsPluginFailureUnreachable,
+    PluginFailureUnreachable,
     /// Notification when a session could not start because the plugin process could not be reached. Placeholder: `{plugin}`.
     TplAgentsLaunchUnreachable,
     /// Reason of a plugin failure: the part answered that it could not read.
-    AgentsPluginFailureCouldNotRead,
+    PluginFailureCouldNotRead,
     /// Title of the need of a profile whose agent changed its session files, such as "Coder 2.2.0 changed its session files". Placeholders: `{agent}`, `{version}`.
     TplAgentsNeedFormatChangedTitle,
     /// Title of the need of a profile whose agent changed its session files, when the files name no version. Placeholder: `{agent}`.
@@ -2020,12 +2012,62 @@ pub enum Key {
     /// "OpenAI", and `{name}` the name its provider part gives it, such as
     /// an email.
     TplAgentsAccountName,
+    /// A number written short in thousands: `{number}` is it, such as
+    /// "12.3", which reads "12.3K".
+    TplNumberThousands,
+    /// A number written short in millions, such as "1.2M".
+    TplNumberMillions,
+    /// A number written short in billions, such as "3B".
+    TplNumberBillions,
+    /// What stands between two items of a list in a line, such as ", " in
+    /// "Claude Code, Codex".
+    ListSeparator,
+    /// An amount that is an estimate, such as money at API prices:
+    /// `{amount}` is it, which reads "~$42.10".
+    TplEstimate,
+    /// The whole name of an account in its row tooltip: `{name}` is the name
+    /// the user gave it, `{own_name}` its own name, such as "Work, OpenAI
+    /// (dev@example.com)".
+    TplAgentsAccountWholeName,
+    /// The kind of a failed call with the reason the part gave: `{kind}`
+    /// is the kind, such as "the plugin could not read what it needs", and
+    /// `{reason}` the reason, such as "host error: not found".
+    TplPluginsFailureReason,
+    /// Button of the last failure of a part: copies its report.
+    PluginsCopyReport,
+    /// Tooltip of the button that clears the search of the plugins.
+    PluginsSearchClear,
+    /// OTTY could not read `plugins.json`: `{error}` is the reason the system gave.
+    TplPluginsDiskReadPluginsFile,
+    /// OTTY could not write `plugins.json`, with the reason `{error}`.
+    TplPluginsDiskWritePluginsFile,
+    /// OTTY could not open the folder of a local plugin, with the reason
+    /// `{error}`.
+    TplPluginsDiskOpenFolder,
+    /// OTTY could not create the folder of the new plugin files, with the
+    /// reason `{error}`.
+    TplPluginsDiskCreatePluginFolder,
+    /// OTTY could not write the files of a plugin, with the reason
+    /// `{error}`.
+    TplPluginsDiskWritePluginFiles,
+    /// OTTY could not replace the folder of a version installed before,
+    /// with the reason `{error}`.
+    TplPluginsDiskReplacePluginFolder,
+    /// OTTY could not move the new folder of a plugin into its place, with
+    /// the reason `{error}`.
+    TplPluginsDiskMovePluginFolder,
+    /// OTTY could not read the file `{path}` of a plugin, with the reason
+    /// `{error}`.
+    TplPluginsDiskReadFile,
+    /// A file `{path}` a plugin names is a folder, a pipe or another thing
+    /// that is not a file, so OTTY did not open it.
+    TplPluginsErrorNotRegularFile,
 }
 
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 938] = [
+    pub(super) const ALL: [Self; 952] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2087,7 +2129,6 @@ impl Key {
         Self::Edit,
         Self::Rename,
         Self::Duplicate,
-        Self::Remove,
         Self::CreateFolder,
         Self::CreateQuickLaunch,
         Self::Delete,
@@ -2194,7 +2235,6 @@ impl Key {
         Self::ContainersLookedForCommands,
         Self::ContainersColumnName,
         Self::ContainersColumnStatus,
-        Self::ContainersColumnImage,
         Self::ContainersColumnPorts,
         Self::ContainersColumnAge,
         Self::ContainersColumnRepository,
@@ -2202,7 +2242,6 @@ impl Key {
         Self::ContainersColumnId,
         Self::ContainersColumnSize,
         Self::ContainersColumnUsedBy,
-        Self::ContainersColumnDriver,
         Self::ContainersColumnScope,
         Self::ContainersColumnSubnet,
         Self::ContainersStateRunning,
@@ -2646,18 +2685,18 @@ impl Key {
         Self::AgentsWeekdayFriday,
         Self::AgentsWeekdaySaturday,
         Self::AgentsWeekdaySunday,
-        Self::AgentsMonthJan,
-        Self::AgentsMonthFeb,
-        Self::AgentsMonthMar,
-        Self::AgentsMonthApr,
-        Self::AgentsMonthMay,
-        Self::AgentsMonthJun,
-        Self::AgentsMonthJul,
-        Self::AgentsMonthAug,
-        Self::AgentsMonthSep,
-        Self::AgentsMonthOct,
-        Self::AgentsMonthNov,
-        Self::AgentsMonthDec,
+        Self::MonthJan,
+        Self::MonthFeb,
+        Self::MonthMar,
+        Self::MonthApr,
+        Self::MonthMay,
+        Self::MonthJun,
+        Self::MonthJul,
+        Self::MonthAug,
+        Self::MonthSep,
+        Self::MonthOct,
+        Self::MonthNov,
+        Self::MonthDec,
         Self::AgentsSourceLitellmPrices,
         Self::AgentsSourceKeptPrices,
         Self::AgentsSourcePlugin,
@@ -2678,7 +2717,6 @@ impl Key {
         Self::TplAgentsFoundIntro,
         Self::AgentsFoundDone,
         Self::AgentsColumnVersion,
-        Self::AgentsColumnFolder,
         Self::AgentsColumnFoundIn,
         Self::AgentsColumnNow,
         Self::AgentsAccountsNeedYou,
@@ -2701,13 +2739,13 @@ impl Key {
         Self::AgentsSourceFormatChanged,
         Self::TplAgentsFailureFormatChanged,
         Self::TplAgentsFailurePlugin,
-        Self::AgentsPluginFailureStopped,
-        Self::AgentsPluginFailureTooSlow,
-        Self::AgentsPluginFailurePaused,
-        Self::AgentsPluginFailureCrashedProcess,
-        Self::AgentsPluginFailureUnreachable,
+        Self::PluginFailureStopped,
+        Self::PluginFailureTooSlow,
+        Self::PluginFailurePaused,
+        Self::PluginFailureCrashedProcess,
+        Self::PluginFailureUnreachable,
         Self::TplAgentsLaunchUnreachable,
-        Self::AgentsPluginFailureCouldNotRead,
+        Self::PluginFailureCouldNotRead,
         Self::TplAgentsNeedFormatChangedTitle,
         Self::TplAgentsNeedFormatChangedNoVersion,
         Self::TplAgentsNeedFormatChangedText,
@@ -2964,5 +3002,23 @@ impl Key {
         Self::AgentsErrorFolderIsOwnLogin,
         Self::TplPluginsRemoveOwnLogins,
         Self::TplAgentsAccountName,
+        Self::TplNumberThousands,
+        Self::TplNumberMillions,
+        Self::TplNumberBillions,
+        Self::ListSeparator,
+        Self::TplEstimate,
+        Self::TplAgentsAccountWholeName,
+        Self::TplPluginsFailureReason,
+        Self::PluginsCopyReport,
+        Self::PluginsSearchClear,
+        Self::TplPluginsDiskReadPluginsFile,
+        Self::TplPluginsDiskWritePluginsFile,
+        Self::TplPluginsDiskOpenFolder,
+        Self::TplPluginsDiskCreatePluginFolder,
+        Self::TplPluginsDiskWritePluginFiles,
+        Self::TplPluginsDiskReplacePluginFolder,
+        Self::TplPluginsDiskMovePluginFolder,
+        Self::TplPluginsDiskReadFile,
+        Self::TplPluginsErrorNotRegularFile,
     ];
 }

@@ -344,7 +344,7 @@ fn part_card<'a>(
         card = card.push(
             row![
                 small_text(last.text, palette.text_muted()),
-                Button::new(i18n::t(Key::AgentsCopyReport), palette)
+                Button::new(i18n::t(Key::PluginsCopyReport), palette)
                     .kind(ButtonKind::Ghost)
                     .size(ButtonSize::Small)
                     .on_press(PluginsIntent::CopyReport(last.report)),
@@ -583,7 +583,7 @@ mod tests {
             ui.find("Last failure 5 min ago: read-usage, failed")
                 .is_ok()
         );
-        let _ = ui.click(i18n::t(Key::AgentsCopyReport));
+        let _ = ui.click(i18n::t(Key::PluginsCopyReport));
 
         let sent: Vec<PluginsIntent> = ui.into_messages().collect();
         assert!(matches!(

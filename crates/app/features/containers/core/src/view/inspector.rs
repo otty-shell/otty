@@ -202,7 +202,7 @@ mod tests {
     fn the_tabs_show_under_the_header_and_a_press_selects_one() {
         let themes = ThemeManager::new();
         let fields =
-            vec![text_field(Key::ContainersColumnImage, "busybox:1.37")];
+            vec![text_field(Key::ContainersFieldImage, "busybox:1.37")];
         let mut ui = simulator(view(InspectorProps {
             vm: header(),
             actions: None,
@@ -287,7 +287,7 @@ mod tests {
      {
         let themes = ThemeManager::new();
         let fields =
-            vec![text_field(Key::ContainersColumnImage, "busybox:1.37")];
+            vec![text_field(Key::ContainersFieldImage, "busybox:1.37")];
         let mut ui = simulator(narrow(view(InspectorProps {
             vm: header(),
             actions: Some(ActionsViewModel {
@@ -314,7 +314,7 @@ mod tests {
             ),
             (
                 "body",
-                ui.find(i18n::t(Key::ContainersColumnImage))
+                ui.find(i18n::t(Key::ContainersFieldImage))
                     .expect("label")
                     .bounds()
                     .x,

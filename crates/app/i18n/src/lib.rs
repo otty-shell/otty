@@ -15,6 +15,11 @@
 //! are not a single `{count}`, such as an exit code or "Block 5 of 6": they
 //! write the numbers as text in one place, so no caller has to.
 //!
+//! Numbers, sums of money, sizes and lists in a line are written the way
+//! the language writes them, by [`whole_number`], [`short_count`],
+//! [`dollars`], [`money`], [`byte_size`] and [`list`], so no feature groups
+//! digits or joins items by hand.
+//!
 //! # Examples
 //!
 //! ```
@@ -29,6 +34,7 @@
 
 mod age;
 mod key;
+mod numbers;
 mod plugin_failure;
 
 use std::collections::HashMap;
@@ -37,37 +43,30 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 pub use age::{short_age, time_ago};
 pub use key::Key;
+pub use numbers::{
+    byte_size, dollars, estimate, money, rounded_number, short_count,
+    whole_number,
+};
 pub use plugin_failure::plugin_failure_text;
 use serde::Deserialize;
 
 /// Active locale, encoded as [`Locale::index`].
 static CURRENT_LOCALE: AtomicU8 = AtomicU8::new(Locale::En.index() as u8);
 
-/// The days of the week, Monday first.
-const WEEKDAY_KEYS: [Key; 7] = [
-    Key::AgentsWeekdayMonday,
-    Key::AgentsWeekdayTuesday,
-    Key::AgentsWeekdayWednesday,
-    Key::AgentsWeekdayThursday,
-    Key::AgentsWeekdayFriday,
-    Key::AgentsWeekdaySaturday,
-    Key::AgentsWeekdaySunday,
-];
-
 /// The months, January first.
 const MONTH_KEYS: [Key; 12] = [
-    Key::AgentsMonthJan,
-    Key::AgentsMonthFeb,
-    Key::AgentsMonthMar,
-    Key::AgentsMonthApr,
-    Key::AgentsMonthMay,
-    Key::AgentsMonthJun,
-    Key::AgentsMonthJul,
-    Key::AgentsMonthAug,
-    Key::AgentsMonthSep,
-    Key::AgentsMonthOct,
-    Key::AgentsMonthNov,
-    Key::AgentsMonthDec,
+    Key::MonthJan,
+    Key::MonthFeb,
+    Key::MonthMar,
+    Key::MonthApr,
+    Key::MonthMay,
+    Key::MonthJun,
+    Key::MonthJul,
+    Key::MonthAug,
+    Key::MonthSep,
+    Key::MonthOct,
+    Key::MonthNov,
+    Key::MonthDec,
 ];
 
 /// Parsed contents of one locale JSON file.
@@ -320,25 +319,6 @@ pub fn status_sessions(count: usize) -> String {
     one_or_many(Key::StatusSessionOne, Key::TplStatusSessions, count as u64)
 }
 
-/// Build the Agents mode status bar count of projects, e.g. "7 projects".
-pub fn agents_status_projects(count: usize) -> String {
-    one_or_many(
-        Key::AgentsStatusOneProject,
-        Key::TplAgentsStatusProjects,
-        count as u64,
-    )
-}
-
-/// Build the Agents mode status bar count of agent sessions, e.g. "3
-/// agent sessions".
-pub fn agents_status_sessions(count: usize) -> String {
-    one_or_many(
-        Key::AgentsStatusOneSession,
-        Key::TplAgentsStatusSessions,
-        count as u64,
-    )
-}
-
 /// Build the status bar counter of the selected command block: the block
 /// `number` of `count`, e.g. "Block 5 of 6".
 pub fn status_block_place(number: usize, count: usize) -> String {
@@ -424,70 +404,35 @@ pub fn after_comma(phrase: &str) -> String {
     after_comma_in(current_locale(), phrase)
 }
 
-/// Build the badge word of a container that exited with `code`, e.g.
-/// "Exited (3)".
-pub fn containers_exited(code: i64) -> String {
-    fill_in(
-        current_locale(),
-        Key::TplContainersStateExitedCode,
-        &[("code", &format!("{code}"))],
-    )
-}
-
-/// Build the count of log lines that wait while Follow is off, e.g.
-/// "1 new line" or "12 new lines".
-pub fn containers_logs_new_lines(count: usize) -> String {
-    containers_logs_new_lines_in(current_locale(), count)
-}
-
-/// Build the note under the search field of the projects while text is
-/// typed: `shown` of the `total` projects match, such as "2 of 7 projects
-/// match".
-pub fn agents_projects_match(shown: usize, total: usize) -> String {
-    agents_projects_count(Key::TplAgentsProjectsMatch, shown, total)
-}
-
-/// Build the note under the empty search field of the projects while a
-/// filter is on, such as "4 of 7 projects shown".
-pub fn agents_projects_shown(shown: usize, total: usize) -> String {
-    agents_projects_count(Key::TplAgentsProjectsShown, shown, total)
-}
-
-/// The name of the day of the week `weekday`, from 1 for Monday to 7 for
-/// Sunday, as a reset is written with it, such as "Thursday"; empty out of
-/// that range.
+/// The items of a list in one line, in the active locale: "Claude Code,
+/// Codex" in English, "Claude Code、Codex" in Japanese.
 ///
 /// # Examples
 ///
 /// ```
-/// use otty_app_i18n::{Locale, agents_weekday, set_locale};
+/// use otty_app_i18n::{Locale, list, set_locale};
 ///
 /// set_locale(Locale::En);
 ///
-/// assert_eq!(agents_weekday(4), "Thursday");
+/// assert_eq!(list(&["Claude Code", "Codex"]), "Claude Code, Codex");
 /// ```
-pub fn agents_weekday(weekday: i8) -> &'static str {
-    let key = usize::try_from(weekday)
-        .ok()
-        .and_then(|number| number.checked_sub(1))
-        .and_then(|index| WEEKDAY_KEYS.get(index));
-
-    key.map_or("", |key| t(*key))
+pub fn list<T: AsRef<str>>(items: &[T]) -> String {
+    list_in(current_locale(), items)
 }
 
 /// The short name of the month `month`, from 1 for January to 12, as a
-/// reset date is written with it, such as "Nov"; empty out of that range.
+/// date is written with it, such as "Nov"; empty out of that range.
 ///
 /// # Examples
 ///
 /// ```
-/// use otty_app_i18n::{Locale, agents_month, set_locale};
+/// use otty_app_i18n::{Locale, month_short_name, set_locale};
 ///
 /// set_locale(Locale::En);
 ///
-/// assert_eq!(agents_month(11), "Nov");
+/// assert_eq!(month_short_name(11), "Nov");
 /// ```
-pub fn agents_month(month: i8) -> &'static str {
+pub fn month_short_name(month: i8) -> &'static str {
     let key = usize::try_from(month)
         .ok()
         .and_then(|number| number.checked_sub(1))
@@ -551,6 +496,13 @@ fn after_comma_in(locale: Locale, phrase: &str) -> String {
     }
 }
 
+fn list_in<T: AsRef<str>>(locale: Locale, items: &[T]) -> String {
+    let separator = text_in(locale, Key::ListSeparator);
+    let items: Vec<&str> = items.iter().map(AsRef::as_ref).collect();
+
+    items.join(separator)
+}
+
 fn process_exited_in(locale: Locale, exit_code: Option<i32>) -> String {
     let Some(code) = exit_code else {
         return text_in(locale, Key::ProcessTerminated).to_string();
@@ -589,15 +541,6 @@ fn block_lines_above_in(locale: Locale, count: usize) -> String {
     )
 }
 
-fn containers_logs_new_lines_in(locale: Locale, count: usize) -> String {
-    one_or_many_in(
-        locale,
-        Key::ContainersLogsOneNewLine,
-        Key::TplContainersLogsNewLines,
-        count as u64,
-    )
-}
-
 fn status_block_place_in(
     locale: Locale,
     number: usize,
@@ -621,19 +564,6 @@ fn modes_pinned_note_in(locale: Locale, count: usize, limit: usize) -> String {
             ("count", &format!("{count}")),
             ("limit", &format!("{limit}")),
         ],
-    )
-}
-
-/// Fill the `{shown}` and `{total}` placeholders of the template behind
-/// `key` in the active locale.
-fn agents_projects_count(key: Key, shown: usize, total: usize) -> String {
-    let shown = shown.to_string();
-    let total = total.to_string();
-
-    fill_in(
-        current_locale(),
-        key,
-        &[("shown", &shown), ("total", &total)],
     )
 }
 
@@ -699,12 +629,11 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::{
-        Catalog, Key, Locale, MONTH_KEYS, WEEKDAY_KEYS, after_comma_in,
-        agents_month, agents_status_projects, agents_weekday,
-        block_exit_code_in, block_lines_above_in, block_lines_hidden_in,
-        catalog, containers_logs_new_lines_in, fill_in,
-        locale_from_system_preference, modes_pinned_note_in, process_exited_in,
-        status_block_place_in, system_locale, text_in, text_locale_tag,
+        Catalog, Key, Locale, MONTH_KEYS, after_comma_in, block_exit_code_in,
+        block_lines_above_in, block_lines_hidden_in, catalog, fill_in, list_in,
+        locale_from_system_preference, modes_pinned_note_in, month_short_name,
+        one_or_many_in, process_exited_in, status_block_place_in,
+        system_locale, text_in, text_locale_tag,
     };
 
     #[test]
@@ -838,6 +767,19 @@ mod tests {
             ),
             "400K tokens, ~$12.40"
         );
+    }
+
+    /// A list in one line takes the separator of the language: a comma
+    /// in English, "、" in Japanese and Chinese.
+    #[test]
+    fn a_list_takes_the_separator_of_the_language() {
+        let names = ["Claude Code", "Codex", "Coder"];
+
+        assert_eq!(list_in(Locale::En, &names), "Claude Code, Codex, Coder");
+        assert_eq!(list_in(Locale::Ru, &names), "Claude Code, Codex, Coder");
+        assert_eq!(list_in(Locale::Ja, &names), "Claude Code、Codex、Coder");
+        assert_eq!(list_in(Locale::ZhCn, &names[..1]), "Claude Code");
+        assert_eq!(list_in::<&str>(Locale::En, &[]), "");
     }
 
     #[test]
@@ -1310,26 +1252,6 @@ mod tests {
         );
     }
 
-    /// One project is written in the singular; any other count fills the
-    /// template.
-    #[test]
-    fn the_agents_status_bar_counts_one_project_in_the_singular() {
-        let locale = super::current_locale();
-
-        assert_eq!(
-            agents_status_projects(1),
-            text_in(locale, Key::AgentsStatusOneProject)
-        );
-        assert_eq!(
-            agents_status_projects(7),
-            fill_in(locale, Key::TplAgentsStatusProjects, &[("count", "7")])
-        );
-        assert_eq!(
-            agents_status_projects(0),
-            fill_in(locale, Key::TplAgentsStatusProjects, &[("count", "0")])
-        );
-    }
-
     #[test]
     fn the_left_panel_of_agents_mode_counts_projects_and_amounts() {
         let counts = [("shown", "2"), ("total", "7")];
@@ -1449,8 +1371,18 @@ mod tests {
     /// so a reset is written in the user's language.
     #[test]
     fn every_locale_names_seven_days_and_twelve_months_each_differently() {
+        let weekdays = [
+            Key::AgentsWeekdayMonday,
+            Key::AgentsWeekdayTuesday,
+            Key::AgentsWeekdayWednesday,
+            Key::AgentsWeekdayThursday,
+            Key::AgentsWeekdayFriday,
+            Key::AgentsWeekdaySaturday,
+            Key::AgentsWeekdaySunday,
+        ];
+
         for locale in Locale::ALL {
-            for names in [&WEEKDAY_KEYS[..], &MONTH_KEYS[..]] {
+            for names in [&weekdays[..], &MONTH_KEYS[..]] {
                 let mut words: Vec<&str> =
                     names.iter().map(|key| text_in(locale, *key)).collect();
                 words.sort_unstable();
@@ -1464,26 +1396,21 @@ mod tests {
                 );
             }
         }
-        assert_eq!(text_in(Locale::En, WEEKDAY_KEYS[3]), "Thursday");
+        assert_eq!(text_in(Locale::En, weekdays[3]), "Thursday");
         assert_eq!(text_in(Locale::En, MONTH_KEYS[10]), "Nov");
         assert_eq!(
-            agents_weekday(1),
-            text_in(super::current_locale(), WEEKDAY_KEYS[0])
-        );
-        assert_eq!(
-            agents_weekday(7),
-            text_in(super::current_locale(), WEEKDAY_KEYS[6])
-        );
-        assert_eq!(
-            agents_month(1),
+            month_short_name(1),
             text_in(super::current_locale(), MONTH_KEYS[0])
         );
         assert_eq!(
-            agents_month(12),
+            month_short_name(12),
             text_in(super::current_locale(), MONTH_KEYS[11])
         );
-        assert_eq!(agents_weekday(0), "", "a day out of range has no name");
-        assert_eq!(agents_month(13), "", "a month out of range has no name");
+        assert_eq!(
+            month_short_name(13),
+            "",
+            "a month out of range has no name"
+        );
     }
 
     /// The sources of the list prices have plain names, as the owner
@@ -1581,19 +1508,19 @@ mod tests {
 
     #[test]
     fn waiting_log_lines_are_counted_with_one_and_many_forms() {
-        assert_eq!(containers_logs_new_lines_in(Locale::En, 1), "1 new line");
-        assert_eq!(
-            containers_logs_new_lines_in(Locale::En, 12),
-            "12 new lines"
-        );
-        assert_eq!(
-            containers_logs_new_lines_in(Locale::Ru, 1),
-            "1 новая строка"
-        );
-        assert_eq!(
-            containers_logs_new_lines_in(Locale::Ru, 12),
-            "Новых строк: 12"
-        );
+        let new_lines = |locale, count| {
+            one_or_many_in(
+                locale,
+                Key::ContainersLogsOneNewLine,
+                Key::TplContainersLogsNewLines,
+                count,
+            )
+        };
+
+        assert_eq!(new_lines(Locale::En, 1), "1 new line");
+        assert_eq!(new_lines(Locale::En, 12), "12 new lines");
+        assert_eq!(new_lines(Locale::Ru, 1), "1 новая строка");
+        assert_eq!(new_lines(Locale::Ru, 12), "Новых строк: 12");
     }
 
     #[test]

@@ -6,7 +6,6 @@ use otty_app_i18n::{self as i18n, Key};
 
 use super::age::age_text;
 use super::kept_answer::KeptAnswer;
-use super::numbers::{credits_text, money_text};
 use super::reset_time::resets_text;
 use super::window_name::window_name;
 use crate::accounts::limits::AccountLimits;
@@ -164,7 +163,7 @@ pub(crate) fn credits_left(credits: &Credits) -> Option<String> {
     let left = credits.left()?;
     Some(i18n::filled(
         Key::TplAgentsCreditsLeft,
-        &[("amount", &credits_text(left))],
+        &[("amount", &i18n::rounded_number(left))],
     ))
 }
 
@@ -194,8 +193,8 @@ fn window_bar(
 /// only when both are known.
 fn extra_usage_bar(extra: &ExtraUsage) -> UsageRowViewModel {
     let currency = extra.currency();
-    let spent = extra.spent().map(|spent| money_text(spent, currency));
-    let limit = extra.limit().map(|limit| money_text(limit, currency));
+    let spent = extra.spent().map(|spent| i18n::money(spent, currency));
+    let limit = extra.limit().map(|limit| i18n::money(limit, currency));
 
     let used = match (spent, limit) {
         (Some(spent), Some(limit)) => i18n::filled(
@@ -227,7 +226,10 @@ fn credits_window(
     let used = match (credits.used(), credits.pool()) {
         (Some(used), Some(pool)) => Some(i18n::filled(
             Key::TplAgentsCreditsUsedOf,
-            &[("used", &credits_text(used)), ("pool", &credits_text(pool))],
+            &[
+                ("used", &i18n::rounded_number(used)),
+                ("pool", &i18n::rounded_number(pool)),
+            ],
         )),
         _ => None,
     };

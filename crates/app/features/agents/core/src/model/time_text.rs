@@ -56,7 +56,10 @@ pub(crate) fn date_text(date: Date) -> String {
 
     i18n::filled(
         Key::TplAgentsMonthDay,
-        &[("month", i18n::agents_month(date.month())), ("day", &day)],
+        &[
+            ("month", i18n::month_short_name(date.month())),
+            ("day", &day),
+        ],
     )
 }
 
@@ -100,7 +103,7 @@ mod tests {
             date_text(jiff::civil::date(2026, 3, 7)),
             i18n::filled(
                 Key::TplAgentsMonthDay,
-                &[("month", i18n::agents_month(3)), ("day", "7")]
+                &[("month", i18n::month_short_name(3)), ("day", "7")]
             )
         );
     }

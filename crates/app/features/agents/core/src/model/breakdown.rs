@@ -6,8 +6,6 @@
 use otty_agents::{Dollars, FetchedPrices, MoneyTotal, TokenCount};
 use otty_app_i18n::{self as i18n, Key};
 
-use super::numbers::{dollars_text, estimate_text, short_count};
-
 /// What some tokens and their money are made of: the lines of the
 /// tooltips of a total, a bar or a cell of the usage block.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -77,7 +75,7 @@ fn token_lines(tokens: &TokenCount) -> Vec<BreakdownLine> {
     kinds
         .into_iter()
         .filter(|(_, count)| *count > 0)
-        .map(|(key, count)| BreakdownLine::of(key, short_count(count)))
+        .map(|(key, count)| BreakdownLine::of(key, i18n::short_count(count)))
         .collect()
 }
 
@@ -96,13 +94,16 @@ fn money_lines(money: &MoneyTotal) -> Vec<BreakdownLine> {
         .into_iter()
         .filter(|(_, amount)| has_money(*amount))
         .map(|(key, amount)| {
-            BreakdownLine::of(key, estimate_text(&dollars_text(amount)))
+            BreakdownLine::of(
+                key,
+                i18n::estimate(&i18n::dollars(amount.cents())),
+            )
         })
         .collect();
     if has_money(money.written_cost()) {
         lines.push(BreakdownLine::of(
             Key::AgentsMoneyWrittenByAgent,
-            dollars_text(money.written_cost()),
+            i18n::dollars(money.written_cost().cents()),
         ));
     }
 

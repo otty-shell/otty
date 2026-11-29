@@ -22,7 +22,6 @@ use super::limits::{
 use super::money::{
     MoneyViewModel, OrganizationBillViewModel, SpentAtApiPricesViewModel,
 };
-use super::numbers::{dollars_text, money_text};
 use crate::accounts::account_reads::AccountRead;
 use crate::accounts::spent_this_month::SpentThisMonth;
 use crate::failure_text::{named_failure, source_error_text};
@@ -64,7 +63,7 @@ impl AccountUsageViewModel {
 
 /// The amount `amount` in its currency, such as "$4.20" or "¥110.00".
 pub(crate) fn amount_text(amount: &Amount) -> String {
-    money_text(amount.value(), Some(amount.currency()))
+    i18n::money(amount.value(), Some(amount.currency()))
 }
 
 /// The usage windows or the credits of a subscription, as the latest read
@@ -216,7 +215,7 @@ fn spent_money(
 
     match spent {
         SpentThisMonth::Bill { bill, .. } => {
-            let amount = dollars_text(bill.this_month());
+            let amount = i18n::dollars(bill.this_month().cents());
             vm.organization_bill =
                 Some(OrganizationBillViewModel::Read(amount));
         },

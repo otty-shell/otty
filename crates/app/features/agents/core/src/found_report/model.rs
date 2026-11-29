@@ -130,7 +130,7 @@ impl FoundAccountRowViewModel {
             provider: provider_name(state.registry(), account).to_string(),
             name: account.name().to_string(),
             kind: kind_text(account.kind()),
-            source: source.join(", "),
+            source: i18n::list(&source),
         }
     }
 }

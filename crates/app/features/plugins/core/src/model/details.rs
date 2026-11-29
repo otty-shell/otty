@@ -232,7 +232,7 @@ fn page(
         i18n::filled(Key::TplPluginsTooNew, &[("version", version)])
     });
     let authors = manifest
-        .map(|manifest| manifest.plugin().authors().join(", "))
+        .map(|manifest| i18n::list(manifest.plugin().authors()))
         .filter(|authors| !authors.is_empty());
     let description = manifest
         .and_then(|manifest| manifest.plugin().description())
@@ -311,9 +311,12 @@ fn last_failure_line(
     let failure = last.failure();
     let age = now.duration_since(last.at()).unwrap_or_default();
     let kind = match failure.kind() {
-        PluginFailureKind::CouldNotRead(reason) => format!(
-            "{} ({reason})",
-            i18n::t(Key::AgentsPluginFailureCouldNotRead)
+        PluginFailureKind::CouldNotRead(reason) => i18n::filled(
+            Key::TplPluginsFailureReason,
+            &[
+                ("kind", i18n::plugin_failure_text(failure.kind())),
+                ("reason", reason),
+            ],
         ),
         kind => i18n::plugin_failure_text(kind).to_string(),
     };
@@ -626,7 +629,7 @@ mod tests {
 
         let kind = format!(
             "{} (host error: not allowed)",
-            i18n::t(Key::AgentsPluginFailureCouldNotRead)
+            i18n::t(Key::PluginFailureCouldNotRead)
         );
         assert_eq!(
             page.parts[0].last_failure,

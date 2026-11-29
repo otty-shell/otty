@@ -21,15 +21,23 @@ impl StatusBarViewModel {
         }
 
         let projects = state.profiles().projects();
-        let sessions = projects
+        let sessions: usize = projects
             .iter()
             .map(|project| project.sessions().len())
             .sum();
 
         Self {
             items: vec![
-                i18n::agents_status_projects(projects.len()),
-                i18n::agents_status_sessions(sessions),
+                i18n::one_or_many(
+                    Key::AgentsStatusOneProject,
+                    Key::TplAgentsStatusProjects,
+                    projects.len() as u64,
+                ),
+                i18n::one_or_many(
+                    Key::AgentsStatusOneSession,
+                    Key::TplAgentsStatusSessions,
+                    sessions as u64,
+                ),
             ],
         }
     }

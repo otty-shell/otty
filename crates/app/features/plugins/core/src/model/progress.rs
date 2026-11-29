@@ -8,11 +8,6 @@ use otty_plugin_types::InstallStep;
 
 use crate::state::PluginsState;
 
-/// Bytes in a kilobyte, as file sizes count them.
-const KILOBYTE: u64 = 1_000;
-/// Bytes in a megabyte, as file sizes count them.
-const MEGABYTE: f64 = 1_000_000.0;
-
 /// The step of a work that runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ProgressViewModel {
@@ -100,7 +95,7 @@ fn downloading(
         };
     }
 
-    let done = size_text(received);
+    let done = i18n::byte_size(received);
     match total {
         Some(total) => ProgressViewModel {
             line: i18n::filled(
@@ -108,7 +103,7 @@ fn downloading(
                 &[
                     ("name", name),
                     ("done", &done),
-                    ("total", &size_text(total)),
+                    ("total", &i18n::byte_size(total)),
                 ],
             ),
             bytes: Some((received, total)),
@@ -121,18 +116,6 @@ fn downloading(
             bytes: None,
         },
     }
-}
-
-/// `bytes` as a size: whole kilobytes under a megabyte, "2 kB", else
-/// megabytes with one decimal, "1.2 MB".
-fn size_text(bytes: u64) -> String {
-    let kilobytes = (bytes + KILOBYTE / 2) / KILOBYTE;
-    if kilobytes < KILOBYTE {
-        return format!("{kilobytes} kB");
-    }
-
-    let megabytes = bytes as f64 / MEGABYTE;
-    format!("{megabytes:.1} MB")
 }
 
 #[cfg(test)]
@@ -208,7 +191,7 @@ mod tests {
                 Key::TplPluginsStepDownloadOf,
                 &[
                     ("name", "example.wasm"),
-                    ("done", "1.2 MB"),
+                    ("done", "1.23 MB"),
                     ("total", "4.7 MB")
                 ]
             )
@@ -218,7 +201,7 @@ mod tests {
             unknown.line,
             i18n::filled(
                 Key::TplPluginsStepDownloadSoFar,
-                &[("name", "example.wasm"), ("done", "2 kB")]
+                &[("name", "example.wasm"), ("done", "2.3 kB")]
             )
         );
         assert_eq!(unknown.bytes, None);

@@ -13,6 +13,17 @@ use super::time_text::{
 /// The farthest day ahead still named by its day of the week; a later one
 /// is named by its date, so no day name stands for two dates.
 const LAST_DAY_BY_NAME: i64 = 6;
+/// The days of the week, Monday first, as a reset is written with them:
+/// some languages write the day as "on Thursday" there.
+const WEEKDAY_KEYS: [Key; 7] = [
+    Key::AgentsWeekdayMonday,
+    Key::AgentsWeekdayTuesday,
+    Key::AgentsWeekdayWednesday,
+    Key::AgentsWeekdayThursday,
+    Key::AgentsWeekdayFriday,
+    Key::AgentsWeekdaySaturday,
+    Key::AgentsWeekdaySunday,
+];
 
 /// The reset at `resets_at` seen at `now`, in the user's `time_zone`, or
 /// in UTC when it is not known:
@@ -46,10 +57,7 @@ pub(crate) fn resets_text(
         return i18n::filled(
             Key::TplAgentsResetsOnDay,
             &[
-                (
-                    "day",
-                    i18n::agents_weekday(date.weekday().to_monday_one_offset()),
-                ),
+                ("day", weekday_name(date.weekday().to_monday_one_offset())),
                 ("time", &time),
             ],
         );
@@ -59,6 +67,18 @@ pub(crate) fn resets_text(
         Key::TplAgentsResetsOnDate,
         &[("date", &date_text(date)), ("time", &time)],
     )
+}
+
+/// The name of the day of the week `weekday`, from 1 for Monday to 7 for
+/// Sunday, as a reset is written with it, such as "Thursday"; empty out of
+/// that range.
+fn weekday_name(weekday: i8) -> &'static str {
+    let key = usize::try_from(weekday)
+        .ok()
+        .and_then(|number| number.checked_sub(1))
+        .and_then(|index| WEEKDAY_KEYS.get(index));
+
+    key.map_or("", |key| i18n::t(*key))
 }
 
 #[cfg(test)]
@@ -97,7 +117,7 @@ mod tests {
     fn resets_on_day(weekday: i8, time: &str) -> String {
         i18n::filled(
             Key::TplAgentsResetsOnDay,
-            &[("day", i18n::agents_weekday(weekday)), ("time", time)],
+            &[("day", weekday_name(weekday)), ("time", time)],
         )
     }
 
@@ -131,6 +151,14 @@ mod tests {
     }
 
     #[test]
+    fn a_day_of_the_week_is_named_from_monday_to_sunday_only() {
+        assert_eq!(weekday_name(1), i18n::t(Key::AgentsWeekdayMonday));
+        assert_eq!(weekday_name(7), i18n::t(Key::AgentsWeekdaySunday));
+        assert_eq!(weekday_name(0), "", "a day out of range has no name");
+        assert_eq!(weekday_name(8), "", "a day out of range has no name");
+    }
+
+    #[test]
     fn within_six_days_the_reset_names_the_day_of_the_week() {
         let thursday_nine = after(3 * DAY - 4 * HOUR);
         let sunday_late = after(6 * DAY + 10 * HOUR);
@@ -153,7 +181,7 @@ mod tests {
 
         let date = i18n::filled(
             Key::TplAgentsMonthDay,
-            &[("month", i18n::agents_month(11)), ("day", "23")],
+            &[("month", i18n::month_short_name(11)), ("day", "23")],
         );
         assert_eq!(
             text,

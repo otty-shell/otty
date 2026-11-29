@@ -13,7 +13,7 @@ use super::checks::{RowProblem, can_run, check};
 use super::ctx::RunCtx;
 use super::state::{ImageLookup, RESTART_CHOICES, RunForm, RunPhase, RunState};
 use super::types::RunList;
-use crate::format::{engine_label, pull_amount, size_text};
+use crate::format::{engine_label, pull_amount};
 
 /// One engine of the engine select.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -374,7 +374,7 @@ fn image_hint(form: &RunForm) -> Option<String> {
 
 /// "On this computer, 192 MB", or without the size when it is unknown.
 fn here_text(size: Option<u64>) -> String {
-    let size = size.map(size_text).unwrap_or_default();
+    let size = size.map(i18n::byte_size).unwrap_or_default();
 
     i18n::filled(Key::TplContainersImageHere, &[("size", &size)])
         .trim_end_matches([',', ' '])

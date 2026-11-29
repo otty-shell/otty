@@ -12,7 +12,7 @@ use otty_ui_kit::components::tag_search::{
     SearchRow, TagKey, TagSchema, TagSearch,
 };
 
-use super::format::{age_text, port_text, short_id, shown_ports, size_text};
+use super::format::{age_text, port_text, short_id, shown_ports};
 use super::resource_rows::{columns_in, container_badge};
 use super::sort::{sort_containers, sort_images, sort_networks, sort_volumes};
 use super::types::{
@@ -109,7 +109,7 @@ pub(crate) fn image_row(image: &Image, now: i64) -> SearchRow {
         .value("repository", image_repository(image))
         .value(IMAGE_TAG_KEY, image_tag(image))
         .value("id", short_id(image.id()))
-        .value("size", size_text(image.size()))
+        .value("size", i18n::byte_size(image.size()))
         .value("used-by", format!("{}", image.containers()));
 
     with_age(row, now, Some(image.created()))

@@ -60,7 +60,7 @@ pub(crate) fn view<'a>(
     .on_input(PluginsIntent::SearchChanged)
     .on_clear(
         PluginsIntent::SearchChanged(String::new()),
-        i18n::t(Key::AgentsSearchClear),
+        i18n::t(Key::PluginsSearchClear),
     );
 
     let mut rows = Column::new().width(Length::Fill);

@@ -13,7 +13,6 @@ use otty_app_i18n::{self as i18n, Key};
 
 use super::breakdown::{Breakdown, BreakdownLine};
 use super::limits::UsageRowViewModel;
-use super::numbers::{dollars_text, estimate_text};
 use super::time_text::date_time_text;
 
 /// The Money block of an account page (spec 2026-11-19, Decision 5): when
@@ -91,7 +90,7 @@ impl SpentAtApiPricesViewModel {
         });
 
         Self {
-            amount: estimate_text(amount),
+            amount: i18n::estimate(amount),
             kinds,
             mark: ApiPricesMarkViewModel::of(prices, time_zone),
             source,
@@ -117,7 +116,7 @@ impl ShownMoney {
         time_zone: Option<&TimeZone>,
     ) -> Self {
         Self {
-            amount: dollars_text(total.cost()),
+            amount: i18n::dollars(total.cost().cents()),
             kind: MoneyKind::at_prices(total.is_estimate(), prices, time_zone),
         }
     }

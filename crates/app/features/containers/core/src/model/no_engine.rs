@@ -77,7 +77,7 @@ impl NoEngineViewModel {
         } else {
             i18n::filled(
                 Key::TplContainersLookedFor,
-                &[("places", &places.join(", "))],
+                &[("places", &i18n::list(places))],
             )
         };
 

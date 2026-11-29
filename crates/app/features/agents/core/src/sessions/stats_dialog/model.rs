@@ -15,7 +15,6 @@ use otty_app_i18n::{self as i18n, Key};
 use super::state::{StatsRead, StatsSubject};
 use crate::failure_text::{named_failure, source_error_text};
 use crate::model::money::ShownMoney;
-use crate::model::numbers::{digit_groups, short_count};
 use crate::model::time_text::{date_time_text, duration_text};
 use crate::model::usage_block::{UsageBlockViewModel, UsageSubject};
 use crate::model::usage_groups::UsageSource;
@@ -127,8 +126,8 @@ impl SessionStatsViewModel {
                 time_text(stats.last_active_at(), time_zone),
             ),
             fact(Key::AgentsStatsLength, length),
-            fact(Key::AgentsStatsAnswers, digit_groups(stats.answers())),
-            fact(Key::AgentsTokens, short_count(stats.tokens().total())),
+            fact(Key::AgentsStatsAnswers, i18n::whole_number(stats.answers())),
+            fact(Key::AgentsTokens, i18n::short_count(stats.tokens().total())),
         ];
         let sources = [UsageSource {
             name: profile.name(),
@@ -191,8 +190,8 @@ impl ProjectStatsViewModel {
                 Key::AgentsStatsLastActivity,
                 time_text(all.last_at(), time_zone),
             ),
-            fact(Key::AgentsSectionProfiles, names.join(", ")),
-            fact(Key::AgentsTokens, short_count(all.tokens().total())),
+            fact(Key::AgentsSectionProfiles, i18n::list(&names)),
+            fact(Key::AgentsTokens, i18n::short_count(all.tokens().total())),
             fact(Key::AgentsColumnCost, sum_text(state, summary.cost())),
         ];
 
@@ -611,7 +610,7 @@ mod tests {
         let vm = session_body(&state);
         let date = i18n::filled(
             Key::TplAgentsMonthDay,
-            &[("month", i18n::agents_month(11)), ("day", "16")],
+            &[("month", i18n::month_short_name(11)), ("day", "16")],
         );
         let when = |time: &str| {
             i18n::filled(
@@ -634,7 +633,7 @@ mod tests {
                     )
                 ),
                 (Key::AgentsStatsAnswers, String::from("5")),
-                (Key::AgentsTokens, short_count(2_005_000)),
+                (Key::AgentsTokens, i18n::short_count(2_005_000)),
             ]
             .map(|(key, value)| FactViewModel::new(i18n::t(key), value))
         );
@@ -744,7 +743,7 @@ mod tests {
         };
         let date = i18n::filled(
             Key::TplAgentsMonthDay,
-            &[("month", i18n::agents_month(11)), ("day", "16")],
+            &[("month", i18n::month_short_name(11)), ("day", "16")],
         );
         let when = |time: &str| {
             i18n::filled(
@@ -771,7 +770,7 @@ mod tests {
                     Key::AgentsSectionProfiles,
                     String::from("Claude Code, Codex")
                 ),
-                (Key::AgentsTokens, short_count(3_007_500)),
+                (Key::AgentsTokens, i18n::short_count(3_007_500)),
                 (Key::AgentsColumnCost, cost),
             ]
             .map(|(key, value)| FactViewModel::new(i18n::t(key), value))
