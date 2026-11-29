@@ -11,8 +11,9 @@ use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::icons;
 use otty_ui_kit::components::button::{Button, ButtonKind, ButtonSize};
 use otty_ui_kit::components::card::Card;
+use otty_ui_kit::components::details_page::DetailsPage;
 use otty_ui_kit::components::ellipsis_text::EllipsisText;
-use otty_ui_kit::components::empty_card::EmptyCard;
+use otty_ui_kit::components::empty_card::{EmptyCard, muted_logo};
 use otty_ui_kit::components::key_value_list::{KeyValueList, ValuePart};
 use otty_ui_kit::components::letter_icon::letter_icon;
 use otty_ui_kit::components::small_text::small_text;
@@ -32,8 +33,6 @@ use crate::model::{
 
 /// Edge of the icon before the plugin name.
 const ICON_EDGE: f32 = 26.0;
-/// Side padding of the page (`padding: 16px 20px`), as in Agents mode.
-const PAGE_PADDING_X: f32 = 20.0;
 /// Gap between the blocks of the page.
 const BLOCK_GAP: f32 = 24.0;
 /// Size of the title of a block.
@@ -59,13 +58,8 @@ fn hint<'a>(
     line: &'static str,
     palette: &UiPalette,
 ) -> Element<'a, PluginsIntent> {
-    let icon_color = palette.text_muted();
-    let icon = svg(svg::Handle::from_memory(icons::MODE_PLUGINS))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .style(move |_, _| svg::Style {
-            color: Some(icon_color),
-        });
+    let icon =
+        muted_logo(svg::Handle::from_memory(icons::MODE_PLUGINS), palette);
     let add = Button::new(i18n::t(Key::PluginsAddPlugin), palette)
         .kind(ButtonKind::Primary)
         .on_press(PluginsIntent::AddPlugin);
@@ -110,18 +104,9 @@ fn plugin_page<'a>(
         palette,
     ));
 
-    let content = column![header, blocks]
-        .spacing(BLOCK_GAP)
-        .width(Length::Fill)
-        .max_width(size::FORM);
-
-    // Filling the height keeps the page at the top: the main area centres
-    // only a screen lower than the room, such as a card (issue 39).
-    container(content)
-        .padding([spacing::SPACE_5, PAGE_PADDING_X])
-        .center_x(Length::Fill)
-        .height(Length::Fill)
-        .into()
+    // The page fills the height, which keeps it at the top: the main area
+    // centres only a screen lower than the room, such as a card (issue 39).
+    DetailsPage::new(header, blocks).into()
 }
 
 /// The icon, the name and the version of the plugin, and the tag of who

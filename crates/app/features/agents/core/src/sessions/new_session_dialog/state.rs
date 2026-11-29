@@ -15,6 +15,7 @@ use crate::types::FolderAsker;
 pub(crate) struct NewSessionDialog {
     folder: FolderSuggestions,
     said_before: FolderState,
+    is_profile_list_open: bool,
 }
 
 impl NewSessionDialog {
@@ -28,12 +29,29 @@ impl NewSessionDialog {
         &self.folder
     }
 
+    /// Whether the list of the profile drop-down is open.
+    pub(crate) fn is_profile_list_open(&self) -> bool {
+        self.is_profile_list_open
+    }
+
     /// The dialog with `text` in the folder field and no suggestion shown.
     pub(crate) fn new(text: String) -> Self {
         Self {
             folder: FolderSuggestions::new(FolderAsker::NewSessionDialog, text),
             said_before: FolderState::Checking,
+            is_profile_list_open: false,
         }
+    }
+
+    /// Open the list of the profile drop-down, or close it when it is
+    /// open.
+    pub(crate) fn toggle_profile_list(&mut self) {
+        self.is_profile_list_open = !self.is_profile_list_open;
+    }
+
+    /// Close the list of the profile drop-down, as a pick does.
+    pub(crate) fn close_profile_list(&mut self) {
+        self.is_profile_list_open = false;
     }
 
     /// Do what the user did in the folder field, with `~` standing for

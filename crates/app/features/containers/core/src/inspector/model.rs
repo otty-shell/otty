@@ -19,6 +19,9 @@ pub(crate) struct InspectorTabsViewModel<'a> {
     /// The tabs of the selected row: containers have Logs.
     pub(crate) tabs: &'static [InspectorTab],
     pub(crate) selected: InspectorTab,
+    /// Whether the list of the drop-down that holds the tabs in a narrow
+    /// panel is open.
+    pub(crate) is_list_open: bool,
     pub(crate) content: TabContent<'a>,
 }
 
@@ -50,6 +53,7 @@ impl<'a> InspectorTabsViewModel<'a> {
         Some(Self {
             tabs: InspectorTab::of(row.resource()),
             selected,
+            is_list_open: ctx.is_tab_list_open,
             content,
         })
     }

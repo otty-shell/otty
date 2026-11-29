@@ -2,8 +2,6 @@
 //! folders it may stand for floating under it, the profile, Cancel and
 //! Start.
 
-use std::fmt;
-
 use iced::Element;
 use iced::widget::column;
 use otty_agents::Profile;
@@ -11,7 +9,7 @@ use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::theme::ThemeProps;
 use otty_ui_kit::components::button::{Button, ButtonKind};
 use otty_ui_kit::components::dialog::Dialog;
-use otty_ui_kit::components::select::select_owned;
+use otty_ui_kit::components::note_select::{NoteSelect, NoteSelectOption};
 use otty_ui_kit::components::small_text::small_text;
 use otty_ui_kit::spacing;
 
@@ -25,19 +23,6 @@ use crate::folder_field::{FolderFieldIntent, folder_field};
 pub(crate) struct NewSessionDialogProps<'a> {
     pub(crate) vm: NewSessionDialogViewModel<'a>,
     pub(crate) theme: ThemeProps<'a>,
-}
-
-/// A profile of the select, shown by its name.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct ProfileOption {
-    index: usize,
-    name: String,
-}
-
-impl fmt::Display for ProfileOption {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.name)
-    }
 }
 
 /// Render the modal New session dialog. In the folder field Esc closes the
@@ -65,32 +50,26 @@ pub(crate) fn view(
         folder = folder.error(error);
     }
 
-    let options: Vec<ProfileOption> = vm
+    let options = vm
         .profiles
         .iter()
-        .enumerate()
-        .map(|(index, profile)| ProfileOption {
-            index,
-            name: profile.name().to_string(),
-        })
+        .map(|profile| NoteSelectOption::new(profile.name()))
         .collect();
     let picked = vm.profile.as_ref().and_then(|profile| {
-        let index = vm.profiles.iter().position(|option| option == profile)?;
-        options.get(index).cloned()
+        vm.profiles.iter().position(|option| option == profile)
     });
     let profiles: Vec<Profile> = vm.profiles;
+    let select = NoteSelect::new(options, picked, palette)
+        .open(vm.is_profile_list_open)
+        .on_toggle(send(NewSessionDialogIntent::ProfileListToggled))
+        .on_pick(move |index| {
+            send(NewSessionDialogIntent::ProfilePicked(
+                profiles[index].clone(),
+            ))
+        });
     let mut profile = column![
         small_text(i18n::t(Key::AgentsProfile), palette.text_muted()),
-        select_owned(
-            options,
-            picked,
-            move |option: ProfileOption| {
-                send(NewSessionDialogIntent::ProfilePicked(
-                    profiles[option.index].clone(),
-                ))
-            },
-            palette,
-        ),
+        select,
     ]
     .spacing(spacing::SPACE_2);
     if let Some(note) = vm.profile_note {
@@ -141,6 +120,7 @@ mod tests {
             highlighted: None,
             profiles: vec![claude_work(), codex()],
             profile: Some(claude_work()),
+            is_profile_list_open: false,
             profile_note: None,
             can_start: true,
         }
@@ -215,6 +195,29 @@ mod tests {
         assert_eq!(
             pressed(vm(), "~/promo/"),
             vec![folder_intent(FolderFieldIntent::SuggestionPicked(1))]
+        );
+    }
+
+    /// The profile drop-down: a press on it opens its list, and a press on
+    /// a profile in the open list picks it.
+    #[test]
+    fn the_profile_list_opens_and_a_profile_in_it_is_picked() {
+        let closed = NewSessionDialogViewModel {
+            suggestions: Vec::new(),
+            ..vm()
+        };
+        let open = NewSessionDialogViewModel {
+            is_profile_list_open: true,
+            ..closed.clone()
+        };
+
+        assert_eq!(
+            pressed(closed, claude_work().name()),
+            sent(NewSessionDialogIntent::ProfileListToggled)
+        );
+        assert_eq!(
+            pressed(open, codex().name()),
+            sent(NewSessionDialogIntent::ProfilePicked(codex()))
         );
     }
 

@@ -6,29 +6,20 @@
 //! titled Accounts or Profiles, the needs a warning card (issue 24 of spec
 //! 2026-11-23-accounts-apart-from-profiles).
 
-use iced::widget::{Column, column, container, row, svg};
-use iced::{Alignment, Element, Length};
+use iced::Element;
+use iced::widget::Column;
 use otty_agents::{Account, Profile};
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::icons;
 use otty_ui_kit::components::card::Card;
-use otty_ui_kit::components::data_table::{
-    ColumnAlign, DataTable, TableCell, TableColumn,
-};
-use otty_ui_kit::components::ellipsis_text::EllipsisText;
-use otty_ui_kit::components::glyph;
-use otty_ui_kit::components::heading_row::HeadingRow;
-use otty_ui_kit::components::icon_button::IconButton;
+use otty_ui_kit::components::data_table::{ColumnAlign, DataTable, TableCell};
+use otty_ui_kit::components::details_page::DetailsPage;
 use otty_ui_kit::components::session_row::SessionTone;
 use otty_ui_kit::components::status_badge::StatusTone;
-use otty_ui_kit::components::tag::{tag, tag_width};
 use otty_ui_kit::palette::UiPalette;
-use otty_ui_kit::{fonts, size, spacing, typography};
 
-use super::profile_page::{
-    BUTTON_GAP, HEADER_GAP, LOGO_SIZE, PAGE_GAP, PAGE_PADDING_X,
-};
-use super::{blocks, entry_icon, needs};
+use super::page_header::header;
+use super::{blocks, needs};
 use crate::event::AgentsIntent;
 use crate::model::{
     AccountTableRowViewModel, AllAccountsViewModel, AllProfilesViewModel,
@@ -90,77 +81,7 @@ fn page<'a>(
         ));
     }
 
-    let page = column![header, body]
-        .spacing(PAGE_GAP)
-        .width(Length::Fill)
-        .max_width(size::FORM);
-
-    container(page)
-        .padding([spacing::SPACE_5, PAGE_PADDING_X])
-        .center_x(Length::Fill)
-        .height(Length::Fill)
-        .into()
-}
-
-/// The header of a page: the icon and the title, then Refresh and "⋯",
-/// which sends `menu`, at the right end. The title ends with "…" when it
-/// does not fit.
-pub(crate) fn header<'a>(
-    icon: EntryIcon,
-    title: impl Into<String>,
-    menu: AgentsIntent,
-    palette: &UiPalette,
-) -> Element<'a, AgentsIntent> {
-    header_with(icon, title, None, None, menu, palette)
-}
-
-/// The header of a page as [`header`] draws it, with `mark`, a short tag
-/// right after the title, and `extra`, a button before Refresh, when they
-/// are given. The title gives way first, the tag stays whole.
-pub(crate) fn header_with<'a>(
-    icon: EntryIcon,
-    title: impl Into<String>,
-    mark: Option<String>,
-    extra: Option<Element<'a, AgentsIntent>>,
-    menu: AgentsIntent,
-    palette: &UiPalette,
-) -> Element<'a, AgentsIntent> {
-    let strong = palette.text_strong();
-    let logo = entry_icon::view(icon, LOGO_SIZE, strong, palette);
-    let reserved = mark
-        .as_deref()
-        .map_or(0.0, |mark| tag_width(mark) + BUTTON_GAP);
-    let name = EllipsisText::new(
-        title,
-        typography::TITLE.size(),
-        fonts::UI_SEMIBOLD,
-        strong,
-    )
-    .shrink(reserved);
-    let mut heading = row![name].spacing(BUTTON_GAP).align_y(Alignment::Center);
-    if let Some(mark) = mark {
-        heading = heading.push(tag(mark, size::CONTROL_MD, palette));
-    }
-
-    let refresh = IconButton::new(
-        svg::Handle::from_memory(icons::REFRESH),
-        i18n::t(Key::AgentsRefreshAll),
-        palette,
-    )
-    .on_press(AgentsIntent::Refresh);
-    let more =
-        IconButton::new(glyph::dots(), i18n::t(Key::MoreActions), palette)
-            .on_press(menu);
-    let mut buttons = row![].spacing(BUTTON_GAP).align_y(Alignment::Center);
-    if let Some(extra) = extra {
-        buttons = buttons.push(extra);
-    }
-    let buttons = buttons.push(refresh).push(more);
-
-    HeadingRow::new(heading, buttons)
-        .lead(logo)
-        .spacing(HEADER_GAP)
-        .into()
+    DetailsPage::new(header, body).into()
 }
 
 /// The accounts: Account, Provider and Now. A press on a row or on the
@@ -170,9 +91,10 @@ fn accounts_table<'a>(
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
     let columns = vec![
-        page_column(Key::AgentsFieldAccount, 3, 150),
-        page_column(Key::AgentsColumnProvider, 2, 90),
-        page_column(Key::AgentsColumnNow, 2, 110).align(ColumnAlign::End),
+        blocks::plain_column(Key::AgentsFieldAccount, 3, 150),
+        blocks::plain_column(Key::AgentsColumnProvider, 2, 90),
+        blocks::plain_column(Key::AgentsColumnNow, 2, 110)
+            .align(ColumnAlign::End),
     ];
     let count = rows.len();
     let accounts: Vec<Account> =
@@ -204,10 +126,10 @@ fn profiles_table<'a>(
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
     let columns = vec![
-        page_column(Key::AgentsProfile, 3, 120),
-        page_column(Key::AgentsAgent, 2, 90),
-        page_column(Key::AgentsColumnVersion, 2, 80),
-        page_column(Key::AgentsToday, 2, 120).align(ColumnAlign::End),
+        blocks::plain_column(Key::AgentsProfile, 3, 120),
+        blocks::plain_column(Key::AgentsAgent, 2, 90),
+        blocks::plain_column(Key::AgentsColumnVersion, 2, 80),
+        blocks::plain_column(Key::AgentsToday, 2, 120).align(ColumnAlign::End),
     ];
     let count = rows.len();
     let profiles: Vec<Profile> =
@@ -230,14 +152,6 @@ fn profiles_table<'a>(
         .on_row_right_press(move |index, _| profile_menu(&with_menu, index));
 
     blocks::rows_tall(table, count)
-}
-
-/// A column of a page table named `key`, `share` parts of the width and
-/// at least `min_width` wide, that does not sort.
-fn page_column(key: Key, share: u16, min_width: u16) -> TableColumn {
-    TableColumn::new(i18n::t(key), share)
-        .min_width(min_width)
-        .sortable(false)
 }
 
 /// A number with its word, a state that needs the user as a badge, or
@@ -297,9 +211,11 @@ fn select_profile(profiles: &[Profile], index: usize) -> AgentsIntent {
 mod tests {
     use std::path::PathBuf;
 
+    use iced::widget::container;
     use iced_test::simulator;
     use otty_agents::AgentId;
     use otty_app_theme::theme::ThemeManager;
+    use otty_ui_kit::{size, spacing};
 
     use super::*;
     use crate::model::{AccountNumber, NeedFixViewModel};
@@ -473,7 +389,7 @@ mod tests {
         let x = right_end
             - button / 2.0
             - from_end as f32
-                * (button + super::super::profile_page::BUTTON_GAP);
+                * (button + super::super::page_header::BUTTON_GAP);
 
         ui.point_at(iced::Point::new(x, title.center_y()));
         let _ = ui.simulate(iced_test::simulator::click());

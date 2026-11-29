@@ -7,33 +7,16 @@
 //! 2026-11-23-accounts-apart-from-profiles, Decision 1). Each part is a
 //! kit card, the needs a warning card (issue 24).
 
-use iced::widget::{Column, column, container, row, svg};
-use iced::{Alignment, Element, Length};
-use otty_agents::Profile;
+use iced::Element;
+use iced::widget::Column;
 use otty_app_i18n::{self as i18n, Key};
-use otty_app_theme::icons;
 use otty_ui_kit::components::card::Card;
-use otty_ui_kit::components::ellipsis_text::EllipsisText;
-use otty_ui_kit::components::glyph;
-use otty_ui_kit::components::heading_row::HeadingRow;
-use otty_ui_kit::components::icon_button::IconButton;
+use otty_ui_kit::components::details_page::DetailsPage;
 use otty_ui_kit::palette::UiPalette;
-use otty_ui_kit::{fonts, size, spacing, typography};
 
-use super::{blocks, entry_icon, needs, usage_block};
+use super::{blocks, needs, page_header, usage_block};
 use crate::event::AgentsIntent;
 use crate::model::ProfilePageViewModel;
-
-/// Edge of the agent logo before the profile name.
-pub(crate) const LOGO_SIZE: f32 = 26.0;
-/// Gap between the parts of the header (`gap: 12px`).
-pub(crate) const HEADER_GAP: f32 = spacing::SPACE_4;
-/// Gap between the buttons of the header.
-pub(crate) const BUTTON_GAP: f32 = spacing::SPACE_2;
-/// Side padding of the page (`padding: 16px 20px`).
-pub(crate) const PAGE_PADDING_X: f32 = 20.0;
-/// Gap between the header and the blocks (`gap: 20px`).
-pub(crate) const PAGE_GAP: f32 = 20.0;
 
 /// Render the page of a profile: one column as wide as the room, at most a
 /// form's width, centred across the main area and starting at its top.
@@ -41,19 +24,15 @@ pub(crate) fn view<'a>(
     vm: ProfilePageViewModel,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
-    let header = header(&vm, palette);
+    let header = page_header::header(
+        vm.icon.clone(),
+        vm.name.clone(),
+        AgentsIntent::OpenProfileMenu(vm.profile.clone()),
+        palette,
+    );
     let blocks = page_blocks(vm, palette);
 
-    let page = column![header, blocks]
-        .spacing(PAGE_GAP)
-        .width(Length::Fill)
-        .max_width(size::FORM);
-
-    container(page)
-        .padding([spacing::SPACE_5, PAGE_PADDING_X])
-        .center_x(Length::Fill)
-        .height(Length::Fill)
-        .into()
+    DetailsPage::new(header, blocks).into()
 }
 
 /// The blocks under the header, in their order: the needs when there are
@@ -83,59 +62,17 @@ fn page_blocks<'a>(
     body.push(Card::new(facts, palette).title(i18n::t(Key::AgentsProfileInfo)))
 }
 
-/// The header: the logo and the name, then Refresh and "⋯" at the right
-/// end, on the vertical centre of the name. The name ends with "…" when it
-/// does not fit beside them.
-fn header<'a>(
-    vm: &ProfilePageViewModel,
-    palette: &UiPalette,
-) -> Element<'a, AgentsIntent> {
-    let strong = palette.text_strong();
-    let logo = entry_icon::view(vm.icon.clone(), LOGO_SIZE, strong, palette);
-    let name = EllipsisText::new(
-        vm.name.clone(),
-        typography::TITLE.size(),
-        fonts::UI_SEMIBOLD,
-        strong,
-    )
-    .shrink(0.0);
-
-    HeadingRow::new(name, buttons(&vm.profile, palette))
-        .lead(logo)
-        .spacing(HEADER_GAP)
-        .into()
-}
-
-/// Refresh and "⋯", the menu of the profile.
-fn buttons<'a>(
-    profile: &Profile,
-    palette: &UiPalette,
-) -> Element<'a, AgentsIntent> {
-    let refresh = IconButton::new(
-        svg::Handle::from_memory(icons::REFRESH),
-        i18n::t(Key::AgentsRefreshAll),
-        palette,
-    )
-    .on_press(AgentsIntent::Refresh);
-    let more =
-        IconButton::new(glyph::dots(), i18n::t(Key::MoreActions), palette)
-            .on_press(AgentsIntent::OpenProfileMenu(profile.clone()));
-
-    row![refresh, more]
-        .spacing(BUTTON_GAP)
-        .align_y(Alignment::Center)
-        .into()
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
 
     use iced::{Point, Rectangle, Size};
     use iced_test::Simulator;
-    use otty_agents::AgentId;
+    use otty_agents::{AgentId, Profile};
     use otty_app_theme::theme::ThemeManager;
+    use otty_ui_kit::components::details_page::PADDING_X;
     use otty_ui_kit::components::screen_area::ScreenArea;
+    use otty_ui_kit::{size, spacing};
 
     use super::*;
     use crate::model::{
@@ -274,7 +211,7 @@ mod tests {
 
         let period = at(&mut ui, i18n::t(Key::AgentsSevenDays));
         let usage = at(&mut ui, i18n::t(Key::AgentsUsage));
-        let right_end = NARROW.max(size::SCREEN_MIN) - PAGE_PADDING_X;
+        let right_end = NARROW.max(size::SCREEN_MIN) - PADDING_X;
 
         assert!(
             period.x + period.width <= right_end,
@@ -294,7 +231,7 @@ mod tests {
 
         let money = at(&mut ui, i18n::t(Key::AgentsNumberMoney));
         let share = at(&mut ui, i18n::t(Key::AgentsColumnShare));
-        let right_end = size::SCREEN_MIN - PAGE_PADDING_X - spacing::SPACE_4;
+        let right_end = size::SCREEN_MIN - PADDING_X - spacing::SPACE_4;
 
         assert!(money.x + money.width < share.x, "{money:?} {share:?}");
         assert!(
@@ -425,7 +362,10 @@ mod tests {
         let more =
             Point::new(right_end - size::CONTROL_MD / 2.0, name.center_y());
         let refresh = Point::new(
-            right_end - size::CONTROL_MD - BUTTON_GAP - size::CONTROL_MD / 2.0,
+            right_end
+                - size::CONTROL_MD
+                - page_header::BUTTON_GAP
+                - size::CONTROL_MD / 2.0,
             name.center_y(),
         );
 

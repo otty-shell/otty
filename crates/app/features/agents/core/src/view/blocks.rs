@@ -1,21 +1,25 @@
 //! The pieces the blocks of the pages and of the statistics dialog share:
 //! the data cards of the pages, the lists of facts and a keyed row in their
-//! look, the tables as tall as their rows, the figures of the Limits,
-//! Credits and Money cards and small lines.
+//! look, the tables as tall as their rows and their columns, the figures of
+//! the Limits, Credits and Money cards, the rows of a tooltip that lists
+//! kinds, small lines and the spinner of a read.
 
 use iced::widget::text::Wrapping;
-use iced::widget::{Column, column, container, row, text};
+use iced::widget::{Column, Id, column, container, row, text};
 use iced::{Alignment, Element, Length};
+use otty_app_i18n::{self as i18n, Key};
+use otty_ui_kit::components::body_text::body_text;
 use otty_ui_kit::components::card::{self, Card, CardTone};
-use otty_ui_kit::components::data_table;
+use otty_ui_kit::components::data_table::{self, TableColumn};
 use otty_ui_kit::components::key_value_list::{KeyValueList, ValuePart};
 use otty_ui_kit::components::progress_bar::ProgressBar;
 use otty_ui_kit::components::small_text::small_text;
+use otty_ui_kit::components::spinner::Spinner;
 use otty_ui_kit::palette::UiPalette;
-use otty_ui_kit::{fonts, size, spacing, typography};
+use otty_ui_kit::{fonts, size, spacing};
 
 use crate::event::AgentsIntent;
-use crate::model::{FactViewModel, UsageRowViewModel};
+use crate::model::{BreakdownLine, FactViewModel, UsageRowViewModel};
 
 /// Gap between the cards of a page (`gap: 16px`).
 pub(crate) const BLOCK_GAP: f32 = spacing::SPACE_5;
@@ -73,6 +77,42 @@ pub(crate) fn rows_tall<'a>(
     container(content)
         .width(Length::Fill)
         .height(data_table::height_for_rows(rows))
+        .into()
+}
+
+/// A column of a table of a page or a dialog named `key`, `share` parts
+/// of the width and at least `min_width` wide, that does not sort.
+pub(crate) fn plain_column(
+    key: Key,
+    share: u16,
+    min_width: u16,
+) -> TableColumn {
+    TableColumn::new(i18n::t(key), share)
+        .min_width(min_width)
+        .sortable(false)
+}
+
+/// The rows of a tooltip that lists `lines`: each kind at the left and its
+/// number at the right.
+pub(crate) fn kind_rows(lines: &[BreakdownLine]) -> Vec<(String, String)> {
+    lines
+        .iter()
+        .map(|line| (line.name.to_string(), line.value.clone()))
+        .collect()
+}
+
+/// The kit spinner, with the widget id `id`, and the muted `note` under
+/// it, such as "Looking for agents…", while something is read.
+pub(crate) fn spinner_note<'a>(
+    id: &'static str,
+    note: &'a str,
+    palette: &UiPalette,
+) -> Element<'a, AgentsIntent> {
+    let spinner = container(Spinner::new(palette)).id(Id::new(id));
+
+    column![spinner, body_text(note, palette.text_muted())]
+        .spacing(spacing::SPACE_3)
+        .align_x(Alignment::Center)
         .into()
 }
 
@@ -142,20 +182,13 @@ pub(crate) fn figure<'a>(
     is_stale: bool,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
-    let body = typography::BODY;
     let color = if is_stale {
         palette.text_muted()
     } else {
         palette.text_strong()
     };
 
-    let mut label = column![
-        text(name)
-            .size(body.size())
-            .line_height(iced::Pixels(body.line_height()))
-            .font(fonts::UI_MEDIUM)
-            .color(color)
-    ];
+    let mut label = column![body_text(name, color).font(fonts::UI_MEDIUM)];
     for line in explain {
         label = label.push(small_text(line, palette.text_muted()));
     }
@@ -178,18 +211,14 @@ pub(crate) fn figure_value<'a>(
     is_muted: bool,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
-    let body = typography::BODY;
     let color = if is_muted {
         palette.text_muted()
     } else {
         palette.text_strong()
     };
 
-    text(value)
-        .size(body.size())
-        .line_height(iced::Pixels(body.line_height()))
+    body_text(value, color)
         .font(fonts::UI_MEDIUM)
-        .color(color)
         .wrapping(Wrapping::None)
         .into()
 }

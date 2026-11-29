@@ -11,8 +11,8 @@
 //! pointer; in a popup, over which no menu shows, its list opens under
 //! it.
 
-use iced::widget::{Column, container, mouse_area};
-use iced::{Element, Point};
+use iced::Element;
+use iced::widget::{Column, container};
 use otty_app_i18n::{self as i18n, Key};
 use otty_ui_kit::components::card::Card;
 use otty_ui_kit::components::data_table::{
@@ -24,8 +24,8 @@ use otty_ui_kit::components::segmented::segmented;
 use otty_ui_kit::components::small_text::small_text;
 use otty_ui_kit::components::tooltip::{TooltipText, tooltip};
 use otty_ui_kit::palette::UiPalette;
-use otty_ui_kit::size;
 
+use super::blocks::kind_rows;
 use super::{blocks, money};
 use crate::event::AgentsIntent;
 use crate::model::{
@@ -208,22 +208,18 @@ fn table<'a>(
             AgentsIntent::PickUsageRow(
                 pressed.get(index).cloned().unwrap_or_default(),
             )
+        })
+        .on_row_hover(move |index| {
+            AgentsIntent::HoverUsageRow(
+                index.and_then(|index| keys.get(index).cloned()),
+            )
         });
     for row in &vm.rows {
         table = table.row_without_menu(cells(row, vm.tab, vm.is_stale));
     }
 
     // With no rows the table shows its empty message in one row.
-    let rows = vm.rows.len().max(1);
-    let hovered = mouse_area(blocks::rows_tall(table, rows))
-        .on_move(move |point| {
-            AgentsIntent::HoverUsageRow(
-                row_at(point).and_then(|index| keys.get(index).cloned()),
-            )
-        })
-        .on_exit(AgentsIntent::HoverUsageRow(None));
-
-    hovered.into()
+    blocks::rows_tall(table, vm.rows.len().max(1))
 }
 
 /// The columns of the table: the name of the rows of `tab`, the tokens,
@@ -305,31 +301,13 @@ fn breakdown_tooltip(breakdown: &Breakdown) -> Option<TooltipText> {
     (!tip.is_empty()).then_some(tip)
 }
 
-/// The rows of a tooltip for `lines`: each kind and its number.
-fn kind_rows(lines: &[BreakdownLine]) -> Vec<(String, String)> {
-    lines
-        .iter()
-        .map(|line| (line.name.to_string(), line.value.clone()))
-        .collect()
-}
-
-/// The index of the row of the table at `point`, measured from the top of
-/// the table; `None` over its header.
-fn row_at(point: Point) -> Option<usize> {
-    let top = size::TABLE_HEADER + size::LINE;
-    if point.y < top {
-        return None;
-    }
-
-    Some(((point.y - top) / (size::TABLE_ROW + size::LINE)) as usize)
-}
-
 #[cfg(test)]
 mod tests {
     use iced::Rectangle;
     use iced::widget::container;
     use iced_test::{Simulator, simulator};
     use otty_app_theme::theme::ThemeManager;
+    use otty_ui_kit::size;
 
     use super::*;
     use crate::model::MoneyKind;

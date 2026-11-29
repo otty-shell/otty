@@ -13,9 +13,9 @@ use otty_ui_kit::components::form_page::FormPage;
 use otty_ui_kit::components::form_section::FormSection;
 use otty_ui_kit::components::key_value_field::KeyValueField;
 use otty_ui_kit::components::mapping_field::{MappingField, MappingRow};
+use otty_ui_kit::components::note_select::{NoteSelect, NoteSelectOption};
 use otty_ui_kit::components::progress_line::progress_line;
 use otty_ui_kit::components::segmented::{segmented, segmented_with_disabled};
-use otty_ui_kit::components::select::select_owned;
 use otty_ui_kit::components::small_text::small_text;
 use otty_ui_kit::components::switch::Switch;
 use otty_ui_kit::components::text_field::TextField;
@@ -27,7 +27,7 @@ use super::super::event::RunIntent;
 use super::super::model::{
     RunFormPortRowViewModel, RunFormViewModel, RunFormVolumeRowViewModel,
 };
-use super::super::types::RunEdit;
+use super::super::types::{RunEdit, RunList};
 
 /// The two port protocols, in the order the rows show them.
 const PROTOCOLS: [PortProtocol; 2] = [PortProtocol::Tcp, PortProtocol::Udp];
@@ -107,12 +107,19 @@ fn image_section<'a>(
     let mut section =
         FormSection::new(i18n::t(Key::ContainersFieldImage), palette);
     if !vm.engines.is_empty() {
-        let engines = select_owned(
-            vm.engines.clone(),
-            Some(vm.engine.clone()),
-            |choice| RunIntent::EngineChosen(choice.address),
-            palette,
-        );
+        let options = vm
+            .engines
+            .iter()
+            .map(|choice| NoteSelectOption::new(choice.label.clone()))
+            .collect();
+        let picked = vm.engines.iter().position(|choice| *choice == vm.engine);
+        let choices = vm.engines.clone();
+        let engines = NoteSelect::new(options, picked, palette)
+            .open(vm.open_list == Some(RunList::Engine))
+            .on_toggle(RunIntent::ListToggled(RunList::Engine))
+            .on_pick(move |index| {
+                RunIntent::EngineChosen(choices[index].address.clone())
+            });
         section = section.field(labelled(
             i18n::t(Key::ContainersFieldEngine),
             engines,
@@ -340,12 +347,22 @@ fn options_section<'a>(
     vm: &RunFormViewModel<'a>,
     palette: &UiPalette,
 ) -> RunElement<'a> {
-    let networks: Element<'a, RunIntent> = select_owned(
-        vm.networks.clone(),
-        (!vm.network.is_empty()).then(|| vm.network.clone()),
-        |network| edit(RunEdit::Network(network)),
-        palette,
-    );
+    let options = vm
+        .networks
+        .iter()
+        .map(|network| NoteSelectOption::new(network.clone()))
+        .collect();
+    let picked = vm
+        .networks
+        .iter()
+        .position(|network| *network == vm.network);
+    let names = vm.networks.clone();
+    let networks: Element<'a, RunIntent> =
+        NoteSelect::new(options, picked, palette)
+            .open(vm.open_list == Some(RunList::Network))
+            .on_toggle(RunIntent::ListToggled(RunList::Network))
+            .on_pick(move |index| edit(RunEdit::Network(names[index].clone())))
+            .into();
     let disabled = if vm.is_editable {
         vm.disabled_restarts.clone()
     } else {
@@ -1227,58 +1244,76 @@ mod tests {
         assert_eq!(row_right, width - spacing::SPACE_7);
     }
 
-    /// Presses the select under the label `label`, then the place of its second
-    /// item, as `Settings` does for its list: the items are not text a test can
-    /// find. Pressing an item works only if the list opened under its field.
-    fn press_second_item_of(
-        ui: &mut iced_test::Simulator<'_, RunIntent>,
+    /// The form of `state` with the list of `list` open.
+    fn with_open_list(
+        mut state: ContainersState,
+        list: RunList,
+    ) -> ContainersState {
+        let _ = reduce_containers(
+            &mut state,
+            ContainersIntent::Run(RunIntent::ListToggled(list)),
+        );
+        state
+    }
+
+    /// In the form of `state` in a small window, scrolled `down` pixels:
+    /// what a press on `option` sends, and whether `option` lies under
+    /// the field labelled `label`, its list open under the field.
+    fn pick_under_field(
+        state: &ContainersState,
         label: &str,
-    ) {
+        option: &str,
+        down: f32,
+    ) -> (Vec<RunIntent>, bool) {
+        let theme = AppTheme::new(BuiltinTheme::OttyDark);
+        let mut ui = in_window(state, &theme, 300.0, 400.0);
+
+        wheel(&mut ui, iced::Point::new(100.0, 100.0), -20.0, -down);
         let label = ui
             .find(label)
             .expect("the label should exist")
             .visible_bounds()
             .expect("the label should be in view");
-        let x = label.x + 40.0;
-        let field_y = label.y + label.height + size::CONTROL_LG / 2.0;
+        let shown = ui.find(option).expect("the list should show").bounds();
+        ui.click(option).expect("the option should show");
 
-        ui.point_at(iced::Point::new(x, field_y));
-        let _ = ui.simulate(iced_test::simulator::click());
-        ui.point_at(iced::Point::new(x, field_y + 2.0 * size::CONTROL_LG));
-        let _ = ui.simulate(iced_test::simulator::click());
+        let field_bottom = label.y + label.height + size::CONTROL_LG;
+        (ui.into_messages().collect(), shown.y >= field_bottom)
     }
 
     #[test]
     fn in_a_scrolled_small_window_the_network_list_opens_under_its_field_and_picks()
      {
         let theme = AppTheme::new(BuiltinTheme::OttyDark);
-        let state = ready();
         let label = i18n::t(Key::ContainersFieldNetwork);
-        let mut ui = in_window(&state, &theme, 300.0, 400.0);
+        let closed = ready();
+        let form = run_form(&closed).expect("form");
+        let other = form
+            .networks
+            .iter()
+            .find(|network| **network != form.network)
+            .expect("a second network")
+            .clone();
+        let at_rest = in_window(&closed, &theme, 300.0, 400.0)
+            .find(label)
+            .expect("the label")
+            .bounds();
+        let mut field = in_window(&closed, &theme, 1024.0, 2400.0);
+        field.click(form.network.as_str()).expect("the field");
+        let toggled: Vec<RunIntent> = field.into_messages().collect();
 
-        let at_rest = ui.find(label).expect("the label").bounds();
-        wheel(
-            &mut ui,
-            iced::Point::new(100.0, 100.0),
-            -20.0,
-            100.0 - at_rest.y,
-        );
-        press_second_item_of(&mut ui, label);
-        let messages: Vec<RunIntent> = ui.into_messages().collect();
+        let open = with_open_list(ready(), RunList::Network);
+        let (picked, is_under) =
+            pick_under_field(&open, label, &other, at_rest.y - 100.0);
 
-        assert!(
-            matches!(
-                messages.as_slice(),
-                [RunIntent::Edited(RunEdit::Network(_))]
-            ),
-            "{messages:?}"
-        );
+        assert_eq!(toggled, [RunIntent::ListToggled(RunList::Network)]);
+        assert_eq!(picked, [RunIntent::Edited(RunEdit::Network(other))]);
+        assert!(is_under, "the list opens under its field");
     }
 
     #[test]
     fn in_a_scrolled_small_window_the_engine_list_opens_under_its_field_and_picks()
      {
-        let theme = AppTheme::new(BuiltinTheme::OttyDark);
         let mut state = ready();
         let _ = reduce_containers(
             &mut state,
@@ -1287,17 +1322,21 @@ mod tests {
                 EngineKind::Podman,
             ])),
         );
+        let state = with_open_list(state, RunList::Engine);
+        let form = run_form(&state).expect("form");
+        let other = form
+            .engines
+            .iter()
+            .find(|choice| **choice != form.engine)
+            .expect("a second engine")
+            .clone();
         let label = i18n::t(Key::ContainersFieldEngine);
-        let mut ui = in_window(&state, &theme, 300.0, 400.0);
 
-        wheel(&mut ui, iced::Point::new(100.0, 100.0), -20.0, -80.0);
-        press_second_item_of(&mut ui, label);
-        let messages: Vec<RunIntent> = ui.into_messages().collect();
+        let (picked, is_under) =
+            pick_under_field(&state, label, &other.label, 80.0);
 
-        assert!(
-            matches!(messages.as_slice(), [RunIntent::EngineChosen(_)]),
-            "{messages:?}"
-        );
+        assert_eq!(picked, [RunIntent::EngineChosen(other.address)]);
+        assert!(is_under, "the list opens under its field");
     }
 
     #[test]

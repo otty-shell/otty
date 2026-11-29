@@ -46,6 +46,10 @@ pub(super) fn reduce(
             state.set_language(value);
             Vec::new()
         },
+        SettingsIntent::LanguageListToggled => {
+            state.toggle_language_list();
+            Vec::new()
+        },
         SettingsIntent::ShellChanged(value) => {
             state.set_shell(value);
             Vec::new()

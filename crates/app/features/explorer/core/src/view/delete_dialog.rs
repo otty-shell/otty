@@ -1,9 +1,7 @@
 use iced::Element;
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::theme::ThemeProps;
-use otty_ui_kit::components::button::{Button, ButtonKind};
-use otty_ui_kit::components::dialog::Dialog;
-use otty_ui_kit::components::small_text::small_text;
+use otty_ui_kit::components::confirm_dialog::ConfirmDialog;
 
 use crate::event::ExplorerIntent;
 use crate::model::DeleteDialogViewModel;
@@ -20,24 +18,17 @@ pub(crate) fn view<'a>(
     } else {
         Key::FilesDeleteFileText
     };
-    let body = small_text(i18n::t(key), palette.text_muted());
+    let title = i18n::filled(Key::TplFilesDeleteTitle, &[("name", vm.name)]);
 
-    let cancel = Button::new(i18n::t(Key::ButtonCancel), palette)
-        .kind(ButtonKind::Ghost)
-        .on_press(ExplorerIntent::DeleteCancelled);
-    let delete = Button::new(i18n::t(Key::Delete), palette)
-        .kind(ButtonKind::Danger)
-        .on_press(ExplorerIntent::DeleteConfirmed);
-
-    Dialog::new(
-        i18n::filled(Key::TplFilesDeleteTitle, &[("name", vm.name)]),
-        palette,
-    )
-    .on_close(ExplorerIntent::DeleteCancelled, i18n::t(Key::ButtonClose))
-    .body(body)
-    .action(cancel)
-    .action(delete)
-    .into()
+    ConfirmDialog::new(title, i18n::t(key), palette)
+        .on_cancel(
+            ExplorerIntent::DeleteCancelled,
+            i18n::t(Key::ButtonCancel),
+            i18n::t(Key::ButtonClose),
+        )
+        .confirm(i18n::t(Key::Delete))
+        .on_confirm(ExplorerIntent::DeleteConfirmed)
+        .into()
 }
 
 #[cfg(test)]

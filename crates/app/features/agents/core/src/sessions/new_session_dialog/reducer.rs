@@ -46,7 +46,16 @@ pub(crate) fn reduce(
             .map(|dialog| dialog.change_folder(intent, &home))
             .unwrap_or_default(),
         NewSessionDialogIntent::ProfilePicked(profile) => {
+            if let Some(dialog) = state.new_session_mut() {
+                dialog.close_profile_list();
+            }
             state.keep_new_session_profile(profile);
+            Vec::new()
+        },
+        NewSessionDialogIntent::ProfileListToggled => {
+            if let Some(dialog) = state.new_session_mut() {
+                dialog.toggle_profile_list();
+            }
             Vec::new()
         },
         NewSessionDialogIntent::Submitted => start(state, &home),
@@ -251,6 +260,31 @@ mod tests {
             started,
             vec![open_tab("Codex", "/work/new", AgentCommand::new("codex"))]
         );
+        assert_eq!(state.new_session_profile(), Some(&codex()));
+    }
+
+    #[test]
+    fn the_profile_list_opens_and_a_pick_closes_it() {
+        let mut state = two_profiles();
+        open_on_a_new_folder(&mut state);
+        let is_open = |state: &AgentsState| {
+            state
+                .new_session()
+                .is_some_and(NewSessionDialog::is_profile_list_open)
+        };
+
+        let _ = reduce(
+            &mut state,
+            dialog(NewSessionDialogIntent::ProfileListToggled),
+        );
+        let opened = is_open(&state);
+        let _ = reduce(
+            &mut state,
+            dialog(NewSessionDialogIntent::ProfilePicked(codex())),
+        );
+
+        assert!(opened);
+        assert!(!is_open(&state), "a pick closes the list");
         assert_eq!(state.new_session_profile(), Some(&codex()));
     }
 

@@ -1,9 +1,11 @@
 //! `Card`: a part of a page on a raised surface with a thin border, its
 //! title inside.
 
-use iced::widget::{Space, column, container, row, text};
+use iced::widget::{column, container, row, text};
 use iced::{Alignment, Border, Color, Element, Length, Padding};
 
+use super::divider;
+use super::target_dot::dot;
 use crate::palette::UiPalette;
 use crate::{fonts, radius, size, spacing, typography};
 
@@ -21,8 +23,6 @@ const HEAD_GAP: f32 = spacing::SPACE_4;
 const LINE_GAP: f32 = spacing::SPACE_1;
 /// Gap between the title and the trailing element.
 const TRAILING_GAP: f32 = spacing::SPACE_4;
-/// Edge of the dot before the title of a warning card (`width: 7px`).
-const DOT_SIZE: f32 = 7.0;
 /// Gap between the dot and the title (`gap: 8px`).
 const DOT_GAP: f32 = spacing::SPACE_3;
 /// How far the surface of a card goes from `surface-canvas` toward
@@ -187,16 +187,7 @@ pub fn rule<'a, Message: 'a>(
     tone: CardTone,
     palette: &UiPalette,
 ) -> Element<'a, Message> {
-    let color = rule_color(tone, palette);
-
-    container(Space::new())
-        .width(Length::Fill)
-        .height(size::LINE)
-        .style(move |_| container::Style {
-            background: Some(color.into()),
-            ..container::Style::default()
-        })
-        .into()
+    divider::horizontal_in(rule_color(tone, palette))
 }
 
 /// The title row: the title, the dot before it in a warning card, the
@@ -219,7 +210,7 @@ fn head<'a, Message: 'a>(
             .color(palette.text_strong());
         lines = match tone {
             CardTone::Warning => lines.push(
-                row![dot(palette), title]
+                row![dot(palette.status_warn()), title]
                     .spacing(DOT_GAP)
                     .align_y(Alignment::Center),
             ),
@@ -240,24 +231,6 @@ fn head<'a, Message: 'a>(
     }
 
     head.into()
-}
-
-/// The round `status-warn` dot before the title of a warning card.
-fn dot<'a, Message: 'a>(palette: &UiPalette) -> Element<'a, Message> {
-    let color = palette.status_warn();
-
-    container(Space::new())
-        .width(DOT_SIZE)
-        .height(DOT_SIZE)
-        .style(move |_| container::Style {
-            background: Some(color.into()),
-            border: Border {
-                radius: (DOT_SIZE / 2.0).into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        })
-        .into()
 }
 
 /// The look of a card of `tone`: its surface, its border and its text.
@@ -431,7 +404,7 @@ mod tests {
         let title = at(&mut ui, "Needs from you");
         let body = at(&mut ui, "body");
 
-        assert_eq!(title.x, PADDING.left + DOT_SIZE + DOT_GAP);
+        assert_eq!(title.x, PADDING.left + size::DOT + DOT_GAP);
         assert_eq!(body.x, PADDING.left, "the body is not moved by the dot");
     }
 

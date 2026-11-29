@@ -1,6 +1,5 @@
 mod account_page;
 pub(crate) mod blocks;
-mod chips;
 mod entry_icon;
 pub(crate) mod left_panel;
 mod limits;
@@ -9,6 +8,7 @@ pub(crate) mod menus;
 mod money;
 pub(crate) mod needs;
 mod overview;
+mod page_header;
 mod profile_page;
 pub(crate) mod project;
 mod projects_section;

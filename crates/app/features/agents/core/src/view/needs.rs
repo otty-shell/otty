@@ -14,9 +14,10 @@
 //! the line under the text is too short for both, the label is cut with
 //! "…", and its tooltip names it whole.
 
-use iced::widget::{Column, Row, Space, column, responsive, text};
+use iced::widget::{Column, Row, Space, column, responsive};
 use iced::{Alignment, Element, Length};
 use otty_app_i18n::{self as i18n, Key};
+use otty_ui_kit::components::body_text::body_text;
 use otty_ui_kit::components::button::{Button, ButtonKind, ButtonSize};
 use otty_ui_kit::components::card::{self, Card, CardTone};
 use otty_ui_kit::components::ellipsis_text::EllipsisText;
@@ -133,18 +134,13 @@ fn text_of<'a>(
     need: &NeedViewModel,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
-    let body = typography::BODY;
     let heading = i18n::filled(
         Key::TplAgentsNeedHeading,
         &[("place", &need.place), ("title", &need.title)],
     );
 
     column![
-        text(heading)
-            .size(body.size())
-            .line_height(iced::Pixels(body.line_height()))
-            .font(fonts::UI)
-            .color(palette.text_strong()),
+        body_text(heading, palette.text_strong()),
         small_text(need.line.clone(), palette.text_muted()),
     ]
     .spacing(spacing::SPACE_1)

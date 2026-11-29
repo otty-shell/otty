@@ -12,7 +12,7 @@ use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::theme::ThemeProps;
 use otty_ui_kit::components::button::{Button, ButtonKind};
 use otty_ui_kit::components::card::Card;
-use otty_ui_kit::components::data_table::{DataTable, TableCell, TableColumn};
+use otty_ui_kit::components::data_table::{DataTable, TableCell};
 use otty_ui_kit::components::dialog::Dialog;
 use otty_ui_kit::components::small_text::small_text;
 use otty_ui_kit::palette::UiPalette;
@@ -84,10 +84,10 @@ fn profiles_table<'a>(
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
     let columns = vec![
-        report_column(Key::AgentsAgent, 2, 110),
-        report_column(Key::AgentsProfile, 2, 110),
-        report_column(Key::AgentsColumnVersion, 1, 70),
-        report_column(Key::AgentsColumnFolder, 3, 160),
+        blocks::plain_column(Key::AgentsAgent, 2, 110),
+        blocks::plain_column(Key::AgentsProfile, 2, 110),
+        blocks::plain_column(Key::AgentsColumnVersion, 1, 70),
+        blocks::plain_column(Key::AgentsColumnFolder, 3, 160),
     ];
     let count = rows.len();
 
@@ -110,10 +110,10 @@ fn accounts_table<'a>(
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
     let columns = vec![
-        report_column(Key::AgentsColumnProvider, 2, 110),
-        report_column(Key::AgentsFieldName, 3, 170),
-        report_column(Key::AgentsFieldKind, 1, 90),
-        report_column(Key::AgentsFieldSource, 3, 160),
+        blocks::plain_column(Key::AgentsColumnProvider, 2, 110),
+        blocks::plain_column(Key::AgentsFieldName, 3, 170),
+        blocks::plain_column(Key::AgentsFieldKind, 1, 90),
+        blocks::plain_column(Key::AgentsFieldSource, 3, 160),
     ];
     let count = rows.len();
 
@@ -128,14 +128,6 @@ fn accounts_table<'a>(
     }
 
     blocks::rows_tall(table, count)
-}
-
-/// A column of the report named `key`, `share` parts of the width and at
-/// least `min_width` wide, that does not sort.
-fn report_column(key: Key, share: u16, min_width: u16) -> TableColumn {
-    TableColumn::new(i18n::t(key), share)
-        .min_width(min_width)
-        .sortable(false)
 }
 
 #[cfg(test)]

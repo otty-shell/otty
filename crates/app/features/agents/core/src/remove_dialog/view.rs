@@ -4,9 +4,7 @@
 use iced::Element;
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::theme::ThemeProps;
-use otty_ui_kit::components::button::{Button, ButtonKind};
-use otty_ui_kit::components::dialog::Dialog;
-use otty_ui_kit::components::small_text::small_text;
+use otty_ui_kit::components::confirm_dialog::ConfirmDialog;
 
 use super::model::RemoveDialogViewModel;
 use crate::event::AgentsIntent;
@@ -21,19 +19,15 @@ pub(crate) struct RemoveDialogProps<'a> {
 pub(crate) fn view(props: RemoveDialogProps<'_>) -> Element<'_, AgentsIntent> {
     let palette = props.theme.theme.ui();
     let vm = props.vm;
-    let body = small_text(vm.text, palette.text_muted());
-    let cancel = Button::new(i18n::t(Key::ButtonCancel), palette)
-        .kind(ButtonKind::Ghost)
-        .on_press(AgentsIntent::RemoveCancelled);
-    let confirm = Button::new(vm.confirm_label, palette)
-        .kind(ButtonKind::Danger)
-        .on_press(AgentsIntent::RemoveConfirmed);
 
-    Dialog::new(vm.title, palette)
-        .on_close(AgentsIntent::RemoveCancelled, i18n::t(Key::ButtonClose))
-        .body(body)
-        .action(cancel)
-        .action(confirm)
+    ConfirmDialog::new(vm.title, vm.text, palette)
+        .on_cancel(
+            AgentsIntent::RemoveCancelled,
+            i18n::t(Key::ButtonCancel),
+            i18n::t(Key::ButtonClose),
+        )
+        .confirm(vm.confirm_label)
+        .on_confirm(AgentsIntent::RemoveConfirmed)
         .into()
 }
 

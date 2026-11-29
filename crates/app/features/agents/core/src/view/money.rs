@@ -124,13 +124,7 @@ fn organization_bill<'a>(
 /// The tooltip of the spend at API prices: each kind at the left and its
 /// money at the right.
 fn kinds_tooltip(spent: &SpentAtApiPricesViewModel) -> TooltipText {
-    let rows = spent
-        .kinds
-        .iter()
-        .map(|line| (line.name.to_string(), line.value.clone()))
-        .collect();
-
-    TooltipText::default().rows(rows)
+    TooltipText::default().rows(blocks::kind_rows(&spent.kinds))
 }
 
 /// The mark "at API prices" of money of `kind` right under the sums it is

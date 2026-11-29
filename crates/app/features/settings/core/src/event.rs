@@ -28,6 +28,9 @@ pub enum SettingsIntent {
     Reset,
     /// The interface language selection changed.
     LanguageChanged(LanguageSetting),
+    /// The language drop-down was pressed, or a press landed outside its
+    /// open list.
+    LanguageListToggled,
     /// The shell text input changed.
     ShellChanged(String),
     /// The editor text input changed.

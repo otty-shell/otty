@@ -23,6 +23,8 @@ pub(crate) struct NewSessionDialogViewModel<'a> {
     pub(crate) profiles: Vec<Profile>,
     /// The profile the session starts with.
     pub(crate) profile: Option<Profile>,
+    /// Whether the list of the profile drop-down is open.
+    pub(crate) is_profile_list_open: bool,
     /// The line under the profiles when none can start.
     pub(crate) profile_note: Option<&'static str>,
     /// Whether Start can be pressed: the folder is there and a profile can
@@ -59,6 +61,7 @@ impl<'a> NewSessionDialogViewModel<'a> {
             highlighted: dialog.folder().highlighted(),
             profiles,
             profile,
+            is_profile_list_open: dialog.is_profile_list_open(),
             profile_note,
             can_start,
         })

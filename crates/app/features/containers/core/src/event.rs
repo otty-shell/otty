@@ -99,8 +99,12 @@ pub enum ContainersIntent {
     CopyCommand(String),
     /// Open this page in the browser (the Install and How to fix buttons).
     OpenLink(String),
-    /// An inspector tab was pressed.
+    /// An inspector tab was pressed, or picked from the drop-down that
+    /// holds the tabs in a narrow panel.
     SelectInspectorTab(InspectorTab),
+    /// The drop-down that holds the inspector tabs in a narrow panel was
+    /// pressed, or a press landed outside its open list.
+    ToggleInspectorTabList,
     /// The browser was asked to open a page; the error is why it could not
     /// be started.
     LinkOpened(Result<(), PageOpenError>),

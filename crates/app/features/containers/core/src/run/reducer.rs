@@ -33,7 +33,18 @@ pub(crate) fn reduce(
         RunIntent::Open { engine, image } => open(state, ctx, engine, &image),
         RunIntent::Close => close(state),
         RunIntent::Edited(edit) => apply_edit(state, edit),
-        RunIntent::EngineChosen(address) => choose_engine(state, ctx, &address),
+        RunIntent::EngineChosen(address) => {
+            if let Some(form) = state.form_mut() {
+                form.close_list();
+            }
+            choose_engine(state, ctx, &address)
+        },
+        RunIntent::ListToggled(list) => {
+            if let Some(form) = state.form_mut() {
+                form.toggle_list(list);
+            }
+            Vec::new()
+        },
         RunIntent::Submitted => submit(state),
         RunIntent::Finished { engine, result } => {
             finish(state, engine, result).into_iter().collect()
@@ -110,6 +121,9 @@ fn apply_edit(state: &mut RunState, edit: RunEdit) -> Vec<RunOutcome> {
         RunEdit::VolumeSource(index, _) => Some(*index),
         _ => None,
     };
+    if matches!(edit, RunEdit::Network(_)) {
+        form.close_list();
+    }
 
     form.apply(edit);
 
@@ -414,6 +428,7 @@ mod tests {
     use crate::run::checks::check;
     use crate::run::ctx::RunEngine;
     use crate::run::state::ImageLookup;
+    use crate::run::types::RunList;
     use crate::state::ContainersState;
     use crate::types::{LoadedLists, Place, PullHandle, ResourceKind};
 
@@ -625,6 +640,43 @@ mod tests {
                 reference: String::from("nginx"),
             }]
         );
+    }
+
+    /// One list of the form is open at a time; a pick from it closes it.
+    #[test]
+    fn a_list_of_the_form_opens_and_a_pick_closes_it() {
+        let engines = [
+            (docker(), vec![network("bridge"), network("otty-net")]),
+            (podman(), vec![network("podman")]),
+        ];
+        let ctx = ctx_of(&engines);
+        let mut state = RunState::default();
+        let _ = reduce_child(&mut state, open_on(docker(), "nginx"), &ctx);
+        let toggle = |list| RunIntent::ListToggled(list);
+        let open_list =
+            |state: &RunState| state.form().and_then(RunForm::open_list);
+
+        let _ = reduce_child(&mut state, toggle(RunList::Network), &ctx);
+        let network = open_list(&state);
+        let _ = reduce_child(&mut state, toggle(RunList::Engine), &ctx);
+        let engine = open_list(&state);
+        let _ = reduce_child(
+            &mut state,
+            RunIntent::EngineChosen(podman().address().clone()),
+            &ctx,
+        );
+        let chosen = open_list(&state);
+        let _ = reduce_child(&mut state, toggle(RunList::Network), &ctx);
+        let _ = reduce_child(
+            &mut state,
+            RunIntent::Edited(RunEdit::Network(String::from("podman"))),
+            &ctx,
+        );
+
+        assert_eq!(network, Some(RunList::Network));
+        assert_eq!(engine, Some(RunList::Engine), "another list closes");
+        assert_eq!(chosen, None, "a pick closes the list");
+        assert_eq!(open_list(&state), None, "a pick closes the list");
     }
 
     #[test]

@@ -7,7 +7,8 @@ use std::rc::Rc;
 
 use iced::widget::text::Alignment as TextAlignment;
 use iced::widget::{
-    Space, button, column, container, responsive, row, scrollable, svg,
+    Space, button, column, container, mouse_area, responsive, row, scrollable,
+    svg,
 };
 use iced::{Alignment, Color, Element, Font, Length, Padding, Point};
 
@@ -17,7 +18,7 @@ use super::status_badge::{StatusBadge, StatusTone, TEXT_SIZE};
 use super::table_body::{DoublePress, MenuPress, RightPress, TableBody};
 use super::table_sideways::{SidewaysOffset, SidewaysScroll};
 use super::tooltip::{TooltipText, tooltip};
-use super::{glyph, scrollbar};
+use super::{divider, glyph, scrollbar};
 use crate::palette::UiPalette;
 use crate::{fonts, size, spacing, typography};
 
@@ -41,6 +42,9 @@ type SortPress<'a, Message> = Box<dyn Fn(usize) -> Message + 'a>;
 /// Message builder for a link press: row index, column index and the
 /// position of the link among the links of its cell.
 type LinkPress<'a, Message> = Box<dyn Fn(usize, usize, usize) -> Message + 'a>;
+/// Message builder for the row under the pointer: its index, `None` once
+/// the pointer is over no row.
+type RowHover<'a, Message> = Rc<dyn Fn(Option<usize>) -> Message + 'a>;
 
 /// Direction of the sorted column of a [`DataTable`], shown as an arrow in
 /// its header.
@@ -446,6 +450,7 @@ pub struct DataTable<'a, Message> {
     on_row_double_press: Option<DoublePress<'a, Message>>,
     on_sort: Option<SortPress<'a, Message>>,
     on_link_press: Option<LinkPress<'a, Message>>,
+    on_row_hover: Option<RowHover<'a, Message>>,
     row_menu: Option<RowMenu<'a, Message>>,
 }
 
@@ -464,6 +469,7 @@ impl<'a, Message> DataTable<'a, Message> {
             on_row_double_press: None,
             on_sort: None,
             on_link_press: None,
+            on_row_hover: None,
             row_menu: None,
         }
     }
@@ -564,6 +570,40 @@ impl<'a, Message> DataTable<'a, Message> {
         on_right_press: impl Fn(usize, Point) -> Message + 'a,
     ) -> Self {
         self.on_row_right_press = Some(Rc::new(on_right_press));
+        self
+    }
+
+    /// Sets the message sent while the pointer moves over the rows, built
+    /// from the index of the row under it, and with `None` once it leaves
+    /// them, over the header or out of the table. It lets the caller light
+    /// what the row stands for elsewhere, such as its part of a chart.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use iced::Element;
+    /// use otty_ui_kit::components::data_table::{
+    ///     DataTable, TableCell, TableColumn,
+    /// };
+    /// use otty_ui_kit::palette::UiPalette;
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Hovered(Option<usize>),
+    /// }
+    ///
+    /// let palette = UiPalette::otty_dark();
+    /// let table: Element<'_, Message> =
+    ///     DataTable::new(vec![TableColumn::new("Model", 1)], &palette)
+    ///         .row_without_menu(vec![TableCell::mono("gpt-5.5")])
+    ///         .on_row_hover(Message::Hovered)
+    ///         .into();
+    /// ```
+    pub fn on_row_hover(
+        mut self,
+        on_hover: impl Fn(Option<usize>) -> Message + 'a,
+    ) -> Self {
+        self.on_row_hover = Some(Rc::new(on_hover));
         self
     }
 
@@ -748,6 +788,12 @@ fn rows_view<'a, Message: Clone + 'a>(
     if let Some(sideways) = sideways {
         body = body.sideways(sideways);
     }
+    let body: Element<'a, Message> = match &table.on_row_hover {
+        Some(on_hover) => {
+            hovered_rows(body, table.rows.len(), on_hover.clone())
+        },
+        None => body.into(),
+    };
 
     scrollable(body)
         .direction(scrollbar::vertical())
@@ -755,6 +801,32 @@ fn rows_view<'a, Message: Clone + 'a>(
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
+}
+
+/// `body`, the `rows` body rows of a table, sending the index of the row
+/// under the pointer as it moves, and `None` once it leaves them.
+fn hovered_rows<'a, Message: Clone + 'a>(
+    body: impl Into<Element<'a, Message>>,
+    rows: usize,
+    on_hover: RowHover<'a, Message>,
+) -> Element<'a, Message> {
+    let left = on_hover(None);
+
+    mouse_area(body)
+        .on_move(move |point| on_hover(row_at(point.y, rows)))
+        .on_exit(left)
+        .into()
+}
+
+/// The index of the body row at `y`, measured from the top of the first of
+/// the `rows` rows, each with the rule under it; `None` past the last one.
+fn row_at(y: f32, rows: usize) -> Option<usize> {
+    if y < 0.0 {
+        return None;
+    }
+
+    let index = (y / (size::TABLE_ROW + size::LINE)) as usize;
+    (index < rows).then_some(index)
 }
 
 /// Draws the header: medium titles over a `line` rule, and a blank title
@@ -784,7 +856,11 @@ fn header_view<'a, Message: Clone + 'a>(
         titles = titles.push(Space::new().width(MENU_COLUMN_WIDTH));
     }
 
-    column![titles.height(size::TABLE_HEADER), rule(palette.line())].into()
+    column![
+        titles.height(size::TABLE_HEADER),
+        divider::horizontal(palette)
+    ]
+    .into()
 }
 
 /// Draws the title of `column`, `width` wide: muted, or `text-body` with an
@@ -929,7 +1005,7 @@ fn row_view<'a, Message: Clone + 'a>(
             }
         });
 
-    column![control, rule(palette.surface_raised())].into()
+    column![control, divider::horizontal_in(palette.surface_raised())].into()
 }
 
 /// Draws the content of `cell` and returns it with its alignment: the
@@ -1163,7 +1239,7 @@ fn empty_view<'a, Message: 'a>(
         .align_y(Alignment::Center)
         .clip(true);
 
-    column![row, rule(palette.surface_raised())].into()
+    column![row, divider::horizontal_in(palette.surface_raised())].into()
 }
 
 /// Returns the least width `columns` can have: the sum of their minimums.
@@ -1253,18 +1329,6 @@ fn sort_arrow_color(palette: &UiPalette) -> Color {
     palette.text_body()
 }
 
-/// Draws a full-width 1px rule in `color`.
-fn rule<'a, Message: 'a>(color: Color) -> Element<'a, Message> {
-    container(Space::new())
-        .width(Length::Fill)
-        .height(size::LINE)
-        .style(move |_| container::Style {
-            background: Some(color.into()),
-            ..container::Style::default()
-        })
-        .into()
-}
-
 #[cfg(test)]
 mod tests {
     use iced::mouse::{self, ScrollDelta};
@@ -1310,6 +1374,7 @@ mod tests {
         Linked(usize, usize, usize),
         MenuPressed(usize, Point),
         DoublePressed(usize),
+        Hovered(Option<usize>),
     }
 
     const NAMES: [&str; 3] = ["otty-site-web-1", "postgres-dev-db-1", "redis"];
@@ -1430,6 +1495,103 @@ mod tests {
             messages,
             vec![Message::RightPressed(0, bottom_of_first_row)]
         );
+    }
+
+    /// What a table of `count` rows `height` high sends while the pointer
+    /// moves to each of `points`, its rows first scrolled `scrolled`
+    /// pixels down under the first point.
+    fn hovered(
+        count: usize,
+        height: f32,
+        scrolled: f32,
+        points: &[Point],
+    ) -> Vec<Message> {
+        let palette = UiPalette::otty_dark();
+        let mut table =
+            DataTable::new(columns(), &palette).on_row_hover(Message::Hovered);
+        for index in 0..count {
+            table = table.row_without_menu(vec![TableCell::mono(format!(
+                "row-{index}"
+            ))]);
+        }
+        let mut ui = simulator(container(table).width(WIDTH).height(height));
+
+        if let Some(first) = points.first() {
+            ui.point_at(*first);
+            let _ = ui.simulate([Event::Mouse(mouse::Event::WheelScrolled {
+                delta: ScrollDelta::Pixels {
+                    x: 0.0,
+                    y: -scrolled,
+                },
+            })]);
+        }
+        for point in points {
+            ui.point_at(*point);
+            let _ = ui.simulate([Event::Mouse(mouse::Event::CursorMoved {
+                position: *point,
+            })]);
+        }
+
+        ui.into_messages().collect()
+    }
+
+    /// The middle of the body row `index` on the screen, for a table that
+    /// has not scrolled.
+    fn row_middle(index: usize) -> Point {
+        Point::new(
+            100.0,
+            BODY_TOP + index as f32 * ROW_STRIDE + size::TABLE_ROW / 2.0,
+        )
+    }
+
+    #[test]
+    fn the_pointer_over_the_rows_sends_the_row_under_it() {
+        let sent = hovered(3, 300.0, 0.0, &[row_middle(1), row_middle(2)]);
+
+        assert_eq!(
+            sent,
+            vec![Message::Hovered(Some(1)), Message::Hovered(Some(2))]
+        );
+    }
+
+    /// Over the header, under the last row or out of the table the pointer
+    /// is over no row.
+    #[test]
+    fn the_pointer_leaving_the_rows_sends_none() {
+        let header = Point::new(100.0, size::TABLE_HEADER / 2.0);
+        let under = Point::new(100.0, BODY_TOP + 3.0 * ROW_STRIDE + 20.0);
+
+        let to_header = hovered(3, 300.0, 0.0, &[row_middle(0), header]);
+        let to_under = hovered(3, 300.0, 0.0, &[row_middle(2), under]);
+
+        assert_eq!(
+            to_header,
+            vec![Message::Hovered(Some(0)), Message::Hovered(None)]
+        );
+        assert_eq!(
+            to_under,
+            vec![Message::Hovered(Some(2)), Message::Hovered(None)]
+        );
+    }
+
+    /// The row is the one under the pointer after the rows scrolled, not
+    /// the one at that place before.
+    #[test]
+    fn the_hovered_row_of_scrolled_rows_is_the_one_shown() {
+        let height = BODY_TOP + 3.0 * ROW_STRIDE;
+
+        let sent = hovered(20, height, 2.0 * ROW_STRIDE, &[row_middle(0)]);
+
+        assert_eq!(sent.last(), Some(&Message::Hovered(Some(2))), "{sent:?}");
+    }
+
+    #[test]
+    fn a_place_past_the_last_row_is_no_row() {
+        assert_eq!(row_at(-1.0, 3), None);
+        assert_eq!(row_at(0.0, 3), Some(0));
+        assert_eq!(row_at(ROW_STRIDE - 0.5, 3), Some(0));
+        assert_eq!(row_at(ROW_STRIDE, 3), Some(1));
+        assert_eq!(row_at(3.0 * ROW_STRIDE, 3), None);
     }
 
     fn left_click() -> [Event; 2] {

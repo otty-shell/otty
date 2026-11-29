@@ -9,6 +9,7 @@ use iced::widget::{
 };
 use iced::{Alignment, Border, Color, Element, Length, Padding};
 
+use super::divider;
 use super::small_text::small_text;
 use crate::palette::UiPalette;
 use crate::{radius, size, spacing};
@@ -211,7 +212,9 @@ fn text_of<'a, Message: 'a>(
     for (index, rows) in label.groups.iter().enumerate() {
         if index > 0 || !label.lines.is_empty() {
             said = said.push(match palette {
-                Some(palette) => rule(palette),
+                // The `line` color of the kit's dividers hardly shows on
+                // the bubble, so the rule takes the faint text color.
+                Some(palette) => divider::horizontal_in(palette.text_faint()),
                 None => Space::new().height(size::LINE).into(),
             });
         }
@@ -219,22 +222,6 @@ fn text_of<'a, Message: 'a>(
     }
 
     said.into()
-}
-
-/// The thin rule before a group of rows. The `line` color of the kit's
-/// dividers hardly shows on the bubble, so the rule takes the faint text
-/// color.
-fn rule<'a, Message: 'a>(palette: &UiPalette) -> Element<'a, Message> {
-    let color = palette.text_faint();
-
-    container(Space::new())
-        .width(Length::Fill)
-        .height(size::LINE)
-        .style(move |_| container::Style {
-            background: Some(color.into()),
-            ..container::Style::default()
-        })
-        .into()
 }
 
 /// `rows` one per line: the names in a column at the left, the numbers in

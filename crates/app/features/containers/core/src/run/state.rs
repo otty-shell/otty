@@ -12,7 +12,7 @@ use otty_containers::{
 };
 use otty_ui_kit::components::token_field::TokenList;
 
-use super::types::RunEdit;
+use super::types::{RunEdit, RunList};
 use crate::types::{ContainersError, PullHandle};
 
 /// The restart choices in the order the form shows them.
@@ -326,6 +326,8 @@ pub(crate) struct RunForm {
     lookup_reference: String,
     lookup: ImageLookup,
     phase: RunPhase,
+    /// The drop-down whose list is open, if any.
+    open_list: Option<RunList>,
 }
 
 impl RunForm {
@@ -399,6 +401,11 @@ impl RunForm {
         &self.phase
     }
 
+    /// The drop-down whose list is open, if any.
+    pub(crate) fn open_list(&self) -> Option<RunList> {
+        self.open_list
+    }
+
     /// Whether the form takes edits: nothing runs.
     pub(crate) fn is_editing(&self) -> bool {
         self.phase == RunPhase::Editing
@@ -467,7 +474,22 @@ impl RunForm {
             lookup_reference: String::new(),
             lookup: ImageLookup::NotAsked,
             phase: RunPhase::Editing,
+            open_list: None,
         }
+    }
+
+    /// Open the list of the drop-down `list`, or close it when it is
+    /// open; another open list closes.
+    pub(super) fn toggle_list(&mut self, list: RunList) {
+        self.open_list = match self.open_list {
+            Some(open) if open == list => None,
+            _ => Some(list),
+        };
+    }
+
+    /// Close the open list, as a pick from it does.
+    pub(super) fn close_list(&mut self) {
+        self.open_list = None;
     }
 
     /// Run on another engine, with its default `network`. What was known

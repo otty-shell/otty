@@ -99,6 +99,7 @@ pub(crate) fn view(props: InspectorProps<'_>) -> Element<'_, ContainersIntent> {
                 tabs.tabs,
                 &tabs.selected,
                 ContainersIntent::SelectInspectorTab,
+                (tabs.is_list_open, ContainersIntent::ToggleInspectorTabList),
                 palette,
             ))
             .push(body);
@@ -154,6 +155,7 @@ mod tests {
         Some(InspectorTabsViewModel {
             tabs: InspectorTab::of(ResourceKind::Containers),
             selected,
+            is_list_open: false,
             content,
         })
     }

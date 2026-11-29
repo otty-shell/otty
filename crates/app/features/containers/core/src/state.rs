@@ -82,6 +82,9 @@ pub(super) struct ContainersState {
     /// because only opening a list goes back to Overview: a place that moves
     /// on by itself, when its engine goes away, keeps the tab.
     inspector_tab: InspectorTab,
+    /// Whether the list of the drop-down that holds the inspector tabs in
+    /// a narrow panel is open.
+    is_inspector_tab_list_open: bool,
     inspector: InspectorState,
     /// The actions: the ones that run, the open confirmation and the row
     /// menu.
@@ -184,7 +187,7 @@ impl ContainersState {
     pub(crate) fn inspector_ctx(&self) -> InspectorCtx<'_> {
         inspector_ctx_of(
             self.is_inspector_on_screen(),
-            self.inspector_tab,
+            (self.inspector_tab, self.is_inspector_tab_list_open),
             self.lists_version,
             self.place.as_ref(),
             &self.engines,
@@ -289,6 +292,8 @@ impl ContainersState {
     /// Open the inspector `tab` when the open list has it (only containers
     /// have Logs).
     pub(super) fn select_inspector_tab(&mut self, tab: InspectorTab) {
+        self.is_inspector_tab_list_open = false;
+
         let Some(place) = self.place.as_ref() else {
             return;
         };
@@ -297,6 +302,12 @@ impl ContainersState {
         }
 
         self.inspector_tab = tab;
+    }
+
+    /// Open the list of the drop-down that holds the inspector tabs in a
+    /// narrow panel, or close it when it is open.
+    pub(super) fn toggle_inspector_tab_list(&mut self) {
+        self.is_inspector_tab_list_open = !self.is_inspector_tab_list_open;
     }
 
     /// Mark Containers mode as active or not.
@@ -452,6 +463,7 @@ impl ContainersState {
         }
         self.place = Some(place);
         self.inspector_tab = InspectorTab::Overview;
+        self.is_inspector_tab_list_open = false;
     }
 
     /// Close the engine at `address` in the tree, or open it when it is
@@ -497,7 +509,7 @@ impl ContainersState {
     ) -> (&mut InspectorState, InspectorCtx<'_>) {
         let ctx = inspector_ctx_of(
             self.is_inspector_on_screen(),
-            self.inspector_tab,
+            (self.inspector_tab, self.is_inspector_tab_list_open),
             self.lists_version,
             self.place.as_ref(),
             &self.engines,
@@ -789,6 +801,13 @@ impl ContainersState {
     /// Return the open inspector tab.
     pub(crate) fn inspector_tab(&self) -> InspectorTab {
         self.inspector_tab
+    }
+
+    /// Return whether the list of the drop-down that holds the inspector
+    /// tabs in a narrow panel is open.
+    #[cfg(test)]
+    pub(crate) fn is_inspector_tab_list_open(&self) -> bool {
+        self.is_inspector_tab_list_open
     }
 
     /// Return the selected row of the open list; `None` when nothing is
@@ -1089,7 +1108,7 @@ fn open_list_of<'a>(
 /// tab, the version of the lists and the open list.
 fn inspector_ctx_of<'a>(
     is_on_screen: bool,
-    tab: InspectorTab,
+    (tab, is_tab_list_open): (InspectorTab, bool),
     lists_version: u64,
     place: Option<&Place>,
     engines: &'a [EngineState],
@@ -1097,6 +1116,7 @@ fn inspector_ctx_of<'a>(
     InspectorCtx {
         is_on_screen,
         tab,
+        is_tab_list_open,
         lists_version,
         open: open_list_of(place, engines),
     }

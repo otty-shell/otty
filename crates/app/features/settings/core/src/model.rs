@@ -7,6 +7,7 @@ pub(crate) struct SettingsViewModel<'a> {
     pub(super) draft: &'a SettingsData,
     pub(super) is_dirty: bool,
     pub(super) is_saving: bool,
+    pub(super) is_language_list_open: bool,
 }
 
 impl<'a> SettingsViewModel<'a> {
@@ -21,6 +22,7 @@ impl<'a> SettingsViewModel<'a> {
             draft: state.draft(),
             is_dirty: state.is_dirty(),
             is_saving: state.is_saving(),
+            is_language_list_open: state.is_language_list_open(),
         })
     }
 }

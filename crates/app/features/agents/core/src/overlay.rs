@@ -283,6 +283,7 @@ mod tests {
                         FolderFieldIntent::SuggestionHighlighted(Some(0)),
                     ),
                     new_session_folder(FolderFieldIntent::SuggestionsClosed),
+                    new_session(NewSessionDialogIntent::ProfileListToggled),
                     new_session(NewSessionDialogIntent::ProfilePicked(work)),
                     new_session(NewSessionDialogIntent::Submitted),
                     new_session(NewSessionDialogIntent::Cancelled),

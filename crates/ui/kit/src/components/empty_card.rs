@@ -1,6 +1,6 @@
 //! `EmptyCard`: centered start card shown when no session is open.
 
-use iced::widget::{column, container, text};
+use iced::widget::{column, container, svg, text};
 use iced::{Element, Length};
 
 use crate::palette::UiPalette;
@@ -97,6 +97,40 @@ impl<'a, Message: 'a> From<EmptyCard<'a, Message>> for Element<'a, Message> {
             .width(Length::Fixed(size::EMPTY_CARD))
             .into()
     }
+}
+
+/// Returns the one-color `icon`, such as the icon of a mode, as the logo of
+/// an [`EmptyCard`]: `text-muted` and filling the logo slot.
+///
+/// # Example
+///
+/// ```
+/// use iced::Element;
+/// use iced::widget::svg;
+/// use otty_ui_kit::components::empty_card::{EmptyCard, muted_logo};
+/// use otty_ui_kit::palette::UiPalette;
+///
+/// let palette = UiPalette::otty_dark();
+/// let icon = svg::Handle::from_memory(&b"<svg/>"[..]);
+/// let card: Element<'_, ()> = EmptyCard::new(
+///     "No plugins",
+///     "Add a plugin to start.",
+///     muted_logo(icon, &palette),
+///     &palette,
+/// )
+/// .into();
+/// ```
+pub fn muted_logo<'a, Message: 'a>(
+    icon: svg::Handle,
+    palette: &UiPalette,
+) -> Element<'a, Message> {
+    let color = palette.text_muted();
+
+    svg(icon)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(move |_, _| svg::Style { color: Some(color) })
+        .into()
 }
 
 #[cfg(test)]

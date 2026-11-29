@@ -279,6 +279,7 @@ mod tests {
         InspectorCtx {
             is_on_screen,
             tab,
+            is_tab_list_open: false,
             lists_version: 1,
             open: Some(OpenList {
                 engine,
@@ -469,6 +470,7 @@ mod tests {
         let nothing_open = InspectorCtx {
             is_on_screen: true,
             tab: InspectorTab::Logs,
+            is_tab_list_open: false,
             lists_version: 0,
             open: None,
         };

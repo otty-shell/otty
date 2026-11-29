@@ -136,6 +136,10 @@ fn reduce_intent(
             state.select_inspector_tab(tab);
             Vec::new()
         },
+        ContainersIntent::ToggleInspectorTabList => {
+            state.toggle_inspector_tab_list();
+            Vec::new()
+        },
         ContainersIntent::ListChanged { engine, resource } => {
             reload_changed_list(state, &engine, resource)
         },
@@ -3685,6 +3689,29 @@ mod tests {
         tab: InspectorTab,
     ) -> Vec<ContainersOutcome> {
         reduce(state, ContainersIntent::SelectInspectorTab(tab))
+    }
+
+    /// In a narrow panel the tabs are a drop-down: a press opens its list,
+    /// a pick or another list closes it.
+    #[test]
+    fn the_list_of_the_tabs_opens_and_a_pick_or_another_list_closes_it() {
+        let mut state = loaded_state();
+        open(&mut state, ResourceKind::Containers);
+        let is_open =
+            |state: &ContainersState| state.is_inspector_tab_list_open();
+
+        let _ = reduce(&mut state, ContainersIntent::ToggleInspectorTabList);
+        let opened = is_open(&state);
+        let _ = select_tab(&mut state, InspectorTab::Inspect);
+        let picked = is_open(&state);
+        let tab = state.inspector_tab();
+        let _ = reduce(&mut state, ContainersIntent::ToggleInspectorTabList);
+        open(&mut state, ResourceKind::Images);
+
+        assert!(opened);
+        assert!(!picked, "a pick closes the list");
+        assert_eq!(tab, InspectorTab::Inspect);
+        assert!(!is_open(&state), "another list closes it");
     }
 
     /// The form waits behind the card through the searches that find nothing

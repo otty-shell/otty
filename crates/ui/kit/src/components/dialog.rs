@@ -234,12 +234,14 @@ mod tests {
     use iced_test::selector::Candidate;
 
     use super::*;
+    use crate::components::note_select::{NoteSelect, NoteSelectOption};
     use crate::testing::events::named_input;
 
     #[derive(Debug, Clone, PartialEq)]
     enum Message {
         Deleted,
         Closed,
+        Toggled,
         Picked(&'static str),
         TypedIn(&'static str),
     }
@@ -411,15 +413,15 @@ mod tests {
         )
     }
 
-    /// A closing dialog that holds only a list at its bottom.
+    /// A closing dialog that holds only a drop-down at its bottom, its list
+    /// open.
     fn dialog_with_a_list() -> Simulator<'static, Message> {
         let palette = UiPalette::otty_dark();
-        let list = crate::components::select::select(
-            &OPTIONS,
-            Some("one"),
-            Message::Picked,
-            &palette,
-        );
+        let options = OPTIONS.iter().copied().map(NoteSelectOption::new);
+        let list = NoteSelect::new(options.collect(), Some(0), &palette)
+            .open(true)
+            .on_toggle(Message::Toggled)
+            .on_pick(|index| Message::Picked(OPTIONS[index]));
         let dialog = Dialog::new("Pick", &palette)
             .on_close(Message::Closed, "Close")
             .body(list);
@@ -679,35 +681,30 @@ mod tests {
     }
 
     /// An open list that reaches over the scrim takes its own press: an
-    /// option is picked and the dialog stays. The list draws its text itself,
-    /// so the test finds the field by place, right under the title. Inside
-    /// the scrolling card there is no room under the field, so the list opens
-    /// upwards, over the title and the scrim above the card.
+    /// option is picked and the dialog stays. The card ends `space-5` under
+    /// the field, right under the title, so the last option lies past the
+    /// card, over the scrim.
     #[test]
     fn given_on_close_when_an_option_over_the_scrim_is_picked_then_only_the_option_is_sent()
      {
         let mut ui = dialog_with_a_list();
         let title = ui.find("Pick").expect("the title should show").bounds();
         let card_top = title.y - spacing::SPACE_5;
-        let field = Point::new(
-            title.x + 20.0,
-            title.y + title.height + spacing::SPACE_5 + size::CONTROL_LG / 2.0,
-        );
-        let over_the_scrim = Point::new(field.x, card_top - 20.0);
+        let card_bottom = title.y
+            + title.height
+            + spacing::SPACE_5
+            + size::CONTROL_LG
+            + spacing::SPACE_5;
+        let last = ui.find("six").expect("the list should show").bounds();
 
-        ui.point_at(field);
-        let _ = ui.simulate(iced_test::simulator::click());
-        ui.point_at(over_the_scrim);
-        let _ = ui.simulate([Event::Mouse(mouse::Event::CursorMoved {
-            position: over_the_scrim,
-        })]);
-        let _ = ui.simulate(iced_test::simulator::click());
+        ui.click("six").expect("the option should show");
 
         let pressed: Vec<Message> = ui.into_messages().collect();
         assert!(
-            matches!(pressed.as_slice(), [Message::Picked(option)] if *option != "one"),
-            "{pressed:?}"
+            last.y >= card_bottom || last.y + last.height <= card_top,
+            "{last:?} lies past the card"
         );
+        assert_eq!(pressed, vec![Message::Picked("six")]);
     }
 
     /// A dialog with the fields `first`, `second` and `third`, over a

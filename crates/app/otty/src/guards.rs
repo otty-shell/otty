@@ -504,6 +504,7 @@ fn is_dialog_answer(dialog: Overlay, event: &AppEvent) -> bool {
             AppEvent::Settings(
                 SettingsIntent::ThemeSelected(_)
                     | SettingsIntent::LanguageChanged(_)
+                    | SettingsIntent::LanguageListToggled
                     | SettingsIntent::ShellChanged(_)
                     | SettingsIntent::EditorChanged(_)
                     | SettingsIntent::EqualizePanesToggled(_)
@@ -937,6 +938,7 @@ mod tests {
                     settings(SettingsIntent::LanguageChanged(
                         LanguageSetting::Fixed(Locale::En),
                     )),
+                    settings(SettingsIntent::LanguageListToggled),
                     settings(SettingsIntent::ShellChanged(String::from(
                         "/bin/zsh",
                     ))),

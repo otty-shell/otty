@@ -8,8 +8,8 @@ use otty_app_theme::theme::{BuiltinTheme, ThemeProps};
 use otty_ui_kit::components::button::{Button, ButtonKind};
 use otty_ui_kit::components::dialog::Dialog;
 use otty_ui_kit::components::form_section::FormSection;
+use otty_ui_kit::components::note_select::{NoteSelect, NoteSelectOption};
 use otty_ui_kit::components::segmented::segmented;
-use otty_ui_kit::components::select::select;
 use otty_ui_kit::components::setting_row::SettingRow;
 use otty_ui_kit::components::switch::Switch;
 use otty_ui_kit::components::text_field::TextField;
@@ -101,12 +101,21 @@ fn general_section<'a>(
     props: &SettingsDialogProps<'a>,
     palette: &UiPalette,
 ) -> Element<'a, SettingsIntent> {
-    let language_selector = select(
-        LanguageSetting::all(),
-        Some(props.vm.draft.language()),
-        SettingsIntent::LanguageChanged,
-        palette,
-    );
+    let languages = LanguageSetting::all();
+    let options = languages
+        .iter()
+        .map(|language| NoteSelectOption::new(language.to_string()))
+        .collect();
+    let picked = languages
+        .iter()
+        .position(|language| *language == props.vm.draft.language());
+    let language_selector = NoteSelect::new(options, picked, palette)
+        .open(props.vm.is_language_list_open)
+        .on_toggle(SettingsIntent::LanguageListToggled)
+        .on_pick(|index| {
+            let language = languages.get(index).copied();
+            SettingsIntent::LanguageChanged(language.unwrap_or_default())
+        });
 
     FormSection::new(i18n::t(Key::SectionGeneral), palette)
         .field(
@@ -193,6 +202,7 @@ mod tests {
                 draft,
                 is_dirty,
                 is_saving,
+                is_language_list_open: false,
             },
             theme: ThemeProps::new(app_theme),
         }
@@ -259,18 +269,6 @@ mod tests {
     /// and picks the entry two rows under it. The list shows its text
     /// itself, so the test finds it by place: the control sits at the right
     /// edge of the row. The popup must not be scrolled down.
-    fn pick_a_language(ui: &mut Simulator<'_, SettingsIntent>, x: f32) {
-        let name = ui.find(i18n::t(Key::FieldLanguage)).expect("row name");
-        let note = ui.find(i18n::t(Key::DescLanguage)).expect("row note");
-        let (name, note) = (name.bounds(), note.bounds());
-        let middle = (name.y + note.y + note.height) / 2.0;
-
-        ui.point_at(iced::Point::new(x, middle));
-        let _ = ui.simulate(iced_test::simulator::click());
-        ui.point_at(iced::Point::new(x, middle + 2.0 * size::CONTROL_LG));
-        let _ = ui.simulate(iced_test::simulator::click());
-    }
-
     #[test]
     fn given_a_small_window_then_the_popup_has_one_scroller() {
         let draft = SettingsData::default();
@@ -548,20 +546,41 @@ mod tests {
         assert!(messages.is_empty(), "{messages:?}");
     }
 
+    /// The language drop-down: a press on it opens its list, and a press on
+    /// a language in the open list picks it.
     #[test]
     fn given_a_normal_window_then_the_language_list_opens_and_picks() {
         let draft = SettingsData::default();
         let app_theme = AppTheme::default();
-        let width = 1024.0;
-        let mut ui =
-            popup_in(props(&draft, &app_theme, true, false), width, 768.0);
+        let open = |is_open: bool| SettingsDialogProps {
+            vm: SettingsViewModel {
+                is_language_list_open: is_open,
+                ..props(&draft, &app_theme, true, false).vm
+            },
+            theme: ThemeProps::new(&app_theme),
+        };
+        let mut closed = popup_in(open(false), 1024.0, 768.0);
+        let mut listed = popup_in(open(true), 1024.0, 768.0);
 
-        pick_a_language(&mut ui, content_right(width) - 20.0);
-        let messages: Vec<SettingsIntent> = ui.into_messages().collect();
+        closed
+            .click(i18n::t(Key::LanguageSystem))
+            .expect("the drop-down should show");
+        listed.click("Deutsch").expect("the list should show");
+        let toggled: Vec<SettingsIntent> = closed.into_messages().collect();
+        let picked: Vec<SettingsIntent> = listed.into_messages().collect();
 
         assert!(
-            matches!(messages.as_slice(), [SettingsIntent::LanguageChanged(_)]),
-            "{messages:?}"
+            matches!(toggled.as_slice(), [SettingsIntent::LanguageListToggled]),
+            "{toggled:?}"
+        );
+        assert!(
+            matches!(
+                picked.as_slice(),
+                [SettingsIntent::LanguageChanged(LanguageSetting::Fixed(
+                    otty_app_i18n::Locale::De
+                ))]
+            ),
+            "{picked:?}"
         );
     }
 

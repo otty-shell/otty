@@ -7,16 +7,15 @@
 //! (spec 2026-11-23-accounts-apart-from-profiles, Decision 1). Each part
 //! is a kit card, the needs a warning card (issue 24).
 
-use iced::widget::{Column, column, container};
-use iced::{Element, Length};
+use iced::Element;
+use iced::widget::{Column, column};
 use otty_app_i18n::{self as i18n, Key};
 use otty_ui_kit::components::button::{Button, ButtonKind, ButtonSize};
 use otty_ui_kit::components::card::Card;
+use otty_ui_kit::components::details_page::DetailsPage;
 use otty_ui_kit::palette::UiPalette;
-use otty_ui_kit::{size, spacing};
 
-use super::profile_page::{PAGE_GAP, PAGE_PADDING_X};
-use super::{blocks, limits, money, needs, overview};
+use super::{blocks, limits, money, needs, page_header};
 use crate::event::AgentsIntent;
 use crate::model::{
     AccountPageViewModel, AccountUsageViewModel, LimitsViewModel,
@@ -31,16 +30,7 @@ pub(crate) fn view<'a>(
     let header = header(&vm, palette);
     let body = page_blocks(vm, palette);
 
-    let page = column![header, body]
-        .spacing(PAGE_GAP)
-        .width(Length::Fill)
-        .max_width(size::FORM);
-
-    container(page)
-        .padding([spacing::SPACE_5, PAGE_PADDING_X])
-        .center_x(Length::Fill)
-        .height(Length::Fill)
-        .into()
+    DetailsPage::new(header, body).into()
 }
 
 /// The header: the logo and the name, then Refresh and "⋯". OTTY's own
@@ -53,7 +43,7 @@ fn header<'a>(
 ) -> Element<'a, AgentsIntent> {
     let menu = AgentsIntent::OpenAccountMenu(vm.account.clone());
     if !vm.has_own_login {
-        return overview::header(
+        return page_header::header(
             vm.icon.clone(),
             vm.name.clone(),
             menu,
@@ -67,7 +57,7 @@ fn header<'a>(
         .size(ButtonSize::Small)
         .on_press(AgentsIntent::LogInAgain(vm.account.clone()));
 
-    overview::header_with(
+    page_header::header_with(
         vm.icon.clone(),
         vm.name.clone(),
         Some(mark),
@@ -162,6 +152,7 @@ mod tests {
     use otty_agents::Account;
     use otty_app_i18n::{self as i18n, Key};
     use otty_app_theme::theme::ThemeManager;
+    use otty_ui_kit::spacing;
 
     use super::*;
     use crate::model::{

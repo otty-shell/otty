@@ -4,16 +4,15 @@
 //! card while there is nothing else to show, such as no agent part of a
 //! plugin.
 
-use iced::widget::{Id, column, container, svg, text};
-use iced::{Alignment, Element, Length};
+use iced::Element;
+use iced::widget::svg;
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::icons;
 use otty_ui_kit::components::button::{Button, ButtonKind};
-use otty_ui_kit::components::empty_card::EmptyCard;
-use otty_ui_kit::components::spinner::Spinner;
+use otty_ui_kit::components::empty_card::{EmptyCard, muted_logo};
 use otty_ui_kit::palette::UiPalette;
-use otty_ui_kit::{fonts, spacing, typography};
 
+use super::blocks;
 use crate::event::AgentsIntent;
 use crate::model::MainAreaViewModel;
 
@@ -67,19 +66,11 @@ pub(crate) fn view<'a>(
 /// shows its spinner while it looks for engines; the screen area puts it in
 /// the middle.
 fn loading<'a>(palette: &UiPalette) -> Element<'a, AgentsIntent> {
-    let spinner =
-        container(Spinner::new(palette)).id(Id::new(LOADING_SPINNER_ID));
-    let body = typography::BODY;
-    let note = text(i18n::t(Key::AgentsLoading))
-        .size(body.size())
-        .line_height(iced::Pixels(body.line_height()))
-        .font(fonts::UI)
-        .color(palette.text_muted());
-
-    column![spinner, note]
-        .spacing(spacing::SPACE_3)
-        .align_x(Alignment::Center)
-        .into()
+    blocks::spinner_note(
+        LOADING_SPINNER_ID,
+        i18n::t(Key::AgentsLoading),
+        palette,
+    )
 }
 
 /// A card with the mode icon, a title and a text.
@@ -88,13 +79,8 @@ fn card<'a>(
     description: Key,
     palette: &UiPalette,
 ) -> EmptyCard<'a, AgentsIntent> {
-    let icon_color = palette.text_muted();
-    let icon = svg(svg::Handle::from_memory(icons::MODE_AGENTS))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .style(move |_, _| svg::Style {
-            color: Some(icon_color),
-        });
+    let icon =
+        muted_logo(svg::Handle::from_memory(icons::MODE_AGENTS), palette);
 
     EmptyCard::new(i18n::t(title), i18n::t(description), icon, palette)
 }
@@ -119,6 +105,7 @@ fn refresh_button<'a>(
 
 #[cfg(test)]
 mod tests {
+    use iced::widget::Id;
     use iced_test::simulator;
     use otty_app_theme::theme::ThemeManager;
     use otty_ui_kit::components::screen_area::ScreenArea;

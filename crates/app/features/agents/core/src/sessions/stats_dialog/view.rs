@@ -5,17 +5,16 @@
 //! part is a kit card, as on the pages (issue 25 of spec
 //! 2026-11-23-accounts-apart-from-profiles).
 
-use iced::widget::{Column, Id, column, container};
-use iced::{Alignment, Element, Length};
+use iced::widget::{Column, column, container};
+use iced::{Element, Length};
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::theme::ThemeProps;
 use otty_ui_kit::components::button::{Button, ButtonKind};
 use otty_ui_kit::components::card::Card;
 use otty_ui_kit::components::dialog::Dialog;
 use otty_ui_kit::components::small_text::small_text;
-use otty_ui_kit::components::spinner::Spinner;
 use otty_ui_kit::palette::UiPalette;
-use otty_ui_kit::{size, spacing};
+use otty_ui_kit::size;
 
 use super::model::{
     ProjectStatsViewModel, SessionStatsViewModel, StatsBodyViewModel,
@@ -62,17 +61,13 @@ pub(crate) fn view(props: StatsDialogProps<'_>) -> Element<'_, AgentsIntent> {
 
 /// The kit spinner with a note under it, in the middle of the dialog.
 fn reading<'a>(palette: &UiPalette) -> Element<'a, AgentsIntent> {
-    let spinner =
-        container(Spinner::new(palette)).id(Id::new(STATS_SPINNER_ID));
+    let reading = blocks::spinner_note(
+        STATS_SPINNER_ID,
+        i18n::t(Key::AgentsStatsReading),
+        palette,
+    );
 
-    column![
-        spinner,
-        small_text(i18n::t(Key::AgentsStatsReading), palette.text_muted()),
-    ]
-    .spacing(spacing::SPACE_3)
-    .align_x(Alignment::Center)
-    .width(Length::Fill)
-    .into()
+    container(reading).center_x(Length::Fill).into()
 }
 
 /// The cards of a session: Session info with its facts, Limits with its
@@ -111,6 +106,7 @@ fn project_body<'a>(
 mod tests {
     use iced_test::simulator;
     use otty_app_theme::theme::ThemeManager;
+    use otty_ui_kit::spacing;
 
     use super::*;
     use crate::model::{FactViewModel, PeriodPicker, UsageBlockViewModel};

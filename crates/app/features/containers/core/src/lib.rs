@@ -100,7 +100,7 @@ pub use self::inspector::types::{InspectTarget, LogRead, LogTarget};
 pub use self::inspector::{LOG_TAIL, MAX_LOG_LINES};
 pub use self::links::LinkTarget;
 pub use self::run::event::RunIntent;
-pub use self::run::types::RunEdit;
+pub use self::run::types::{RunEdit, RunList};
 pub use self::types::{
     ActionRequest, ContainersError, EngineAction, InspectorTab, LoadedList,
     LoadedLists, NoEngineCase, Place, PullHandle, ResourceKind,

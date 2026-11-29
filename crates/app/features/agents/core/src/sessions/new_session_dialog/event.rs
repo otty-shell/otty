@@ -9,6 +9,9 @@ pub enum NewSessionDialogIntent {
     Folder(FolderFieldIntent),
     /// Another profile was picked; the dialog keeps it while OTTY runs.
     ProfilePicked(Profile),
+    /// The profile drop-down was pressed, or a press landed outside its
+    /// open list.
+    ProfileListToggled,
     /// Start, or Enter in the folder field, was pressed.
     Submitted,
     /// Cancel was pressed, or Esc.

@@ -12,6 +12,7 @@ use otty_ui_kit::components::token_field::TokenList;
 use super::checks::{RowProblem, can_run, check};
 use super::ctx::RunCtx;
 use super::state::{ImageLookup, RESTART_CHOICES, RunForm, RunPhase, RunState};
+use super::types::RunList;
 use crate::format::{engine_label, pull_amount, size_text};
 
 /// One engine of the engine select.
@@ -87,6 +88,8 @@ pub(crate) struct RunFormViewModel<'a> {
     pub(crate) volumes: Vec<RunFormVolumeRowViewModel<'a>>,
     pub(crate) networks: Vec<String>,
     pub(crate) network: String,
+    /// The drop-down whose list is open, if any.
+    pub(crate) open_list: Option<RunList>,
     pub(crate) restarts: Vec<RestartChoice>,
     pub(crate) restart: RestartChoice,
     /// The choices auto remove disables.
@@ -243,6 +246,7 @@ impl<'a> RunFormViewModel<'a> {
             volumes,
             networks: network_names(ctx, form),
             network: form.network().to_string(),
+            open_list: form.open_list(),
             restart: restart_choice(form.restart()),
             restarts,
             disabled_restarts,

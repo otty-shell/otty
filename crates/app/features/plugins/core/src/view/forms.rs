@@ -6,6 +6,7 @@ use iced::widget::{Id, column, text};
 use iced::{Element, Length};
 use otty_app_i18n::{self as i18n, Key};
 use otty_ui_kit::components::button::{Button, ButtonKind};
+use otty_ui_kit::components::confirm_dialog::ConfirmDialog;
 use otty_ui_kit::components::dialog::Dialog;
 use otty_ui_kit::components::small_text::small_text;
 use otty_ui_kit::components::text_field::TextField;
@@ -115,32 +116,25 @@ pub(super) fn remove<'a>(
     is_busy: bool,
     palette: &UiPalette,
 ) -> Element<'a, PluginsIntent> {
-    let mut body = column![small_text(
-        i18n::t(Key::PluginsRemoveText),
-        palette.text_body()
-    )]
-    .spacing(spacing::SPACE_2);
+    let mut dialog =
+        ConfirmDialog::new(title, i18n::t(Key::PluginsRemoveText), palette)
+            .on_cancel(
+                PluginsIntent::Back,
+                i18n::t(Key::ButtonCancel),
+                i18n::t(Key::ButtonClose),
+            )
+            .confirm(i18n::t(Key::PluginsRemove));
     if let Some(own_logins) = own_logins {
-        body = body.push(small_text(own_logins, palette.text_body()));
+        dialog = dialog.line(own_logins);
     }
     if let Some(error) = error {
-        body = body.push(small_text(error, palette.status_error()));
+        dialog = dialog.error(error);
     }
-    let cancel = Button::new(i18n::t(Key::ButtonCancel), palette)
-        .kind(ButtonKind::Ghost)
-        .on_press(PluginsIntent::Back);
-    let mut remove = Button::new(i18n::t(Key::PluginsRemove), palette)
-        .kind(ButtonKind::Danger);
     if !is_busy {
-        remove = remove.on_press(PluginsIntent::Remove);
+        dialog = dialog.on_confirm(PluginsIntent::Remove);
     }
 
-    Dialog::new(title, palette)
-        .body(body)
-        .on_close(PluginsIntent::Back, i18n::t(Key::ButtonClose))
-        .action(cancel)
-        .action(remove)
-        .into()
+    dialog.into()
 }
 
 /// Back: the dialog closes.

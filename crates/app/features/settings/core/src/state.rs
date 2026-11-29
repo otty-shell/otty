@@ -13,6 +13,8 @@ pub(super) struct SettingsState {
     dirty: bool,
     saving: bool,
     open: bool,
+    /// Whether the list of the language drop-down is open.
+    is_language_list_open: bool,
     /// The system shell the binary read at start; an emptied shell is
     /// saved as it.
     default_shell: String,
@@ -45,6 +47,11 @@ impl SettingsState {
         self.open
     }
 
+    /// Return whether the list of the language drop-down is open.
+    pub(crate) fn is_language_list_open(&self) -> bool {
+        self.is_language_list_open
+    }
+
     /// Create closed state from a persisted settings payload and the
     /// system shell an emptied shell is saved as.
     pub(crate) fn from_settings(
@@ -57,6 +64,7 @@ impl SettingsState {
             dirty: false,
             saving: false,
             open: false,
+            is_language_list_open: false,
             default_shell,
         }
     }
@@ -80,6 +88,7 @@ impl SettingsState {
         }
 
         self.open = false;
+        self.is_language_list_open = false;
         self.reset();
         true
     }
@@ -123,10 +132,18 @@ impl SettingsState {
         self.replace_with_settings(baseline);
     }
 
-    /// Update the interface language in the draft.
+    /// Update the interface language in the draft; the list of the
+    /// language drop-down closes.
     pub(super) fn set_language(&mut self, value: LanguageSetting) {
+        self.is_language_list_open = false;
         self.draft.set_language(value);
         self.update_dirty();
+    }
+
+    /// Open the list of the language drop-down, or close it when it is
+    /// open.
+    pub(super) fn toggle_language_list(&mut self) {
+        self.is_language_list_open = !self.is_language_list_open;
     }
 
     /// Update the shell field in the draft.
@@ -290,6 +307,26 @@ mod tests {
         let mut state = SettingsState::default();
 
         assert!(!state.close());
+    }
+
+    #[test]
+    fn the_language_list_opens_and_a_pick_or_closing_the_popup_closes_it() {
+        let mut state = SettingsState::default();
+        let _ = state.open();
+
+        state.toggle_language_list();
+        let opened = state.is_language_list_open();
+        state.set_language(LanguageSetting::Fixed(Locale::De));
+        let picked = state.is_language_list_open();
+        state.toggle_language_list();
+        let _ = state.close();
+
+        assert!(opened);
+        assert!(!picked, "a pick closes the list");
+        assert!(
+            !state.is_language_list_open(),
+            "closing the popup closes it"
+        );
     }
 
     #[test]

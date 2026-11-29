@@ -15,8 +15,10 @@ use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::icons;
 use otty_ui_kit::components::card::Card;
 use otty_ui_kit::components::data_table::DataTable;
+use otty_ui_kit::components::details_page;
 use otty_ui_kit::components::ellipsis_text::EllipsisText;
 use otty_ui_kit::components::icon_button::IconButton;
+use otty_ui_kit::components::icon_chip::{self, IconChip, icon_chips};
 use otty_ui_kit::components::key_value_list::KeyValueList;
 use otty_ui_kit::components::notice::Notice;
 use otty_ui_kit::components::small_text::small_text;
@@ -27,9 +29,7 @@ use otty_ui_kit::components::toolbar::{Toolbar, ToolbarItem};
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{fonts, size, spacing, typography};
 
-use super::blocks;
-use super::chips::{self, Chip};
-use super::profile_page::PAGE_GAP;
+use super::{blocks, entry_icon};
 use crate::event::AgentsIntent;
 use crate::model::{
     ProjectInfoViewModel, ProjectProfileViewModel, ProjectViewModel,
@@ -75,7 +75,7 @@ pub(crate) fn view<'a>(
     let cards = cards.push(info).push(sessions(vm, palette));
 
     column![title, cards]
-        .spacing(PAGE_GAP)
+        .spacing(details_page::GAP)
         .padding([spacing::SPACE_4, spacing::SPACE_5])
         .width(Length::Fill)
         .height(Length::Fill)
@@ -159,21 +159,22 @@ fn info<'a>(
 }
 
 /// The chips of the profiles with a session in the project: the agent
-/// icon and the profile name; a press opens the profile.
+/// icon and the profile name; a press opens the profile. Those that do
+/// not fit go to the next line.
 fn profile_chips<'a>(
     profiles: Vec<ProjectProfileViewModel>,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
-    let chips = profiles
-        .into_iter()
-        .map(|chip| Chip {
-            icon: chip.icon,
-            name: chip.name,
-            on_press: AgentsIntent::SelectProfile(chip.profile),
-        })
-        .collect();
+    let strong = palette.text_strong();
+    let chips = profiles.into_iter().map(|chip| {
+        let icon =
+            entry_icon::view(chip.icon, icon_chip::ICON_SIZE, strong, palette);
 
-    chips::view(chips, palette)
+        IconChip::new(icon, chip.name, palette)
+            .on_press(AgentsIntent::SelectProfile(chip.profile))
+    });
+
+    icon_chips(chips)
 }
 
 /// The card of the sessions: the search and Refresh at the right end of

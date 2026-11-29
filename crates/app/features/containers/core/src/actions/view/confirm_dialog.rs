@@ -2,14 +2,10 @@
 //! switch ("Stop it first", "Force"), Cancel and the action.
 
 use iced::Element;
-use iced::widget::column;
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::theme::ThemeProps;
-use otty_ui_kit::components::button::{Button, ButtonKind};
-use otty_ui_kit::components::dialog::Dialog;
-use otty_ui_kit::components::small_text::small_text;
+use otty_ui_kit::components::confirm_dialog::ConfirmDialog;
 use otty_ui_kit::components::switch::Switch;
-use otty_ui_kit::spacing;
 
 use super::super::event::ActionsIntent;
 use super::super::model::ConfirmDialogViewModel;
@@ -26,29 +22,24 @@ pub(crate) fn view(
 ) -> Element<'_, ActionsIntent> {
     let palette = props.theme.theme.ui();
     let vm = props.vm;
-    let mut body = column![small_text(vm.text, palette.text_muted())]
-        .spacing(spacing::SPACE_4);
+
+    let mut dialog = ConfirmDialog::new(vm.title, vm.text, palette)
+        .on_cancel(
+            ActionsIntent::ConfirmCancelled,
+            i18n::t(Key::ButtonCancel),
+            i18n::t(Key::ButtonClose),
+        )
+        .confirm(vm.confirm_label)
+        .on_confirm(ActionsIntent::ConfirmAccepted);
     if let Some((label, is_on)) = vm.switch {
-        body = body.push(
+        dialog = dialog.option(
             Switch::new(is_on, palette)
                 .label(label)
                 .on_toggle(ActionsIntent::ConfirmSwitchToggled),
         );
     }
 
-    let cancel = Button::new(i18n::t(Key::ButtonCancel), palette)
-        .kind(ButtonKind::Ghost)
-        .on_press(ActionsIntent::ConfirmCancelled);
-    let confirm = Button::new(vm.confirm_label, palette)
-        .kind(ButtonKind::Danger)
-        .on_press(ActionsIntent::ConfirmAccepted);
-
-    Dialog::new(vm.title, palette)
-        .on_close(ActionsIntent::ConfirmCancelled, i18n::t(Key::ButtonClose))
-        .body(body)
-        .action(cancel)
-        .action(confirm)
-        .into()
+    dialog.into()
 }
 
 #[cfg(test)]
@@ -57,7 +48,7 @@ mod tests {
     use otty_app_i18n::Locale;
     use otty_app_theme::theme::ThemeManager;
     use otty_ui_kit::palette::UiPalette;
-    use otty_ui_kit::size;
+    use otty_ui_kit::{size, spacing};
 
     use super::*;
 

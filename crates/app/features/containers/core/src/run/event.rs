@@ -4,7 +4,7 @@ use otty_containers::{
     EngineAddress, EngineInfo, ImageDefaults, PullProgress, RunRequest,
 };
 
-use super::types::RunEdit;
+use super::types::{RunEdit, RunList};
 use crate::types::{ContainersError, PullHandle};
 
 /// Intent events of the Run container form and of the image panel beside
@@ -21,6 +21,9 @@ pub enum RunIntent {
     Edited(RunEdit),
     /// Another engine was chosen in the form.
     EngineChosen(EngineAddress),
+    /// The engine or the network drop-down was pressed, or a press landed
+    /// outside its open list.
+    ListToggled(RunList),
     /// Run was pressed.
     Submitted,
     /// The container was created and started (its id), or the engine's

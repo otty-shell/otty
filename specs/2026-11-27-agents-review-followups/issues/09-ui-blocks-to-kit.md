@@ -70,4 +70,4 @@ Features use them. Plugins: `FirstAction` (with one busy rule) and
   rule of the plugin menu). The plugin log becomes selectable through
   `LogView`. Paths moved after 07: every Agents dialog has its own
   folder now.
-
+- 2026-11-29: part a (points 1–8) is done; part b (points 9–10) is open.

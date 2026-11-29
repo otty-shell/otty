@@ -5,25 +5,22 @@
 //! "Paste a key", which is off and says why on hover; Cancel and Continue.
 //! With no provider part on, the dialog says so and offers Plugins mode.
 
-use iced::widget::{Space, column, container, row};
-use iced::{Alignment, Border, Element, Length};
+use iced::Element;
+use iced::widget::column;
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::icons;
 use otty_app_theme::theme::ThemeProps;
 use otty_ui_kit::components::button::{Button, ButtonKind};
 use otty_ui_kit::components::dialog::Dialog;
 use otty_ui_kit::components::note_select::{NoteSelect, NoteSelectOption};
+use otty_ui_kit::components::option_card::OptionCard;
 use otty_ui_kit::components::small_text::small_text;
-use otty_ui_kit::components::tooltip::tooltip;
 use otty_ui_kit::palette::UiPalette;
-use otty_ui_kit::{radius, spacing};
+use otty_ui_kit::spacing;
 
 use super::event::AddAccountIntent;
 use super::model::AddAccountDialogViewModel;
 use crate::event::AgentsIntent;
-
-/// Edge of the round mark of a way to add an account.
-const MARK_SIZE: f32 = 12.0;
 
 /// Props for the Add account dialog.
 pub(crate) struct AddAccountDialogProps<'a> {
@@ -122,86 +119,19 @@ fn how<'a>(
     .spacing(spacing::SPACE_2);
 
     if let Some(log_in) = &vm.log_in {
-        ways = ways.push(way(
-            log_in.label.clone(),
-            log_in.text.clone(),
-            Way::Picked,
-            palette,
-        ));
+        let mut way =
+            OptionCard::new(log_in.label.clone(), palette).picked(true);
+        if let Some(text) = &log_in.text {
+            way = way.line(text.clone());
+        }
+        ways = ways.push(way);
     }
 
-    let paste_key = way(
-        vm.paste_key.label.to_string(),
-        Some(vm.paste_key.text.clone()),
-        Way::Off,
-        palette,
-    );
-    ways = ways.push(tooltip(paste_key, vm.paste_key.reason, palette));
+    let paste_key = OptionCard::new(vm.paste_key.label, palette)
+        .line(vm.paste_key.text.clone())
+        .disabled_reason(vm.paste_key.reason);
 
-    ways.into()
-}
-
-/// Whether a way to add an account is the picked one or off.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Way {
-    Picked,
-    Off,
-}
-
-/// One way to add an account: a bordered row with a round mark, its
-/// label and the line under it. The picked way is lit, a way that is off
-/// is faded.
-fn way<'a>(
-    label: String,
-    text: Option<String>,
-    kind: Way,
-    palette: &UiPalette,
-) -> Element<'a, AgentsIntent> {
-    let is_picked = kind == Way::Picked;
-    let (label_color, text_color) = match kind {
-        Way::Picked => (palette.text_strong(), palette.text_muted()),
-        Way::Off => (palette.text_faint(), palette.text_faint()),
-    };
-
-    let mut words = column![small_text(label, label_color)]
-        .spacing(spacing::SPACE_1)
-        .width(Length::Fill);
-    if let Some(text) = text {
-        words = words.push(small_text(text, text_color));
-    }
-
-    let accent = palette.accent();
-    let line = palette.line();
-    let mark = container(Space::new())
-        .width(MARK_SIZE)
-        .height(MARK_SIZE)
-        .style(move |_| container::Style {
-            background: is_picked.then(|| accent.into()),
-            border: Border {
-                color: if is_picked { accent } else { line },
-                width: 1.0,
-                radius: (MARK_SIZE / 2.0).into(),
-            },
-            ..container::Style::default()
-        });
-
-    let border = if is_picked { accent } else { line };
-    container(
-        row![mark, words]
-            .spacing(spacing::SPACE_3)
-            .align_y(Alignment::Start),
-    )
-    .padding(spacing::SPACE_3)
-    .width(Length::Fill)
-    .style(move |_| container::Style {
-        border: Border {
-            color: border,
-            width: 1.0,
-            radius: radius::RADIUS_SM.into(),
-        },
-        ..container::Style::default()
-    })
-    .into()
+    ways.push(paste_key).into()
 }
 
 #[cfg(test)]

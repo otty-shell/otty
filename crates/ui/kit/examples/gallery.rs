@@ -18,12 +18,14 @@ use otty_ui_kit::components::button::{Button, ButtonKind, ButtonSize};
 use otty_ui_kit::components::chip::Chip;
 use otty_ui_kit::components::command_box::CommandBox;
 use otty_ui_kit::components::command_palette::{CommandPalette, PaletteAction};
+use otty_ui_kit::components::confirm_dialog::ConfirmDialog;
 use otty_ui_kit::components::data_table::{
     CellPart, ColumnAlign, ColumnSort, DataTable, SortDirection, TableCell,
     TableColumn,
 };
 use otty_ui_kit::components::data_tree::{DataRow, DataTree};
 use otty_ui_kit::components::day_bars::DayBars;
+use otty_ui_kit::components::details_page::DetailsPage;
 use otty_ui_kit::components::dialog::Dialog;
 use otty_ui_kit::components::empty_card::EmptyCard;
 use otty_ui_kit::components::floating_note::FloatingNote;
@@ -33,6 +35,7 @@ use otty_ui_kit::components::heading_row::HeadingRow;
 use otty_ui_kit::components::icon_button::{
     IconButton, IconButtonSize, IconTone,
 };
+use otty_ui_kit::components::icon_chip::{self, IconChip, icon_chips};
 use otty_ui_kit::components::inspector_header::InspectorHeader;
 use otty_ui_kit::components::inspector_tabs::inspector_tabs;
 use otty_ui_kit::components::kbd::{kbd, shortcut_text};
@@ -48,6 +51,7 @@ use otty_ui_kit::components::mode_switcher::{ModeSwitcher, ModeTab};
 use otty_ui_kit::components::note_select::{NoteSelect, NoteSelectOption};
 use otty_ui_kit::components::notice::Notice;
 use otty_ui_kit::components::notification_list::NotificationList;
+use otty_ui_kit::components::option_card::OptionCard;
 use otty_ui_kit::components::palette_list::{PaletteItem, PaletteList};
 use otty_ui_kit::components::pane_header::PaneHeader;
 use otty_ui_kit::components::panel_section::PanelSection;
@@ -55,7 +59,6 @@ use otty_ui_kit::components::progress_bar::ProgressBar;
 use otty_ui_kit::components::screen_area::ScreenArea;
 use otty_ui_kit::components::search_field::SearchField;
 use otty_ui_kit::components::segmented::{segmented, segmented_with_disabled};
-use otty_ui_kit::components::select::select;
 use otty_ui_kit::components::session_group::SessionGroup;
 use otty_ui_kit::components::session_row::{SessionRow, SessionTone};
 use otty_ui_kit::components::setting_row::SettingRow;
@@ -179,13 +182,15 @@ enum Part {
 
 struct Gallery {
     inspector_tab: &'static str,
+    inspector_tab_list_open: bool,
     log: LogViewState,
     log_lines: u32,
     dark: bool,
     part: Part,
     switch_on: bool,
     kind: &'static str,
-    target: Option<&'static str>,
+    target: usize,
+    target_list_open: bool,
     clicks: u32,
     path: String,
     tokens: TokenList,
@@ -237,6 +242,7 @@ impl Gallery {
 
         Self {
             inspector_tab: INSPECTOR_TABS[0],
+            inspector_tab_list_open: false,
             log,
             log_lines: 31,
             dark: !light,
@@ -255,7 +261,8 @@ impl Gallery {
             },
             switch_on: true,
             kind: TYPES[0],
-            target: Some(TARGETS[1]),
+            target: 1,
+            target_list_open: false,
             clicks: 0,
             path: "~/projects/otty".to_owned(),
             empty_tokens: TokenList::default(),
@@ -308,7 +315,8 @@ enum Message {
     Clicked,
     Switched(bool),
     Kind(&'static str),
-    Target(&'static str),
+    TargetListToggled,
+    TargetPicked(usize),
     Path(String),
     TokenInput(String),
     TokenSubmit,
@@ -332,6 +340,7 @@ enum Message {
     ToggleMenu,
     Palette(PaletteAction),
     InspectorTab(&'static str),
+    InspectorTabListToggled,
     Log(text_editor::Action),
     Follow(bool),
     AppendLog,
@@ -377,7 +386,13 @@ fn update(state: &mut Gallery, message: Message) {
             state.split_panes.resize(event.split, event.ratio);
         },
         Message::Kind(kind) => state.kind = kind,
-        Message::Target(target) => state.target = Some(target),
+        Message::TargetListToggled => {
+            state.target_list_open = !state.target_list_open;
+        },
+        Message::TargetPicked(index) => {
+            state.target = index;
+            state.target_list_open = false;
+        },
         Message::Path(path) => state.path = path,
         Message::TokenInput(input) => state.tokens.set_input(input),
         Message::TokenSubmit => {
@@ -414,7 +429,13 @@ fn update(state: &mut Gallery, message: Message) {
         },
         Message::ToggleSessions => state.sessions_open = !state.sessions_open,
         Message::ToggleMenu => state.menu_open = !state.menu_open,
-        Message::InspectorTab(tab) => state.inspector_tab = tab,
+        Message::InspectorTab(tab) => {
+            state.inspector_tab = tab;
+            state.inspector_tab_list_open = false;
+        },
+        Message::InspectorTabListToggled => {
+            state.inspector_tab_list_open = !state.inspector_tab_list_open;
+        },
         Message::Log(action) => state.log.perform(action),
         Message::Follow(is_following) => {
             state.log.set_following(is_following);
@@ -789,8 +810,6 @@ fn view(state: &Gallery) -> Element<'_, Message> {
     ]
     .spacing(spacing::SPACE_3);
 
-    let dropdown = select(&TARGETS, state.target, Message::Target, p);
-
     let tree = column![
         TreeRow::new("Servers", p)
             .caret(true)
@@ -1010,7 +1029,20 @@ fn view(state: &Gallery) -> Element<'_, Message> {
             ),
         SettingRow::new("Default target", p)
             .description("Used by New session.")
-            .control(select(&TARGETS, state.target, Message::Target, p)),
+            .control(
+                NoteSelect::new(
+                    TARGETS
+                        .iter()
+                        .copied()
+                        .map(NoteSelectOption::new)
+                        .collect(),
+                    Some(state.target),
+                    p
+                )
+                .open(state.target_list_open)
+                .on_toggle(Message::TargetListToggled)
+                .on_pick(Message::TargetPicked)
+            ),
         SettingRow::new("No description", p).control(segmented(
             &TYPES,
             &state.kind,
@@ -1049,7 +1081,7 @@ fn view(state: &Gallery) -> Element<'_, Message> {
                 .on_press(Message::Switched(true)),
         );
 
-    let open_dialog = Button::new("Open dialog", p)
+    let open_dialog = Button::new("Open confirm dialog", p)
         .kind(ButtonKind::Secondary)
         .on_press(Message::OpenDialog);
     let open_wide_dialog = Button::new("Open wide dialog", p)
@@ -1250,12 +1282,17 @@ fn view(state: &Gallery) -> Element<'_, Message> {
         &INSPECTOR_TABS,
         &state.inspector_tab,
         Message::InspectorTab,
+        (false, Message::InspectorTabListToggled),
         p,
     );
     let narrow_tabs = container(inspector_tabs(
         &INSPECTOR_TABS,
         &state.inspector_tab,
         Message::InspectorTab,
+        (
+            state.inspector_tab_list_open,
+            Message::InspectorTabListToggled,
+        ),
         p,
     ))
     .width(120);
@@ -1526,6 +1563,45 @@ fn view(state: &Gallery) -> Element<'_, Message> {
     ]
     .spacing(spacing::SPACE_3)
     .align_y(iced::Alignment::Center);
+    let chip_icon = || {
+        svg(svg::Handle::from_memory(AGENT_LOGO))
+            .width(icon_chip::ICON_SIZE)
+            .height(icon_chip::ICON_SIZE)
+    };
+    let icon_chip_row = container(icon_chips(vec![
+        IconChip::new(chip_icon(), "Claude Code", p).on_press(Message::Clicked),
+        IconChip::new(chip_icon(), "Claude Code (Work)", p)
+            .on_press(Message::Clicked),
+        IconChip::new(
+            chip_icon(),
+            "Claude Code (a very long name of a profile for client work)",
+            p,
+        )
+        .on_press(Message::Clicked),
+    ]))
+    .width(320);
+    let option_cards = column![
+        OptionCard::new("Log in with Codex", p)
+            .line("Runs `codex login` in a terminal tab.")
+            .picked(true),
+        OptionCard::new("Use the saved login", p)
+            .line("Press to pick it.")
+            .on_press(Message::Clicked),
+        OptionCard::new("Paste a key", p)
+            .line("An API key of OpenAI")
+            .disabled_reason("Coming later"),
+    ]
+    .spacing(spacing::SPACE_2)
+    .width(BLOCK_PANE);
+    let details_page = container(DetailsPage::new(
+        text("Codex (Work)")
+            .size(typography::TITLE.size())
+            .color(palette.text_strong()),
+        text("The cards of the page, one under the other.")
+            .color(palette.text_body()),
+    ))
+    .width(Length::Fill)
+    .height(120);
     let status_bar = StatusBar::new(p)
         .left(StatusItem::target(TargetKind::Ssh, "laptop"))
         .left(StatusItem::mono("~/projects/otty"))
@@ -1544,7 +1620,7 @@ fn view(state: &Gallery) -> Element<'_, Message> {
             p,
         ),
         section(
-            "Dialog (with actions; wide, with a close cross)",
+            "Dialog (a ConfirmDialog with Cancel and Delete; wide, with a close cross)",
             dialogs.into(),
             p,
         ),
@@ -1555,6 +1631,21 @@ fn view(state: &Gallery) -> Element<'_, Message> {
             p,
         ),
         section("TargetDot (local, ssh, prod, staging)", dots.into(), p),
+        section(
+            "IconChip (press opens; the one too long for 320 is cut, the others wrap)",
+            icon_chip_row.into(),
+            p,
+        ),
+        section(
+            "OptionCard (picked, pressable, off with its reason on hover)",
+            option_cards.into(),
+            p,
+        ),
+        section(
+            "DetailsPage (form-wide column, centred, from the top)",
+            details_page.into(),
+            p,
+        ),
         section(
             "Chip (target + note, target, mono path, clearable)",
             chips.into(),
@@ -1570,7 +1661,6 @@ fn view(state: &Gallery) -> Element<'_, Message> {
             p,
         ),
         section("Segmented", segments.into(), p),
-        container(section("Select", dropdown, p)).width(280).into(),
     ];
     let rows: Vec<Element<'_, Message>> = vec![
         section(
@@ -1767,21 +1857,14 @@ fn view(state: &Gallery) -> Element<'_, Message> {
         return page.into();
     }
 
-    let dialog = Dialog::new("Delete session", p)
-        .body(
-            text("The session and its history are removed.")
-                .color(palette.text_body()),
-        )
-        .action(
-            Button::new("Cancel", p)
-                .kind(ButtonKind::Ghost)
-                .on_press(Message::CloseDialog),
-        )
-        .action(
-            Button::new("Delete", p)
-                .kind(ButtonKind::Primary)
-                .on_press(Message::CloseDialog),
-        );
+    let dialog = ConfirmDialog::new(
+        "Delete session?",
+        "The session and its history are removed.",
+        p,
+    )
+    .on_cancel(Message::CloseDialog, "Cancel", "Close")
+    .confirm("Delete")
+    .on_confirm(Message::CloseDialog);
 
     stack![page, Element::from(dialog)].into()
 }
