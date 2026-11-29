@@ -1,6 +1,6 @@
 # 09 Repeated UI blocks move to the kit
 
-Status: ready-for-agent
+Status: done
 
 Moved from issue 20 of `specs/2026-11-25-agents-review`. Line
 numbers are at `06a5af23`.
@@ -71,3 +71,7 @@ Features use them. Plugins: `FirstAction` (with one busy rule) and
   `LogView`. Paths moved after 07: every Agents dialog has its own
   folder now.
 - 2026-11-29: part a (points 1–8) is done; part b (points 9–10) is open.
+- 2026-11-29: part b (points 9–10) is done: the plugin log is a selectable
+  kit `LogView`; `FirstAction` and `PartHealthView` live in the model, and
+  the first action is off while the installer works, on the page as in
+  the menu.

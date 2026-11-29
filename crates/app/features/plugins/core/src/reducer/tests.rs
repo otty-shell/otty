@@ -506,9 +506,9 @@ fn a_new_snapshot_changes_what_the_page_shows() {
     );
 
     assert!(outcomes.is_empty(), "{outcomes:?}");
-    assert_eq!(before, (true, String::from("started\n"), None));
+    assert_eq!(before, (true, String::from("started"), None));
     assert!(!page(&state).parts[0].is_paused);
-    assert_eq!(log_text(&state), "started\nread usage\n");
+    assert_eq!(log_text(&state), "started\nread usage");
     assert_eq!(
         SidePanelViewModel::from_state(&state)
             .process
@@ -540,9 +540,40 @@ fn an_empty_snapshot_shows_nothing_running() {
 /// The text of the open Log dialog.
 fn log_text(state: &PluginsState) -> String {
     match DialogViewModel::from_state(state) {
-        Some(DialogViewModel::Log { text, .. }) => text,
+        Some(DialogViewModel::Log { log, .. }) => log.text(),
         other => panic!("the Log dialog: {other:?}"),
     }
+}
+
+/// Issue 09 of spec 2026-11-27-agents-review-followups: the log takes the
+/// actions of its view, such as a scroll, and a snapshot with the same
+/// log keeps where the user is in it; a longer log shows from the top
+/// again.
+#[test]
+fn the_log_keeps_its_place_until_the_plugin_writes_more() {
+    let mut state = open_state(vec![official_example()]);
+    let snapshot = |log| running_example(log, false, None);
+    let _ = reduce(&mut state, PluginsIntent::Snapshot(snapshot("started\n")));
+    let _ = reduce(&mut state, PluginsIntent::ShowLog(String::from("example")));
+
+    let _ = reduce(
+        &mut state,
+        PluginsIntent::LogAction(iced::widget::text_editor::Action::Scroll {
+            lines: -1,
+        }),
+    );
+    let scrolled = state.log().is_following();
+    let _ = reduce(&mut state, PluginsIntent::Snapshot(snapshot("started\n")));
+    let same = state.log().is_following();
+    let _ = reduce(
+        &mut state,
+        PluginsIntent::Snapshot(snapshot("started\nread usage\n")),
+    );
+
+    assert!(!scrolled, "a scroll up reaches the log");
+    assert!(!same, "the same log is not shown again");
+    assert!(state.log().is_following(), "a longer log is shown again");
+    assert_eq!(log_text(&state), "started\nread usage");
 }
 
 /// Issue 01 of spec 2026-11-27-plugins-on-trust: Restart plugins starts

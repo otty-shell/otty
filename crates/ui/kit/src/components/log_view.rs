@@ -41,6 +41,7 @@ const SELECTION_OPACITY: f32 = 0.35;
 /// With [`LogViewState::skipped_output_line`], the place where held-back lines
 /// were dropped gets one line that says so, once there is shown text above it.
 /// That line counts toward the limits like any shown line.
+#[derive(Debug)]
 pub struct LogViewState {
     content: Content,
     pending: Vec<String>,

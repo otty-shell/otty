@@ -13,8 +13,10 @@ use std::time::SystemTime;
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_manifest::PartRef;
 use otty_plugin_types::{LastFailure, PluginFailureKind, Source, Trust};
+use otty_ui_kit::components::status_badge::StatusTone;
 
 use super::broken_reason;
+use super::first_action::{FirstAction, is_installer_working};
 use super::progress::{ProgressViewModel, page_progress};
 use crate::state::{PluginNews, PluginsState};
 use crate::types::{ListedPlugin, part_description};
@@ -82,8 +84,12 @@ pub(crate) struct PluginPageViewModel {
     /// such as "The manifest of version 0.1.9 can not be read: unknown
     /// field `api`"; its header shows the broken plugin icon then.
     pub(crate) broken: Option<String>,
-    /// Whether it is a local plugin: Reload in place of Check for updates.
-    pub(crate) is_local: bool,
+    /// Reload, Reinstall or Check for updates, first in its row of
+    /// buttons.
+    pub(crate) first_action: FirstAction,
+    /// Whether the installer works: the first action and Remove do
+    /// nothing.
+    pub(crate) is_installer_working: bool,
     /// Why the latest switch failed.
     pub(crate) error: Option<String>,
     /// Whether a change runs: the switches do nothing.
@@ -128,13 +134,46 @@ pub(crate) struct PartRowViewModel {
     pub(crate) description: Option<String>,
     /// Whether it is on.
     pub(crate) is_on: bool,
-    /// Its health badge: "Working", "Paused", "Failed" or "Off".
-    pub(crate) health: &'static str,
+    /// Its health badge: "Working", "Paused", "Failed" or "Off", with
+    /// its tone.
+    pub(crate) health: PartHealthView,
     /// Whether it is paused after three failures in a row: Try again.
     pub(crate) is_paused: bool,
     /// The last call of the part that failed or that the host refused,
     /// for plugin authors (issue 19).
     pub(crate) last_failure: Option<LastFailureViewModel>,
+}
+
+/// The health badge of a part: its word and its tone, from the first that
+/// holds of off, failed with its broken plugin, paused after three
+/// failures, and working.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PartHealthView {
+    /// "Off", "Failed", "Paused" or "Working".
+    pub(crate) text: &'static str,
+    /// Neutral, error, warn or ok, in the same order.
+    pub(crate) tone: StatusTone,
+}
+
+impl PartHealthView {
+    /// The health of a part that `is_on`, `is_paused`, of a plugin that
+    /// `is_broken`.
+    pub(crate) fn of(is_on: bool, is_paused: bool, is_broken: bool) -> Self {
+        let (key, tone) = if !is_on {
+            (Key::PluginsHealthOff, StatusTone::Neutral)
+        } else if is_broken {
+            (Key::PluginsHealthFailed, StatusTone::Error)
+        } else if is_paused {
+            (Key::PluginsHealthPaused, StatusTone::Warn)
+        } else {
+            (Key::PluginsHealthWorking, StatusTone::Ok)
+        };
+
+        Self {
+            text: i18n::t(key),
+            tone,
+        }
+    }
 }
 
 /// The last failed call of a part: when, which call and the kind of
@@ -176,7 +215,11 @@ fn page(
                 kind: kind_text(&reference),
                 description: part_description(manifest, &reference),
                 is_on: part.is_on(),
-                health: health_text(part.is_on(), is_paused, broken.is_some()),
+                health: PartHealthView::of(
+                    part.is_on(),
+                    is_paused,
+                    broken.is_some(),
+                ),
                 is_paused,
                 name,
                 last_failure: last_failure(state, id, &reference)
@@ -216,7 +259,8 @@ fn page(
         parts,
         too_new,
         broken,
-        is_local: installed.trust() == Trust::Local,
+        first_action: FirstAction::of(state, plugin),
+        is_installer_working: is_installer_working(state),
         error,
         is_busy: state.is_busy(),
         progress: page_progress(state, id),
@@ -231,22 +275,6 @@ fn source_of(source: &Source) -> SourceViewModel {
             SourceViewModel::Folder(folder.display().to_string())
         },
     }
-}
-
-/// The health badge of a part: off, failed with its broken plugin, paused
-/// after three failures, or working.
-fn health_text(is_on: bool, is_paused: bool, is_broken: bool) -> &'static str {
-    let key = if !is_on {
-        Key::PluginsHealthOff
-    } else if is_broken {
-        Key::PluginsHealthFailed
-    } else if is_paused {
-        Key::PluginsHealthPaused
-    } else {
-        Key::PluginsHealthWorking
-    };
-
-    i18n::t(key)
 }
 
 /// Whether the part `part` of the plugin `id` is paused.
@@ -353,6 +381,57 @@ mod tests {
 
     /// Issue 30: with nothing installed, the main area says to add a
     /// plugin.
+
+    #[test]
+    fn the_health_of_a_part_says_its_state_in_its_tone() {
+        let cases = [
+            (
+                (false, true, true),
+                Key::PluginsHealthOff,
+                StatusTone::Neutral,
+            ),
+            (
+                (true, true, true),
+                Key::PluginsHealthFailed,
+                StatusTone::Error,
+            ),
+            (
+                (true, true, false),
+                Key::PluginsHealthPaused,
+                StatusTone::Warn,
+            ),
+            (
+                (true, false, false),
+                Key::PluginsHealthWorking,
+                StatusTone::Ok,
+            ),
+        ];
+
+        for ((is_on, is_paused, is_broken), key, tone) in cases {
+            let health = PartHealthView::of(is_on, is_paused, is_broken);
+
+            assert_eq!(health.text, i18n::t(key), "{key:?}");
+            assert_eq!(health.tone, tone, "{key:?}");
+        }
+    }
+
+    /// The page takes its first action and the installer rule from
+    /// [`FirstAction`]: Check for updates of another plugin turns them
+    /// off here too.
+    #[test]
+    fn the_page_has_its_first_action_off_while_the_installer_works() {
+        let mut state = selected(vec![released_example()]);
+        let idle = page_of(&state, SystemTime::now());
+        state.start_work_on(String::from("another"));
+
+        let working = page_of(&state, SystemTime::now());
+
+        assert_eq!(idle.first_action, FirstAction::CheckForUpdates);
+        assert!(!idle.is_installer_working);
+        assert!(working.is_installer_working);
+        assert_eq!(working.progress, None, "the step is of the other plugin");
+    }
+
     #[test]
     fn with_nothing_installed_the_line_says_to_add_a_plugin() {
         let state = PluginsState::new(Vec::new());
@@ -413,7 +492,7 @@ mod tests {
             }
         );
         assert!(page.description.is_some());
-        assert!(!page.is_local);
+        assert_ne!(page.first_action, FirstAction::Reload);
     }
 
     /// Owner, 2026-11-22: a community plugin is reviewed by its author
@@ -458,7 +537,8 @@ mod tests {
         assert!(
             page.parts
                 .iter()
-                .all(|part| part.health == i18n::t(Key::PluginsHealthWorking))
+                .all(|part| part.health.text
+                    == i18n::t(Key::PluginsHealthWorking))
         );
         assert_eq!(
             page.parts[0].description.as_deref(),
@@ -503,7 +583,7 @@ mod tests {
             page.source,
             SourceViewModel::Folder(String::from("/work/otty-plugin-example"))
         );
-        assert!(page.is_local);
+        assert_eq!(page.first_action, FirstAction::Reload);
     }
 
     #[test]
@@ -515,7 +595,7 @@ mod tests {
         let page = page_of(&state, SystemTime::now());
 
         assert!(!page.parts[0].is_on);
-        assert_eq!(page.parts[0].health, i18n::t(Key::PluginsHealthOff));
+        assert_eq!(page.parts[0].health.text, i18n::t(Key::PluginsHealthOff));
         assert!(page.parts[1].is_on);
     }
 
@@ -529,7 +609,10 @@ mod tests {
         let page = page_of(&state, SystemTime::now());
 
         assert!(page.parts[0].is_paused);
-        assert_eq!(page.parts[0].health, i18n::t(Key::PluginsHealthPaused));
+        assert_eq!(
+            page.parts[0].health.text,
+            i18n::t(Key::PluginsHealthPaused)
+        );
         assert!(!page.parts[1].is_paused);
     }
 
@@ -614,11 +697,11 @@ mod tests {
                 &[("version", "0.1.0"), ("reason", "unknown field `api`")],
             ))
         );
-        assert!(page.is_local);
+        assert_eq!(page.first_action, FirstAction::Reload);
         assert_eq!(page.description, None);
         assert!(page.parts.iter().all(|part| {
-            part.health == i18n::t(Key::PluginsHealthFailed)
-                && part.health != i18n::t(Key::PluginsHealthWorking)
+            part.health.text == i18n::t(Key::PluginsHealthFailed)
+                && part.health.text != i18n::t(Key::PluginsHealthWorking)
         }));
     }
 
@@ -670,9 +753,12 @@ mod tests {
                 )],
             ))
         );
-        assert!(!page.is_local);
-        assert_eq!(page.parts[0].health, i18n::t(Key::PluginsHealthOff));
-        assert_eq!(page.parts[1].health, i18n::t(Key::PluginsHealthFailed));
+        assert_ne!(page.first_action, FirstAction::Reload);
+        assert_eq!(page.parts[0].health.text, i18n::t(Key::PluginsHealthOff));
+        assert_eq!(
+            page.parts[1].health.text,
+            i18n::t(Key::PluginsHealthFailed)
+        );
     }
 
     /// Issue 17: a plugin that reads and loads fine is not broken and
@@ -695,7 +781,8 @@ mod tests {
         assert!(
             page.parts
                 .iter()
-                .all(|part| part.health == i18n::t(Key::PluginsHealthWorking))
+                .all(|part| part.health.text
+                    == i18n::t(Key::PluginsHealthWorking))
         );
     }
 

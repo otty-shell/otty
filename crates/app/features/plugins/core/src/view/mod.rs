@@ -37,9 +37,7 @@ pub(crate) fn dialog<'a>(
             progress,
         } => forms::add_folder(folder, error, progress, palette),
         DialogViewModel::Install(dialog) => install::install(dialog, palette),
-        DialogViewModel::Log { title, text } => {
-            forms::log(title, text, palette)
-        },
+        DialogViewModel::Log { title, log } => forms::log(title, log, palette),
         DialogViewModel::Remove {
             title,
             own_logins,

@@ -3,10 +3,9 @@
 //! repository, Reinstall for a broken one from a repository, Show log and
 //! Remove….
 
-use otty_plugin_types::Trust;
 use otty_ui_kit::components::context_menu::MenuPlace;
 
-use super::broken_reason;
+use super::first_action::{FirstAction, is_installer_working};
 use crate::state::PluginsState;
 
 /// What the open menu of a plugin shows.
@@ -14,14 +13,11 @@ use crate::state::PluginsState;
 pub(crate) struct PluginMenuViewModel {
     /// The plugin id.
     pub(crate) id: String,
-    /// Whether it is a local plugin: Reload in place of Check for updates.
-    pub(crate) is_local: bool,
-    /// Whether it is broken: one from a repository reinstalls in place of
-    /// Check for updates.
-    pub(crate) is_broken: bool,
-    /// Whether a change, or a Reload, Reinstall or Check for updates, runs:
-    /// the items that change the plugin do nothing.
-    pub(crate) is_busy: bool,
+    /// Reload, Reinstall or Check for updates, the first item.
+    pub(crate) first_action: FirstAction,
+    /// Whether the installer works: the items that change the plugin do
+    /// nothing.
+    pub(crate) is_installer_working: bool,
     /// Where the menu opens.
     pub(crate) place: MenuPlace,
 }
@@ -36,9 +32,8 @@ impl PluginMenuViewModel {
 
         Some(Self {
             id: id.to_string(),
-            is_local: plugin.installed.trust() == Trust::Local,
-            is_broken: broken_reason(state, plugin).is_some(),
-            is_busy: state.is_busy() || state.working_on().is_some(),
+            first_action: FirstAction::of(state, plugin),
+            is_installer_working: is_installer_working(state),
             place: menu.place(),
         })
     }
@@ -79,26 +74,24 @@ mod tests {
         let released =
             PluginMenuViewModel::from_state(&released).expect("menu");
 
-        assert!(local.is_local);
-        assert!(!released.is_local);
+        assert_eq!(local.first_action, FirstAction::Reload);
+        assert_eq!(released.first_action, FirstAction::CheckForUpdates);
         assert_eq!(released.place, place());
     }
 
-    /// Issue 17 of spec 2026-11-23-accounts-apart-from-profiles: the menu
-    /// knows a broken plugin, which reinstalls.
+    /// Issue 17 of spec 2026-11-23-accounts-apart-from-profiles: a broken
+    /// plugin from a repository reinstalls.
     #[test]
     fn the_menu_knows_a_broken_plugin() {
-        let mut broken =
-            PluginsState::new(vec![crate::testing::broken_local_example()]);
+        let mut broken = PluginsState::new(vec![released_example()]);
+        broken.set_load_failures(vec![crate::testing::load_failure(
+            "example", "no wasm",
+        )]);
         with_menu(&mut broken);
-        let mut healthy = PluginsState::new(vec![local_example()]);
-        with_menu(&mut healthy);
 
         let broken = PluginMenuViewModel::from_state(&broken).expect("menu");
-        let healthy = PluginMenuViewModel::from_state(&healthy).expect("menu");
 
-        assert!(broken.is_broken);
-        assert!(!healthy.is_broken);
+        assert_eq!(broken.first_action, FirstAction::Reinstall);
     }
 
     /// While a change runs the items that change the plugin do nothing.
@@ -110,6 +103,6 @@ mod tests {
 
         let vm = PluginMenuViewModel::from_state(&state).expect("menu");
 
-        assert!(vm.is_busy);
+        assert!(vm.is_installer_working);
     }
 }

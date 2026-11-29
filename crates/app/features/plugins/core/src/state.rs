@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use iced::widget::text_editor::{Action, Motion};
 use otty_app_domain::plugin_load::{LoadFailure, PluginLoadFailure};
 use otty_plugin_types::{InstallPlan, InstallStep, ProcessStop};
 use otty_ui_kit::components::context_menu::MenuPlace;
+use otty_ui_kit::components::log_view::LogViewState;
 
 use crate::types::{ListedPlugin, PluginsSnapshot, RunningPlugin};
 
@@ -89,6 +91,10 @@ pub(crate) struct PluginsState {
     working_on: Option<String>,
     step: Option<InstallStep>,
     home: PathBuf,
+    /// The text the Log dialog shows, which can be selected.
+    log: LogViewState,
+    /// What `log` was filled with, to tell when the plugin wrote more.
+    log_source: String,
 }
 
 impl PluginsState {
@@ -169,6 +175,11 @@ impl PluginsState {
         self.working_on.as_deref()
     }
 
+    /// The text of the Log dialog, which can be selected.
+    pub(crate) fn log(&self) -> &LogViewState {
+        &self.log
+    }
+
     /// The step the work that runs reached, before its answer comes.
     pub(crate) fn step(&self) -> Option<&InstallStep> {
         self.step.as_ref()
@@ -196,6 +207,8 @@ impl PluginsState {
             working_on: None,
             step: None,
             home: PathBuf::from("/"),
+            log: LogViewState::new(),
+            log_source: String::new(),
         }
     }
 
@@ -312,6 +325,32 @@ impl PluginsState {
         if !is_busy {
             self.step = None;
         }
+    }
+
+    /// Shows `text` in the Log dialog from its first line, nothing
+    /// selected.
+    pub(crate) fn fill_log(&mut self, text: String) {
+        let mut log = LogViewState::new();
+        log.push_lines(text.lines());
+        log.perform(Action::Move(Motion::DocumentStart));
+
+        self.log = log;
+        self.log_source = text;
+    }
+
+    /// Shows `text` in the Log dialog as [`Self::fill_log`] does, unless
+    /// it shows it already: what is selected stays until the plugin
+    /// writes more.
+    pub(crate) fn update_log(&mut self, text: String) {
+        if text != self.log_source {
+            self.fill_log(text);
+        }
+    }
+
+    /// Applies a selection, cursor or scroll action to the text of the
+    /// Log dialog.
+    pub(crate) fn perform_log_action(&mut self, action: Action) {
+        self.log.perform(action);
     }
 
     /// Reload, Reinstall or Check for updates of the plugin `plugin`

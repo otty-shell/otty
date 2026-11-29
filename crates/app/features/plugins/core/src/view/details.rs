@@ -17,7 +17,7 @@ use otty_ui_kit::components::empty_card::{EmptyCard, muted_logo};
 use otty_ui_kit::components::key_value_list::{KeyValueList, ValuePart};
 use otty_ui_kit::components::letter_icon::letter_icon;
 use otty_ui_kit::components::small_text::small_text;
-use otty_ui_kit::components::status_badge::{StatusBadge, StatusTone};
+use otty_ui_kit::components::status_badge::StatusBadge;
 use otty_ui_kit::components::switch::Switch;
 use otty_ui_kit::components::tag::{tag, warn_tag};
 use otty_ui_kit::components::tooltip::tooltip;
@@ -205,45 +205,31 @@ fn broken<'a>(
     Some(small_text(reason, palette.status_error()).into())
 }
 
-/// Reload for a local plugin, else Check for updates, or Reinstall when
-/// the plugin is broken; Show log; Remove. While Reload, Reinstall or
-/// Check for updates runs, its step shows under them, and the first and
-/// Remove are off.
+/// The first action of the plugin (Reload, Reinstall or Check for
+/// updates), Show log and Remove. While the installer works, for this
+/// plugin, another one or a dialog, the first action and Remove are off;
+/// the step of a work on this plugin shows under them.
 fn actions<'a>(
     page: &PluginPageViewModel,
     palette: &UiPalette,
 ) -> Element<'a, PluginsIntent> {
     let id = &page.id;
-    let is_running = page.progress.is_some();
+    let is_working = page.is_installer_working;
     let small = |label: &str, kind: ButtonKind, intent: PluginsIntent| {
         let button = Button::new(label, palette)
             .kind(kind)
             .size(ButtonSize::Small);
-        if is_running {
+        if is_working {
             return button;
         }
         button.on_press(intent)
     };
 
-    let first = if page.is_local {
-        small(
-            i18n::t(Key::PluginsReload),
-            ButtonKind::Secondary,
-            PluginsIntent::Reload(id.clone()),
-        )
-    } else if page.broken.is_some() {
-        small(
-            i18n::t(Key::PluginsReinstall),
-            ButtonKind::Secondary,
-            PluginsIntent::Reinstall(id.clone()),
-        )
-    } else {
-        small(
-            i18n::t(Key::PluginsCheckForUpdates),
-            ButtonKind::Secondary,
-            PluginsIntent::CheckForUpdates(id.clone()),
-        )
-    };
+    let first = small(
+        page.first_action.label(),
+        ButtonKind::Secondary,
+        page.first_action.intent(id.clone()),
+    );
     let log = Button::new(i18n::t(Key::PluginsShowLog), palette)
         .kind(ButtonKind::Ghost)
         .size(ButtonSize::Small)
@@ -321,16 +307,8 @@ fn part_card<'a>(
             on,
         });
     }
-    let tone = if !part.is_on {
-        StatusTone::Neutral
-    } else if page.broken.is_some() {
-        StatusTone::Error
-    } else if part.is_paused {
-        StatusTone::Warn
-    } else {
-        StatusTone::Ok
-    };
-    let mut badge = StatusBadge::new(part.health, tone, palette);
+    let mut badge =
+        StatusBadge::new(part.health.text, part.health.tone, palette);
     if part.is_paused {
         badge = badge.tooltip(i18n::t(Key::PluginsPaused));
     }
@@ -398,10 +376,12 @@ fn foot<'a>(
 mod tests {
     use iced_test::simulator;
     use otty_plugin_manifest::PartRef;
+    use otty_ui_kit::components::status_badge::StatusTone;
 
     use super::*;
     use crate::model::{
-        LastFailureViewModel, ProgressViewModel, TrustTagViewModel,
+        FirstAction, LastFailureViewModel, PartHealthView, ProgressViewModel,
+        TrustTagViewModel,
     };
 
     fn example() -> PluginPageViewModel {
@@ -426,13 +406,17 @@ mod tests {
                     "Finds Example Agent sessions, tokens and their money.",
                 )),
                 is_on: true,
-                health: "Paused",
+                health: PartHealthView {
+                    text: "Paused",
+                    tone: StatusTone::Warn,
+                },
                 is_paused: true,
                 last_failure: None,
             }],
             too_new: None,
             broken: None,
-            is_local: true,
+            first_action: FirstAction::Reload,
+            is_installer_working: false,
             error: None,
             is_busy: false,
             progress: None,
@@ -450,6 +434,7 @@ mod tests {
             line: String::from("Reading the folder…"),
             bytes: None,
         });
+        page.is_installer_working = true;
         let mut ui = simulator(page_view(page, &palette));
 
         let line = ui.find("Reading the folder…");
@@ -458,6 +443,27 @@ mod tests {
 
         assert!(line.is_ok());
         assert_eq!(ui.into_messages().count(), 0);
+    }
+
+    /// The owner's rule of 2026-11-29: while the installer works for
+    /// another plugin, with no step on this page, its first action and
+    /// Remove do nothing too; Show log still works.
+    #[test]
+    fn while_the_installer_works_elsewhere_the_buttons_are_off() {
+        let palette = UiPalette::otty_dark();
+        let mut page = example();
+        page.is_installer_working = true;
+        let mut ui = simulator(page_view(page, &palette));
+
+        let _ = ui.click(i18n::t(Key::PluginsReload));
+        let _ = ui.click(i18n::t(Key::PluginsRemove));
+        let _ = ui.click(i18n::t(Key::PluginsShowLog));
+
+        let sent: Vec<PluginsIntent> = ui.into_messages().collect();
+        assert!(
+            matches!(sent.as_slice(), [PluginsIntent::ShowLog(_)]),
+            "{sent:?}"
+        );
     }
 
     /// Issue 17 of spec 2026-11-23-accounts-apart-from-profiles: a broken
@@ -492,7 +498,7 @@ mod tests {
     fn a_broken_plugin_from_a_repository_reinstalls() {
         let palette = UiPalette::otty_dark();
         let mut page = example();
-        page.is_local = false;
+        page.first_action = FirstAction::Reinstall;
         page.broken = Some(String::from("The plugin failed to load: no file"));
         let mut ui = simulator(page_view(page, &palette));
 
@@ -650,7 +656,7 @@ mod tests {
     fn a_repository_source_opens_it() {
         let palette = UiPalette::otty_dark();
         let mut page = example();
-        page.is_local = false;
+        page.first_action = FirstAction::CheckForUpdates;
         page.source = SourceViewModel::Repository(String::from(
             "https://github.com/someone/example",
         ));

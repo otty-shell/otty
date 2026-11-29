@@ -25,35 +25,21 @@ pub(crate) fn view<'a>(
 
 /// Reload for a local plugin, Reinstall for a broken one from a
 /// repository or Check for updates for a healthy one, Show log, and
-/// Remove…, which asks first. While a change runs the items that change
-/// the plugin are disabled.
+/// Remove…, which asks first. While the installer works the items that
+/// change the plugin are disabled, as on its page.
 fn menu(vm: PluginMenuViewModel, palette: &UiPalette) -> Menu<PluginsIntent> {
     let id = vm.id;
     let changes = |label: &str, intent: PluginsIntent| {
         let item = MenuItem::new(label);
-        if vm.is_busy {
+        if vm.is_installer_working {
             item
         } else {
             item.on_press(intent)
         }
     };
 
-    let first = if vm.is_local {
-        changes(
-            i18n::t(Key::PluginsReload),
-            PluginsIntent::Reload(id.clone()),
-        )
-    } else if vm.is_broken {
-        changes(
-            i18n::t(Key::PluginsReinstall),
-            PluginsIntent::Reinstall(id.clone()),
-        )
-    } else {
-        changes(
-            i18n::t(Key::PluginsCheckForUpdates),
-            PluginsIntent::CheckForUpdates(id.clone()),
-        )
-    };
+    let first =
+        changes(vm.first_action.label(), vm.first_action.intent(id.clone()));
     let menu = Menu::new(palette).item(first);
     let log = MenuItem::new(i18n::t(Key::PluginsShowLog))
         .on_press(PluginsIntent::ShowLog(id.clone()));
@@ -73,13 +59,13 @@ mod tests {
     use otty_ui_kit::components::context_menu::MenuPlace;
 
     use super::*;
+    use crate::model::FirstAction;
 
-    fn menu_of(is_local: bool) -> PluginMenuViewModel {
+    fn menu_of(first_action: FirstAction) -> PluginMenuViewModel {
         PluginMenuViewModel {
             id: String::from("example"),
-            is_local,
-            is_broken: false,
-            is_busy: false,
+            first_action,
+            is_installer_working: false,
             place: MenuPlace::new(
                 Point::new(40.0, 40.0),
                 Size::new(1024.0, 768.0),
@@ -108,9 +94,18 @@ mod tests {
     /// log and asks before it is removed, as its page does.
     #[test]
     fn a_repository_plugin_checks_for_updates_shows_its_log_and_removes() {
-        let check = click(menu_of(false), i18n::t(Key::PluginsCheckForUpdates));
-        let log = click(menu_of(false), i18n::t(Key::PluginsShowLog));
-        let remove = click(menu_of(false), i18n::t(Key::PluginsMenuRemove));
+        let check = click(
+            menu_of(FirstAction::CheckForUpdates),
+            i18n::t(Key::PluginsCheckForUpdates),
+        );
+        let log = click(
+            menu_of(FirstAction::CheckForUpdates),
+            i18n::t(Key::PluginsShowLog),
+        );
+        let remove = click(
+            menu_of(FirstAction::CheckForUpdates),
+            i18n::t(Key::PluginsMenuRemove),
+        );
 
         assert!(matches!(
             sent_one(&check),
@@ -130,10 +125,11 @@ mod tests {
     #[test]
     fn a_local_plugin_reloads() {
         let palette = UiPalette::otty_dark();
-        let mut ui = simulator(view(menu_of(true), &palette));
+        let mut ui = simulator(view(menu_of(FirstAction::Reload), &palette));
         assert!(ui.find(i18n::t(Key::PluginsCheckForUpdates)).is_err());
 
-        let reload = click(menu_of(true), i18n::t(Key::PluginsReload));
+        let reload =
+            click(menu_of(FirstAction::Reload), i18n::t(Key::PluginsReload));
 
         assert!(matches!(
             sent_one(&reload),
@@ -142,28 +138,19 @@ mod tests {
     }
 
     /// Issue 17 of spec 2026-11-23-accounts-apart-from-profiles: a broken
-    /// plugin from a repository reinstalls in place of Check for updates;
-    /// a broken local one still reloads.
+    /// plugin from a repository reinstalls in place of Check for updates.
     #[test]
     fn a_broken_plugin_from_a_repository_reinstalls() {
-        let broken = |is_local| PluginMenuViewModel {
-            is_broken: true,
-            ..menu_of(is_local)
-        };
+        let broken = || menu_of(FirstAction::Reinstall);
         let palette = UiPalette::otty_dark();
-        let mut ui = simulator(view(broken(false), &palette));
+        let mut ui = simulator(view(broken(), &palette));
         assert!(ui.find(i18n::t(Key::PluginsCheckForUpdates)).is_err());
 
-        let reinstall = click(broken(false), i18n::t(Key::PluginsReinstall));
-        let reload = click(broken(true), i18n::t(Key::PluginsReload));
+        let reinstall = click(broken(), i18n::t(Key::PluginsReinstall));
 
         assert!(matches!(
             sent_one(&reinstall),
             PluginsIntent::Reinstall(id) if id == "example"
-        ));
-        assert!(matches!(
-            sent_one(&reload),
-            PluginsIntent::Reload(id) if id == "example"
         ));
     }
 
@@ -172,8 +159,8 @@ mod tests {
     #[test]
     fn while_a_change_runs_only_show_log_works() {
         let busy = || PluginMenuViewModel {
-            is_busy: true,
-            ..menu_of(false)
+            is_installer_working: true,
+            ..menu_of(FirstAction::CheckForUpdates)
         };
 
         let pressed: Vec<PluginsIntent> =
@@ -192,7 +179,8 @@ mod tests {
     #[test]
     fn a_press_outside_the_menu_sends_nothing_of_it() {
         let palette = UiPalette::otty_dark();
-        let mut ui = simulator(view(menu_of(false), &palette));
+        let mut ui =
+            simulator(view(menu_of(FirstAction::CheckForUpdates), &palette));
 
         ui.point_at(Point::new(900.0, 700.0));
         let _ = ui.simulate(iced_test::simulator::click());

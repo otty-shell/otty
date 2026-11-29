@@ -4,6 +4,7 @@
 
 mod details;
 mod dialogs;
+mod first_action;
 mod plugin_menu;
 mod progress;
 mod recommended;
@@ -12,15 +13,20 @@ mod side_panel;
 #[cfg(test)]
 pub(crate) use details::LastFailureViewModel;
 #[cfg(test)]
+pub(crate) use details::PartHealthView;
+#[cfg(test)]
 pub(crate) use details::TrustTagViewModel;
 pub(crate) use details::{
     MainViewModel, PartRowViewModel, PluginPageViewModel, SourceViewModel,
     failed,
 };
 pub(crate) use dialogs::{InstallDialogViewModel, InstallPartViewModel};
+#[cfg(test)]
+pub(crate) use first_action::FirstAction;
 use otty_app_domain::plugin_load::LoadFailure;
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_types::InstalledFilesError;
+use otty_ui_kit::components::log_view::LogViewState;
 pub(crate) use plugin_menu::PluginMenuViewModel;
 pub(crate) use progress::ProgressViewModel;
 pub(crate) use recommended::RecommendedViewModel;
@@ -36,7 +42,7 @@ use crate::state::{Dialog, PluginsState};
 use crate::types::ListedPlugin;
 
 /// What the open dialog shows.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) enum DialogViewModel<'a> {
     /// Add plugin…: the plugins OTTY recommends and the GitHub link.
     AddUrl {
@@ -64,8 +70,9 @@ pub(crate) enum DialogViewModel<'a> {
     Log {
         /// "Log of Example".
         title: String,
-        /// What the plugin wrote, or that it wrote nothing.
-        text: String,
+        /// What the plugin wrote, or that it wrote nothing, as text that
+        /// can be selected.
+        log: &'a LogViewState,
     },
     /// The dialog that asks before a plugin is removed.
     Remove {
@@ -105,19 +112,12 @@ impl<'a> DialogViewModel<'a> {
             },
             Dialog::Log(plugin) => {
                 let name = state.plugin(plugin)?.installed.name();
-                let text = state
-                    .running_plugin(plugin)
-                    .map(|running| running.log.clone())
-                    .filter(|text| !text.is_empty())
-                    .unwrap_or_else(|| {
-                        i18n::t(Key::PluginsLogEmpty).to_string()
-                    });
                 Self::Log {
                     title: i18n::filled(
                         Key::TplPluginsLogTitle,
                         &[("name", name)],
                     ),
-                    text,
+                    log: state.log(),
                 }
             },
             Dialog::Remove { plugin, own_logins } => Self::Remove {

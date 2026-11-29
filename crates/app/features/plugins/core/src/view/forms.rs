@@ -2,16 +2,17 @@
 //! GitHub link of Add plugin…, the folder of Add plugin from folder…, the
 //! log of a plugin and the question before Remove.
 
-use iced::widget::{Id, column, text};
-use iced::{Element, Length};
+use iced::Element;
+use iced::widget::{Id, column};
 use otty_app_i18n::{self as i18n, Key};
 use otty_ui_kit::components::button::{Button, ButtonKind};
 use otty_ui_kit::components::confirm_dialog::ConfirmDialog;
 use otty_ui_kit::components::dialog::Dialog;
+use otty_ui_kit::components::log_view::{LogView, LogViewState};
 use otty_ui_kit::components::small_text::small_text;
 use otty_ui_kit::components::text_field::TextField;
 use otty_ui_kit::palette::UiPalette;
-use otty_ui_kit::{fonts, size, spacing};
+use otty_ui_kit::{size, spacing};
 
 use crate::event::PluginsIntent;
 use crate::model::{ProgressViewModel, RecommendedViewModel};
@@ -20,6 +21,9 @@ use crate::model::{ProgressViewModel, RecommendedViewModel};
 pub(crate) const URL_FIELD: Id = Id::new("plugins_url");
 /// Widget id of the folder field.
 pub(crate) const FOLDER_FIELD: Id = Id::new("plugins_folder");
+/// Height of the log in the Log dialog: about eighteen lines, and the
+/// dialog still fits a small window.
+const LOG_HEIGHT: f32 = 340.0;
 
 /// Add plugin…: the plugins OTTY recommends, each with Install, then the
 /// GitHub link, Next and Cancel, and the step of the look for the release
@@ -86,18 +90,17 @@ pub(super) fn add_folder<'a>(
     )
 }
 
-/// The log of a plugin, as it wrote it, and Back. A long log scrolls in
-/// the body of the dialog.
+/// The log of a plugin, as it wrote it, in the kit's log view, whose text
+/// can be selected and copied, and Back. A long log scrolls inside the
+/// view.
 pub(super) fn log<'a>(
     title: String,
-    log: String,
+    log: &'a LogViewState,
     palette: &UiPalette,
 ) -> Element<'a, PluginsIntent> {
-    let lines = text(log)
-        .font(fonts::MONO)
-        .size(12.0)
-        .color(palette.text_body())
-        .width(Length::Fill);
+    let lines = LogView::new(log, palette)
+        .height(LOG_HEIGHT)
+        .on_action(PluginsIntent::LogAction);
 
     Dialog::new(title, palette)
         .width(size::DIALOG_WIDE)
@@ -425,18 +428,29 @@ mod tests {
         assert_eq!(ui.into_messages().count(), 0);
     }
 
-    /// Issue 33: a long log scrolls in the body of the dialog, the only
-    /// area that scrolls, and Back stays in view.
-    #[test]
-    fn a_long_log_scrolls_once_and_back_stays_in_view() {
+    /// A Log dialog over a window 600 high showing `state`.
+    fn long_log(state: &LogViewState) -> Simulator<'_, PluginsIntent> {
         let palette = UiPalette::otty_dark();
-        let log_text: String =
-            (0..200).map(|line| format!("line {line}\n")).collect();
-        let mut ui = Simulator::with_size(
+
+        Simulator::with_size(
             iced::Settings::default(),
             (1024.0, 600.0),
-            log(String::from("Log of Example"), log_text, &palette),
-        );
+            log(String::from("Log of Example"), state, &palette),
+        )
+    }
+
+    fn two_hundred_lines() -> LogViewState {
+        let mut state = LogViewState::new();
+        state.push_lines((0..200).map(|line| format!("line {line}")));
+        state
+    }
+
+    /// Issue 33: a long log scrolls inside its view, the dialog has one
+    /// scrolling body, and Back stays in view.
+    #[test]
+    fn a_long_log_scrolls_once_and_back_stays_in_view() {
+        let state = two_hundred_lines();
+        let mut ui = long_log(&state);
 
         let mut scrollers = 0;
         let _ = ui.find(|candidate: Candidate<'_>| {
@@ -451,5 +465,27 @@ mod tests {
         let sent: Vec<PluginsIntent> = ui.into_messages().collect();
         assert_eq!(scrollers, 1);
         assert!(matches!(sent.as_slice(), [PluginsIntent::Back]));
+    }
+
+    /// Issue 09 of spec 2026-11-27-agents-review-followups: the log is
+    /// text that can be selected: a press in it sends its action.
+    #[test]
+    fn a_press_in_the_log_selects_in_it() {
+        let state = two_hundred_lines();
+        let mut ui = long_log(&state);
+        let title = ui.find("Log of Example").expect("the title").bounds();
+
+        ui.point_at(iced::Point::new(
+            title.x + 40.0,
+            title.y + title.height + spacing::SPACE_5 + 20.0,
+        ));
+        let _ = ui.simulate(iced_test::simulator::click());
+
+        let sent: Vec<PluginsIntent> = ui.into_messages().collect();
+        assert!(
+            sent.iter()
+                .any(|intent| matches!(intent, PluginsIntent::LogAction(_))),
+            "{sent:?}"
+        );
     }
 }

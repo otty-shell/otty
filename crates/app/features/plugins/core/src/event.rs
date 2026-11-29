@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use iced::widget::Id;
+use iced::widget::text_editor::Action;
 use otty_app_domain::place::AppPlace;
 use otty_app_domain::plugin_load::{PartsToLoad, PluginLoadFailure};
 use otty_app_domain::plugins::{PluginNotes, PluginsPlace};
@@ -78,6 +79,9 @@ pub enum PluginsIntent {
     Reinstall(String),
     /// Show log of a plugin.
     ShowLog(String),
+    /// A selection, cursor or scroll action in the text of the open Log
+    /// dialog.
+    LogAction(Action),
     /// Open repository of a plugin; answer [`PluginsIntent::PageOpened`].
     OpenRepository(String),
     /// The browser was asked to open a page; the error is why it could

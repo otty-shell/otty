@@ -133,7 +133,13 @@ pub(crate) fn reduce(
             work_on(state, plugin, PluginsOutcome::Reinstall)
         },
         PluginsIntent::ShowLog(plugin) => {
+            let text = log_text(state, &plugin);
             state.show(Dialog::Log(plugin));
+            state.fill_log(text);
+            Vec::new()
+        },
+        PluginsIntent::LogAction(action) => {
+            state.perform_log_action(action);
             Vec::new()
         },
         PluginsIntent::OpenRepository(plugin) => repository_of(state, &plugin)
@@ -199,6 +205,10 @@ pub(crate) fn reduce(
         PluginsIntent::UpdateTick => vec![PluginsOutcome::CheckUpdatesIfDue],
         PluginsIntent::Snapshot(snapshot) => {
             state.set_snapshot(snapshot);
+            if let Some(Dialog::Log(plugin)) = state.dialog() {
+                let text = log_text(state, &plugin.clone());
+                state.update_log(text);
+            }
             Vec::new()
         },
         // The plugins that failed to load while the process was stopped
@@ -237,6 +247,16 @@ fn is_menu_item(intent: &PluginsIntent) -> bool {
             | PluginsIntent::ShowLog(_)
             | PluginsIntent::AskRemove(_)
     )
+}
+
+/// What the plugin `plugin` wrote to its log, as the latest snapshot
+/// tells, or that it wrote nothing.
+fn log_text(state: &PluginsState, plugin: &str) -> String {
+    state
+        .running_plugin(plugin)
+        .map(|running| running.log.clone())
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| i18n::t(Key::PluginsLogEmpty).to_string())
 }
 
 /// Shows `place` in the mode: nothing selected for the list, the plugin
