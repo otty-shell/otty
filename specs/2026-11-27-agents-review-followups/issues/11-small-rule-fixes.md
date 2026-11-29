@@ -10,12 +10,6 @@ Severity: low
 
 AGENTS.md rules broken in small places:
 
-- "Use explicit error types": `Result<_, String>` in
-  `releases/src/compiler.rs:21-51` (`PluginCompiler`, and its
-  implementation in `plugins/io/src/installed.rs:80-84`),
-  `manifest/src/agent_program.rs:78, 147`,
-  `agents/io/src/own_login.rs:225, 258`, agents core intents
-  (`event.rs:229, 244, 265`; see issue 07).
 - Module order: `agents/core/src/state.rs:968` (`Selection` after
   functions), `profile_dialog/view.rs:144` (`Field`), `failure_text.rs:55`
   (private before public), `model/needs.rs:254`, `view/money.rs:139`,
@@ -93,3 +87,6 @@ Fix each item; no behaviour change.
   the copy stays.
 - Added the sixth copy of the task helper (explorer io
   `disk_operation.rs`) and the stale `deny.toml` comment about ureq.
+- 2026-11-29: the "explicit error types" item moved to issue 15, which
+  covers every error of the project; the agents core intents were done in
+  07 part c (90144a1c).
