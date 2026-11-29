@@ -24,9 +24,10 @@ pub enum ModesIntent {
     /// menu, as [`ModesIntent::Select`] does. In Terminal mode nothing
     /// changes, and an open menu stays open.
     TabShown,
-    /// The pinned modes were written to `modes.json`, or the write failed
-    /// with this error.
-    PinnedSaved(Result<(), String>),
+    /// The pinned modes were written to `modes.json`.
+    PinnedSaved,
+    /// Writing the pinned modes to `modes.json` failed, with this reason.
+    PinnedSaveFailed(String),
 }
 
 /// What the modes reducer reports: a switch, the pinned list to save, the

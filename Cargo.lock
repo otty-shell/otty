@@ -4292,6 +4292,7 @@ dependencies = [
  "otty-app-theme",
  "otty-ui-kit",
  "otty-ui-tree",
+ "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -4714,7 +4715,6 @@ dependencies = [
 name = "otty-pty"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "log",
  "mio",
  "nix 0.31.2",
@@ -4733,6 +4733,7 @@ dependencies = [
  "log",
  "otty-escape",
  "regex-automata",
+ "thiserror 2.0.18",
  "unicode-width",
 ]
 

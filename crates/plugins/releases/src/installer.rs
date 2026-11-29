@@ -292,14 +292,14 @@ impl Installer {
         let compiled = self
             .compiler
             .compile(manifest, &staging.join(manifest.plugin().wasm()));
-        if let Err(reason) = compiled {
+        if let Err(error) = compiled {
             // The engine may have compiled it before refusing its imports
             // or exports: that copy goes too.
             if let Some(bytes) = files.get(manifest.plugin().wasm()) {
                 self.forget_compiled(&sha256_hex(bytes));
             }
             remove_folder(&staging);
-            return Err(InstallError::Compile(reason));
+            return Err(InstallError::Compile(error.to_string()));
         }
 
         (self.report)(InstallStep::PuttingInPlace);

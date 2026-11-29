@@ -10,8 +10,8 @@
 //!
 //! The feature reads and writes no files. Pinning and unpinning report
 //! [`ModesOutcome::SavePinned`]; `otty-app-modes-io` writes the pinned modes
-//! file and the answer comes back as [`ModesIntent::PinnedSaved`]. The side
-//! panels stay with the frame.
+//! file and the answer comes back as [`ModesIntent::PinnedSaved`] or
+//! [`ModesIntent::PinnedSaveFailed`]. The side panels stay with the frame.
 //!
 //! # Example
 //!

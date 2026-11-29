@@ -56,10 +56,9 @@ pub fn load_pressed_folder(
     path: TreePath,
     directory: PathBuf,
 ) -> Task<ExplorerIntent> {
-    Task::perform(
-        async move { read_dir_nodes(&directory).map_err(|err| format!("{err}")) },
-        move |result| folder_loaded(path, result),
-    )
+    Task::perform(async move { read_dir_nodes(&directory) }, move |result| {
+        folder_loaded(path, result)
+    })
 }
 
 /// Read again, in the background, a watched folder that changed on disk.
@@ -87,11 +86,14 @@ pub fn reload_folder(directory: PathBuf) -> Task<ExplorerIntent> {
 /// failure to tell the user about.
 fn folder_loaded(
     path: TreePath,
-    result: Result<Vec<FileNode>, String>,
+    result: Result<Vec<FileNode>, ExplorerError>,
 ) -> ExplorerIntent {
     match result {
         Ok(nodes) => ExplorerIntent::FolderLoaded { path, nodes },
-        Err(message) => ExplorerIntent::FolderLoadFailed { path, message },
+        Err(err) => ExplorerIntent::FolderLoadFailed {
+            path,
+            message: format!("{err}"),
+        },
     }
 }
 
@@ -210,15 +212,15 @@ mod tests {
 
     #[test]
     fn a_pressed_folder_that_cannot_be_read_gives_its_own_failure() {
-        let intent = folder_loaded(
-            vec![String::from("src")],
-            Err(String::from("no access")),
-        );
+        let error = ExplorerError::Io(std::io::Error::other("no access"));
+
+        let intent = folder_loaded(vec![String::from("src")], Err(error));
 
         assert!(matches!(
             intent,
             ExplorerIntent::FolderLoadFailed { path, message }
-                if path == [String::from("src")] && message == "no access"
+                if path == [String::from("src")]
+                    && message == "Explorer I/O failed: no access"
         ));
     }
 

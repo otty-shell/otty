@@ -29,17 +29,19 @@ pub(super) const QUERY_TIMEOUT: Duration = Duration::from_secs(10);
 /// the error the plugin gets.
 type Refused = Arc<Mutex<Option<String>>>;
 
-/// Why reading the rows stopped.
+/// Why reading the rows stopped; [`host_error`] puts it in the words the
+/// plugin gets.
+#[derive(Debug, thiserror::Error)]
 enum QueryError {
+    /// The statement could change the database.
+    #[error("the statement is not read-only")]
     NotReadOnly,
+    /// The statement gives more than [`MOST_ROWS`] rows.
+    #[error("the statement gives more than {MOST_ROWS} rows")]
     TooManyRows,
-    Sqlite(rusqlite::Error),
-}
-
-impl From<rusqlite::Error> for QueryError {
-    fn from(error: rusqlite::Error) -> Self {
-        QueryError::Sqlite(error)
-    }
+    /// SQLite refused or stopped the statement.
+    #[error("{0}")]
+    Sqlite(#[from] rusqlite::Error),
 }
 
 /// The rows of one read-only statement `sql` on the database `database`,

@@ -8,8 +8,10 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use otty_plugin_host::LoadedPlugin;
 
+use crate::refusal::Refusal;
+
 /// What the load of a plugin gave, once it finished.
-type Loaded = Result<Arc<LoadedPlugin>, String>;
+type Loaded = Result<Arc<LoadedPlugin>, Refusal>;
 
 /// One plugin of the process and the requests that wait for its load.
 #[derive(Default)]
@@ -90,11 +92,11 @@ mod tests {
 
         let request = thread::spawn(move || waiting.wait().err());
         thread::sleep(Duration::from_millis(50));
-        slot.finish(Err("not a component".to_string()));
+        slot.finish(Err(Refusal::Load("not a component".to_string())));
 
         assert_eq!(
             request.join().expect("the request"),
-            Some("not a component".to_string())
+            Some(Refusal::Load("not a component".to_string()))
         );
     }
 }

@@ -46,6 +46,7 @@ mod outbox;
 mod plugin_slot;
 mod price_asks;
 mod process_health;
+mod refusal;
 mod running_plugin;
 mod server;
 mod stop_window;
@@ -55,8 +56,11 @@ mod testing;
 pub use crate::call_batch::{AgentCalls, CallBatch, ProviderCalls};
 pub use crate::called_part::CalledPart;
 pub use crate::child::PARENT_PID_VARIABLE;
-pub use crate::client::{LoadError, PluginProcess, ProcessCommand};
+pub use crate::client::{
+    LoadError, PluginProcess, ProcessCommand, RequestError, Unanswered,
+};
 pub use crate::message::{BUILD_ID, EngineSetup, GivenKey};
 pub use crate::process_health::ProcessHealth;
+pub use crate::refusal::Refusal;
 pub use crate::running_plugin::RunningPlugin;
 pub use crate::server::{Served, VERSION_MISMATCH_EXIT, serve};

@@ -28,6 +28,7 @@ use otty_app_login_shell::{LoginEnvironment, this_binary};
 use otty_plugin_host::{EngineError, PluginEngine};
 #[cfg(target_os = "linux")]
 use otty_plugin_process::PARENT_PID_VARIABLE;
+use otty_plugin_process::frame::FrameError;
 use otty_plugin_process::{EngineSetup, Served, VERSION_MISMATCH_EXIT};
 
 use crate::agent_program::DirectPrograms;
@@ -38,7 +39,7 @@ pub const PLUGIN_HOST_FLAG: &str = "--plugin-host";
 
 /// Serves OTTY until it closes this process's stdin, and gives the exit
 /// code of the process: 0, or [`VERSION_MISMATCH_EXIT`] when OTTY is
-/// another build. The error is a broken channel, in plain words.
+/// another build. The error is a broken channel.
 ///
 /// ```no_run
 /// match otty_app_plugin_host::run() {
@@ -46,12 +47,11 @@ pub const PLUGIN_HOST_FLAG: &str = "--plugin-host";
 ///     Err(reason) => eprintln!("the plugin process stopped: {reason}"),
 /// }
 /// ```
-pub fn run() -> Result<i32, String> {
+pub fn run() -> Result<i32, FrameError> {
     die_with_otty();
     let (input, output) = (std::io::stdin(), std::io::stdout());
 
-    let served = otty_plugin_process::serve(input, output, plugin_engine)
-        .map_err(|error| error.to_string())?;
+    let served = otty_plugin_process::serve(input, output, plugin_engine)?;
 
     Ok(match served {
         Served::Closed => 0,

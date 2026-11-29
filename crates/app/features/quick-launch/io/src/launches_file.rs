@@ -65,16 +65,13 @@ pub fn save(
 ) -> Task<QuickLaunchIntent> {
     let path = launches_file(config_dir);
 
-    Task::perform(
-        async move { save_to(&path, &data).map_err(|err| format!("{err}")) },
-        save_finished,
-    )
+    Task::perform(async move { save_to(&path, &data) }, save_finished)
 }
 
-fn save_finished(result: Result<(), String>) -> QuickLaunchIntent {
+fn save_finished(result: Result<(), LaunchesFileError>) -> QuickLaunchIntent {
     match result {
         Ok(()) => QuickLaunchIntent::PersistCompleted,
-        Err(message) => QuickLaunchIntent::PersistFailed(message),
+        Err(err) => QuickLaunchIntent::PersistFailed(format!("{err}")),
     }
 }
 
@@ -210,9 +207,12 @@ mod tests {
 
     #[test]
     fn a_failed_save_reaches_the_feature_with_its_reason() {
+        let error = std::io::Error::other("disk full");
+        let expected = format!("{}disk full", i18n::t(Key::ErrIoPrefix));
+
         assert!(matches!(
-            save_finished(Err(String::from("disk full"))),
-            QuickLaunchIntent::PersistFailed(message) if message == "disk full"
+            save_finished(Err(LaunchesFileError::Io(error))),
+            QuickLaunchIntent::PersistFailed(message) if message == expected
         ));
     }
 

@@ -354,7 +354,7 @@ fn a_plugin_that_crashes_while_it_loads_is_left_out() {
     let again = detect(&other, "agent", "home");
 
     assert!(matches!(crashed, Err(LoadError::Unanswered(_))));
-    assert!(matches!(retried, Err(LoadError::Refused(_))));
+    assert!(matches!(retried, Err(LoadError::PausedAtLoad(_))));
     assert_eq!(again, Ok(ProfileStatus::Found));
     assert_eq!(process.health().stop(), None);
 }

@@ -31,22 +31,32 @@ impl ChannelConfig {
 }
 
 /// Error returned when sending into a bounded or closed channel fails.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ChannelSendError {
+    /// The bounded channel has no room now; the send may be tried again.
+    #[error("the terminal channel is full")]
     Full,
+    /// The other end of the channel is gone.
+    #[error("the terminal channel is closed")]
     Disconnected,
 }
 
 /// Error returned when receiving from a channel fails.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ChannelRecvError {
+    /// The other end of the channel is gone.
+    #[error("the terminal channel is closed")]
     Disconnected,
 }
 
 /// Error returned when a non-blocking receive fails.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ChannelTryRecvError {
+    /// Nothing is waiting in the channel now.
+    #[error("the terminal channel is empty")]
     Empty,
+    /// The other end of the channel is gone.
+    #[error("the terminal channel is closed")]
     Disconnected,
 }
 
@@ -398,6 +408,24 @@ mod tests {
         assert_eq!(
             events.recv_async().await.err(),
             Some(ChannelRecvError::Disconnected)
+        );
+    }
+
+    /// A failed send or receive reads in plain words, so a caller can log
+    /// it or wrap it in its own error.
+    #[test]
+    fn a_channel_error_reads_in_plain_words() {
+        assert_eq!(
+            ChannelSendError::Full.to_string(),
+            "the terminal channel is full"
+        );
+        assert_eq!(
+            ChannelRecvError::Disconnected.to_string(),
+            "the terminal channel is closed"
+        );
+        assert_eq!(
+            ChannelTryRecvError::Empty.to_string(),
+            "the terminal channel is empty"
         );
     }
 }

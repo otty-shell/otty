@@ -9,7 +9,8 @@ use otty_app_plugins::ListedPlugin;
 use otty_plugin_manifest::{Manifest, PartKind};
 use otty_plugin_process::PluginProcess;
 use otty_plugin_releases::{
-    InstalledFiles, Installer, Places, PluginCompiler, UreqClient,
+    CompilerError, InstalledFiles, Installer, Places, PluginCompiler,
+    UreqClient,
 };
 use otty_plugin_types::InstallError;
 
@@ -78,12 +79,20 @@ struct ProcessCompiler {
 }
 
 impl PluginCompiler for ProcessCompiler {
-    fn compile(&self, manifest: &Manifest, wasm: &Path) -> Result<(), String> {
-        self.process.compile(manifest, wasm)
+    fn compile(
+        &self,
+        manifest: &Manifest,
+        wasm: &Path,
+    ) -> Result<(), CompilerError> {
+        self.process
+            .compile(manifest, wasm)
+            .map_err(|error| CompilerError::Compile(error.to_string()))
     }
 
-    fn remove_compiled(&self, wasm_sha256: &str) -> Result<(), String> {
-        self.process.remove_compiled(wasm_sha256)
+    fn remove_compiled(&self, wasm_sha256: &str) -> Result<(), CompilerError> {
+        self.process
+            .remove_compiled(wasm_sha256)
+            .map_err(|error| CompilerError::RemoveCompiled(error.to_string()))
     }
 }
 

@@ -20,6 +20,8 @@ use otty_plugin_host::{CallKind, LoadKind};
 use otty_plugin_manifest::{Environment, PartRef};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::refusal::Refusal;
+
 /// The build of OTTY and of the plugin process, which must be the same:
 /// the protocol version, bumped by hand with each change of these
 /// messages, the version of this crate and the git commit it was built
@@ -27,7 +29,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// binary that was updated meanwhile is another build, and exits. It has
 /// no time in it, so a build can be reproduced.
 pub const BUILD_ID: &str = concat!(
-    "protocol-4/",
+    "protocol-5/",
     env!("CARGO_PKG_VERSION"),
     "/",
     env!("OTTY_PLUGIN_BUILD_COMMIT")
@@ -424,8 +426,8 @@ pub enum FromProcess {
     Refused {
         /// The request number.
         id: u64,
-        /// Why, in plain words.
-        reason: String,
+        /// Why.
+        reason: Refusal,
     },
     /// While the call `id` runs, its part asks OTTY the price of a model;
     /// OTTY answers with [`Request::PriceAnswer`].

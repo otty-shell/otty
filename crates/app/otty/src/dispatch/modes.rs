@@ -103,7 +103,7 @@ mod tests {
 
         let _none = deliver(
             &mut app,
-            ModesIntent::PinnedSaved(Err(String::from("disk full"))),
+            ModesIntent::PinnedSaveFailed(String::from("disk full")),
         );
 
         let expected = otty_app_i18n::with_error(

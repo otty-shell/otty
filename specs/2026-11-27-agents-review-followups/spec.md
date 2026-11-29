@@ -44,4 +44,4 @@ the plugin work moved to `specs/2026-11-27-plugins-on-trust`.
 | 12 | [The zsh integration keeps the user's zsh files and folders](issues/12-zsh-integration-zdotdir.md) | bug | new | done |
 | 13 | [Kept login environments do not wait for each other](issues/13-login-env-copies-do-not-wait.md) | bug | new | done |
 | 14 | [Agents core builds without the engine](issues/14-agents-plugin-crate.md) | arch | new | done |
-| 15 | [Errors one way](issues/15-errors-one-way.md) | rules | new | ready-for-agent |
+| 15 | [Errors one way](issues/15-errors-one-way.md) | rules | new | done |

@@ -57,7 +57,8 @@ fn reduce_intent(
             Vec::new()
         },
         ModesIntent::TabShown => show_terminal_for_a_tab(state),
-        ModesIntent::PinnedSaved(result) => pinned_saved(result),
+        ModesIntent::PinnedSaved => Vec::new(),
+        ModesIntent::PinnedSaveFailed(reason) => pinned_save_failed(&reason),
     }
 }
 
@@ -96,14 +97,11 @@ fn save_pinned(state: &ModesState) -> Vec<ModesOutcome> {
     vec![ModesOutcome::SavePinned(state.pinned().to_vec())]
 }
 
-/// What a finished save of the pinned modes leads to: nothing when it
-/// worked, the text that tells the user when it failed.
-fn pinned_saved(result: Result<(), String>) -> Vec<ModesOutcome> {
-    let Err(error) = result else {
-        return Vec::new();
-    };
+/// What a failed save of the pinned modes leads to: the text that tells
+/// the user, with the `reason`.
+fn pinned_save_failed(reason: &str) -> Vec<ModesOutcome> {
+    let text = i18n::with_error(Key::TplPinnedModesSaveFailed, reason);
 
-    let text = i18n::with_error(Key::TplPinnedModesSaveFailed, &error);
     vec![ModesOutcome::PinnedSaveFailed(text)]
 }
 
@@ -517,9 +515,9 @@ mod tests {
 
         let outcomes = effects(
             &mut state,
-            ModesIntent::PinnedSaved(Err(String::from(
+            ModesIntent::PinnedSaveFailed(String::from(
                 "modes file IO failed: disk full",
-            ))),
+            )),
         );
 
         let expected = i18n::with_error(
@@ -534,7 +532,7 @@ mod tests {
     fn a_saved_pin_tells_nothing() {
         let mut state = containers_pinned();
 
-        let outcomes = effects(&mut state, ModesIntent::PinnedSaved(Ok(())));
+        let outcomes = effects(&mut state, ModesIntent::PinnedSaved);
 
         assert!(outcomes.is_empty());
     }

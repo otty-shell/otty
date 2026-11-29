@@ -8,7 +8,7 @@ use otty_plugin_types::{
 };
 
 use super::*;
-use crate::compiler::MockPluginCompiler;
+use crate::compiler::{CompilerError, MockPluginCompiler};
 use crate::package::{MANIFEST_FILE, sha256_hex};
 use crate::testing::{
     FakeGithub, FakeRelease, TempDir, agent_only_wasm, download_steps,
@@ -834,9 +834,9 @@ fn a_reinstall_reports_its_steps_and_a_failed_compile_ends_them() {
     let mut installer = test_installer(folder.path(), &github);
     install_from(&mut installer, REPO);
     let mut refusing = MockPluginCompiler::new();
-    refusing
-        .expect_compile()
-        .returning(|_, _| Err(String::from("it does not run")));
+    refusing.expect_compile().returning(|_, _| {
+        Err(CompilerError::Compile(String::from("it does not run")))
+    });
     refusing.expect_remove_compiled().returning(|_| Ok(()));
     let mut broken = Installer::open(
         places_in(folder.path()),
@@ -850,7 +850,10 @@ fn a_reinstall_reports_its_steps_and_a_failed_compile_ends_them() {
         broken.with_steps(report, |installer| installer.reinstall("example"));
 
     let steps = recorded(&steps);
-    assert!(matches!(reinstalled, Err(InstallError::Compile(_))));
+    assert_eq!(
+        reinstalled,
+        Err(InstallError::Compile(String::from("it does not run")))
+    );
     assert_eq!(steps.first(), Some(&InstallStep::ListingReleases));
     assert!(steps.contains(&InstallStep::Checking));
     assert_eq!(steps.last(), Some(&InstallStep::Compiling));

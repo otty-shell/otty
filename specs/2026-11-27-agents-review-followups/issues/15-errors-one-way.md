@@ -1,6 +1,6 @@
 # 15 Errors one way
 
-Status: ready-for-agent
+Status: done
 
 Decided with the owner on 2026-11-29. Line numbers are at `90144a1c`.
 Severity: low
@@ -58,3 +58,5 @@ dev-dependency. `thiserror` is already used by 24 crates, but:
    where they compared texts.
 
 ## Comments
+- 2026-11-29: the plugin process messages changed (`Refusal`), so
+  `BUILD_ID` goes to `protocol-5`.

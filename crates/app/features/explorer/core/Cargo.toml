@@ -23,6 +23,7 @@ otty-app-slots = { path = "../../../slots", version = "0.1.0" }
 otty-app-theme = { path = "../../../theme", version = "0.1.0" }
 otty-ui-kit = { path = "../../../../ui/kit", version = "0.1.0" }
 otty-ui-tree = { path = "../../../../ui/tree", version = "0.1.0" }
+thiserror = { workspace = true }
 
 [dev-dependencies]
 iced_test = "0.14"

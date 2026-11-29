@@ -1,5 +1,6 @@
 //! Why a manifest is refused, in plain words for the install dialog.
 
+use crate::agent_program::{ProgramInstallError, ProgramPlaceError};
 use crate::part::{PartKind, PartRef};
 
 /// Why `otty-plugin.toml` is refused. The text of each value is a plain
@@ -71,6 +72,24 @@ pub enum ManifestError {
         part: PartRef,
         /// The host as written.
         host: String,
+    },
+    /// A program place of an agent part is refused.
+    #[error("The {part} has the program place `{place}`, which {problem}")]
+    BadProgramPlace {
+        /// The part.
+        part: PartRef,
+        /// The place as written.
+        place: String,
+        /// Why it is refused.
+        problem: ProgramPlaceError,
+    },
+    /// The install of an agent part is refused.
+    #[error("The {part} {problem}")]
+    BadInstall {
+        /// The part.
+        part: PartRef,
+        /// Why it is refused.
+        problem: ProgramInstallError,
     },
     /// Another field of a part is refused.
     #[error("The {part} {reason}")]

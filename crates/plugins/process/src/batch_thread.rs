@@ -19,6 +19,7 @@ use crate::message::{
 use crate::outbox::Outbox;
 use crate::plugin_slot::PluginSlot;
 use crate::price_asks::{OttyPrices, PriceAsks};
+use crate::refusal::Refusal;
 use crate::server::{caught, value_of};
 
 /// One call for a batch: its request number and the call.
@@ -113,7 +114,7 @@ fn open<'plugin>(
     answering: &Answering,
 ) -> Result<CallBatch<'plugin>, CallError> {
     caught(|| open_batch(plugin, batch, answering))
-        .unwrap_or_else(|panicked| Err(CallError::Start(panicked)))
+        .unwrap_or_else(|panicked| Err(CallError::Start(panicked.to_string())))
 }
 
 /// [`open`], which may panic.
@@ -146,7 +147,7 @@ fn run_call(
     batch: &mut CallBatch<'_>,
     call: PartCall,
     prices: &Arc<dyn PriceList>,
-) -> Result<serde_json::Value, String> {
+) -> Result<serde_json::Value, Refusal> {
     match call {
         PartCall::Agent(call) => run_agent_call(batch, call, prices),
         PartCall::Provider(call) => run_provider_call(batch, call, prices),
@@ -157,7 +158,7 @@ fn run_agent_call(
     batch: &mut CallBatch<'_>,
     call: AgentCall,
     prices: &Arc<dyn PriceList>,
-) -> Result<serde_json::Value, String> {
+) -> Result<serde_json::Value, Refusal> {
     let calls = batch.agent();
 
     match call {
@@ -196,7 +197,7 @@ fn run_provider_call(
     batch: &mut CallBatch<'_>,
     call: ProviderCall,
     prices: &Arc<dyn PriceList>,
-) -> Result<serde_json::Value, String> {
+) -> Result<serde_json::Value, Refusal> {
     let calls = batch.provider();
 
     match call {

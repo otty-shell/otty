@@ -73,31 +73,23 @@ impl ProgramPlace {
         Some(PathBuf::from(format!("{base}{}", self.rest)))
     }
 
-    /// The place in `text`, checked; the error says why it is refused, in
-    /// words that follow "which".
-    pub(crate) fn parse(text: &str) -> Result<Self, String> {
+    /// The place in `text`, checked; the error says why it is refused.
+    pub(crate) fn parse(text: &str) -> Result<Self, ProgramPlaceError> {
         if text.split('/').any(|segment| segment == "..") {
-            return Err(String::from("contains `..`"));
+            return Err(ProgramPlaceError::ParentFolder);
         }
         if text.contains(['*', '?', '[', ']'])
             || text.chars().skip(1).any(|c| c == '{')
         {
-            return Err(String::from(
-                "holds a pattern; a program place names one file",
-            ));
+            return Err(ProgramPlaceError::Pattern);
         }
 
         let (start, rest) = match text.strip_prefix('/') {
             Some(_) => (PlaceStart::Root, text),
-            None => split_start(text).ok_or_else(|| {
-                String::from(
-                    "must start with `~`, `/` or a variable such as \
-                     `{XDG_DATA_HOME}`",
-                )
-            })?,
+            None => split_start(text).ok_or(ProgramPlaceError::BadStart)?,
         };
         if rest.trim_end_matches('/').is_empty() || rest.ends_with('/') {
-            return Err(String::from("names no file"));
+            return Err(ProgramPlaceError::NoFile);
         }
 
         Ok(Self {
@@ -106,6 +98,25 @@ impl ProgramPlace {
             rest: rest.to_string(),
         })
     }
+}
+
+/// Why a program place is refused, in words that follow "which".
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ProgramPlaceError {
+    /// A segment of the place is `..`.
+    #[error("contains `..`")]
+    ParentFolder,
+    /// The place holds glob characters or a variable past its start.
+    #[error("holds a pattern; a program place names one file")]
+    Pattern,
+    /// The place starts with something else than `~`, `/` or a variable.
+    #[error(
+        "must start with `~`, `/` or a variable such as `{{XDG_DATA_HOME}}`"
+    )]
+    BadStart,
+    /// The place ends with a folder.
+    #[error("names no file")]
+    NoFile,
 }
 
 /// What a program place starts from.
@@ -140,31 +151,24 @@ impl ProgramInstall {
     }
 
     /// The install of `command` and `page`, checked; the error says why it
-    /// is refused, in words that follow the part's name.
+    /// is refused.
     pub(crate) fn new(
         command: &[String],
         page: Option<&str>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, ProgramInstallError> {
         if command.is_empty() && page.is_none() {
-            return Err(String::from(
-                "has an install with no command and no page",
-            ));
+            return Err(ProgramInstallError::NoWay);
         }
         if command
             .first()
             .is_some_and(|program| program.trim().is_empty())
         {
-            return Err(String::from(
-                "has an install command with an empty program",
-            ));
+            return Err(ProgramInstallError::EmptyProgram);
         }
         if let Some(page) = page
             && !is_plugin_page(page)
         {
-            return Err(format!(
-                "has the install page `{page}`, not an https:// page with a \
-                 host"
-            ));
+            return Err(ProgramInstallError::BadPage(page.to_string()));
         }
 
         Ok(Self {
@@ -172,6 +176,21 @@ impl ProgramInstall {
             page: page.map(String::from),
         })
     }
+}
+
+/// Why an agent's install is refused, in words that follow the part's
+/// name.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ProgramInstallError {
+    /// The install has neither a command nor a page.
+    #[error("has an install with no command and no page")]
+    NoWay,
+    /// The install command's program is blank.
+    #[error("has an install command with an empty program")]
+    EmptyProgram,
+    /// The install page, as written, is not an `https` page with a host.
+    #[error("has the install page `{0}`, not an https:// page with a host")]
+    BadPage(String),
 }
 
 /// The start of `text`, `~` or `{NAME}`, and the rest after it, which is

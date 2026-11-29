@@ -45,7 +45,7 @@ mod plugins_file;
 #[cfg(test)]
 mod testing;
 
-pub use crate::compiler::PluginCompiler;
+pub use crate::compiler::{CompilerError, PluginCompiler};
 pub use crate::http::{
     HttpBody, HttpClient, HttpError, USER_AGENT, UreqClient,
 };

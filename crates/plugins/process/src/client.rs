@@ -36,9 +36,10 @@ use otty_plugin_manifest::{Environment, Manifest, PartRef};
 use serde::de::DeserializeOwned;
 
 use self::shared::Shared;
-pub(crate) use self::unanswered::Unanswered;
+pub use self::unanswered::Unanswered;
 use crate::message::{EngineSetup, PluginEnv, Request};
 use crate::process_health::ProcessHealth;
+use crate::refusal::Refusal;
 use crate::running_plugin::RunningPlugin;
 
 /// How the plugin process is started.
@@ -149,13 +150,12 @@ impl PluginProcess {
     /// Checks the plugin of `manifest` whose `.wasm` is the file `wasm`
     /// and compiles it into the cache, as an install, an update or a
     /// reload does; a pause of the plugin at its load is forgotten. A
-    /// crash of the process while it compiles is that plugin's. The error
-    /// is a plain reason.
+    /// crash of the process while it compiles is that plugin's.
     pub fn compile(
         &self,
         manifest: &Manifest,
         wasm: &Path,
-    ) -> Result<(), String> {
+    ) -> Result<(), RequestError> {
         let plugin = manifest.plugin().id().to_string();
         let request = Request::Compile {
             manifest: manifest.text().to_string(),
@@ -163,20 +163,26 @@ impl PluginProcess {
         };
 
         self.shared.installed(&plugin);
-        self.shared
-            .ask::<Result<(), String>>(request, Some(plugin), None)
-            .map_err(|error| error.to_string())?
+        self.shared.ask::<Result<(), Refusal>>(
+            request,
+            Some(plugin),
+            None,
+        )??;
+        Ok(())
     }
 
     /// Removes the compiled copy of the `.wasm` whose SHA-256 is
-    /// `wasm_sha256` from the cache. The error is a plain reason.
-    pub fn remove_compiled(&self, wasm_sha256: &str) -> Result<(), String> {
+    /// `wasm_sha256` from the cache.
+    pub fn remove_compiled(
+        &self,
+        wasm_sha256: &str,
+    ) -> Result<(), RequestError> {
         let request = Request::RemoveCompiled {
             wasm_sha256: wasm_sha256.to_string(),
         };
 
-        self.ask::<Result<(), String>>(request, None)
-            .map_err(|error| error.to_string())?
+        self.ask::<Result<(), Refusal>>(request, None)??;
+        Ok(())
     }
 
     /// Asks `request` of the plugin process, on the calling thread, and
@@ -244,10 +250,28 @@ impl PluginProcess {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum LoadError {
     /// The process refused it, with the engine's reason, such as a
-    /// `.wasm` that imports what OTTY does not give, or OTTY paused it.
+    /// `.wasm` that imports what OTTY does not give.
     #[error("{0}")]
-    Refused(String),
+    Refused(Refusal),
+    /// OTTY paused the plugin, by its id: it made the plugin process stop
+    /// while it loaded.
+    #[error(
+        "OTTY paused the plugin {0}: it made the plugin process stop while \
+         it loaded. Install or reload it to try again."
+    )]
+    PausedAtLoad(String),
     /// The process did not answer.
     #[error("The plugin process did not load it: {0}")]
-    Unanswered(String),
+    Unanswered(Unanswered),
+}
+
+/// Why a request of OTTY's, such as a compile, was not done.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum RequestError {
+    /// The process refused it, with why.
+    #[error("{0}")]
+    Refused(#[from] Refusal),
+    /// The process did not answer.
+    #[error("{0}")]
+    Unanswered(#[from] Unanswered),
 }

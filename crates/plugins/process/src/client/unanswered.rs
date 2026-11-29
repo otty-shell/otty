@@ -6,9 +6,11 @@ use std::time::Duration;
 use otty_plugin_host::CallError;
 use otty_plugin_host::agents::prices::ProviderRef;
 
+use crate::refusal::Refusal;
+
 /// Why a request got no answer.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub(crate) enum Unanswered {
+pub enum Unanswered {
     /// The process could not start, or OTTY starts it no more.
     #[error("the plugin process could not start: {0}")]
     NotStarted(String),
@@ -25,7 +27,10 @@ pub(crate) enum Unanswered {
     TooSlow(Duration),
     /// The process could not answer it, with why.
     #[error("{0}")]
-    Refused(String),
+    Refused(Refusal),
+    /// The plugin is paused, so OTTY does not ask it.
+    #[error("the plugin is paused")]
+    Paused,
     /// The answer is not what the request gives.
     #[error("the plugin process answered what OTTY can not read: {0}")]
     Garbled(String),
@@ -42,7 +47,9 @@ impl Unanswered {
             Unanswered::Crashed(reason) => {
                 CallError::ProcessCrashed(reason.clone())
             },
-            Unanswered::Refused(reason) => CallError::Trap(reason.clone()),
+            Unanswered::Refused(_) | Unanswered::Paused => {
+                CallError::Trap(self.to_string())
+            },
             _ => CallError::ProcessStopped(self.to_string()),
         }
     }
@@ -53,7 +60,7 @@ pub(super) enum Reply {
     /// Its answer.
     Answer(serde_json::Value),
     /// Why it has none.
-    Refused(String),
+    Refused(Refusal),
     /// A question about a price while it runs.
     PriceAsked {
         /// The question's number.

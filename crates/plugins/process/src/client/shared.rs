@@ -35,6 +35,7 @@ use crate::message::{
     ToProcess,
 };
 use crate::process_health::ProcessHealth;
+use crate::refusal::Refusal;
 use crate::server::VERSION_MISMATCH_EXIT;
 use crate::stop_window::StopWindow;
 
@@ -145,7 +146,7 @@ impl Shared {
         {
             let mut state = self.lock();
             if state.paused_at_load.contains(&plugin) {
-                return Err(LoadError::Refused(paused_at_load_text(&plugin)));
+                return Err(LoadError::PausedAtLoad(plugin));
             }
             let record =
                 PluginRecord::new(manifest, Arc::new(Bytes(wasm)), env);
@@ -165,7 +166,7 @@ impl Shared {
                 return Ok((handle, answer, self.record_log(handle)));
             },
             Ok(Err(reason)) => LoadError::Refused(reason),
-            Err(error) => LoadError::Unanswered(error.to_string()),
+            Err(error) => LoadError::Unanswered(error),
         };
         self.forget(handle);
         Err(failed)
@@ -177,7 +178,7 @@ impl Shared {
         self: &Arc<Self>,
         handle: u64,
         plugin: &str,
-    ) -> Result<Result<LoadAnswer, String>, Unanswered> {
+    ) -> Result<Result<LoadAnswer, Refusal>, Unanswered> {
         let id = self.next_id();
         let (reply, replies) = mpsc::channel();
 
@@ -530,9 +531,7 @@ impl Shared {
             return Ok(());
         }
         if record.is_paused() {
-            return Err(Unanswered::Refused(
-                "the plugin is paused".to_string(),
-            ));
+            return Err(Unanswered::Paused);
         }
 
         record.loaded_again();
@@ -810,12 +809,4 @@ impl State {
             self.paused_at_load.insert(plugin.to_string());
         }
     }
-}
-
-/// Why a plugin that made the process stop while it loaded is not loaded.
-fn paused_at_load_text(plugin: &str) -> String {
-    format!(
-        "OTTY paused the plugin {plugin}: it made the plugin process stop \
-         while it loaded. Install or reload it to try again."
-    )
 }

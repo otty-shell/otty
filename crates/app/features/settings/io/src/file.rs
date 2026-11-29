@@ -71,9 +71,7 @@ pub fn read(config_dir: &Path, default_shell: String) -> Task<SettingsIntent> {
     let path = settings_file(config_dir);
 
     Task::perform(
-        async move {
-            read_from(&path, &default_shell).map_err(|err| format!("{err}"))
-        },
+        async move { read_from(&path, &default_shell) },
         read_finished,
     )
 }
@@ -103,12 +101,7 @@ pub fn write(
     let path = settings_file(config_dir);
 
     Task::perform(
-        async move {
-            match write_to(&path, &settings) {
-                Ok(()) => Ok(settings),
-                Err(err) => Err(format!("{err}")),
-            }
-        },
+        async move { write_to(&path, &settings).map(|()| settings) },
         write_finished,
     )
 }
@@ -133,17 +126,21 @@ fn read_at_start_from(
     }
 }
 
-fn read_finished(result: Result<SettingsLoad, String>) -> SettingsIntent {
+fn read_finished(
+    result: Result<SettingsLoad, SettingsError>,
+) -> SettingsIntent {
     match result {
         Ok(load) => SettingsIntent::ReloadLoaded(load),
-        Err(message) => SettingsIntent::ReloadFailed(message),
+        Err(err) => SettingsIntent::ReloadFailed(format!("{err}")),
     }
 }
 
-fn write_finished(result: Result<SettingsData, String>) -> SettingsIntent {
+fn write_finished(
+    result: Result<SettingsData, SettingsError>,
+) -> SettingsIntent {
     match result {
         Ok(settings) => SettingsIntent::SaveCompleted(settings),
-        Err(message) => SettingsIntent::SaveFailed(message),
+        Err(err) => SettingsIntent::SaveFailed(format!("{err}")),
     }
 }
 
@@ -343,9 +340,12 @@ mod tests {
 
     #[test]
     fn a_failed_read_reaches_the_feature_with_its_reason() {
+        let error = std::io::Error::other("no access");
+
         assert!(matches!(
-            read_finished(Err(String::from("no access"))),
-            SettingsIntent::ReloadFailed(message) if message == "no access"
+            read_finished(Err(SettingsError::Io(error))),
+            SettingsIntent::ReloadFailed(message)
+                if message == "settings IO failed: no access"
         ));
     }
 
@@ -361,9 +361,12 @@ mod tests {
 
     #[test]
     fn a_failed_write_reaches_the_feature_with_its_reason() {
+        let error = std::io::Error::other("disk full");
+
         assert!(matches!(
-            write_finished(Err(String::from("disk full"))),
-            SettingsIntent::SaveFailed(message) if message == "disk full"
+            write_finished(Err(SettingsError::Io(error))),
+            SettingsIntent::SaveFailed(message)
+                if message == "settings IO failed: disk full"
         ));
     }
 }

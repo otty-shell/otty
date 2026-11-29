@@ -1,13 +1,13 @@
-use std::error::Error;
 use std::mem;
 use std::ops::RangeInclusive;
 
 use log::{debug, warn};
 pub use regex_automata::hybrid::BuildError;
+use regex_automata::hybrid::CacheError;
 use regex_automata::hybrid::dfa::{Builder, Cache, Config, DFA};
 use regex_automata::nfa::thompson::Config as ThompsonConfig;
 use regex_automata::util::syntax::Config as SyntaxConfig;
-use regex_automata::{Anchored, Input, MatchKind};
+use regex_automata::{Anchored, Input, MatchError, MatchKind};
 
 use crate::cell::{Cell, Flags};
 use crate::grid::{BidirectionalIterator, Dimensions, GridIterator, Indexed};
@@ -125,6 +125,19 @@ impl LazyDfa {
             match_all,
         })
     }
+}
+
+/// Why a regex search gave up before it found a match or the end: the
+/// lazy DFA could not start, or its cache filled up too often, as with a
+/// pattern too complex for it.
+#[derive(Debug, thiserror::Error)]
+enum SearchError {
+    /// The DFA could not start at the search's first cell.
+    #[error("the regex search could not start: {0}")]
+    Start(#[from] MatchError),
+    /// The DFA's cache was cleared too often to go on.
+    #[error("the regex search gave up: {0}")]
+    Cache(#[from] CacheError),
 }
 
 impl Surface {
@@ -283,7 +296,7 @@ impl Surface {
         start: Point,
         end: Point,
         regex: &mut LazyDfa,
-    ) -> Result<Option<Point>, Box<dyn Error>> {
+    ) -> Result<Option<Point>, SearchError> {
         let topmost_line = self.topmost_line();
         let screen_lines = self.screen_lines() as i32;
         let last_column = self.last_column();

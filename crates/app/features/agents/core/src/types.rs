@@ -257,8 +257,10 @@ pub struct LoadedProjectStats {
     pub parts: Result<Vec<(Profile, ProjectStats)>, ProjectStatsFailure>,
 }
 
-/// Why the statistics of a project folder could not be read.
-#[derive(Debug, Clone, PartialEq)]
+/// Why the statistics of a project folder could not be read. Its text is
+/// for the log; the stats dialog words it with the profile's name.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[error("the statistics of the project could not be read: {error}")]
 pub struct ProjectStatsFailure {
     /// The name of the profile whose files could not be read; `None` when
     /// the read stopped before it answered.

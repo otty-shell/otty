@@ -41,11 +41,11 @@ use otty_plugin_host::agents::agent::{
 };
 use otty_plugin_host::agents::prices::ModelPrice;
 use otty_plugin_host::{CallError, LoadKind};
-use otty_plugin_process::VERSION_MISMATCH_EXIT;
 use otty_plugin_process::frame::{read_frame, write_frame};
 use otty_plugin_process::message::{
     AgentCall, FromProcess, LoadAnswer, PartCall, Request, ToProcess,
 };
+use otty_plugin_process::{Refusal, VERSION_MISMATCH_EXIT};
 
 /// The prices OTTY was asked for, by question, waiting for their answer.
 type PriceWaits = Arc<Mutex<HashMap<u64, Sender<Option<ModelPrice>>>>>;
@@ -207,7 +207,7 @@ fn main() {
                     has_language_receiver: false,
                 };
                 answering
-                    .answer(id, serde_json::json!(Ok::<_, String>(answer)));
+                    .answer(id, serde_json::json!(Ok::<_, Refusal>(answer)));
             },
             Request::Unload { plugin } => {
                 loaded.remove(&plugin);
@@ -227,8 +227,7 @@ fn main() {
                 call: PartCall::Agent(call),
             } => {
                 if !loaded.contains(&batch.plugin) {
-                    let reason =
-                        format!("the plugin {} is not loaded", batch.plugin);
+                    let reason = Refusal::NotLoaded(batch.plugin);
                     answering.send(&FromProcess::Refused { id, reason });
                     continue;
                 }
@@ -266,7 +265,7 @@ fn main() {
                 thread::spawn(move || answering.call(id, &call, &profile));
             },
             Request::Start { .. } => {
-                answering.answer(id, serde_json::json!(Ok::<(), String>(())));
+                answering.answer(id, serde_json::json!(Ok::<(), Refusal>(())));
             },
             Request::EndBatch { .. } => {},
             _ => answering.answer(id, serde_json::Value::Null),

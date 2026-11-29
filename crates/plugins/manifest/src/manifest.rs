@@ -374,9 +374,9 @@ impl AgentPart {
                 ProgramInstall::new(&install.command, install.page.as_deref())
             })
             .transpose()
-            .map_err(|reason| ManifestError::BadPart {
+            .map_err(|problem| ManifestError::BadInstall {
                 part: part.clone(),
-                reason,
+                problem,
             })?;
         if let Some(name) = &raw.folder_env
             && !is_variable_name(name)
@@ -563,11 +563,10 @@ fn program_places(
         .iter()
         .map(|place| {
             ProgramPlace::parse(place).map_err(|problem| {
-                ManifestError::BadPart {
+                ManifestError::BadProgramPlace {
                     part: part.clone(),
-                    reason: format!(
-                        "has the program place `{place}`, which {problem}"
-                    ),
+                    place: place.clone(),
+                    problem,
                 }
             })
         })
@@ -645,7 +644,9 @@ fn is_plain_file_name(name: &str, extension: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent_program::ProgramPlace;
+    use crate::agent_program::{
+        ProgramInstallError, ProgramPlace, ProgramPlaceError,
+    };
     use crate::testing::{
         OPENAI_MANIFEST, OPENCODE_MANIFEST, edited, with_codex_logins,
     };
@@ -1244,11 +1245,14 @@ description = "Reads ChatGPT limits and OpenAI API spending.""#,
     #[test]
     fn a_program_place_that_is_not_one_plain_file_is_refused() {
         let bad = [
-            ("~/.opencode/../bin/opencode", "contains `..`"),
-            ("bin/opencode", "must start with"),
-            ("~/.opencode/*/opencode", "names one file"),
-            ("{OPENCODE-HOME}/bin/opencode", "must start with"),
-            ("~/.opencode/bin/", "names no file"),
+            (
+                "~/.opencode/../bin/opencode",
+                ProgramPlaceError::ParentFolder,
+            ),
+            ("bin/opencode", ProgramPlaceError::BadStart),
+            ("~/.opencode/*/opencode", ProgramPlaceError::Pattern),
+            ("{OPENCODE-HOME}/bin/opencode", ProgramPlaceError::BadStart),
+            ("~/.opencode/bin/", ProgramPlaceError::NoFile),
         ];
 
         for (place, why) in bad {
@@ -1260,12 +1264,15 @@ description = "Reads ChatGPT limits and OpenAI API spending.""#,
 
             let error = refusal(&text);
 
-            assert!(
-                matches!(&error, ManifestError::BadPart { part, .. }
-                    if *part == PartRef::agent("opencode")),
-                "{place}: {error:?}"
+            assert_eq!(
+                error,
+                ManifestError::BadProgramPlace {
+                    part: PartRef::agent("opencode"),
+                    place: place.to_string(),
+                    problem: why,
+                },
+                "{place}"
             );
-            assert!(error.to_string().contains(why), "{place}: {error}");
         }
     }
 
@@ -1273,35 +1280,43 @@ description = "Reads ChatGPT limits and OpenAI API spending.""#,
     /// the user sees, or opens an `https` page; it says at least one.
     #[test]
     fn an_install_with_no_way_or_a_bad_one_is_refused() {
+        let bad_page =
+            |page: &str| ProgramInstallError::BadPage(page.to_string());
         let bad = [
-            ("[agents.agent.install]", "no command and no page"),
+            ("[agents.agent.install]", ProgramInstallError::NoWay),
             (
                 "[agents.agent.install]\ncommand = []",
-                "no command and no page",
+                ProgramInstallError::NoWay,
             ),
-            ("[agents.agent.install]\ncommand = [\"\"]", "empty program"),
+            (
+                "[agents.agent.install]\ncommand = [\"\"]",
+                ProgramInstallError::EmptyProgram,
+            ),
             (
                 "[agents.agent.install]\npage = \"http://example.com/docs\"",
-                "not an https:// page with a host",
+                bad_page("http://example.com/docs"),
             ),
             (
                 "[agents.agent.install]\npage = \"https://\"",
-                "not an https:// page with a host",
+                bad_page("https://"),
             ),
             (
                 "[agents.agent.install]\npage = \"-aCalculator\"",
-                "not an https:// page with a host",
+                bad_page("-aCalculator"),
             ),
         ];
 
         for (install, why) in bad {
             let error = refusal(&with_places_and_install(install));
 
-            assert!(
-                matches!(error, ManifestError::BadPart { .. }),
-                "{install}: {error:?}"
+            assert_eq!(
+                error,
+                ManifestError::BadInstall {
+                    part: PartRef::agent("opencode"),
+                    problem: why,
+                },
+                "{install}"
             );
-            assert!(error.to_string().contains(why), "{install}: {error}");
         }
 
         let misspelt = refusal(&with_places_and_install(

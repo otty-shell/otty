@@ -31,7 +31,7 @@ use otty_app_explorer::{DiskOperation, ExplorerIntent};
 pub fn run_disk_operation(operation: DiskOperation) -> Task<ExplorerIntent> {
     Task::perform(
         async move {
-            let result = apply(&operation).map_err(|err| format!("{err}"));
+            let result = apply(&operation);
             (operation, result)
         },
         |(operation, result)| operation_answer(operation, result),
@@ -42,12 +42,13 @@ pub fn run_disk_operation(operation: DiskOperation) -> Task<ExplorerIntent> {
 /// the user about.
 fn operation_answer(
     operation: DiskOperation,
-    result: Result<(), String>,
+    result: io::Result<()>,
 ) -> ExplorerIntent {
     match result {
         Ok(()) => ExplorerIntent::DiskOperationDone { operation },
-        Err(message) => {
-            ExplorerIntent::DiskOperationFailed { operation, message }
+        Err(err) => ExplorerIntent::DiskOperationFailed {
+            operation,
+            message: format!("{err}"),
         },
     }
 }

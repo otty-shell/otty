@@ -46,8 +46,8 @@ pub fn load_at_start(config_dir: &Path) -> (Vec<Mode>, Option<String>) {
 }
 
 /// Write `pinned` to `modes.json` in `config_dir` in the background. The
-/// answer comes back as [`ModesIntent::PinnedSaved`]; a failed write is
-/// logged here.
+/// answer comes back as [`ModesIntent::PinnedSaved`] or
+/// [`ModesIntent::PinnedSaveFailed`]; a failed write is logged here.
 ///
 /// # Examples
 ///
@@ -66,15 +66,7 @@ pub fn load_at_start(config_dir: &Path) -> (Vec<Mode>, Option<String>) {
 pub fn save(config_dir: &Path, pinned: Vec<Mode>) -> Task<ModesIntent> {
     let path = modes_file(config_dir);
 
-    Task::perform(
-        async move {
-            save_to_path(&path, &pinned).map_err(|err| {
-                log::warn!("saving the pinned modes failed: {err}");
-                format!("{err}")
-            })
-        },
-        ModesIntent::PinnedSaved,
-    )
+    Task::perform(async move { save_to_path(&path, &pinned) }, pinned_saved)
 }
 
 /// Read the pinned modes at `path`. A missing file is the first start: the
@@ -133,6 +125,18 @@ fn read_pinned_names(path: &Path) -> Result<Vec<String>, ModesFileError> {
                 .ok_or(ModesFileError::NoPinnedList)
         })
         .collect()
+}
+
+/// What a finished save of the pinned modes tells the modes feature; a
+/// failed one is logged here.
+fn pinned_saved(result: Result<(), ModesFileError>) -> ModesIntent {
+    match result {
+        Ok(()) => ModesIntent::PinnedSaved,
+        Err(err) => {
+            log::warn!("saving the pinned modes failed: {err}");
+            ModesIntent::PinnedSaveFailed(format!("{err}"))
+        },
+    }
 }
 
 fn save_to_path(path: &Path, pinned: &[Mode]) -> Result<(), ModesFileError> {

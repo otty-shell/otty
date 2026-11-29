@@ -31,6 +31,7 @@ use crate::message::{
 use crate::outbox::Outbox;
 use crate::plugin_slot::PluginSlot;
 use crate::price_asks::PriceAsks;
+use crate::refusal::Refusal;
 
 /// How [`serve`] ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,8 +82,7 @@ impl Server {
             return;
         }
         let Some(engine) = self.engine.clone() else {
-            let reason = "the plugin process has not set its engine up";
-            self.outbox.answer(id, Err(reason.to_string()));
+            self.outbox.answer(id, Err(Refusal::NoEngine));
             return;
         };
 
@@ -112,9 +112,9 @@ impl Server {
             },
             Request::RemoveCompiled { wasm_sha256 } => {
                 self.on_thread(id, move || {
-                    engine
-                        .remove_compiled(&wasm_sha256)
-                        .map_err(|error| error.to_string())
+                    engine.remove_compiled(&wasm_sha256).map_err(|error| {
+                        Refusal::RemoveCompiled(error.to_string())
+                    })
                 });
             },
             Request::Call { batch, call } => {
@@ -135,8 +135,7 @@ impl Server {
 
                 if let Err(lost) = sender.send(work) {
                     self.batches.remove(&batch.id);
-                    let reason = "the batch of calls stopped";
-                    self.outbox.answer(lost.0.id, Err(reason.to_string()));
+                    self.outbox.answer(lost.0.id, Err(Refusal::BatchStopped));
                 }
             },
             request => self.run_for_plugin(id, request),
@@ -147,8 +146,7 @@ impl Server {
     /// thread that waits for the plugin's load.
     fn run_for_plugin(&mut self, id: u64, request: Request) {
         let Some(number) = request.plugin() else {
-            self.outbox
-                .answer(id, Err("an unknown request".to_string()));
+            self.outbox.answer(id, Err(Refusal::UnknownRequest));
             return;
         };
         let Some(slot) = self.plugins.get(&number).cloned() else {
@@ -177,9 +175,7 @@ impl Server {
                     plugin.language_changed(&tag)
                 });
             },
-            _ => self
-                .outbox
-                .answer(id, Err("an unknown request".to_string())),
+            _ => self.outbox.answer(id, Err(Refusal::UnknownRequest)),
         }
     }
 
@@ -196,8 +192,8 @@ impl Server {
         let started = match make_engine.take() {
             Some(make_engine) => make_engine(setup)
                 .map(|engine| self.engine = Some(Arc::new(engine)))
-                .map_err(|error| error.to_string()),
-            None => Err("the engine is set up already".to_string()),
+                .map_err(|error| Refusal::EngineSetup(error.to_string())),
+            None => Err(Refusal::EngineSetUpAlready),
         };
 
         self.outbox.answer(id, value_of(&started));
@@ -227,9 +223,8 @@ impl Server {
             slot,
         };
         if let Err(lost) = self.loads.send(work) {
-            let reason = "the loader of the plugins stopped".to_string();
-            lost.0.slot.finish(Err(reason.clone()));
-            self.outbox.answer(id, Err(reason));
+            lost.0.slot.finish(Err(Refusal::LoaderStopped));
+            self.outbox.answer(id, Err(Refusal::LoaderStopped));
         }
     }
 
@@ -274,16 +269,14 @@ impl Server {
             .spawn(work);
 
         if let Err(error) = started {
-            let reason = format!("no thread for the request: {error}");
+            let reason = Refusal::NoThread(error.to_string());
             self.outbox.answer(id, Err(reason));
         }
     }
 
     /// Answers the request `id` that the plugin `number` is not loaded.
     fn refuse_unknown(&self, id: u64, number: u64) {
-        let reason = format!("the plugin {number} is not loaded");
-
-        self.outbox.answer(id, Err(reason));
+        self.outbox.answer(id, Err(Refusal::NotLoaded(number)));
     }
 }
 
@@ -333,8 +326,9 @@ pub fn serve(
 /// The JSON of `value`, or why it has none.
 pub(crate) fn value_of<T: Serialize>(
     value: &T,
-) -> Result<serde_json::Value, String> {
-    serde_json::to_value(value).map_err(|error| error.to_string())
+) -> Result<serde_json::Value, Refusal> {
+    serde_json::to_value(value)
+        .map_err(|error| Refusal::NotJson(error.to_string()))
 }
 
 /// What `work` gives as JSON; a panic in it, such as in a host operation,
@@ -342,15 +336,14 @@ pub(crate) fn value_of<T: Serialize>(
 /// on.
 pub(crate) fn answered_safely<T: Serialize>(
     work: impl FnOnce() -> T,
-) -> Result<serde_json::Value, String> {
+) -> Result<serde_json::Value, Refusal> {
     caught(work).and_then(|value| value_of(&value))
 }
 
 /// What `work` gives, or the text of its panic.
-pub(crate) fn caught<T>(work: impl FnOnce() -> T) -> Result<T, String> {
-    panic::catch_unwind(AssertUnwindSafe(work)).map_err(|panic| {
-        format!("a host operation panicked: {}", panic_text(panic.as_ref()))
-    })
+pub(crate) fn caught<T>(work: impl FnOnce() -> T) -> Result<T, Refusal> {
+    panic::catch_unwind(AssertUnwindSafe(work))
+        .map_err(|panic| Refusal::Panicked(panic_text(panic.as_ref())))
 }
 
 /// The build a message names, when it is the start of the process.
@@ -389,14 +382,14 @@ fn start_loader(outbox: Outbox) -> Sender<LoadWork> {
 fn load(
     work: &LoadWork,
     outbox: &Outbox,
-) -> Result<(Arc<LoadedPlugin>, LoadAnswer), String> {
-    let manifest =
-        Manifest::parse(&work.manifest).map_err(|error| error.to_string())?;
+) -> Result<(Arc<LoadedPlugin>, LoadAnswer), Refusal> {
+    let manifest = Manifest::parse(&work.manifest)
+        .map_err(|error| Refusal::Manifest(error.to_string()))?;
 
     let plugin = work
         .engine
         .load_wasm(manifest, &work.wasm.0, &work.env.to_environment())
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| Refusal::Load(error.to_string()))?;
 
     let outbox = outbox.clone();
     let number = work.number;
@@ -432,15 +425,15 @@ fn compile(
     engine: &PluginEngine,
     manifest: &str,
     wasm: &Path,
-) -> Result<(), String> {
-    let manifest =
-        Manifest::parse(manifest).map_err(|error| error.to_string())?;
+) -> Result<(), Refusal> {
+    let manifest = Manifest::parse(manifest)
+        .map_err(|error| Refusal::Manifest(error.to_string()))?;
     let env = Environment::new(PathBuf::from("/"));
 
     engine
         .load(manifest, wasm, &env)
         .map(|_| ())
-        .map_err(|error| error.to_string())
+        .map_err(|error| Refusal::Load(error.to_string()))
 }
 
 #[cfg(test)]
@@ -464,7 +457,7 @@ mod tests {
 
         assert_eq!(
             answer,
-            Err("a host operation panicked: a broken table".to_string())
+            Err(Refusal::Panicked("a broken table".to_string()))
         );
         assert_eq!(next, Ok(serde_json::json!(1)));
     }

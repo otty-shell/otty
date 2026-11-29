@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::frame::{MAX_FRAME, write_frame};
 use crate::message::FromProcess;
+use crate::refusal::Refusal;
 
 /// Room left in a frame for the rest of an answer's message.
 const ANSWER_ROOM: usize = 1024;
@@ -46,7 +47,7 @@ impl Outbox {
     pub(crate) fn answer(
         &self,
         id: u64,
-        answer: Result<serde_json::Value, String>,
+        answer: Result<serde_json::Value, Refusal>,
     ) {
         self.send(&answer_message(id, answer, MAX_FRAME as usize));
     }
@@ -56,7 +57,7 @@ impl Outbox {
 /// JSON is longer than `limit` allows is refused as too large.
 pub(crate) fn answer_message(
     id: u64,
-    answer: Result<serde_json::Value, String>,
+    answer: Result<serde_json::Value, Refusal>,
     limit: usize,
 ) -> FromProcess {
     let value = match answer {
@@ -71,11 +72,11 @@ pub(crate) fn answer_message(
         },
         Ok(length) => FromProcess::Refused {
             id,
-            reason: format!("the answer of {length} bytes is too large"),
+            reason: Refusal::TooLarge(length),
         },
         Err(error) => FromProcess::Refused {
             id,
-            reason: format!("the answer can not be written: {error}"),
+            reason: Refusal::Unwritable(error.to_string()),
         },
     }
 }
@@ -109,18 +110,18 @@ mod tests {
             panic!("refused");
         };
         assert_eq!(id, 4);
-        assert!(reason.contains("too large"), "{reason}");
+        assert!(matches!(reason, Refusal::TooLarge(_)), "{reason:?}");
     }
 
     #[test]
     fn a_reason_is_refused_as_it_is() {
-        let message = answer_message(4, Err("no plugin".to_string()), 2048);
+        let message = answer_message(4, Err(Refusal::NotLoaded(2)), 2048);
 
         assert_eq!(
             message,
             FromProcess::Refused {
                 id: 4,
-                reason: "no plugin".to_string(),
+                reason: Refusal::NotLoaded(2),
             }
         );
     }

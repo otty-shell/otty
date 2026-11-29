@@ -22,7 +22,9 @@ mod plugin_page;
 mod testing;
 mod version;
 
-pub use crate::agent_program::{ProgramInstall, ProgramPlace};
+pub use crate::agent_program::{
+    ProgramInstall, ProgramInstallError, ProgramPlace, ProgramPlaceError,
+};
 pub use crate::contract::{Contract, ContractVersion, known_versions};
 pub use crate::environment::Environment;
 pub use crate::login_rule::LoginRule;
