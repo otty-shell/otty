@@ -270,9 +270,19 @@ What the schema gives:
   the whole file is written now. A write of agents rows skips the rows
   of a plugin that is no longer installed, so a removal that lands
   between a read and a write does not fail the save.
+- **A copy on every clean exit (owner, 2026-11-30, like VS Code's
+  `state.vscdb.backup`).** When OTTY exits normally it keeps
+  `state.db.backup` (`VACUUM INTO` a temporary file, then rename). A
+  failed copy keeps the previous one. No copy for a read-only or an
+  in-memory store.
 - A database that is not SQLite or is damaged is moved aside to
-  `state.db.broken-<time>` and a new one is created; the user is told,
-  as a broken settings file is told now.
+  `state.db.broken-<time>`. If `state.db.backup` is good, it becomes the
+  database, so only the changes since the last clean exit are lost;
+  otherwise a new empty one is created. The user is told which, as a
+  broken settings file is told now.
+- **When `state.db` cannot be opened at all** (for example the folder is
+  not writable), OTTY runs on an empty database in memory and says that
+  changes will be lost on exit. Zed and VS Code end the same way.
 - Errors: one `thiserror` type of the crate, with the `rusqlite` reason
   kept as data (AGENTS.md error rule).
 - Architecture: only the io crates of the features and the binary
@@ -382,3 +392,6 @@ before it, with rows, keeps those rows after the step.
 - 2026-11-30: owner: one connection behind a `Mutex` instead of a
   connection per operation; `rusqlite_migration` for the schema steps.
 - 2026-11-30: owner: no rusqlite `cache` feature, plain `prepare`.
+- 2026-11-30: owner: a copy on every clean exit and restore from it on
+  damage (VS Code does this); the in-memory fallback stays (Zed and VS
+  Code have it too).
