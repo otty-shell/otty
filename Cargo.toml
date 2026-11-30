@@ -25,6 +25,7 @@ members = [
     "crates/app/shell",
     "crates/app/theme",
     "crates/app/slots",
+    "crates/app/state",
     "crates/app/testing",
     "crates/app/features/notifications",
     "crates/app/features/explorer/core",

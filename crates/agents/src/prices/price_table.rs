@@ -16,6 +16,24 @@ pub struct PriceTable {
 }
 
 impl PriceTable {
+    /// Every price of the table, the makers' own first, then those of the
+    /// named providers, in no set order: what the state store keeps, to
+    /// build the table again with [`PriceTable::new`].
+    ///
+    /// ```
+    /// use otty_agents::{ModelPrice, PriceTable, TokenPrices};
+    ///
+    /// let gpt = ModelPrice::new("gpt-5", TokenPrices::default());
+    /// let table = PriceTable::new(vec![gpt.clone()]);
+    ///
+    /// assert_eq!(table.prices().collect::<Vec<_>>(), [&gpt]);
+    /// ```
+    pub fn prices(&self) -> impl Iterator<Item = &ModelPrice> {
+        let providers = self.providers.values().flat_map(HashMap::values);
+
+        self.makers.values().chain(providers)
+    }
+
     /// A table of the prices of `models`. Of two prices of the same model
     /// id and provider, the first is kept.
     ///

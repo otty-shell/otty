@@ -99,8 +99,9 @@ use otty_app_theme::theme::ThemeProps;
 use otty_ui_kit::components::menu::Menu;
 use state::QuickLaunchState;
 pub use types::{
-    ContextMenuAction, LaunchSummary, QuickLaunchFile, QuickLaunchSetupOutcome,
-    QuickLaunchType, SshSecretKind, SshSecretRequest,
+    ContextMenuAction, LaunchSummary, QuickLaunchFile, QuickLaunchFolder,
+    QuickLaunchNode, QuickLaunchSetupOutcome, QuickLaunchType, SshSecretKind,
+    SshSecretRequest,
 };
 use view::{
     context_menu, new_launch_menu, secret_prompt, sidebar_panel, wizard_form,

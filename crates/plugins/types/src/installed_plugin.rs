@@ -108,6 +108,56 @@ impl InstalledPlugin {
         }
     }
 
+    /// The plugin as a store kept it, every value as it was saved: the
+    /// state store of the app builds it again from its rows.
+    ///
+    /// ```
+    /// use std::collections::BTreeMap;
+    ///
+    /// use otty_plugin_manifest::{PartKind, PluginVersion};
+    /// use otty_plugin_types::{InstalledPart, InstalledPlugin, Source};
+    ///
+    /// let version = PluginVersion::parse("0.1.0").expect("a version");
+    /// let part =
+    ///     InstalledPart::new(PartKind::Agent, "example-agent", true, Vec::new());
+    ///
+    /// let plugin = InstalledPlugin::from_saved(
+    ///     "example",
+    ///     "Example",
+    ///     Source::Release {
+    ///         url: "https://github.com/someone/example".into(),
+    ///     },
+    ///     version,
+    ///     "v0.1.0",
+    ///     "example.wasm",
+    ///     BTreeMap::new(),
+    ///     vec![part],
+    /// );
+    ///
+    /// assert_eq!(plugin.parts().len(), 1);
+    /// ```
+    pub fn from_saved(
+        id: &str,
+        name: &str,
+        source: Source,
+        version: PluginVersion,
+        tag: &str,
+        wasm: &str,
+        hashes: BTreeMap<String, FileHashes>,
+        parts: Vec<InstalledPart>,
+    ) -> Self {
+        Self {
+            id: id.to_string(),
+            name: name.to_string(),
+            source,
+            version,
+            tag: tag.to_string(),
+            wasm: wasm.to_string(),
+            hashes,
+            parts,
+        }
+    }
+
     /// Records `hashes`, the SHA-256 of each file of the release tag
     /// `tag`, in place of those recorded for it before.
     pub fn record_hashes(&mut self, tag: &str, hashes: FileHashes) {
@@ -181,6 +231,32 @@ impl InstalledPart {
     /// The hosts a provider part serves.
     pub fn hosts(&self) -> &[String] {
         &self.hosts
+    }
+
+    /// The part `id` of `kind`, on or off, serving `hosts`, as a store
+    /// kept it.
+    ///
+    /// ```
+    /// use otty_plugin_manifest::{PartKind, PartRef};
+    /// use otty_plugin_types::InstalledPart;
+    ///
+    /// let part = InstalledPart::new(
+    ///     PartKind::Provider,
+    ///     "example-cloud",
+    ///     false,
+    ///     vec![String::from("example.com")],
+    /// );
+    ///
+    /// assert_eq!(part.part(), PartRef::provider("example-cloud"));
+    /// assert!(!part.is_on());
+    /// ```
+    pub fn new(kind: PartKind, id: &str, on: bool, hosts: Vec<String>) -> Self {
+        Self {
+            kind,
+            id: id.to_string(),
+            on,
+            hosts,
+        }
     }
 }
 

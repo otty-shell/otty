@@ -1,0 +1,15 @@
+# Rules of the state store otty-app-state.
+# Clippy reads the nearest clippy.toml from the crate folder upwards, so this
+# file replaces the helpers' one in crates/app: the thresholds are copied from
+# the root file.
+# The crate opens, copies and moves aside the database file, so it has no
+# file bans. It starts no background work and runs no process: the io crates
+# call it from their background works.
+too-many-arguments-threshold = 30
+enum-variant-name-threshold = 10
+type-complexity-threshold = 250
+
+disallowed-methods = [
+    { path = "std::process::Command::new", reason = "the state store runs no processes" },
+    { path = "std::thread::spawn", reason = "the state store starts no threads; the io crates call it from their background works" },
+]

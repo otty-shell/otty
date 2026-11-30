@@ -52,14 +52,31 @@ impl Default for QuickLaunchFile {
 }
 
 impl QuickLaunchFile {
-    /// Return the root folder.
-    pub(crate) fn root(&self) -> &QuickLaunchFolder {
+    /// Return the root folder, which holds the whole tree.
+    pub fn root(&self) -> &QuickLaunchFolder {
         &self.root
     }
 
     /// Number of launches in the whole tree; folders are not counted.
     pub fn launch_count(&self) -> usize {
         self.root.launch_count()
+    }
+
+    /// The saved tree under `root`, as a store outside this crate builds it
+    /// again from what it kept.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use otty_app_quick_launch::{QuickLaunchFile, QuickLaunchFolder};
+    ///
+    /// let root = QuickLaunchFolder::new(String::from("Root"), true, Vec::new());
+    /// let file = QuickLaunchFile::with_root(root);
+    ///
+    /// assert_eq!(file.root().title(), "Root");
+    /// ```
+    pub fn with_root(root: QuickLaunchFolder) -> Self {
+        Self { version: 1, root }
     }
 
     /// Return a node by path.
@@ -210,19 +227,40 @@ impl<'a> LaunchSummary<'a> {
 
 /// A folder in the quick launch tree.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct QuickLaunchFolder {
+pub struct QuickLaunchFolder {
     pub(crate) title: String,
     pub(crate) expanded: bool,
     pub(crate) children: Vec<QuickLaunchNode>,
 }
 
 impl QuickLaunchFolder {
-    pub(crate) fn is_expanded(&self) -> bool {
+    /// Title of the folder, unique among its siblings.
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// Whether the tree shows what is inside the folder.
+    pub fn is_expanded(&self) -> bool {
         self.expanded
     }
 
-    pub(crate) fn children(&self) -> &[QuickLaunchNode] {
+    /// The folders and launches inside the folder, in tree order.
+    pub fn children(&self) -> &[QuickLaunchNode] {
         &self.children
+    }
+
+    /// A folder named `title` holding `children`, open in the tree when
+    /// `expanded`.
+    pub fn new(
+        title: String,
+        expanded: bool,
+        children: Vec<QuickLaunchNode>,
+    ) -> Self {
+        Self {
+            title,
+            expanded,
+            children,
+        }
     }
 
     /// Number of launches in this folder and all folders below it.
@@ -277,8 +315,10 @@ impl QuickLaunchFolder {
 /// A node in the quick launch tree (folder or command).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind")]
-pub(crate) enum QuickLaunchNode {
+pub enum QuickLaunchNode {
+    /// A folder of more folders and launches.
     Folder(QuickLaunchFolder),
+    /// A saved launch.
     Command(QuickLaunch),
 }
 

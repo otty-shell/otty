@@ -45,8 +45,10 @@ deny = [
     # and hidden terminals with the traits of otty-plugin-host, so it does
     # not depend on otty-agents either.
     # otty-agents-plugins calls the agent and provider parts with the types
-    # of otty-agents.
-    { crate = "otty-agents", wrappers = ["otty-agents-plugins", "otty-app-agents", "otty-app-agents-io", "otty"] },
+    # of otty-agents. otty-app-state keeps the saved profiles and the list
+    # prices of Agents mode, which are values of otty-agents (issue 08 of
+    # spec 2026-11-27-plugins-on-trust).
+    { crate = "otty-agents", wrappers = ["otty-agents-plugins", "otty-app-agents", "otty-app-agents-io", "otty-app-state", "otty"] },
     # The agent and provider parts of plugins as agents and providers
     # (issue 14 of spec 2026-11-27-agents-review-followups): they run
     # through the plugin process, so only the Agents io crate calls them;
@@ -73,6 +75,17 @@ deny = [
     # crates use wasmtime directly, so no other crate, otty-plugin-types
     # among them, builds it on its own.
     { crate = "wasmtime", wrappers = ["otty-plugin-host", "wasmtime-wasi", "wasmtime-wasi-io"] },
+
+    # OTTY's state in one SQLite database (issue 08 of spec
+    # 2026-11-27-plugins-on-trust): otty-app-state owns the file, the schema
+    # and every query, so SQL does not leave it. Besides it, SQLite is used
+    # only by the `sqlite.query` of plugins (otty-plugin-host) and the SDK
+    # that plugins build with, and by the schema steps, which only the store
+    # runs. Only the io crates of the features that keep state and the
+    # binary use the store; the core crates take and give plain values.
+    { crate = "rusqlite", wrappers = ["otty-app-state", "otty-plugin-host", "otty-plugin-sdk", "rusqlite_migration"] },
+    { crate = "rusqlite_migration", wrappers = ["otty-app-state"] },
+    { crate = "otty-app-state", wrappers = ["otty-app-agents-io", "otty-app-modes-io", "otty-app-plugins-io", "otty-app-quick-launch-io", "otty-app-settings-io", "otty"] },
 ]
 
 [sources]
