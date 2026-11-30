@@ -590,7 +590,7 @@ mod tests {
                 profiles: Vec::new(),
                 hidden_profiles: Vec::new(),
                 saved: None,
-                problem: Some(crate::SavedFileError::Io(String::from(
+                problem: Some(crate::SavedProfilesError::new(String::from(
                     "Permission denied",
                 ))),
                 time_zone: None,

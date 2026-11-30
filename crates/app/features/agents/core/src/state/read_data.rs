@@ -151,8 +151,9 @@ impl AgentsState {
 
     /// Change the saved profiles as the user chose: `change` gets the state and
     /// the content read, and gives the new content, which shows at once
-    /// and is written by the outcome returned. `None` when the file could
-    /// not be read: nothing changes, and nothing is written over it.
+    /// and is written by the outcome returned. `None` when the saved
+    /// profiles could not be read: nothing changes, and nothing is written
+    /// over them.
     pub(crate) fn change_saved(
         &mut self,
         change: impl FnOnce(&Self, SavedProfiles) -> SavedProfiles,
@@ -344,8 +345,8 @@ pub(crate) fn save_answered(
 }
 
 /// The notice that a change is not saved: the saved profiles could not be read.
-pub(crate) fn unread_file() -> AgentsOutcome {
-    AgentsOutcome::Failed(i18n::t(Key::AgentsSavedFileUnread).to_string())
+pub(crate) fn saved_profiles_unread() -> AgentsOutcome {
+    AgentsOutcome::Failed(i18n::t(Key::AgentsSavedProfilesUnread).to_string())
 }
 
 #[cfg(test)]

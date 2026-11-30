@@ -24,7 +24,7 @@ impl HiddenProfile {
         &self.config_dir
     }
 
-    /// The hidden profile of `agent` in `config_dir`, as the file lists
+    /// The hidden profile of `agent` in `config_dir`, as the store keeps
     /// it.
     pub fn new(agent: AgentId, config_dir: PathBuf) -> Self {
         Self { agent, config_dir }

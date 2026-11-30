@@ -1,38 +1,42 @@
-//! Why the files Agents mode keeps could not be read or written, as data:
-//! the saved profiles, the config folder of a new profile and the folder of
-//! OTTY's own login. `otty-app-agents-io` gives them back with its answers;
-//! the feature writes them in the user's language (`failure_text.rs`).
-//! The reason the system gave, such as "Permission denied", is kept as it
-//! came.
+//! Why what Agents mode keeps could not be read or written, as data: the
+//! saved profiles in OTTY's state database, the config folder of a new
+//! profile and the folder of OTTY's own login. `otty-app-agents-io` gives
+//! them back with its answers; the feature writes them in the user's
+//! language (`failure_text.rs`). The reason the system or the store gave,
+//! such as "Permission denied", is kept as it came.
 
 use std::path::PathBuf;
 
 use thiserror::Error;
 
-/// Why the saved profiles could not be read or written.
+/// Why the saved profiles could not be read from or written to OTTY's
+/// state database, with the store's reason.
 ///
 /// # Example
 ///
 /// ```
-/// use otty_app_agents::SavedFileError;
+/// use otty_app_agents::SavedProfilesError;
 ///
-/// let error = SavedFileError::Io(String::from("Permission denied"));
+/// let error = SavedProfilesError::new(String::from("database is locked"));
 ///
-/// assert_ne!(
-///     error,
-///     SavedFileError::Json(String::from("Permission denied"))
-/// );
+/// assert_eq!(error.reason(), "database is locked");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum SavedFileError {
-    /// The file or its folder could not be read or written, with the
-    /// system's reason.
-    #[error("the saved profiles could not be read or written: {0}")]
-    Io(String),
-    /// The saved profiles are not the layout OTTY writes, or they can
-    /// not be written as text, with what the JSON reader said.
-    #[error("the saved profiles are not the layout OTTY writes: {0}")]
-    Json(String),
+#[error("the saved profiles could not be read or written: {reason}")]
+pub struct SavedProfilesError {
+    reason: String,
+}
+
+impl SavedProfilesError {
+    /// The store's reason, such as "database is locked".
+    pub fn reason(&self) -> &str {
+        &self.reason
+    }
+
+    /// The error with the store's `reason`.
+    pub fn new(reason: String) -> Self {
+        Self { reason }
+    }
 }
 
 /// Why a save of the profiles failed.
@@ -67,7 +71,7 @@ pub enum SaveError {
     },
     /// The saved profiles could not be written.
     #[error(transparent)]
-    File(#[from] SavedFileError),
+    NotWritten(#[from] SavedProfilesError),
     /// The save stopped before it answered.
     #[error("the save stopped")]
     Stopped,

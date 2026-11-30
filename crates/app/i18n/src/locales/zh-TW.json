@@ -450,7 +450,6 @@
     "language_system": "跟隨系統",
 
     "err_io_prefix": "I/O 錯誤：",
-    "err_json_prefix": "JSON 錯誤：",
     "err_title_empty": "名稱不得為空。",
     "err_title_duplicate": "同層中已有相同名稱的項目。",
     "err_title_required": "名稱為必填。",
@@ -559,7 +558,7 @@
     "agents_error_folder_not_full": "請輸入完整路徑，例如 ~/.agent-work",
     "agents_error_folder_taken": "此代理的其他設定檔已在使用此資料夾",
     "tpl_agents_save_failed": "無法儲存設定檔：{error}",
-    "agents_saved_file_unread": "無法讀取已儲存的代理設定檔，因此 OTTY 不會變更它們。請重新整理以再次讀取。",
+    "agents_saved_profiles_unread": "無法讀取已儲存的代理設定檔，因此 OTTY 不會變更它們。請重新整理以再次讀取。",
     "tpl_agents_remove_title": "要移除 {name} 嗎？",
     "tpl_agents_remove_text": "OTTY 會忘記此設定檔。資料夾 {path} 及其工作階段仍會留在磁碟上。",
     "agents_field_credits": "額度",

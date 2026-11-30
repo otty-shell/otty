@@ -450,7 +450,6 @@
     "language_system": "Как в системе",
 
     "err_io_prefix": "Ошибка ввода-вывода: ",
-    "err_json_prefix": "Ошибка JSON: ",
     "err_title_empty": "Название не может быть пустым.",
     "err_title_duplicate": "На этом уровне уже есть элемент с таким названием.",
     "err_title_required": "Укажите название.",
@@ -559,7 +558,7 @@
     "agents_error_folder_not_full": "Введите полный путь, например ~/.agent-work",
     "agents_error_folder_taken": "Эту папку уже использует другой профиль этого агента",
     "tpl_agents_save_failed": "Не удалось сохранить профили: {error}",
-    "agents_saved_file_unread": "Не удалось прочитать сохранённые профили агентов, поэтому OTTY их не меняет. Обновите, чтобы прочитать их снова.",
+    "agents_saved_profiles_unread": "Не удалось прочитать сохранённые профили агентов, поэтому OTTY их не меняет. Обновите, чтобы прочитать их снова.",
     "tpl_agents_remove_title": "Удалить {name}?",
     "tpl_agents_remove_text": "OTTY забудет этот профиль. Папка {path} и её сеансы останутся на диске.",
     "agents_field_credits": "Кредиты",

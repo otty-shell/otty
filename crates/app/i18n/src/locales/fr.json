@@ -450,7 +450,6 @@
     "language_system": "Suivre le système",
 
     "err_io_prefix": "Erreur d'E/S : ",
-    "err_json_prefix": "Erreur JSON : ",
     "err_title_empty": "Le nom ne peut pas être vide.",
     "err_title_duplicate": "Un élément du même niveau porte déjà ce nom.",
     "err_title_required": "Le nom est obligatoire.",
@@ -559,7 +558,7 @@
     "agents_error_folder_not_full": "Saisissez un chemin complet, comme ~/.agent-work",
     "agents_error_folder_taken": "Un autre profil de cet agent utilise déjà ce dossier",
     "tpl_agents_save_failed": "Impossible d’enregistrer les profils : {error}",
-    "agents_saved_file_unread": "Les profils des agents enregistrés n’ont pas pu être lus, OTTY ne les modifie donc pas. Actualisez pour les relire.",
+    "agents_saved_profiles_unread": "Les profils des agents enregistrés n’ont pas pu être lus, OTTY ne les modifie donc pas. Actualisez pour les relire.",
     "tpl_agents_remove_title": "Retirer {name} ?",
     "tpl_agents_remove_text": "OTTY oublie ce profil. Le dossier {path} et ses sessions restent sur le disque.",
     "agents_field_credits": "Crédits",

@@ -10,7 +10,7 @@
 //! id or plugin is not a plain name, as a hand edit of the database could
 //! make, is not read: its folder would be another place.
 
-use otty_app_agents::{SavedFileError, SavedProfiles};
+use otty_app_agents::{SavedProfiles, SavedProfilesError};
 use otty_app_state::{StateError, Store};
 
 /// Read what Agents mode keeps from `store`, with why it could not be
@@ -18,7 +18,7 @@ use otty_app_state::{StateError, Store};
 /// A read that fails gives no changes and why.
 pub(crate) fn read_saved(
     store: &Store,
-) -> (SavedProfiles, Option<SavedFileError>) {
+) -> (SavedProfiles, Option<SavedProfilesError>) {
     saved_of(store.read_saved_profiles())
 }
 
@@ -26,10 +26,10 @@ pub(crate) fn read_saved(
 pub(crate) fn write_saved(
     store: &Store,
     saved: &SavedProfiles,
-) -> Result<(), SavedFileError> {
+) -> Result<(), SavedProfilesError> {
     store.write_saved_profiles(saved).map_err(|error| {
         log::warn!("saving the agent profiles failed: {error}");
-        SavedFileError::Io(format!("{error}"))
+        SavedProfilesError::new(format!("{error}"))
     })
 }
 
@@ -37,12 +37,12 @@ pub(crate) fn write_saved(
 /// own logins that are no plain names, or no changes and why.
 fn saved_of(
     read: Result<SavedProfiles, StateError>,
-) -> (SavedProfiles, Option<SavedFileError>) {
+) -> (SavedProfiles, Option<SavedProfilesError>) {
     let mut saved = match read {
         Ok(saved) => saved,
         Err(error) => {
             log::warn!("{error}; using the default agent profiles");
-            let problem = SavedFileError::Io(format!("{error}"));
+            let problem = SavedProfilesError::new(format!("{error}"));
             return (SavedProfiles::default(), Some(problem));
         },
     };
@@ -207,7 +207,7 @@ mod tests {
 
         let reason = format!("{}", StateError::Damaged(String::from("page 3")));
         assert_eq!(saved, SavedProfiles::default());
-        assert_eq!(problem, Some(SavedFileError::Io(reason)));
+        assert_eq!(problem, Some(SavedProfilesError::new(reason)));
     }
 
     #[test]

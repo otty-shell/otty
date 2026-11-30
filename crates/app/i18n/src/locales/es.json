@@ -450,7 +450,6 @@
     "language_system": "Seguir al sistema",
 
     "err_io_prefix": "Error de E/S: ",
-    "err_json_prefix": "Error de JSON: ",
     "err_title_empty": "El nombre no puede estar vacío.",
     "err_title_duplicate": "Ya existe un elemento con este nombre en el mismo nivel.",
     "err_title_required": "El nombre es obligatorio.",
@@ -559,7 +558,7 @@
     "agents_error_folder_not_full": "Escribe una ruta completa, como ~/.agent-work",
     "agents_error_folder_taken": "Otro perfil de este agente ya usa esta carpeta",
     "tpl_agents_save_failed": "No se pudieron guardar los perfiles: {error}",
-    "agents_saved_file_unread": "No se pudieron leer los perfiles de agentes guardados, así que OTTY no los cambia. Actualiza para leerlos de nuevo.",
+    "agents_saved_profiles_unread": "No se pudieron leer los perfiles de agentes guardados, así que OTTY no los cambia. Actualiza para leerlos de nuevo.",
     "tpl_agents_remove_title": "¿Quitar {name}?",
     "tpl_agents_remove_text": "OTTY olvida este perfil. La carpeta {path} y sus sesiones se quedan en el disco.",
     "agents_field_credits": "Créditos",

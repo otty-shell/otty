@@ -4,8 +4,8 @@
 //!
 //! `otty-agents` gives the reasons as data; this module writes them. Text
 //! that came from outside, such as the system's reason a file could not be
-//! read, is put in as it came. The errors of the files Agents mode keeps,
-//! the saved profiles and the folders of new profiles and own logins, are
+//! read, is put in as it came. The errors of what Agents mode keeps, the
+//! saved profiles and the folders of new profiles and own logins, are
 //! written here too.
 
 use std::path::Path;
@@ -15,7 +15,7 @@ use otty_agents::{
 };
 use otty_app_i18n::{self as i18n, Key};
 
-use crate::file_errors::{OwnFolderError, SaveError, SavedFileError};
+use crate::file_errors::{OwnFolderError, SaveError, SavedProfilesError};
 
 /// `error` in the user's language, such as "not available: no session
 /// files" or "network error: connection refused".
@@ -146,11 +146,9 @@ pub(crate) fn named_failure(name: &str, reason: &str) -> String {
 
 /// Why the saved profiles could not be read or written, such as "I/O error:
 /// Permission denied".
-pub(crate) fn saved_file_error_text(error: &SavedFileError) -> String {
-    let (prefix, reason) = match error {
-        SavedFileError::Io(reason) => (i18n::t(Key::ErrIoPrefix), reason),
-        SavedFileError::Json(reason) => (i18n::t(Key::ErrJsonPrefix), reason),
-    };
+pub(crate) fn saved_profiles_error_text(error: &SavedProfilesError) -> String {
+    let prefix = i18n::t(Key::ErrIoPrefix);
+    let reason = error.reason();
 
     format!("{prefix}{reason}")
 }
@@ -170,7 +168,7 @@ pub(crate) fn save_error_text(error: &SaveError) -> String {
             Key::TplAgentsFolderNotCreated,
             &[("path", &shown(path)), ("error", reason)],
         ),
-        SaveError::File(error) => saved_file_error_text(error),
+        SaveError::NotWritten(error) => saved_profiles_error_text(error),
         SaveError::Stopped => i18n::t(Key::AgentsSaveStopped).to_string(),
     }
 }
@@ -357,17 +355,18 @@ mod tests {
     }
 
     /// Issue 07 of spec 2026-11-27-agents-review-followups: the errors of
-    /// the files Agents mode keeps read as the io crate wrote them before,
-    /// with the folder and the system's reason.
+    /// what Agents mode keeps read as the io crate wrote them before, with
+    /// the folder and the system's or the store's reason.
     #[test]
-    fn the_errors_of_the_files_name_the_folder_and_the_reason() {
+    fn the_errors_of_what_is_kept_name_the_folder_and_the_reason() {
         let folder = PathBuf::from("/home/user/.claude-semrush");
         let not_created = SaveError::FolderNotCreated {
             path: folder.clone(),
             reason: String::from("Permission denied"),
         };
-        let disk_full =
-            SaveError::File(SavedFileError::Io(String::from("disk full")));
+        let disk_full = SaveError::NotWritten(SavedProfilesError::new(
+            String::from("disk full"),
+        ));
         let not_removed = OwnFolderError::NotRemoved {
             folder: folder.clone(),
             reason: String::from("busy"),
@@ -385,8 +384,10 @@ mod tests {
         assert_eq!(save_error_text(&disk_full), "I/O error: disk full");
         assert_eq!(save_error_text(&SaveError::Stopped), "the save stopped");
         assert_eq!(
-            saved_file_error_text(&SavedFileError::Json(String::from("EOF"))),
-            "JSON error: EOF"
+            saved_profiles_error_text(&SavedProfilesError::new(String::from(
+                "database is locked"
+            ))),
+            "I/O error: database is locked"
         );
         assert_eq!(
             own_folder_error_text(&not_removed),

@@ -450,7 +450,6 @@
     "language_system": "システムに従う",
 
     "err_io_prefix": "I/O エラー: ",
-    "err_json_prefix": "JSON エラー: ",
     "err_title_empty": "名前は空にできません。",
     "err_title_duplicate": "同じ階層に同名の項目が既に存在します。",
     "err_title_required": "名前は必須です。",
@@ -559,7 +558,7 @@
     "agents_error_folder_not_full": "~/.agent-work のような完全なパスを入力してください",
     "agents_error_folder_taken": "このエージェントの別のプロファイルがこのフォルダーを使っています",
     "tpl_agents_save_failed": "プロファイルを保存できませんでした: {error}",
-    "agents_saved_file_unread": "保存されたエージェントのプロファイルを読み込めなかったため、OTTY は変更しません。更新してもう一度読み込んでください。",
+    "agents_saved_profiles_unread": "保存されたエージェントのプロファイルを読み込めなかったため、OTTY は変更しません。更新してもう一度読み込んでください。",
     "tpl_agents_remove_title": "{name} を削除しますか?",
     "tpl_agents_remove_text": "OTTY はこのプロファイルを忘れます。フォルダー {path} とそのセッションはディスクに残ります。",
     "agents_field_credits": "クレジット",

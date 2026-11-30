@@ -10,7 +10,7 @@ use otty_agents::{
     SessionStats, SourceError, SourceFailure, Spend,
 };
 
-use crate::file_errors::SavedFileError;
+use crate::file_errors::SavedProfilesError;
 use crate::saved_profiles::SavedProfiles;
 
 /// The agents OTTY knows, shared by the feature and the reads that run on
@@ -71,7 +71,7 @@ pub struct LoadedProfiles {
     pub saved: Option<SavedProfiles>,
     /// Why the saved profiles could not be read; the profiles are then the
     /// defaults.
-    pub problem: Option<SavedFileError>,
+    pub problem: Option<SavedProfilesError>,
     /// The user's time zone, read with the profiles, before any limits;
     /// `None` when it could not be read. The dashboard writes its times in
     /// it.

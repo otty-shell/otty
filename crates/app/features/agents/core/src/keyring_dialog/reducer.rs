@@ -3,7 +3,7 @@ use otty_plugin_types::PluginPart;
 
 use crate::event::AgentsOutcome;
 use crate::saved_profiles::SavedProfiles;
-use crate::state::{AgentsState, unread_file};
+use crate::state::{AgentsState, saved_profiles_unread};
 
 /// The names of the parts of `registry` that name a service of the system
 /// keyring and whose plugins `saved` does not allow yet, such as "Coder,
@@ -69,7 +69,7 @@ pub(crate) fn allow(state: &mut AgentsState) -> Vec<AgentsOutcome> {
             saved.with_keyring_allowed_for(part.plugin())
         })
     }) else {
-        return vec![unread_file()];
+        return vec![saved_profiles_unread()];
     };
     let allowed = state
         .saved()
@@ -469,7 +469,7 @@ mod tests {
     /// The saved profiles could not be read, so the allowance could not be
     /// saved: the user is not asked.
     #[test]
-    fn with_an_unread_agents_json_the_keyring_is_not_asked_about() {
+    fn with_unread_saved_profiles_the_keyring_is_not_asked_about() {
         let mut state =
             AgentsState::new(agents(), registry_with_keyring_part(), env());
         let _ = reduce(&mut state, AgentsIntent::Enter);

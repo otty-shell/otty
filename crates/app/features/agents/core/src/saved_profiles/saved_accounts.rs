@@ -37,7 +37,7 @@ impl SavedAccount {
         &self.given_keys
     }
 
-    /// The choices for the account `key`, as the file lists them: the
+    /// The choices for the account `key`, as the store keeps them: the
     /// user's `name`, whether it `is_hidden`, and the `given_keys`.
     pub fn new(
         key: AccountKey,

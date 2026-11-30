@@ -950,8 +950,6 @@ pub enum Key {
     // Quick launch errors.
     /// Prefix for I/O error messages.
     ErrIoPrefix,
-    /// Prefix for JSON error messages.
-    ErrJsonPrefix,
     /// Rejected because the title was blank.
     ErrTitleEmpty,
     /// Rejected because a sibling already uses the title.
@@ -1209,7 +1207,7 @@ pub enum Key {
     /// The profiles could not be saved. Placeholder: `{error}`.
     TplAgentsSaveFailed,
     /// Why a change of the profiles is not saved: the saved profiles could not be read.
-    AgentsSavedFileUnread,
+    AgentsSavedProfilesUnread,
     /// Title of the dialog that asks before a profile is removed. Placeholder: `{name}`.
     TplAgentsRemoveTitle,
     /// Text of the dialog that asks before a profile is removed. Placeholder: `{path}`.
@@ -2084,7 +2082,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 956] = [
+    pub(super) const ALL: [Self; 955] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2522,7 +2520,6 @@ impl Key {
         Self::DescDefaultEditor,
         Self::LanguageSystem,
         Self::ErrIoPrefix,
-        Self::ErrJsonPrefix,
         Self::ErrTitleEmpty,
         Self::ErrTitleDuplicate,
         Self::ErrTitleRequired,
@@ -2629,7 +2626,7 @@ impl Key {
         Self::AgentsErrorFolderNotFull,
         Self::AgentsErrorFolderTaken,
         Self::TplAgentsSaveFailed,
-        Self::AgentsSavedFileUnread,
+        Self::AgentsSavedProfilesUnread,
         Self::TplAgentsRemoveTitle,
         Self::TplAgentsRemoveText,
         Self::AgentsFieldCredits,

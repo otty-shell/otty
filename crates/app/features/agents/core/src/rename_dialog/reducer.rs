@@ -7,7 +7,7 @@ use crate::accounts::naming::{account_name, own_account_name};
 use crate::event::AgentsOutcome;
 use crate::profiles::profile_changes::{self, ProfileEdit};
 use crate::saved_profiles::SavedProfiles;
-use crate::state::{AgentsState, unread_file};
+use crate::state::{AgentsState, saved_profiles_unread};
 
 /// Open the dialog of `account` with the name it is shown by; its field
 /// takes the keyboard. The name is kept by the account's plugin and id.
@@ -111,7 +111,7 @@ fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     }
 
     let Some(save) = state.change_saved(renamed) else {
-        return vec![unread_file()];
+        return vec![saved_profiles_unread()];
     };
     if let Some(dialog) = state.rename_mut() {
         dialog.save_status_mut().start();

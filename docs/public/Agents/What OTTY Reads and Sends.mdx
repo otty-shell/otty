@@ -81,9 +81,9 @@ A read of a ChatGPT login, for example:
 | What                     | How                                                                                                         |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | A key in an agent's file | The plugin reads the file and the key in it, as text, to send it to the provider it belongs to.             |
-| Keys you give for a need | Only the file path or the variable name is saved, in `~/.config/otty/agents.json`. OTTY reads the key there for each read and gives it to the plugin part that asked for it, as text. A variable is read from the environment of your login shell, which OTTY asks for once (see below), so a key exported in `~/.zshrc` is found. |
+| Keys you give for a need | Only the file path or the variable name is saved, in OTTY's state database (`~/.local/share/otty/state.db`). OTTY reads the key there for each read and gives it to the plugin part that asked for it, as text. A variable is read from the environment of your login shell, which OTTY asks for once (see below), so a key exported in `~/.zshrc` is found. |
 | The system keyring       | Read for a plugin only after you allow it in Agents mode, since a read may make the system ask you to unlock the keyring. |
-| Fingerprints             | A hash of a key, such as to know one key in two folders as one account. The id of such an account holds it, and `agents.json` keeps that id when you rename or hide the account. The key can not be read back from it. |
+| Fingerprints             | A hash of a key, such as to know one key in two folders as one account. The id of such an account holds it, and the state database keeps that id when you rename or hide the account. The key can not be read back from it. |
 
 A provider part gets the folders of the profiles of the agents of its own plugin, and the keys you
 gave for its needs. With each read of an account it gets the folders the account was found in, so
@@ -131,12 +131,10 @@ fish, POSIX quoting for every other shell.
 
 | File or folder                              | Holds                                                                     |
 | ------------------------------------------- | ------------------------------------------------------------------------- |
-| `~/.config/otty/agents.json`                | Your names, hidden items, the profiles you added, OTTY's own logins (an id and the plugin, provider part and agent of each, never the login), the keys you gave for a need (path or variable name), the plugins you allowed to read the keyring. What it keeps for a plugin leaves when you remove the plugin. |
-| `~/.config/otty/plugins.json`               | The installed plugins, their sources, file hashes, parts on or off, your choices. |
+| `~/.local/share/otty/state.db`              | OTTY's state database. For Agents mode: your names, hidden items, the profiles you added, OTTY's own logins (an id and the plugin, provider part and agent of each, never the login), the keys you gave for a need (path or variable name), the plugins you allowed to read the keyring; the installed plugins, their sources, file hashes, parts on or off, your choices; the last good copy of the LiteLLM prices. What it keeps for a plugin leaves when you remove the plugin. |
 | `~/.local/share/otty/plugins/`              | The files of the installed plugins.                                       |
 | `~/.local/share/otty/plugins/<plugin>/accounts/<id>/` | OTTY's own logins, one folder each, in the folder of the plugin that made it. OTTY makes it empty, the agent's login command writes the login, and OTTY deletes it on **Remove**, when the login did not finish, or with its plugin. |
 | `~/.cache/otty/plugins/`                    | The compiled plugins.                                                     |
-| `~/.cache/otty/prices/litellm.json`         | The last good copy of the LiteLLM prices.                                 |
 | `~/.cache/otty/agent-probe/`                | The working folder of hidden terminals.                                   |
 
 <Aside type="tip" title="Reading changes nothing in the agents' files">

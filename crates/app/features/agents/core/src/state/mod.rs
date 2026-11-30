@@ -13,7 +13,7 @@ use otty_app_domain::place::AppPlace;
 use otty_app_domain::plugins::PluginNotes;
 use otty_ui_kit::components::context_menu::MenuPlace;
 use otty_ui_kit::components::tag_search::TagSchema;
-pub(crate) use read_data::{save_answered, unread_file};
+pub(crate) use read_data::{save_answered, saved_profiles_unread};
 
 pub(crate) use self::entry_icons::EntryIcons;
 use crate::accounts::Accounts;

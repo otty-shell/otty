@@ -185,7 +185,7 @@ impl Profiles {
     }
 
     /// Start a read of the profiles after the saved profiles changed; `false`
-    /// when one is on its way: it may have read the file before the change,
+    /// when one is on its way: it may have read them before the change,
     /// so another read follows it.
     pub(crate) fn start_reload(&mut self) -> bool {
         if self.start_loading() {

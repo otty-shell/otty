@@ -7,7 +7,7 @@ use super::state::{AddAccountDialog, ReadyLogin};
 use crate::event::AgentsOutcome;
 use crate::failure_text::{own_folder_error_text, source_error_text};
 use crate::file_errors::OwnFolderError;
-use crate::state::{AgentsState, unread_file};
+use crate::state::{AgentsState, saved_profiles_unread};
 use crate::types::PreparedOwnLogin;
 
 /// Open the Add account dialog on the first provider part that is on,
@@ -111,7 +111,7 @@ pub(crate) fn folder_made(
     let Some(save) =
         state.change_saved(|_, saved| saved.with_own_login(login.clone()))
     else {
-        return vec![unread_file()];
+        return vec![saved_profiles_unread()];
     };
     vec![
         save,

@@ -270,7 +270,7 @@ reloaded: …".
 live in its folder, so they are removed too, and the dialog says how many: "OTTY's own logins of
 this plugin are removed too: 2".
 
-OTTY also forgets everything it keeps for the plugin in `agents.json`: its own logins, the names and
+OTTY also forgets everything it keeps for the plugin in its state database: its own logins, the names and
 hidden flags of its accounts, the places of the keys you gave them, and your Allow of the keyring.
 The keys themselves stay in their files, variables and the system keyring: they are yours. So a
 plugin you install later, even one with the same id from another author, gets none of them: it asks
@@ -296,5 +296,6 @@ the provider part that finds it.
 <Aside title="Where plugins are kept">
 The installed files are in `~/.local/share/otty/plugins/<id>/<version>/`, OTTY's own logins made
 with the plugin in `~/.local/share/otty/plugins/<id>/accounts/`, the compiled copies in
-`~/.cache/otty/plugins/`, and the list with the file hashes and your choices in `~/.config/otty/plugins.json`.
+`~/.cache/otty/plugins/`, and the list with the file hashes and your choices in OTTY's state database,
+`~/.local/share/otty/state.db`.
 </Aside>

@@ -15,7 +15,7 @@ use otty_agents::{
 use otty_agents_plugins::PluginProvider;
 use otty_app_agents::{
     AgentList, AgentsIntent, LoadedProfile, LoadedProfiles, LoadedSessions,
-    SavedFileError, SavedProfiles, SessionsRead,
+    SavedProfiles, SavedProfilesError, SessionsRead,
 };
 use otty_app_background::on_own_thread;
 use otty_app_login_shell::LoginEnvironment;
@@ -138,7 +138,7 @@ fn read_profiles(
     providers: &[PluginProvider],
     env: &AgentEnv,
     saved: SavedProfiles,
-    problem: Option<SavedFileError>,
+    problem: Option<SavedProfilesError>,
     plugins_folder: &Path,
     login_env: &LoginEnvironment,
 ) -> LoadedProfiles {
@@ -761,7 +761,7 @@ mod tests {
             &[],
             &env,
             SavedProfiles::default(),
-            Some(SavedFileError::Io(String::from("database is locked"))),
+            Some(SavedProfilesError::new(String::from("database is locked"))),
             home.path(),
             &finds_nothing,
         );
@@ -794,7 +794,7 @@ mod tests {
             &[],
             &env,
             SavedProfiles::default(),
-            Some(SavedFileError::Io(String::from("database is locked"))),
+            Some(SavedProfilesError::new(String::from("database is locked"))),
             home.path(),
             &finds,
         );

@@ -180,7 +180,7 @@ pub use ctx::AgentsCtx;
 pub use event::{
     AccountAction, AgentsIntent, AgentsOutcome, ProfileAction, SessionAction,
 };
-pub use file_errors::{OwnFolderError, SaveError, SavedFileError};
+pub use file_errors::{OwnFolderError, SaveError, SavedProfilesError};
 pub use folder_field::FolderFieldIntent;
 use iced::widget::Id;
 use iced::{Element, Subscription};

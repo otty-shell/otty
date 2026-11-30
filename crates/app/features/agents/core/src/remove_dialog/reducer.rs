@@ -4,7 +4,7 @@ use super::state::Removal;
 use crate::accounts::own_login_actions::remove_own_login_folder;
 use crate::event::AgentsOutcome;
 use crate::profiles::profile_changes;
-use crate::state::{AgentsState, unread_file};
+use crate::state::{AgentsState, saved_profiles_unread};
 
 /// Ask to confirm the removal of an added `profile`; a default profile can
 /// not be removed.
@@ -50,7 +50,7 @@ fn remove_profile(
     let save =
         state.change_saved(|_, saved| profile_changes::removed(saved, profile));
 
-    vec![save.unwrap_or_else(unread_file)]
+    vec![save.unwrap_or_else(saved_profiles_unread)]
 }
 
 /// Remove the own logins of `account`: their entries leave the saved profiles
@@ -67,7 +67,7 @@ fn remove_own_login(
             .iter()
             .fold(saved, |saved, login| saved.without_own_login(login.id()))
     }) else {
-        return vec![unread_file()];
+        return vec![saved_profiles_unread()];
     };
     let mut outcomes = vec![save];
     outcomes.extend(

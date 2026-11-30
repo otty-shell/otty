@@ -62,7 +62,7 @@ fn save(
         })?;
     }
 
-    write_saved(store, saved).map_err(SaveError::File)
+    write_saved(store, saved).map_err(SaveError::NotWritten)
 }
 
 /// Why the config folder of a new profile could not be created or used,

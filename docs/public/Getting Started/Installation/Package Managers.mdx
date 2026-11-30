@@ -49,7 +49,7 @@ The tap gets a new version a few hours after a release is published.
 brew uninstall --cask otty
 ```
 
-To also delete OTTY settings and data in `~/.config/otty`:
+To also delete OTTY settings and data (`~/.local/share/otty`, the cache in `~/.cache/otty`, and `~/.config/otty` of older versions):
 
 ```sh
 brew uninstall --cask --zap otty
@@ -118,7 +118,7 @@ sudo pacman -Rns otty
 pacman keeps your settings. To delete OTTY settings and data too:
 
 ```sh
-rm -rf ~/.config/otty
+rm -rf ~/.local/share/otty ~/.cache/otty ~/.config/otty
 ```
 
 To stop using the OTTY repository, also delete the `[otty]` section from `/etc/pacman.conf`.

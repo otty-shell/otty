@@ -229,8 +229,8 @@ drop-down of another menu opens that one, and a press on the one that opened it 
   environment variable, never the key.
 
 Names, hidden items, the profiles you added, OTTY's own logins, the places of the keys you gave and
-the plugins you allowed to read the keyring are kept in `~/.config/otty/agents.json`. A login itself
-is never kept there.
+the plugins you allowed to read the keyring are kept in OTTY's state database,
+`~/.local/share/otty/state.db`. A login itself is never kept there.
 
 ### Add account
 
@@ -267,11 +267,11 @@ renews its own login there as it always does.
   agents and their own logins stay as they are. When a profile's folder leads into that folder
   through a link, or the folder itself leads elsewhere, OTTY keeps it and says why. An account that is also found in a profile stays,
   with "Found in ~/.codex" only, else it leaves the list. Its name and hidden flag stay in
-  `agents.json`.
+  the state database.
 
 The folder lives next to the version folders of its plugin, so an update of the plugin keeps it.
 Removing the plugin removes its own logins with it: the Remove dialog of Plugins mode says how many
-go ("OTTY's own logins of this plugin are removed too: 2"), and their entries leave `agents.json`.
+go ("OTTY's own logins of this plugin are removed too: 2"), and their entries leave the state database.
 To see the account again after you add the plugin back, log in again with **Add account**.
 OTTY forgets the names, hidden flags and given keys of the plugin's accounts too
 ([Remove](../plugins/#remove)).
@@ -363,7 +363,7 @@ have no price. There is no budget: OTTY only shows the money.
 
 The prices come from the open source [LiteLLM](https://github.com/BerriAI/litellm) price table, read
 by OTTY once for all plugins, at most once a day while a profile is shown. The last good copy is
-kept in `~/.cache/otty/prices/litellm.json` for when a read fails. Days follow your time zone, and a
+kept in OTTY's state database for when a read fails. Days follow your time zone, and a
 bill keeps the UTC days of the provider's report.
 
 What OTTY and each plugin read and send is on

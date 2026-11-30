@@ -450,7 +450,6 @@
     "language_system": "시스템 설정 따르기",
 
     "err_io_prefix": "I/O 오류: ",
-    "err_json_prefix": "JSON 오류: ",
     "err_title_empty": "이름은 비워 둘 수 없습니다.",
     "err_title_duplicate": "같은 위치에 같은 이름의 항목이 이미 있습니다.",
     "err_title_required": "이름은 필수입니다.",
@@ -559,7 +558,7 @@
     "agents_error_folder_not_full": "~/.agent-work 같은 전체 경로를 입력하세요",
     "agents_error_folder_taken": "이 에이전트의 다른 프로필이 이미 이 폴더를 사용합니다",
     "tpl_agents_save_failed": "프로필을 저장할 수 없습니다: {error}",
-    "agents_saved_file_unread": "저장된 에이전트 프로필을 읽을 수 없어 OTTY가 바꾸지 않습니다. 새로 고쳐 다시 읽으세요.",
+    "agents_saved_profiles_unread": "저장된 에이전트 프로필을 읽을 수 없어 OTTY가 바꾸지 않습니다. 새로 고쳐 다시 읽으세요.",
     "tpl_agents_remove_title": "{name}을(를) 제거할까요?",
     "tpl_agents_remove_text": "OTTY가 이 프로필을 잊습니다. 폴더 {path}와 그 세션은 디스크에 남습니다.",
     "agents_field_credits": "크레딧",

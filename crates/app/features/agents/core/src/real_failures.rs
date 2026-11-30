@@ -18,8 +18,8 @@ use otty_agents::{AccountKey, Profile, SourceError, SourceFailure, SourceId};
 use otty_app_i18n::{self as i18n, Key};
 
 use crate::event::AgentsOutcome;
-use crate::failure_text::{failure_reasons, saved_file_error_text};
-use crate::file_errors::SavedFileError;
+use crate::failure_text::{failure_reasons, saved_profiles_error_text};
+use crate::file_errors::SavedProfilesError;
 use crate::types::{
     LoadedAccountUsage, LoadedPrices, LoadedSessions, SessionsRead,
 };
@@ -64,7 +64,7 @@ pub(crate) struct Check {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Problem {
     /// The saved profiles could not be read.
-    ProfilesFileUnreadable,
+    SavedProfilesUnreadable,
     /// A config or session folder of the profile is there but could not
     /// be read.
     FolderUnreadable(Profile),
@@ -78,16 +78,16 @@ enum Problem {
 
 /// The check of a read of the profiles that could not read the saved profiles
 /// because of `problem`; `None` when it could.
-pub(crate) fn profiles(problem: Option<&SavedFileError>) -> Check {
+pub(crate) fn profiles(problem: Option<&SavedProfilesError>) -> Check {
     let text = problem.map(|problem| {
         i18n::with_error(
             Key::TplAgentsProfilesReadFailed,
-            &saved_file_error_text(problem),
+            &saved_profiles_error_text(problem),
         )
     });
 
     Check {
-        problem: Problem::ProfilesFileUnreadable,
+        problem: Problem::SavedProfilesUnreadable,
         text,
     }
 }
@@ -102,7 +102,7 @@ pub(crate) fn profiles_read_stopped() -> Check {
     );
 
     Check {
-        problem: Problem::ProfilesFileUnreadable,
+        problem: Problem::SavedProfilesUnreadable,
         text: Some(text),
     }
 }
@@ -265,7 +265,7 @@ mod tests {
     }
 
     #[test]
-    fn a_profiles_file_that_can_not_be_read_is_told_once_until_it_is_read() {
+    fn unreadable_saved_profiles_are_told_once_until_they_are_read() {
         let mut state =
             AgentsState::new(agents(), crate::testing::registry(), env());
         let profiles = [(claude(), connected())];
@@ -277,15 +277,15 @@ mod tests {
             ))
         };
 
-        let first = read(Some("expected value"));
-        let again = read(Some("expected value"));
+        let first = read(Some("database is locked"));
+        let again = read(Some("database is locked"));
         let mended = read(None);
-        let broken_again = read(Some("expected value"));
+        let broken_again = read(Some("database is locked"));
 
-        let json_error = i18n::t(Key::ErrJsonPrefix);
+        let io_error = i18n::t(Key::ErrIoPrefix);
         let expected = i18n::with_error(
             Key::TplAgentsProfilesReadFailed,
-            &format!("{json_error}expected value"),
+            &format!("{io_error}database is locked"),
         );
         assert_eq!(first, std::slice::from_ref(&expected));
         assert!(again.is_empty(), "the same problem is told once");

@@ -156,7 +156,7 @@ fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
         if let Some(dialog) = state.dialog_mut() {
             dialog
                 .save_status_mut()
-                .fail(i18n::t(Key::AgentsSavedFileUnread).to_string());
+                .fail(i18n::t(Key::AgentsSavedProfilesUnread).to_string());
         }
         return Vec::new();
     };
@@ -504,7 +504,7 @@ mod tests {
     }
 
     #[test]
-    fn a_change_is_not_saved_over_an_agents_json_that_could_not_be_read() {
+    fn a_change_is_not_saved_over_saved_profiles_that_could_not_be_read() {
         let mut state = two_defaults();
         let _ = reduce_agents(&mut state, AgentsIntent::Refresh);
         let _ = reduce_agents(
@@ -514,8 +514,8 @@ mod tests {
                 accounts: otty_agents::FoundAccounts::default(),
                 hidden_profiles: Vec::new(),
                 saved: None,
-                problem: Some(crate::SavedFileError::Json(String::from(
-                    "broken",
+                problem: Some(crate::SavedProfilesError::new(String::from(
+                    "database is locked",
                 ))),
                 time_zone: None,
                 read_at: std::time::SystemTime::UNIX_EPOCH,
@@ -531,7 +531,7 @@ mod tests {
             state
                 .dialog()
                 .and_then(|dialog| dialog.save_status().error()),
-            Some(i18n::t(Key::AgentsSavedFileUnread))
+            Some(i18n::t(Key::AgentsSavedProfilesUnread))
         );
     }
 

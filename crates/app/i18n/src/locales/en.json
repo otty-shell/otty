@@ -450,7 +450,6 @@
     "language_system": "System",
 
     "err_io_prefix": "I/O error: ",
-    "err_json_prefix": "JSON error: ",
     "err_title_empty": "Title must not be empty.",
     "err_title_duplicate": "A sibling with this title already exists.",
     "err_title_required": "Title is required.",
@@ -559,7 +558,7 @@
     "agents_error_folder_not_full": "Type a full path, such as ~/.agent-work",
     "agents_error_folder_taken": "Another profile of this agent already uses this folder",
     "tpl_agents_save_failed": "Could not save the profiles: {error}",
-    "agents_saved_file_unread": "The saved agent profiles could not be read, so OTTY does not change them. Refresh to read them again.",
+    "agents_saved_profiles_unread": "The saved agent profiles could not be read, so OTTY does not change them. Refresh to read them again.",
     "tpl_agents_remove_title": "Remove {name}?",
     "tpl_agents_remove_text": "OTTY forgets this profile. The folder {path} and its sessions stay on disk.",
     "agents_field_credits": "Credits",

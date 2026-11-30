@@ -20,7 +20,7 @@ pub(crate) fn open_on_first_start(state: &mut AgentsState) {
 }
 
 /// Close the report and save in the saved profiles that it was shown, unless
-/// the file says so already: the user opened it again. Nothing happens
+/// they say so already: the user opened it again. Nothing happens
 /// while it is closed.
 pub(crate) fn close(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     if !state.close_found_report() {
@@ -108,7 +108,7 @@ mod tests {
     }
 
     #[test]
-    fn the_report_does_not_open_when_agents_json_says_it_was_shown() {
+    fn the_report_does_not_open_when_the_saved_profiles_say_it_was_shown() {
         let state =
             with_saved_profiles(&[(claude(), connected())], report_shown());
 
@@ -116,7 +116,7 @@ mod tests {
     }
 
     #[test]
-    fn the_report_waits_for_a_profile_and_a_readable_agents_json() {
+    fn the_report_waits_for_a_profile_and_readable_saved_profiles() {
         let mut state = with_saved_profiles(&[], SavedProfiles::default());
         let none_found = state.is_found_report_open();
 
@@ -124,7 +124,7 @@ mod tests {
         let AgentsIntent::ProfilesLoaded(mut broken) =
             profiles_loaded_with_problem(
                 &[(claude(), connected())],
-                Some("not json"),
+                Some("database is locked"),
             )
         else {
             panic!("a profiles read is given");

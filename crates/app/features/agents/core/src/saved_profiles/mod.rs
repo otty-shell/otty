@@ -401,7 +401,7 @@ impl SavedProfiles {
     }
 
     /// The same content with the choices `saved` for one account at the
-    /// end, as the file lists them; an entry that keeps nothing is not
+    /// end, as the store keeps them; an entry that keeps nothing is not
     /// kept.
     pub fn with_saved_account(mut self, saved: SavedAccount) -> Self {
         if !saved.is_empty() {

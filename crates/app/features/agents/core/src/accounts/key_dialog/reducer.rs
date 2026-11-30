@@ -5,7 +5,7 @@ use super::key_place_field::KeyPlaceField;
 use super::state::KeyDialog;
 use crate::event::AgentsOutcome;
 use crate::menu_actions;
-use crate::state::{AgentsState, unread_file};
+use crate::state::{AgentsState, saved_profiles_unread};
 
 /// Open the dialog of the key `ask` the plugin named `plugin` asks for,
 /// given for `account`, with the place given before under its slot.
@@ -102,7 +102,7 @@ fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     let Some(save) = state.change_saved(|_, saved| {
         saved.with_given_key_of(&account, &slot, Some(key))
     }) else {
-        return vec![unread_file()];
+        return vec![saved_profiles_unread()];
     };
     if let Some(dialog) = state.key_dialog_mut() {
         dialog.save_status_mut().start();

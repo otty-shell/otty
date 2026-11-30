@@ -450,7 +450,6 @@
     "language_system": "跟随系统",
 
     "err_io_prefix": "I/O 错误：",
-    "err_json_prefix": "JSON 错误：",
     "err_title_empty": "名称不能为空。",
     "err_title_duplicate": "同级中已存在同名条目。",
     "err_title_required": "名称为必填项。",
@@ -559,7 +558,7 @@
     "agents_error_folder_not_full": "请输入完整路径，例如 ~/.agent-work",
     "agents_error_folder_taken": "此智能体的其他配置已在使用此文件夹",
     "tpl_agents_save_failed": "无法保存配置：{error}",
-    "agents_saved_file_unread": "无法读取已保存的 AI 配置，因此 OTTY 不会修改它们。请刷新以重新读取。",
+    "agents_saved_profiles_unread": "无法读取已保存的 AI 配置，因此 OTTY 不会修改它们。请刷新以重新读取。",
     "tpl_agents_remove_title": "移除 {name}？",
     "tpl_agents_remove_text": "OTTY 会忘记此配置。文件夹 {path} 及其会话仍保留在磁盘上。",
     "agents_field_credits": "额度",

@@ -8,7 +8,7 @@
 use otty_agents::{Account, Profile};
 
 use crate::event::AgentsOutcome;
-use crate::state::{AgentsState, unread_file};
+use crate::state::{AgentsState, saved_profiles_unread};
 
 /// Save `account` hidden, or shown again. The change shows at once; the
 /// page of the account gives way to All accounts when it is hidden. It is
@@ -25,7 +25,7 @@ pub(crate) fn set_account_hidden(
     let Some(save) = state
         .change_saved(|_, saved| saved.with_account_hidden(account, is_hidden))
     else {
-        return vec![unread_file()];
+        return vec![saved_profiles_unread()];
     };
     if is_hidden && is_on_screen {
         state.select_all_accounts();
@@ -48,7 +48,7 @@ pub(crate) fn set_profile_hidden(
     let Some(save) = state
         .change_saved(|_, saved| saved.with_profile_hidden(profile, is_hidden))
     else {
-        return vec![unread_file()];
+        return vec![saved_profiles_unread()];
     };
     if is_hidden && is_on_screen {
         state.select_all_profiles();
