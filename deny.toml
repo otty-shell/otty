@@ -92,6 +92,12 @@ deny = [
     # dialog ask for a file, in the settings io crate. A feature asks for a
     # file with an outcome; its io crate opens the dialog.
     { crate = "rfd", wrappers = ["otty-app-settings-io"] },
+    # D-Bus: iced's dark mode reading (mundy), the system keyring of the
+    # plugins (the Secret Service crates under `keyring`), and the check of
+    # the settings io crate whether the desktop portal can show a file
+    # dialog, which rfd does not tell (owner, 2026-11-30). No other app
+    # crate talks to D-Bus itself.
+    { crate = "zbus", wrappers = ["mundy", "secret-service", "zbus-secret-service-keyring-store", "otty-app-settings-io"] },
 ]
 
 [sources]

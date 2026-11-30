@@ -17,7 +17,7 @@ use otty_app_state::{
 };
 use thiserror::Error;
 
-use crate::file_dialog;
+use crate::file_dialog::{self, FileDialogError};
 
 /// How an import ended. It is no intent of the settings feature: an import
 /// changes the launches and the pinned modes too, so the binary gives each
@@ -92,8 +92,9 @@ pub fn import(
     let store = Arc::clone(store);
 
     Task::future(async move {
-        let Some(path) = file_dialog::import_source().await else {
-            return ImportAnswer::Cancelled;
+        let path = match file_dialog::import_source().await {
+            Ok(Some(path)) => path,
+            chosen => return no_file_chosen(chosen.map(|_| ())),
         };
         let is_shell_found = |shell: &str| {
             login_env.find_program(login_env.home(), shell).is_some()
@@ -126,6 +127,18 @@ fn import_file(
 
     let saved = store.import(&file, settings.settings())?;
     Ok((settings, saved))
+}
+
+/// What an import answers when no file was chosen: silence after a dialog
+/// the user gave up, a notice when no dialog could be shown.
+fn no_file_chosen(dialog: Result<(), FileDialogError>) -> ImportAnswer {
+    match dialog {
+        Ok(()) => ImportAnswer::Cancelled,
+        Err(error) => {
+            log::warn!("settings import: {error}");
+            ImportAnswer::Failed(SettingsProblem::NoFileDialog)
+        },
+    }
 }
 
 /// What a finished import of `file` answers.
@@ -233,6 +246,17 @@ mod tests {
             ImportAnswer::Failed(SettingsProblem::ImportFromNewerOtty(7))
         ));
         assert_eq!(kept.terminal_editor(), "nano");
+    }
+
+    /// A dialog the user gave up is silent; one that could not be shown is
+    /// told.
+    #[test]
+    fn a_dialog_given_up_is_silent_and_one_not_shown_is_told() {
+        assert!(matches!(no_file_chosen(Ok(())), ImportAnswer::Cancelled));
+        assert!(matches!(
+            no_file_chosen(Err(FileDialogError::Unavailable)),
+            ImportAnswer::Failed(SettingsProblem::NoFileDialog)
+        ));
     }
 
     #[test]

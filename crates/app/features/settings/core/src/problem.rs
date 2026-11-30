@@ -32,6 +32,9 @@ pub enum SettingsProblem {
     /// The file was exported by a newer OTTY, in this version of the
     /// format, so this one does not import it and nothing changed.
     ImportFromNewerOtty(u32),
+    /// No file dialog could be shown for an export or an import: on Linux
+    /// neither the desktop portal's file chooser nor `zenity` is there.
+    NoFileDialog,
 }
 
 impl SettingsProblem {
@@ -57,6 +60,9 @@ impl SettingsProblem {
                 Key::TplSettingsImportNewer,
                 &[("version", &format!("{version}"))],
             ),
+            Self::NoFileDialog => {
+                i18n::t(Key::SettingsNoFileDialog).to_string()
+            },
         }
     }
 }
@@ -100,6 +106,16 @@ mod tests {
 
             assert_eq!(problem.text(), i18n::with_error(key, &error));
         }
+    }
+
+    /// Owner, 2026-11-30: a file dialog that can not be shown is told, not
+    /// taken for a Cancel.
+    #[test]
+    fn no_file_dialog_is_told() {
+        assert_eq!(
+            SettingsProblem::NoFileDialog.text(),
+            i18n::t(Key::SettingsNoFileDialog)
+        );
     }
 
     /// Issue 09: a file of a newer OTTY is refused with its version.

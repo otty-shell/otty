@@ -1089,6 +1089,8 @@ pub enum Key {
     TplSettingsImportFailed,
     /// Notification when the file to import comes from a newer OTTY. Placeholder: `{version}`.
     TplSettingsImportNewer,
+    /// Notification when Export or Import can show no file dialog: on Linux no desktop portal file chooser and no zenity.
+    SettingsNoFileDialog,
     /// Notification when a folder pressed in Files could not be opened.
     /// Placeholders: `{name}`, `{error}`.
     TplFolderOpenFailed,
@@ -2116,7 +2118,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 972] = [
+    pub(super) const ALL: [Self; 973] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2614,6 +2616,7 @@ impl Key {
         Self::TplSettingsExportFailed,
         Self::TplSettingsImportFailed,
         Self::TplSettingsImportNewer,
+        Self::SettingsNoFileDialog,
         Self::TplFolderOpenFailed,
         Self::TplLinkOpenFailed,
         Self::TplLaunchesReadFailed,

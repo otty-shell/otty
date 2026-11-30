@@ -511,6 +511,7 @@
     "tpl_settings_export_failed": "无法导出设置：{error}",
     "tpl_settings_import_failed": "无法导入设置，未做任何更改：{error}",
     "tpl_settings_import_newer": "此文件来自更新版本的 OTTY（格式 {version}），因此未导入任何内容。请更新 OTTY 后再导入。",
+    "settings_no_file_dialog": "OTTY 无法显示文件对话框：此电脑既没有桌面门户的文件选择器，也没有 zenity。请安装其中之一后再导出或导入。",
     "tpl_folder_open_failed": "无法打开文件夹“{name}”：{error}",
     "tpl_link_open_failed": "无法打开链接：{error}",
     "tpl_launches_read_failed": "无法读取启动项：{error}",

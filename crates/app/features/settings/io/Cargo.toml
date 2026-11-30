@@ -35,6 +35,14 @@ otty-app-state = { path = "../../../state", version = "0.1.0" }
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 thiserror = { workspace = true }
 
+# Whether the desktop portal offers its file chooser, asked before rfd opens
+# a dialog: rfd answers "no file" alike for a Cancel and for no dialog at
+# all (approved by the owner, 2026-11-30). The version and the async-io
+# runtime are those iced already builds through mundy, so no crate is
+# added. Only this crate and mundy use it (deny.toml).
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5.12.0", default-features = false, features = ["async-io"] }
+
 [dev-dependencies]
 # The pinned modes an import saves.
 otty-app-domain = { path = "../../../domain", version = "0.1.0" }

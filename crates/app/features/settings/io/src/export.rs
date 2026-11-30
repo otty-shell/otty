@@ -11,11 +11,14 @@ use otty_app_settings::{SettingsIntent, SettingsProblem};
 use otty_app_state::{StateError, Store};
 use thiserror::Error;
 
-use crate::file_dialog;
+use crate::file_dialog::{self, FileDialogError};
 
 /// Why an export failed.
 #[derive(Debug, Error)]
 enum ExportError {
+    /// No file dialog could be shown.
+    #[error(transparent)]
+    NoDialog(#[from] FileDialogError),
     /// The store could not be read.
     #[error(transparent)]
     Store(#[from] StateError),
@@ -56,9 +59,12 @@ pub fn export(
 
     Task::perform(
         async move {
-            let path = file_dialog::export_target().await?;
-            let written = write_export(&store, &default_shell, &path);
-            Some(written.map(|()| path))
+            let Some(path) = file_dialog::export_target().await? else {
+                return Ok(None);
+            };
+
+            write_export(&store, &default_shell, &path)?;
+            Ok(Some(path))
         },
         export_finished,
     )
@@ -81,16 +87,20 @@ fn write_export(
 /// What a finished export tells the settings feature; `None` is a file
 /// dialog the user gave up.
 fn export_finished(
-    finished: Option<Result<PathBuf, ExportError>>,
+    finished: Result<Option<PathBuf>, ExportError>,
 ) -> SettingsIntent {
     match finished {
-        Some(Ok(path)) => SettingsIntent::ExportCompleted(path),
-        Some(Err(error)) => {
+        Ok(Some(path)) => SettingsIntent::ExportCompleted(path),
+        Ok(None) => SettingsIntent::TransferCancelled,
+        Err(ExportError::NoDialog(_)) => {
+            log::warn!("settings export: no file dialog can be shown");
+            SettingsIntent::TransferFailed(SettingsProblem::NoFileDialog)
+        },
+        Err(error) => {
             log::warn!("settings export failed: {error}");
             let problem = SettingsProblem::ExportFailed(format!("{error}"));
             SettingsIntent::TransferFailed(problem)
         },
-        None => SettingsIntent::TransferCancelled,
     }
 }
 
@@ -129,7 +139,7 @@ mod tests {
         let path = folder.path().join("no-such-folder").join("otty.json");
 
         let written = write_export(&Store::in_memory(), "/bin/sh", &path);
-        let intent = export_finished(Some(written.map(|()| path)));
+        let intent = export_finished(written.map(|()| Some(path)));
 
         assert!(matches!(
             intent,
@@ -137,11 +147,19 @@ mod tests {
         ));
     }
 
+    /// A dialog the user gave up changes nothing and tells nothing; a
+    /// dialog that could not be shown is told.
     #[test]
-    fn a_dialog_given_up_changes_nothing() {
+    fn a_dialog_given_up_is_silent_and_one_not_shown_is_told() {
+        let unavailable = ExportError::NoDialog(FileDialogError::Unavailable);
+
         assert!(matches!(
-            export_finished(None),
+            export_finished(Ok(None)),
             SettingsIntent::TransferCancelled
+        ));
+        assert!(matches!(
+            export_finished(Err(unavailable)),
+            SettingsIntent::TransferFailed(SettingsProblem::NoFileDialog)
         ));
     }
 }

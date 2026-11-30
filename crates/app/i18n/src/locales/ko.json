@@ -511,6 +511,7 @@
     "tpl_settings_export_failed": "설정을 내보낼 수 없습니다: {error}",
     "tpl_settings_import_failed": "설정을 가져올 수 없습니다. 아무것도 바뀌지 않았습니다: {error}",
     "tpl_settings_import_newer": "이 파일은 더 새로운 OTTY(형식 {version})에서 만들어져 아무것도 가져오지 않았습니다. 가져오려면 OTTY를 업데이트하세요.",
+    "settings_no_file_dialog": "OTTY가 파일 대화 상자를 표시할 수 없습니다: 이 컴퓨터에는 데스크톱 포털의 파일 선택기도 zenity도 없습니다. 내보내거나 가져오려면 둘 중 하나를 설치하세요.",
     "tpl_folder_open_failed": "'{name}' 폴더를 열 수 없습니다: {error}",
     "tpl_link_open_failed": "링크를 열 수 없습니다: {error}",
     "tpl_launches_read_failed": "실행 항목을 읽을 수 없습니다: {error}",

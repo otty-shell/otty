@@ -511,6 +511,7 @@
     "tpl_settings_export_failed": "設定をエクスポートできませんでした: {error}",
     "tpl_settings_import_failed": "設定をインポートできませんでした。何も変更されていません: {error}",
     "tpl_settings_import_newer": "このファイルは新しい OTTY のもの (形式 {version}) のため、何もインポートされませんでした。インポートするには OTTY を更新してください。",
+    "settings_no_file_dialog": "OTTY はファイルダイアログを表示できません: このコンピューターにはデスクトップポータルのファイル選択も zenity もありません。エクスポートまたはインポートするには、どちらかをインストールしてください。",
     "tpl_folder_open_failed": "フォルダー「{name}」を開けませんでした: {error}",
     "tpl_link_open_failed": "リンクを開けませんでした: {error}",
     "tpl_launches_read_failed": "起動を読み込めませんでした: {error}",

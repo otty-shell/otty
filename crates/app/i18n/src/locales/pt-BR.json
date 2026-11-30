@@ -511,6 +511,7 @@
     "tpl_settings_export_failed": "Não foi possível exportar as configurações: {error}",
     "tpl_settings_import_failed": "Não foi possível importar as configurações, nada mudou: {error}",
     "tpl_settings_import_newer": "Este arquivo é de um OTTY mais novo (formato {version}), então nada foi importado. Atualize o OTTY para importá-lo.",
+    "settings_no_file_dialog": "O OTTY não consegue mostrar uma janela de arquivos: este computador não tem o seletor de arquivos do portal da área de trabalho nem o zenity. Instale um deles para exportar ou importar.",
     "tpl_folder_open_failed": "Não foi possível abrir a pasta “{name}”: {error}",
     "tpl_link_open_failed": "Não foi possível abrir o link: {error}",
     "tpl_launches_read_failed": "Não foi possível ler os lançamentos: {error}",

@@ -11,6 +11,8 @@
 //! in an [`ImportAnswer`], whose parts the binary gives to each feature.
 //! The binary only calls them and wraps the answers into its message.
 
+#[cfg(target_os = "linux")]
+mod dialog_support;
 mod export;
 mod file_dialog;
 mod import;

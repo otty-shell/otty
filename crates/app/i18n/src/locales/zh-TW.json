@@ -511,6 +511,7 @@
     "tpl_settings_export_failed": "無法匯出設定：{error}",
     "tpl_settings_import_failed": "無法匯入設定，未做任何變更：{error}",
     "tpl_settings_import_newer": "此檔案來自較新版本的 OTTY（格式 {version}），因此未匯入任何內容。請更新 OTTY 後再匯入。",
+    "settings_no_file_dialog": "OTTY 無法顯示檔案對話框：此電腦既沒有桌面入口的檔案選擇器，也沒有 zenity。請安裝其中之一後再匯出或匯入。",
     "tpl_folder_open_failed": "無法開啟資料夾「{name}」：{error}",
     "tpl_link_open_failed": "無法開啟連結：{error}",
     "tpl_launches_read_failed": "無法讀取啟動項：{error}",

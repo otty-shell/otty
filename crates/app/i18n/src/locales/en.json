@@ -511,6 +511,7 @@
     "tpl_settings_export_failed": "Could not export the settings: {error}",
     "tpl_settings_import_failed": "Could not import the settings, nothing changed: {error}",
     "tpl_settings_import_newer": "This file is from a newer OTTY (format {version}), so nothing was imported. Update OTTY to import it.",
+    "settings_no_file_dialog": "OTTY can not show a file dialog: this computer has neither a desktop portal file chooser nor zenity. Install one of them to export or import.",
     "tpl_folder_open_failed": "Could not open the folder \"{name}\": {error}",
     "tpl_link_open_failed": "Could not open the link: {error}",
     "tpl_launches_read_failed": "Could not read the launches: {error}",

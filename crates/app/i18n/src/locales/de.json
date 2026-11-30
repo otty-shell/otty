@@ -511,6 +511,7 @@
     "tpl_settings_export_failed": "Die Einstellungen konnten nicht exportiert werden: {error}",
     "tpl_settings_import_failed": "Die Einstellungen konnten nicht importiert werden, nichts wurde geändert: {error}",
     "tpl_settings_import_newer": "Diese Datei stammt von einem neueren OTTY (Format {version}), daher wurde nichts importiert. Aktualisieren Sie OTTY, um sie zu importieren.",
+    "settings_no_file_dialog": "OTTY kann keinen Dateidialog anzeigen: Auf diesem Computer gibt es weder eine Dateiauswahl des Desktop-Portals noch zenity. Installieren Sie eines davon, um zu exportieren oder zu importieren.",
     "tpl_folder_open_failed": "Der Ordner „{name}“ konnte nicht geöffnet werden: {error}",
     "tpl_link_open_failed": "Der Link konnte nicht geöffnet werden: {error}",
     "tpl_launches_read_failed": "Die Starts konnten nicht gelesen werden: {error}",

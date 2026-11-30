@@ -511,6 +511,7 @@
     "tpl_settings_export_failed": "Impossible d’exporter les paramètres : {error}",
     "tpl_settings_import_failed": "Impossible d’importer les paramètres, rien n’a changé : {error}",
     "tpl_settings_import_newer": "Ce fichier vient d’un OTTY plus récent (format {version}), donc rien n’a été importé. Mettez OTTY à jour pour l’importer.",
+    "settings_no_file_dialog": "OTTY ne peut pas afficher de sélecteur de fichiers : cet ordinateur n’a ni le sélecteur de fichiers du portail de bureau ni zenity. Installez l’un des deux pour exporter ou importer.",
     "tpl_folder_open_failed": "Impossible d’ouvrir le dossier « {name} » : {error}",
     "tpl_link_open_failed": "Impossible d’ouvrir le lien : {error}",
     "tpl_launches_read_failed": "Impossible de lire les lancements : {error}",

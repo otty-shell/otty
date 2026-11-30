@@ -4524,6 +4524,7 @@ dependencies = [
  "otty-app-theme",
  "rfd",
  "thiserror 2.0.18",
+ "zbus",
 ]
 
 [[package]]
