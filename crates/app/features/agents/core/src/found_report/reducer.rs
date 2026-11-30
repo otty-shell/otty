@@ -47,8 +47,7 @@ fn close(state: &mut AgentsState) -> Vec<AgentsOutcome> {
 
     state
         .change_saved(|_, saved| saved.with_found_report_shown())
-        .into_iter()
-        .collect()
+        .unwrap_or_default()
 }
 
 /// Close the report, then do what the need's button asks.
@@ -76,7 +75,7 @@ mod tests {
     fn save_shown() -> AgentsOutcome {
         AgentsOutcome::SaveProfiles {
             saved: report_shown(),
-            create_dir: None,
+            create_dirs: Vec::new(),
         }
     }
 

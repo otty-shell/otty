@@ -70,6 +70,10 @@ pub(super) fn reduce(
             vec![AgentsOutcome::OpenPlugins(PluginsPlace::List)]
         },
         AgentsIntent::ProfilesLoaded(loaded) => {
+            if state.saving().is_read_stale() {
+                return crate::saving::drop_stale_read(state);
+            }
+
             let check = real_failures::profiles(loaded.problem.as_ref());
             let mut outcomes = state.told_mut().tell(check);
 

@@ -61,10 +61,9 @@ pub(crate) fn folder_removed(
 /// No account in the folder of `login`: its entry goes from
 /// the agents setup, its folder is removed, and the user is told.
 fn no_login(state: &mut AgentsState, login: OwnLogin) -> Vec<AgentsOutcome> {
-    let mut outcomes: Vec<AgentsOutcome> = state
+    let mut outcomes = state
         .change_saved(|_, saved| saved.without_own_login(login.id()))
-        .into_iter()
-        .collect();
+        .unwrap_or_default();
 
     outcomes.push(remove_own_login_folder(state, login));
     outcomes.push(AgentsOutcome::Failed(
@@ -186,7 +185,7 @@ mod tests {
             [
                 AgentsOutcome::SaveProfiles {
                     saved: AgentsSetup::default(),
-                    create_dir: None,
+                    create_dirs: Vec::new(),
                 },
                 AgentsOutcome::RemoveOwnLoginFolder {
                     login: claude_own_login(),

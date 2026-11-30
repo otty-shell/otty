@@ -116,9 +116,10 @@ pub(crate) fn load_account_usage(
     usage_reads(started, may_start_programs)
 }
 
-/// Ask for the profiles, unless a read is on its way.
+/// Ask for the profiles, unless a read or a write of the agents setup is
+/// on its way: a read follows the write.
 pub(crate) fn load_profiles(state: &mut AgentsState) -> Vec<AgentsOutcome> {
-    if !state.profiles_mut().start_loading() {
+    if !state.start_profiles_read() {
         return Vec::new();
     }
 

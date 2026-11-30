@@ -61,13 +61,13 @@ pub(crate) fn reduce(
     }
 }
 
-/// Close the dialog after its save. Nothing happens while no dialog
-/// waits for a save.
-pub(crate) fn close_after_save(state: &mut AgentsState) {
+/// Close the dialog after the write of the changes up to `written` held
+/// its change. Nothing happens while no dialog waits for such a save.
+pub(crate) fn close_after_save(state: &mut AgentsState, written: u64) {
     if state
         .dialogs()
         .key()
-        .is_some_and(|dialog| dialog.save_status().is_waiting())
+        .is_some_and(|dialog| dialog.save_status().is_answered_by(written))
     {
         let _ = state.dialogs_mut().take_key();
     }
@@ -107,11 +107,12 @@ fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     }) else {
         return vec![agents_setup_unread()];
     };
+    let edit = state.saving().last_edit();
     if let Some(dialog) = state.dialogs_mut().key_mut() {
-        dialog.save_status_mut().start();
+        dialog.save_status_mut().start_save(edit);
     }
     state.accounts_mut().forget_read(&account);
-    vec![save]
+    save
 }
 
 #[cfg(test)]

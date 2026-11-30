@@ -58,14 +58,14 @@ pub(crate) fn reduce(
     }
 }
 
-/// Close the dialog after its save: a renamed profile that was on screen
-/// stays on screen under its new name. Nothing happens while no dialog
-/// waits for a save.
-pub(crate) fn close_after_save(state: &mut AgentsState) {
+/// Close the dialog after the write of the changes up to `written` held
+/// its change: a renamed profile that was on screen stays on screen under
+/// its new name. Nothing happens while no dialog waits for such a save.
+pub(crate) fn close_after_save(state: &mut AgentsState, written: u64) {
     if !state
         .dialogs()
         .rename()
-        .is_some_and(|dialog| dialog.save_status().is_waiting())
+        .is_some_and(|dialog| dialog.save_status().is_answered_by(written))
     {
         return;
     }
@@ -118,10 +118,11 @@ fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     let Some(save) = state.change_saved(renamed) else {
         return vec![agents_setup_unread()];
     };
+    let edit = state.saving().last_edit();
     if let Some(dialog) = state.dialogs_mut().rename_mut() {
-        dialog.save_status_mut().start();
+        dialog.save_status_mut().start_save(edit);
     }
-    vec![save]
+    save
 }
 
 /// `saved` with the name typed in the open dialog of `state`: the user's
@@ -334,7 +335,8 @@ mod tests {
             AgentsIntent::ProfilesSaved(Err(crate::testing::disk_full())),
         );
 
-        assert!(outcomes.is_empty());
+        // The profiles are read again, so what shows is what was saved.
+        assert_eq!(outcomes, vec![AgentsOutcome::LoadProfiles]);
         let dialog = state.dialogs().rename().expect("the dialog stays open");
         assert_eq!(
             dialog.save_status().error(),

@@ -110,20 +110,18 @@ pub(crate) fn folder_made(
     let title = log_in_label(state.registry(), &login);
     let folder = state.env().home().to_path_buf();
 
-    let Some(save) =
+    let Some(mut outcomes) =
         state.change_saved(|_, saved| saved.with_own_login(login.clone()))
     else {
         return vec![agents_setup_unread()];
     };
-    vec![
-        save,
-        AgentsOutcome::OpenLoginTab {
-            login,
-            title,
-            folder,
-            command,
-        },
-    ]
+    outcomes.push(AgentsOutcome::OpenLoginTab {
+        login,
+        title,
+        folder,
+        command,
+    });
+    outcomes
 }
 
 /// Whether Continue acts: the picked part gave its login command, no
@@ -381,7 +379,7 @@ mod tests {
             [
                 AgentsOutcome::SaveProfiles {
                     saved: saved.clone(),
-                    create_dir: None,
+                    create_dirs: Vec::new(),
                 },
                 AgentsOutcome::OpenLoginTab {
                     login: claude_own_login(),

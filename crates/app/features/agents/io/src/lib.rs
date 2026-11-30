@@ -30,7 +30,7 @@
 //! session, off the UI thread, since its part runs in the plugin process.
 //! [`load_version`] asks an agent's program for its version with
 //! `--version`, which the feature asks for only while the mode is on
-//! screen. [`save_profiles`] creates the folder of a new profile and writes
+//! screen. [`save_profiles`] creates the folders of new profiles and writes
 //! the agents setup; it never deletes a folder. [`copy_command`] puts the
 //! command that continues a session on the clipboard. [`look_up_folder`]
 //! tells the folder field of the New session and profile dialogs whether

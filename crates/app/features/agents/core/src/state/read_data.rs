@@ -7,8 +7,10 @@
 //! than one of them live here.
 //!
 //! A change of the agents setup the user makes shows at once and is then
-//! written ([`AgentsState::change_saved`]); nothing is written over an
-//! agents setup that could not be read.
+//! written ([`AgentsState::change_saved`]), one write at a time
+//! ([`SavingLane`]); nothing is written over an agents setup that could
+//! not be read. A read of the profiles starts only while no write is on
+//! its way, so it reads every change made before it.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -24,6 +26,7 @@ use crate::event::AgentsOutcome;
 use crate::freshness::Which;
 use crate::prices::ListPrices;
 use crate::profiles::Profiles;
+use crate::saving::SavingLane;
 use crate::types::{LoadedPrices, LoadedProfiles};
 
 impl AgentsState {
@@ -41,6 +44,12 @@ impl AgentsState {
     /// be read.
     pub(crate) fn saved(&self) -> Option<&AgentsSetup> {
         self.saved.as_ref()
+    }
+
+    /// The writes of the agents setup: the number of the latest change and
+    /// whether a write is on its way.
+    pub(crate) fn saving(&self) -> &SavingLane {
+        &self.saving
     }
 
     /// The list prices the money of every profile is counted at, as their
@@ -116,6 +125,35 @@ impl AgentsState {
         &mut self.accounts
     }
 
+    /// The writes of the agents setup, to take their answers.
+    pub(crate) fn saving_mut(&mut self) -> &mut SavingLane {
+        &mut self.saving
+    }
+
+    /// Start a read of the profiles; `false` when one is on its way, or a
+    /// write of the agents setup is: the read that follows its answer
+    /// reads the change.
+    pub(crate) fn start_profiles_read(&mut self) -> bool {
+        if !self.saving.is_idle() || !self.profiles.start_loading() {
+            return false;
+        }
+
+        self.saving.start_read();
+        true
+    }
+
+    /// Start a read of the profiles after what they are read from changed;
+    /// `false` when a write of the agents setup is on its way, whose answer
+    /// reads them again, or a read is: another one follows it.
+    pub(crate) fn start_profiles_reload(&mut self) -> bool {
+        if !self.saving.is_idle() || !self.profiles.start_reload() {
+            return false;
+        }
+
+        self.saving.start_read();
+        true
+    }
+
     /// Take the profiles, the accounts and the content of the agents setup
     /// that were read and return the profiles whose sessions to read. A
     /// profile that was shown before keeps its sessions and its tokens
@@ -146,14 +184,15 @@ impl AgentsState {
     }
 
     /// Change the agents setup as the user chose: `change` gets the state and
-    /// the content read, and gives the new content, which shows at once
-    /// and is written by the outcome returned. `None` when the agents
-    /// setup could not be read: nothing changes, and nothing is written
-    /// over them.
+    /// the content it holds now, and gives the new content, which shows at
+    /// once and is written by the outcomes returned: a write, or none
+    /// while one is on its way, and the change is written once it answers
+    /// ([`SavingLane`]). `None` when the agents setup could not be read:
+    /// nothing changes, and nothing is written over them.
     pub(crate) fn change_saved(
         &mut self,
         change: impl FnOnce(&Self, AgentsSetup) -> AgentsSetup,
-    ) -> Option<AgentsOutcome> {
+    ) -> Option<Vec<AgentsOutcome>> {
         self.change_saved_creating(None, change)
     }
 
@@ -164,15 +203,19 @@ impl AgentsState {
         &mut self,
         create_dir: Option<PathBuf>,
         change: impl FnOnce(&Self, AgentsSetup) -> AgentsSetup,
-    ) -> Option<AgentsOutcome> {
+    ) -> Option<Vec<AgentsOutcome>> {
         let saved = self.saved.clone()?;
 
         let changed = change(self, saved);
         self.apply_saved(changed.clone());
-        Some(AgentsOutcome::SaveProfiles {
+
+        let Some(create_dirs) = self.saving.edit(create_dir) else {
+            return Some(Vec::new());
+        };
+        Some(vec![AgentsOutcome::SaveProfiles {
             saved: changed,
-            create_dir,
-        })
+            create_dirs,
+        }])
     }
 
     /// Start a count of the tokens of each shown profile whose config

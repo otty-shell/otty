@@ -86,7 +86,7 @@ pub(crate) fn reduce(
 fn allow(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     state.dialogs_mut().set_keyring_open(false);
 
-    let Some(save) = state.change_saved(|state, saved| {
+    let Some(mut outcomes) = state.change_saved(|state, saved| {
         keyring_parts(state.registry()).fold(saved, |saved, (part, _, _)| {
             saved.with_keyring_allowed_for(part.plugin())
         })
@@ -98,7 +98,6 @@ fn allow(state: &mut AgentsState) -> Vec<AgentsOutcome> {
         .map(|saved| allowed_plugins(state.registry(), saved))
         .unwrap_or_default();
 
-    let mut outcomes = vec![save];
     outcomes.extend(give(state, allowed));
     outcomes
 }
@@ -166,7 +165,7 @@ fn give(state: &mut AgentsState, plugins: Vec<String>) -> Vec<AgentsOutcome> {
     state.give_keyring(plugins.clone());
 
     let mut outcomes = vec![AgentsOutcome::AllowPluginKeyring(plugins)];
-    if state.profiles_mut().start_reload() {
+    if state.start_profiles_reload() {
         outcomes.push(AgentsOutcome::LoadProfiles);
     }
     outcomes
@@ -313,7 +312,7 @@ mod tests {
 
     /// The need's button opens the dialog, and Allow saves the allowance
     /// of the plugin, lets it read the keyring, reads the profiles again
-    /// and the need is gone.
+    /// once the allowance is saved, and the need is gone.
     #[test]
     fn allow_saves_the_allowance_gives_the_keyring_and_the_need_goes() {
         let mut state = on_screen(registry_with_keyring_part(), report_shown());
@@ -325,6 +324,7 @@ mod tests {
             &mut state,
             AgentsIntent::KeyringDialog(KeyringDialogIntent::Allowed),
         );
+        let answered = reduce(&mut state, AgentsIntent::ProfilesSaved(Ok(())));
 
         assert!(opened.is_empty(), "{opened:?}");
         assert!(is_open, "the button opens the dialog");
@@ -333,9 +333,9 @@ mod tests {
             vec![
                 saved(allowed()),
                 AgentsOutcome::AllowPluginKeyring(plugins(&["example"])),
-                AgentsOutcome::LoadProfiles
             ]
         );
+        assert_eq!(answered, vec![AgentsOutcome::LoadProfiles]);
         assert!(!state.dialogs().is_keyring_open());
         assert!(keyring_need_actions(&state).is_empty());
     }
@@ -454,7 +454,6 @@ mod tests {
                 AgentsOutcome::AllowPluginKeyring(plugins(&[
                     "example", "other"
                 ])),
-                AgentsOutcome::LoadProfiles
             ]
         );
         assert!(keyring_need_actions(&state).is_empty());

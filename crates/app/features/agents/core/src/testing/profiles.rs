@@ -250,7 +250,7 @@ pub(crate) fn report_shown() -> AgentsSetup {
 pub(crate) fn save(saved: AgentsSetup) -> AgentsOutcome {
     AgentsOutcome::SaveProfiles {
         saved,
-        create_dir: None,
+        create_dirs: Vec::new(),
     }
 }
 

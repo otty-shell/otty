@@ -531,14 +531,14 @@ pub enum AgentsOutcome {
     /// Show Terminal mode with the Files panel open at this folder, such
     /// as the config folder of a profile. Nothing is started in it.
     ShowInFiles(PathBuf),
-    /// Create the folder `create_dir` when there is one, then write `saved`
-    /// to the agents setup; answer [`AgentsIntent::ProfilesSaved`]. A config
-    /// folder is never deleted.
+    /// Create the folders `create_dirs`, then write `saved` to the agents
+    /// setup; answer [`AgentsIntent::ProfilesSaved`]. One write is on its
+    /// way at a time. A config folder is never deleted.
     SaveProfiles {
         /// The whole new content of the agents setup.
         saved: AgentsSetup,
-        /// The config folder of a new profile to create first.
-        create_dir: Option<PathBuf>,
+        /// The config folders of new profiles to create first.
+        create_dirs: Vec<PathBuf>,
     },
     /// Check whether the folder typed in the New session dialog or the
     /// profile dialog is a folder and list the folders it may stand for;

@@ -64,7 +64,7 @@ fn remove_profile(
 ) -> Vec<AgentsOutcome> {
     let save = state.change_saved(|_, saved| saved.without_profile(profile));
 
-    vec![save.unwrap_or_else(agents_setup_unread)]
+    save.unwrap_or_else(|| vec![agents_setup_unread()])
 }
 
 /// Remove the own logins of `account`: their entries leave the agents setup
@@ -76,14 +76,13 @@ fn remove_own_login(
 ) -> Vec<AgentsOutcome> {
     let logins: Vec<OwnLogin> = state.own_logins_of(account).cloned().collect();
 
-    let Some(save) = state.change_saved(|_, saved| {
+    let Some(mut outcomes) = state.change_saved(|_, saved| {
         logins
             .iter()
             .fold(saved, |saved, login| saved.without_own_login(login.id()))
     }) else {
         return vec![agents_setup_unread()];
     };
-    let mut outcomes = vec![save];
     outcomes.extend(
         logins
             .into_iter()
@@ -136,7 +135,8 @@ mod tests {
     /// Issue 07 of spec 2026-11-27-agents-review-followups: a removal
     /// shows in the state at once, before its save answers, as every other
     /// change of the agents setup does, so a second removal right after it
-    /// does not bring the first profile back.
+    /// does not bring the first profile back. The second one is written
+    /// once the first save answers.
     #[test]
     fn a_removal_shows_at_once_so_the_next_one_keeps_it() {
         let saved = AgentsSetup::default()
@@ -158,12 +158,14 @@ mod tests {
             &mut state,
             AgentsIntent::RemoveDialog(RemoveDialogIntent::Confirmed),
         );
+        let answered = reduce(&mut state, AgentsIntent::ProfilesSaved(Ok(())));
 
         assert_eq!(
             at_once,
             Some(AgentsSetup::default().with_added(codex_work()))
         );
-        assert_eq!(next, save(AgentsSetup::default()));
+        assert!(next.is_empty(), "the first save is on its way: {next:?}");
+        assert_eq!(answered, save(AgentsSetup::default()));
     }
 
     #[test]

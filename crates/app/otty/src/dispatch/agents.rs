@@ -284,8 +284,8 @@ impl Delivery for AgentsIntent {
                 deliver(app, SidebarIntent::RevealRight),
                 deliver(app, ExplorerIntent::SyncRoot { cwd: folder }),
             ]),
-            AgentsOutcome::SaveProfiles { saved, create_dir } => {
-                agents_io::save_profiles(&app.store, saved, create_dir)
+            AgentsOutcome::SaveProfiles { saved, create_dirs } => {
+                agents_io::save_profiles(&app.store, saved, create_dirs)
                     .map(AppEvent::Agents)
             },
             AgentsOutcome::LookUpFolder(query) => {
@@ -968,7 +968,7 @@ mod tests {
             &mut app,
             AgentsOutcome::SaveProfiles {
                 saved: otty_app_agents::AgentsSetup::default(),
-                create_dir: None,
+                create_dirs: Vec::new(),
             },
         );
 

@@ -31,7 +31,7 @@ pub(crate) fn set_account_hidden(
     if is_hidden && is_on_screen {
         state.select_all_accounts();
     }
-    vec![save]
+    save
 }
 
 /// Save `profile` hidden, or shown again. A hidden profile stops being
@@ -54,7 +54,7 @@ pub(crate) fn set_profile_hidden(
     if is_hidden && is_on_screen {
         state.select_all_profiles();
     }
-    vec![save]
+    save
 }
 
 #[cfg(test)]

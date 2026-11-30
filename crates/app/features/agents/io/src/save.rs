@@ -1,8 +1,9 @@
-//! The writes of Agents mode: the config folder of a new profile and what
+//! The writes of Agents mode: the config folders of new profiles and what
 //! the mode keeps in OTTY's state database. They touch files, so each runs
-//! on a thread of its own. A config folder is never deleted.
+//! on a thread of its own; the feature sends one at a time. A config
+//! folder is never deleted.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use iced::Task;
@@ -13,8 +14,8 @@ use otty_app_state::Store;
 
 use crate::saved::write_saved;
 
-/// Create `create_dir` when there is one, then save `saved` in `store`, in
-/// the background. The answer comes back as [`AgentsIntent::ProfilesSaved`]
+/// Create the folders `create_dirs`, then save `saved` in `store`, in the
+/// background. The answer comes back as [`AgentsIntent::ProfilesSaved`]
 /// with why it failed, when it did.
 ///
 /// # Example
@@ -28,7 +29,7 @@ use crate::saved::write_saved;
 /// let save = otty_app_agents_io::save_profiles(
 ///     &Arc::new(Store::in_memory()),
 ///     AgentsSetup::default(),
-///     None,
+///     Vec::new(),
 /// );
 ///
 /// assert_eq!(save.units(), 1);
@@ -36,26 +37,26 @@ use crate::saved::write_saved;
 pub fn save_profiles(
     store: &Arc<Store>,
     saved: AgentsSetup,
-    create_dir: Option<PathBuf>,
+    create_dirs: Vec<PathBuf>,
 ) -> Task<AgentsIntent> {
     let store = Arc::clone(store);
 
     on_own_thread(
         String::from("saving the agent profiles"),
-        move || save(&store, &saved, create_dir.as_deref()),
+        move || save(&store, &saved, &create_dirs),
         || Err(SaveError::Stopped),
         AgentsIntent::ProfilesSaved,
     )
 }
 
-/// Create the folder of a new profile, if asked, and save the profiles.
-/// When the folder can not be created, nothing is saved.
+/// Create the folders of new profiles, if asked, and save the profiles.
+/// When a folder can not be created, nothing is saved.
 fn save(
     store: &Store,
     saved: &AgentsSetup,
-    create_dir: Option<&Path>,
+    create_dirs: &[PathBuf],
 ) -> Result<(), SaveError> {
-    if let Some(folder) = create_dir {
+    for folder in create_dirs {
         otty_agents::create_config_dir(folder).map_err(|err| {
             log::warn!("the config folder of a new profile: {err}");
             folder_error(err)
@@ -82,6 +83,8 @@ fn folder_error(error: CreateConfigDirError) -> SaveError {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use otty_agents::{AgentId, Profile};
     use otty_app_testing::task::task_outputs;
     use otty_app_testing::temp_dir::TempDir;
@@ -103,7 +106,8 @@ mod tests {
         let store = Store::in_memory();
         let folder = home.path().join(".claude-semrush");
 
-        let result = save(&store, &semrush(&folder), Some(&folder));
+        let result =
+            save(&store, &semrush(&folder), std::slice::from_ref(&folder));
 
         assert!(result.is_ok(), "{result:?}");
         assert!(folder.is_dir());
@@ -120,7 +124,8 @@ mod tests {
         std::fs::create_dir_all(&folder).expect("the folder is made");
         std::fs::write(folder.join("settings.json"), "{}").expect("a file");
 
-        let result = save(&store, &semrush(&folder), Some(&folder));
+        let result =
+            save(&store, &semrush(&folder), std::slice::from_ref(&folder));
 
         let error = result.expect_err("the folder has files");
         assert_eq!(error, SaveError::FolderNotEmpty(folder.clone()));
@@ -134,7 +139,7 @@ mod tests {
         let store = Store::in_memory();
         let folder = home.path().join("elsewhere");
 
-        let result = save(&store, &semrush(&folder), None);
+        let result = save(&store, &semrush(&folder), &[]);
 
         assert!(result.is_ok(), "{result:?}");
         assert!(!folder.exists());
@@ -146,7 +151,7 @@ mod tests {
         let answers = task_outputs(save_profiles(
             &Arc::new(Store::in_memory()),
             AgentsSetup::default(),
-            None,
+            Vec::new(),
         ));
 
         assert_eq!(answers, [AgentsIntent::ProfilesSaved(Ok(()))]);

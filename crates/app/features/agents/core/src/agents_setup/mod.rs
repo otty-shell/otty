@@ -197,6 +197,8 @@ impl AgentsSetup {
     /// and the folder only when the user changed it, so a profile that
     /// follows the agent's variable keeps following it; a folder the user
     /// moved it to before stays.
+    ///
+    /// A hidden profile moved to another folder stays hidden there.
     pub(crate) fn with_profile_edited(
         self,
         agent_name: &str,
@@ -205,25 +207,28 @@ impl AgentsSetup {
         config_dir: PathBuf,
     ) -> Self {
         let agent = editing.agent().clone();
+        let moved = self.with_hidden_moved(editing, &config_dir);
 
         if editing.is_default() {
-            return self
+            return moved
                 .with_default_edited(agent_name, editing, &name, config_dir);
         }
 
         let profile = Profile::added(agent, name, config_dir);
-        self.with_added_replaced(editing, profile)
+        moved.with_added_replaced(editing, profile)
     }
 
-    /// The same content without the added `profile`. Only the entry goes:
-    /// its config folder stays where it is. A default profile can not be
-    /// removed, so nothing changes for it.
+    /// The same content without the added `profile`, and without its
+    /// hidden entry, so a profile added later in its folder is not born
+    /// hidden. Only the entries go: its config folder stays where it is.
+    /// A default profile can not be removed, so nothing changes for it.
     pub(crate) fn without_profile(mut self, profile: &Profile) -> Self {
         if profile.is_default() {
             return self;
         }
 
         self.added.retain(|saved| !is_same_added(saved, profile));
+        self.hidden_profiles.retain(|hidden| !hidden.is_of(profile));
         self
     }
 
@@ -400,6 +405,29 @@ impl AgentsSetup {
         }
 
         self.with_default_changes(changes)
+    }
+
+    /// The same content with the hidden entry of `editing` moved to
+    /// `config_dir`, when the profile is hidden and moves there.
+    fn with_hidden_moved(
+        mut self,
+        editing: &Profile,
+        config_dir: &Path,
+    ) -> Self {
+        let is_moved = editing.config_dir() != config_dir;
+        if !is_moved || !self.is_profile_hidden(editing) {
+            return self;
+        }
+
+        let entry = HiddenProfile::new(
+            editing.agent().clone(),
+            config_dir.to_path_buf(),
+        );
+        self.hidden_profiles.retain(|hidden| !hidden.is_of(editing));
+        if !self.hidden_profiles.contains(&entry) {
+            self.hidden_profiles.push(entry);
+        }
+        self
     }
 
     /// The same content with the added profile `editing` replaced by
@@ -704,6 +732,54 @@ mod tests {
             )
         );
         assert_eq!(saved.default_changes_of(&claude_id()), None);
+    }
+
+    /// A profile added later in the same folder is not born hidden.
+    #[test]
+    fn removing_a_hidden_profile_forgets_it_was_hidden() {
+        let saved = content().with_profile_hidden(&claude_work(), true);
+
+        let removed = saved.without_profile(&claude_work());
+
+        assert!(!removed.is_profile_hidden(&claude_work()));
+        assert_eq!(removed.hidden_profiles(), []);
+    }
+
+    /// A hidden profile the user moves to another folder stays hidden
+    /// there, and its old folder is no longer kept hidden, for an added
+    /// profile and a default one.
+    #[test]
+    fn moving_a_hidden_profile_keeps_it_hidden_in_its_new_folder() {
+        let office = PathBuf::from("/data/claude-office");
+        let moved_added =
+            Profile::added(claude_id(), "Claude Code (Work)", office.clone());
+        let moved_default = Profile::default_for(
+            claude_id(),
+            "Claude Code",
+            PathBuf::from("/data/claude"),
+        );
+
+        let saved = content()
+            .with_profile_hidden(&claude_work(), true)
+            .with_profile_hidden(&default_claude(), true)
+            .with_profile_edited(
+                "Claude Code",
+                &claude_work(),
+                String::from("Claude Code (Work)"),
+                office,
+            )
+            .with_profile_edited(
+                "Claude Code",
+                &default_claude(),
+                String::from("Claude Code"),
+                PathBuf::from("/data/claude"),
+            );
+
+        assert!(saved.is_profile_hidden(&moved_added));
+        assert!(saved.is_profile_hidden(&moved_default));
+        assert!(!saved.is_profile_hidden(&claude_work()));
+        assert!(!saved.is_profile_hidden(&default_claude()));
+        assert_eq!(saved.hidden_profiles().len(), 2);
     }
 
     #[test]

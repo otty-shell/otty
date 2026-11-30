@@ -31,13 +31,14 @@ pub(crate) fn open_edit(
     Vec::new()
 }
 
-/// Close the dialog after its save and select its profile, under its new
-/// name. Nothing happens while no dialog waits for a save.
-pub(crate) fn close_after_save(state: &mut AgentsState) {
+/// Close the dialog after the write of the changes up to `written` held
+/// its change and select its profile, under its new name. Nothing happens
+/// while no dialog waits for such a save.
+pub(crate) fn close_after_save(state: &mut AgentsState, written: u64) {
     let is_saving = state
         .dialogs()
         .profile()
-        .is_some_and(|dialog| dialog.save_status().is_waiting());
+        .is_some_and(|dialog| dialog.save_status().is_answered_by(written));
     if !is_saving {
         return;
     }
@@ -165,10 +166,11 @@ fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
         }
         return Vec::new();
     };
+    let edit = state.saving().last_edit();
     if let Some(dialog) = state.dialogs_mut().profile_mut() {
-        dialog.save_status_mut().start();
+        dialog.save_status_mut().start_save(edit);
     }
-    vec![save]
+    save
 }
 
 /// `saved` with the profile of the open dialog of `state`, its config
@@ -261,7 +263,7 @@ mod tests {
     ) -> Vec<AgentsOutcome> {
         vec![AgentsOutcome::SaveProfiles {
             saved,
-            create_dir: create_dir.map(PathBuf::from),
+            create_dirs: create_dir.map(PathBuf::from).into_iter().collect(),
         }]
     }
 
@@ -496,7 +498,8 @@ mod tests {
             AgentsIntent::ProfilesSaved(Err(crate::testing::disk_full())),
         );
 
-        assert!(outcomes.is_empty());
+        // The profiles are read again, so what shows is what was saved.
+        assert_eq!(outcomes, vec![AgentsOutcome::LoadProfiles]);
         let dialog = state.dialogs().profile().expect("the dialog stays open");
         assert_eq!(
             dialog.save_status().error(),
@@ -601,7 +604,8 @@ mod tests {
 
     /// Issue 07 of spec 2026-11-27-agents-review-followups: the profile a
     /// dialog adds shows in the agents setup at once, before its save
-    /// answers, so another change right after it keeps the profile.
+    /// answers, so another change right after it keeps the profile. That
+    /// change is written once the save answers.
     #[test]
     fn an_added_profile_shows_at_once_so_the_next_change_keeps_it() {
         let mut state = with_agents_setup(
@@ -620,9 +624,12 @@ mod tests {
             &mut state,
             AgentsIntent::RemoveDialog(RemoveDialogIntent::Confirmed),
         );
+        let answered =
+            reduce_agents(&mut state, AgentsIntent::ProfilesSaved(Ok(())));
 
+        assert!(next.is_empty(), "the save is on its way: {next:?}");
         assert_eq!(
-            next,
+            answered,
             save(
                 AgentsSetup::default().with_added(claude_added(
                     "Semrush",

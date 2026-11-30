@@ -28,7 +28,7 @@ pub(crate) fn forget(
 ) -> Vec<AgentsOutcome> {
     let mut outcomes = keyring::take_back(state, plugin);
 
-    if state.saved().is_some() && state.profiles_mut().start_reload() {
+    if state.saved().is_some() && state.start_profiles_reload() {
         outcomes.push(AgentsOutcome::LoadProfiles);
     }
     outcomes

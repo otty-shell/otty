@@ -98,10 +98,14 @@ impl Dialogs {
             .map(|(_, dialog)| dialog)
     }
 
-    /// How the save goes of the open dialog that waits for one: the
-    /// profile dialog, else the Rename dialog, else the key dialog, in the
-    /// order they lie on top of each other. `None` while no dialog waits.
-    pub(crate) fn waiting_save_mut(&mut self) -> Option<&mut WaitStatus> {
+    /// How the save goes of each open dialog that waits for the write of
+    /// its change and whose change the write of the changes up to
+    /// `written` held: the profile dialog, the Rename dialog and the key
+    /// dialog. Empty while none does.
+    pub(crate) fn saves_answered_by_mut(
+        &mut self,
+        written: u64,
+    ) -> Vec<&mut WaitStatus> {
         let statuses = [
             self.profile.as_mut().map(ProfileDialog::save_status_mut),
             self.rename.as_mut().map(RenameDialog::save_status_mut),
@@ -111,7 +115,8 @@ impl Dialogs {
         statuses
             .into_iter()
             .flatten()
-            .find(|status| status.is_waiting())
+            .filter(|status| status.is_answered_by(written))
+            .collect()
     }
 
     /// Open the profile dialog in place of the one that was open.

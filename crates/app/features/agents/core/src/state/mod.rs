@@ -24,6 +24,7 @@ use crate::prices::ListPrices;
 use crate::profiles::Profiles;
 use crate::profiles::profile_state::ProfileState;
 use crate::real_failures::ToldProblems;
+use crate::saving::SavingLane;
 use crate::sessions::project_search::ProjectSearch;
 use crate::sessions::sessions_table::{self, SessionsTable, TableSession};
 use crate::types::{AgentList, AgentReaders};
@@ -31,6 +32,7 @@ use crate::usage::UsageChoice;
 
 /// The state of Agents mode: what was read (the profiles, the accounts,
 /// the agents setup, the list prices and the time zone, in `read_data.rs`),
+/// the writes of the agents setup,
 /// what is selected, the open dialogs (in `dialogs.rs`), the menus and sections of the
 /// screen, whether the hidden accounts and profiles are listed, what the
 /// start of OTTY waits for, and the real failures already told.
@@ -47,6 +49,7 @@ pub(crate) struct AgentsState {
     profiles: Profiles,
     accounts: Accounts,
     saved: Option<AgentsSetup>,
+    saving: SavingLane,
     prices: ListPrices,
     api_prices: Arc<ApiPrices>,
     time_zone: Option<TimeZone>,
@@ -398,6 +401,7 @@ impl AgentsState {
             profiles: Profiles::default(),
             accounts: Accounts::default(),
             saved: None,
+            saving: SavingLane::default(),
             prices: ListPrices::default(),
             api_prices,
             time_zone: None,
