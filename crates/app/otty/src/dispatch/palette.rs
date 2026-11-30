@@ -201,7 +201,6 @@ mod tests {
     #[test]
     fn the_palette_lists_the_launches_in_tree_order() {
         let saved = serde_json::from_value(serde_json::json!({
-            "version": 1,
             "root": {"title": "Root", "expanded": true, "children": [
                 {"kind": "Folder", "title": "servers", "expanded": false,
                  "children": [{"kind": "Command", "title": "laptop",

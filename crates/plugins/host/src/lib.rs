@@ -100,18 +100,15 @@ pub use crate::agents::provider::ProviderCalls;
 pub use crate::cache::{LoadKind, wasm_hash};
 pub use crate::call_programs::TalkHandle;
 pub use crate::call_terminals::TerminalHandle;
-pub use crate::calls::{
-    CallBatch, CallError, CallKind, CallState, WaitListener,
-};
-pub use crate::engine::{PluginEngine, TICK};
+pub use crate::calls::{CallBatch, CallError, CallKind, WaitListener};
+pub use crate::engine::PluginEngine;
 pub use crate::exported_api::ExportedApi;
 pub use crate::https::USER_AGENT;
-pub use crate::memory_cap::MEMORY_CAP;
 /// A file `files.list` found: its path, size and change time.
 pub use crate::operations::v0_1::otty::host::files::FileInfo;
 pub use crate::part_health::{PAUSE_AFTER, PartHealth};
 pub use crate::plugin::LoadedPlugin;
-pub use crate::plugin_log::{LOG_CAP, LogListener, PluginLog};
+pub use crate::plugin_log::{LogListener, PluginLog};
 pub use crate::programs::{
     LineOutput, ProgramCommand, ProgramError, RunOutput, RunningProgram,
     StartProgram,

@@ -83,8 +83,9 @@ pub fn given_secret(slot: &str, secret: &str) -> GivenSecret {
     GivenSecret::made_up(slot, secret)
 }
 
-/// A change of the format of made-up session files of an agent tested up
-/// to 2.1.0: the newest files hold `seen` records of the kind OTTY reads,
+/// A change of the format of made-up session files read by the agent
+/// part `example-agent` of the plugin Example 0.1.0, tested up to 2.1.0:
+/// the newest files hold `seen` records of the kind OTTY reads,
 /// `understood` of them understood, and name the agent's `version`.
 ///
 /// # Panics
@@ -104,17 +105,14 @@ pub fn format_change(
     seen: u64,
     understood: u64,
 ) -> FormatChange {
-    let format = RecordFormat::new("session file", "2.1.0");
-    let mut counts = RecordCounts::default();
-    for _ in 0..understood {
-        counts.add_understood();
-    }
-    for _ in understood..seen {
-        counts.add_not_understood("message.usage", "message", None);
-    }
-    if let Some(version) = version {
-        counts.saw_version(version);
-    }
+    let format = RecordFormat::of_plugin(example_agent_part(), Some("2.1.0"));
+    let counts = RecordCounts::of_plugin(
+        seen,
+        understood,
+        version,
+        vec!["message.usage".to_string()],
+        Vec::new(),
+    );
 
     judged(format, [&counts]).expect("too few records are understood")
 }
@@ -129,17 +127,10 @@ pub fn format_change(
 ///
 /// let change = plugin_format_change("1.5.0", 6);
 ///
-/// assert_eq!(change.plugin().map(|part| part.name()), Some("Example"));
+/// assert_eq!(change.plugin().name(), "Example");
 /// ```
 pub fn plugin_format_change(version: &str, seen: u64) -> FormatChange {
-    let part = PluginPart::new(
-        "example",
-        "Example",
-        "0.1.0",
-        "https://github.com/otty-shell/otty-plugin-example",
-        "example-agent",
-    );
-    let format = RecordFormat::of_plugin(part, Some("1.4.2"));
+    let format = RecordFormat::of_plugin(example_agent_part(), Some("1.4.2"));
     let counts = RecordCounts::of_plugin(
         seen,
         0,
@@ -217,5 +208,16 @@ pub fn key_need(plugin: &str, part: &str, slot: &str) -> PartNeed {
         "The real bill needs a key",
         "OTTY shows an estimate from the tokens.",
         PartNeedAction::AskKey(ask),
+    )
+}
+
+/// The agent part `example-agent` of the plugin Example 0.1.0.
+fn example_agent_part() -> PluginPart {
+    PluginPart::new(
+        "example",
+        "Example",
+        "0.1.0",
+        "https://github.com/otty-shell/otty-plugin-example",
+        "example-agent",
     )
 }

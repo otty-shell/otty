@@ -10,9 +10,9 @@
 //! [`SettingsIntent`]. Which settings an import takes is decided here
 //! ([`SettingsData::imported`]). Settings that were saved or read
 //! again come out as [`SettingsOutcome::Applied`], and the binary gives
-//! their language, theme and shell to the window and new terminals. Parsing
-//! the file's text ([`SettingsLoad::parse`]) is plain data work, so it lives
-//! here, next to the data.
+//! their language, theme and shell to the window and new terminals. Turning
+//! the saved fields into settings ([`SettingsData::from_json`]) is plain
+//! data work, so it lives here, next to the data.
 //!
 //! # Example
 //!
@@ -61,9 +61,7 @@ use otty_app_slots::{Component, Overlay, Overlays};
 use otty_app_theme::theme::ThemeProps;
 pub use problem::SettingsProblem;
 use state::SettingsState;
-pub use types::{
-    LanguageSetting, SettingsData, SettingsLoad, SettingsLoadStatus,
-};
+pub use types::{LanguageSetting, SettingsData};
 use view::{import_question, settings_dialog};
 
 /// The Settings feature: the saved settings the app runs with, and the

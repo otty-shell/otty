@@ -13,7 +13,7 @@ rust-version = { workspace = true }
 
 [dependencies]
 # The bytes of a plugin's `.wasm` and of its log in the JSON of a
-# message. The version and features otty-plugin-host uses, so no second
+# message. The version and features otty-plugin-sdk uses, so no second
 # copy is built.
 base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 log = { workspace = true }

@@ -66,7 +66,7 @@ pub(crate) fn export(
     connection: &Connection,
     default_shell: &str,
 ) -> Result<ExportFile, StateError> {
-    let (settings, _) = settings::read(connection, default_shell)?.into_parts();
+    let settings = settings::read(connection, default_shell)?;
     let launches = quick_launches::read(connection)?;
     let pinned = pinned_modes::read(connection)?;
 
@@ -136,8 +136,6 @@ mod tests {
         store
             .read_settings(DEFAULT_SHELL)
             .expect("the settings are read")
-            .into_parts()
-            .0
     }
 
     /// Import `file` into `store` as the settings feature does, with every

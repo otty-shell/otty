@@ -30,8 +30,8 @@ pub fn session_stats(
 
     let answers = once_each(files.iter());
     let (first_at, last_at) = first_and_last(&answers);
-    let models = models_of(answers.iter().map(|(_, answer)| *answer));
-    let spend = tally(files.iter(), now, None);
+    let models = models_of(answers.iter().copied());
+    let spend = tally(files.iter(), now);
 
     SessionStats::new(first_at, last_at, models).with_spend(spend)
 }
@@ -43,17 +43,13 @@ pub fn session_stats(
 pub fn project_stats(files: &[&FileSpend], folder: &Path) -> ProjectStats {
     let files: Vec<FileSpend> = files
         .iter()
-        .map(|file| {
-            file.only(|answer| {
-                answer.project().or(file.project()) == Some(folder)
-            })
-        })
+        .map(|file| file.only(|answer| answer.project() == Some(folder)))
         .filter(|file| !file.answers().is_empty())
         .collect();
 
     let answers = once_each(files.iter());
     let (first_at, last_at) = first_and_last(&answers);
-    let models = models_of(answers.iter().map(|(_, answer)| *answer));
+    let models = models_of(answers.iter().copied());
 
     ProjectStats::new(first_at, last_at, models)
 }
@@ -61,9 +57,9 @@ pub fn project_stats(files: &[&FileSpend], folder: &Path) -> ProjectStats {
 /// When the first and the last of `answers` were written; `None` for no
 /// answers.
 fn first_and_last(
-    answers: &[(&FileSpend, &CountedAnswer)],
+    answers: &[&CountedAnswer],
 ) -> (Option<SystemTime>, Option<SystemTime>) {
-    let times = answers.iter().map(|(_, answer)| answer.at());
+    let times = answers.iter().map(|answer| answer.at());
 
     (times.clone().min(), times.max())
 }
@@ -95,8 +91,14 @@ mod tests {
         .with_session(Some(session.to_string()))
     }
 
+    /// A file whose answers were given in the project `project`.
     fn file(project: &str, answers: Vec<CountedAnswer>) -> FileSpend {
-        FileSpend::new(Some(PathBuf::from(project)), answers)
+        let answers = answers
+            .into_iter()
+            .map(|answer| answer.with_project(Some(PathBuf::from(project))))
+            .collect();
+
+        FileSpend::new(answers)
     }
 
     /// The tokens of `requests` answers of `name` with no price, as the
@@ -148,7 +150,7 @@ mod tests {
 
         let session = session_stats(&files, &SessionId::new("s1"), &utc_now());
         let project = project_stats(&files, Path::new("/a"));
-        let totals = tally(files.iter().copied(), &utc_now(), None);
+        let totals = tally(files.iter().copied(), &utc_now());
 
         assert_eq!(session.tokens(), TokenCount::new(32, 0, 2));
         assert_eq!(project.tokens(), TokenCount::new(32, 0, 2));
@@ -171,14 +173,12 @@ mod tests {
 
     #[test]
     fn a_project_sums_its_answers_over_the_whole_history() {
-        let otty = file(
-            "/work/otty",
-            vec![
-                answer("s1", NOW - 400 * DAY, "opus", 30),
-                answer("s1", NOW, "opus", 10)
-                    .with_project(Some(PathBuf::from("/work/docs"))),
-            ],
-        );
+        let otty = FileSpend::new(vec![
+            answer("s1", NOW - 400 * DAY, "opus", 30)
+                .with_project(Some(PathBuf::from("/work/otty"))),
+            answer("s1", NOW, "opus", 10)
+                .with_project(Some(PathBuf::from("/work/docs"))),
+        ]);
         let more =
             file("/work/otty", vec![answer("s2", NOW - DAY, "gpt-5", 4)]);
         let docs = file("/work/docs", vec![answer("s3", NOW, "opus", 99)]);
@@ -209,7 +209,7 @@ mod tests {
         let files: Vec<&FileSpend> = files.iter().collect();
 
         let session = session_stats(&files, &SessionId::new("s1"), &utc_now());
-        let totals = tally(files.iter().copied(), &utc_now(), None);
+        let totals = tally(files.iter().copied(), &utc_now());
 
         assert_eq!(session.models(), totals.this_month_by_model());
     }

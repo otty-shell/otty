@@ -27,7 +27,7 @@
 //! use otty_ui_term::settings::Settings;
 //!
 //! let saved: QuickLaunchFile = serde_json::from_str(
-//!     r#"{"version": 1, "root": {"title": "Root", "expanded": true,
+//!     r#"{"root": {"title": "Root", "expanded": true,
 //!         "children": [{"kind": "Command", "title": "laptop",
 //!           "spec": {"type": "Ssh", "ssh": {"host": "192.168.1.20",
 //!             "port": 22, "user": null, "identity_file": null,
@@ -319,7 +319,7 @@ mod tests {
     /// top.
     fn saved() -> QuickLaunchFile {
         serde_json::from_str(
-            r#"{"version": 1, "root": {"title": "Root", "expanded": true,
+            r#"{"root": {"title": "Root", "expanded": true,
                 "children": [
                   {"kind": "Folder", "title": "servers", "expanded": true,
                    "children": [{"kind": "Command", "title": "laptop",

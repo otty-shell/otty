@@ -124,7 +124,7 @@ fn import_file(
         })?;
     let file = ExportFile::from_json(&text)?;
 
-    let (current, _) = store.read_settings(default_shell)?.into_parts();
+    let current = store.read_settings(default_shell)?;
     let settings = current.imported(file.settings(), is_shell_found);
 
     let saved = store.import(&file, settings.settings())?;
@@ -218,8 +218,7 @@ mod tests {
         else {
             panic!("the file should be imported: {answer:?}");
         };
-        let (kept, _) =
-            store.read_settings("/bin/sh").expect("read").into_parts();
+        let kept = store.read_settings("/bin/sh").expect("read");
         assert_eq!(settings.refused_shell(), Some("/opt/fish"));
         assert_eq!(kept.terminal_shell(), "/bin/zsh");
         assert_eq!(kept.terminal_editor(), "hx");
@@ -241,8 +240,7 @@ mod tests {
         let imported = import_file(&store, &path, "/bin/sh", |_| true);
         let answer = import_finished(imported, path);
 
-        let (kept, _) =
-            store.read_settings("/bin/sh").expect("read").into_parts();
+        let kept = store.read_settings("/bin/sh").expect("read");
         assert!(matches!(
             answer,
             ImportAnswer::Failed(SettingsProblem::ImportFromNewerOtty(7))

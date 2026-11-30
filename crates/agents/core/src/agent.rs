@@ -1,13 +1,11 @@
 //! A coding agent OTTY knows, and how it is told apart from the others.
 
-use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use otty_plugin_types::PluginPart;
 
 use crate::command::AgentCommand;
-use crate::env::AgentEnv;
 use crate::error::SourceError;
 use crate::launch_error::LaunchError;
 use crate::local_time::LocalNow;
@@ -50,7 +48,7 @@ impl AgentId {
 pub struct AgentEntry {
     id: AgentId,
     name: String,
-    icon: Option<Cow<'static, [u8]>>,
+    icon: Option<Vec<u8>>,
     program: String,
     program_places: Vec<PathBuf>,
     install: Option<AgentInstall>,
@@ -72,8 +70,8 @@ impl AgentEntry {
 
     /// The SVG of its icon, in one color the app tints; `None` when it has
     /// none, and the app draws the first letter of its name.
-    pub fn icon(&self) -> Option<&Cow<'static, [u8]>> {
-        self.icon.as_ref()
+    pub fn icon(&self) -> Option<&[u8]> {
+        self.icon.as_deref()
     }
 
     /// The name of the agent's program, looked up on `PATH`.
@@ -152,8 +150,8 @@ impl AgentEntry {
     }
 
     /// The same entry with the SVG `icon`.
-    pub fn with_icon(mut self, icon: impl Into<Cow<'static, [u8]>>) -> Self {
-        self.icon = Some(icon.into());
+    pub fn with_icon(mut self, icon: Vec<u8>) -> Self {
+        self.icon = Some(icon);
         self
     }
 
@@ -224,8 +222,8 @@ impl AgentInstall {
 /// another folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigFolder {
-    name: Cow<'static, str>,
-    variable: Cow<'static, str>,
+    name: String,
+    variable: String,
 }
 
 impl ConfigFolder {
@@ -242,29 +240,21 @@ impl ConfigFolder {
         &self.variable
     }
 
-    /// The config folder `name` in the home folder, which `variable`
-    /// moves.
+    /// The config folder `name` in the home folder, which the variable
+    /// `variable` moves; the variable is empty when the agent part lists
+    /// none.
     ///
     /// ```
     /// use otty_agents::ConfigFolder;
     ///
-    /// const CODER: ConfigFolder = ConfigFolder::new(".coder", "CODER_HOME");
+    /// let coder = ConfigFolder::new(".coder", "CODER_HOME");
     ///
-    /// assert_eq!(CODER.variable(), "CODER_HOME");
+    /// assert_eq!(coder.variable(), "CODER_HOME");
     /// ```
-    pub const fn new(name: &'static str, variable: &'static str) -> Self {
+    pub fn new(name: impl Into<String>, variable: impl Into<String>) -> Self {
         Self {
-            name: Cow::Borrowed(name),
-            variable: Cow::Borrowed(variable),
-        }
-    }
-
-    /// The config folder `name` an agent part of a plugin names, which
-    /// the variable `variable` moves; empty when the part lists none.
-    pub fn of_plugin(name: String, variable: String) -> Self {
-        Self {
-            name: Cow::Owned(name),
-            variable: Cow::Owned(variable),
+            name: name.into(),
+            variable: variable.into(),
         }
     }
 }
@@ -295,7 +285,7 @@ pub trait Agent: Send + Sync {
     /// agent has no default profile, such as when its part named a folder
     /// outside its `read` masks (issue 09 of spec 2026-11-25-agents-review),
     /// and the user picks a folder for each profile.
-    fn default_config_dir(&self, env: &AgentEnv) -> Option<PathBuf>;
+    fn default_config_dir(&self) -> Option<PathBuf>;
 
     /// Whether the profile is installed and logged in.
     fn detect(&self, profile: &Profile) -> ProfileStatus;
@@ -374,10 +364,12 @@ pub trait Agent: Send + Sync {
 /// them, such as the agent of a profile saved by a newer OTTY.
 ///
 /// ```
+/// use std::path::Path;
+///
 /// use otty_agents::fixtures::codex_stand_in;
 /// use otty_agents::{AgentId, agent_of};
 ///
-/// let agents = vec![codex_stand_in()];
+/// let agents = vec![codex_stand_in(Path::new("/home/user"))];
 ///
 /// let found = agent_of(&agents, &AgentId::new("codex"));
 ///

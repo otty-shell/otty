@@ -1,12 +1,11 @@
 //! One installed plugin as the installer records it (spec
 //! 2026-11-19-agent-plugins, "Install and update flow", step 6): from
-//! where, with which file hashes, and which parts are on. The installer
-//! reads and writes the file; this is its record.
+//! where, with which file hashes, and which parts are on. The state store
+//! of the app keeps it as rows; this is its record.
 
 use std::collections::BTreeMap;
 
 use otty_plugin_manifest::{Manifest, PartKind, PartRef, PluginVersion};
-use serde::{Deserialize, Serialize};
 
 use crate::source::{Source, Trust};
 
@@ -14,16 +13,14 @@ use crate::source::{Source, Trust};
 pub type FileHashes = BTreeMap<String, String>;
 
 /// One installed plugin.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstalledPlugin {
     id: String,
     name: String,
     source: Source,
-    #[serde(with = "version_text")]
     version: PluginVersion,
     tag: String,
     wasm: String,
-    #[serde(default)]
     hashes: BTreeMap<String, FileHashes>,
     parts: Vec<InstalledPart>,
 }
@@ -204,13 +201,11 @@ impl InstalledPlugin {
 }
 
 /// One part of an installed plugin.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstalledPart {
-    #[serde(with = "kind_key")]
     kind: PartKind,
     id: String,
     on: bool,
-    #[serde(default)]
     hosts: Vec<String>,
 }
 
@@ -284,51 +279,4 @@ fn parts_of(manifest: &Manifest) -> Vec<InstalledPart> {
             }
         })
         .collect()
-}
-
-/// A [`PluginVersion`] as its text in JSON.
-mod version_text {
-    use otty_plugin_manifest::PluginVersion;
-    use serde::{Deserialize, Deserializer, Serializer};
-
-    pub(super) fn serialize<S: Serializer>(
-        version: &PluginVersion,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&version.to_string())
-    }
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<PluginVersion, D::Error> {
-        let text = String::deserialize(deserializer)?;
-
-        PluginVersion::parse(&text).ok_or_else(|| {
-            serde::de::Error::custom(format!("`{text}` is not a version"))
-        })
-    }
-}
-
-/// A [`PartKind`] as its manifest key in JSON, `agents.agent` or
-/// `agents.provider`.
-mod kind_key {
-    use otty_plugin_manifest::PartKind;
-    use serde::{Deserialize, Deserializer, Serializer};
-
-    pub(super) fn serialize<S: Serializer>(
-        kind: &PartKind,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(kind.key())
-    }
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<PartKind, D::Error> {
-        let text = String::deserialize(deserializer)?;
-
-        PartKind::from_key(&text).ok_or_else(|| {
-            serde::de::Error::custom(format!("`{text}` is not a part kind"))
-        })
-    }
 }

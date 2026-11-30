@@ -932,7 +932,6 @@ mod tests {
     /// An app with "htop" at the top of the launch tree.
     fn app_with_a_launch() -> App {
         let saved = serde_json::from_value(serde_json::json!({
-            "version": 1,
             "root": {"title": "Root", "expanded": true, "children": [{
                 "kind": "Command", "title": "htop",
                 "spec": {"type": "Custom", "custom": {"program": "htop",

@@ -4,7 +4,7 @@
 use wasmtime::{ResourceLimiter, StoreLimits, StoreLimitsBuilder};
 
 /// The memory a plugin may use (spec "Engine limits").
-pub const MEMORY_CAP: usize = 64 * 1024 * 1024;
+pub(crate) const MEMORY_CAP: usize = 64 * 1024 * 1024;
 
 /// How many instances one store may hold: one component, a few inner
 /// instances.

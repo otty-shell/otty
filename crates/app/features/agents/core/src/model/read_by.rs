@@ -4,7 +4,7 @@
 //! in Plugins mode; the plugin with "(off)" when its part is off; or
 //! "no plugin".
 
-use otty_agents::{Account, AgentId, ProviderRef, is_host_of};
+use otty_agents::{Account, AgentId, ProviderId};
 use otty_app_domain::plugins::{OffPart, PartSide};
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_types::PluginPart;
@@ -20,10 +20,7 @@ pub(crate) fn account_read_by(
 ) -> FactViewModel {
     match state.registry().reader_of(account) {
         Some(entry) => read_by(entry.part()),
-        None => match off_provider_part(
-            state,
-            &ProviderRef::Id(account.provider().clone()),
-        ) {
+        None => match off_provider_part(state, account.provider()) {
             Some(off) => off_read_by(off),
             None => no_plugin(),
         },
@@ -49,26 +46,20 @@ pub(crate) fn profile_read_by(
     }
 }
 
-/// The part of an installed plugin that is off and would serve
-/// `provider`: by its id, or by a host it serves.
-pub(crate) fn off_provider_part<'a>(
-    state: &'a AgentsState,
-    provider: &ProviderRef,
-) -> Option<&'a OffPart> {
-    state.plugin_notes().off_parts.iter().find(|off| {
-        off.side == PartSide::Provider
-            && match provider {
-                ProviderRef::Id(id) => off.part == id.as_str(),
-                ProviderRef::Host(host) => {
-                    off.hosts.iter().any(|served| is_host_of(host, served))
-                },
-            }
-    })
-}
-
 /// The plugin of `part`, as "Example 0.4.0".
 pub(crate) fn plugin_name(part: &PluginPart) -> String {
     format!("{} {}", part.name(), part.version())
+}
+
+/// The part of an installed plugin that is off and would serve the
+/// provider `provider`.
+fn off_provider_part<'a>(
+    state: &'a AgentsState,
+    provider: &ProviderId,
+) -> Option<&'a OffPart> {
+    state.plugin_notes().off_parts.iter().find(|off| {
+        off.side == PartSide::Provider && off.part == provider.as_str()
+    })
 }
 
 fn read_by(part: &PluginPart) -> FactViewModel {
@@ -100,7 +91,7 @@ fn no_plugin() -> FactViewModel {
 mod tests {
     use std::sync::Arc;
 
-    use otty_agents::{AgentEntry, ProviderEntry, ProviderId, Registry};
+    use otty_agents::{AgentEntry, ProviderEntry, Registry};
     use otty_app_domain::plugins::PluginNotes;
     use otty_plugin_types::PluginPart;
 
@@ -120,7 +111,6 @@ mod tests {
             side: PartSide::Provider,
             part: String::from("tealcloud"),
             part_name: String::from("Tealcloud"),
-            hosts: vec![String::from("tealcloud.example")],
         }
     }
 
@@ -156,10 +146,6 @@ mod tests {
         let _ = reduce(&mut state, AgentsIntent::PluginNotesChanged(notes));
 
         state
-    }
-
-    fn tealcloud_host() -> ProviderRef {
-        ProviderRef::Host(String::from("api.tealcloud.example"))
     }
 
     /// A Tealcloud key the Tealcloud plugin found: read by it while its part
@@ -219,25 +205,5 @@ mod tests {
         let fact = profile_read_by(&state, &crate::testing::claude_id());
 
         assert_eq!(fact.value, "Anthropic 0.1.0");
-    }
-
-    #[test]
-    fn an_off_part_serves_a_host_under_its_own() {
-        let state = state_with(
-            registry_without_tealcloud(),
-            PluginNotes {
-                off_parts: vec![tealcloud_part()],
-                broken_parts: Vec::new(),
-            },
-        );
-
-        assert!(off_provider_part(&state, &tealcloud_host()).is_some());
-        assert!(
-            off_provider_part(
-                &state,
-                &ProviderRef::Host(String::from("nottealcloud.example"))
-            )
-            .is_none()
-        );
     }
 }

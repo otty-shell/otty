@@ -164,7 +164,7 @@ mod tests {
     use iced::{Point, Size};
     use iced_test::simulator;
     use otty_app_i18n::{self as i18n, Key};
-    use otty_app_settings::{SettingsIntent, SettingsLoad, SettingsLoadStatus};
+    use otty_app_settings::SettingsIntent;
     use otty_app_testing::blocks::{command_block, finished, prompt_block};
     use otty_app_testing::terminal::ScriptedTerminals;
     use otty_libterm::surface::{BlockKey, BlockSnapshot, Scroll};
@@ -187,13 +187,7 @@ mod tests {
         let mut app = app();
         let mut saved = test_settings();
         saved.set_equalize_panes(true);
-        let _ = deliver(
-            &mut app,
-            SettingsIntent::ReloadLoaded(SettingsLoad::new(
-                saved,
-                SettingsLoadStatus::Loaded,
-            )),
-        );
+        let _ = deliver(&mut app, SettingsIntent::ReloadLoaded(saved));
         open_settings(&mut app);
         let _ = deliver(&mut app, SettingsIntent::EqualizePanesToggled(false));
 

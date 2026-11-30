@@ -29,9 +29,8 @@ use crate::spend::Spend;
 use crate::spend_tally::{first_counted_day, tally};
 use crate::token_count::TokenCount;
 
-/// One answer of the model found in a session file. Its project and
-/// provider, when a plugin part names them for each answer, go before the
-/// ones of its file.
+/// One answer of the model found in a session file, with its project and
+/// provider when the plugin part names them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CountedAnswer {
     identity: Option<u64>,
@@ -141,21 +140,15 @@ impl CountedAnswer {
     }
 }
 
-/// What one session file told: the project folder it ran in, the answers
-/// of the model in it, and how well its records were understood.
+/// What one session file told: the answers of the model in it, and how
+/// well its records were understood.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FileSpend {
-    project: Option<PathBuf>,
     answers: Vec<CountedAnswer>,
     records: RecordCounts,
 }
 
 impl FileSpend {
-    /// The project folder of the session, when known.
-    pub(crate) fn project(&self) -> Option<&Path> {
-        self.project.as_deref()
-    }
-
     /// The answers of the model, in the order of the file.
     pub(crate) fn answers(&self) -> &[CountedAnswer] {
         &self.answers
@@ -167,10 +160,9 @@ impl FileSpend {
         &self.records
     }
 
-    /// What a file told: its `project` and its `answers`.
-    pub fn new(project: Option<PathBuf>, answers: Vec<CountedAnswer>) -> Self {
+    /// What a file told: its `answers`.
+    pub fn new(answers: Vec<CountedAnswer>) -> Self {
         Self {
-            project,
             answers,
             records: RecordCounts::default(),
         }
@@ -192,14 +184,12 @@ impl FileSpend {
             .cloned()
             .collect();
 
-        Self::new(self.project.clone(), answers)
+        Self::new(answers)
     }
 }
 
 /// The tokens spent in the session files `listed` of `config_dir` at
 /// `now`, each with the stamp it was listed with.
-/// The answers that name no provider are counted under
-/// `profile_provider`.
 ///
 /// A file is read with `read_file` only when it changed since the last
 /// count kept in `memory`, and not at all when it did not change since the
@@ -214,7 +204,6 @@ pub fn count_spend(
     config_dir: &Path,
     listed: Vec<(PathBuf, FileStamp)>,
     now: &LocalNow,
-    profile_provider: Option<&ProviderRef>,
     format: RecordFormat,
     read_file: impl FnMut(&Path) -> Result<FileSpend, SourceError>,
 ) -> Result<Spend, SourceError> {
@@ -224,11 +213,7 @@ pub fn count_spend(
     let made =
         memory.refresh(config_dir, listed, rule, read_file, |counted| {
             let change = format_change(format, newest_first(counted));
-            let spend = tally(
-                counted.values().map(|file| file.content()),
-                now,
-                profile_provider,
-            );
+            let spend = tally(counted.values().map(|file| file.content()), now);
             (change, spend)
         })?;
 
@@ -275,12 +260,16 @@ mod tests {
 
     use super::*;
     use crate::testing::{
-        NOW, TempDir, at, listed, set_file_time, utc_now, write_file,
+        NOW, TempDir, at, listed, made_up_part, set_file_time, utc_now,
+        write_file,
     };
 
     const DAY: u64 = 24 * 3600;
 
-    const FORMAT: RecordFormat = RecordFormat::new("session file", "2.1.0");
+    /// The files of the made-up agent part, tested up to 2.1.0.
+    fn format() -> RecordFormat {
+        RecordFormat::of_plugin(made_up_part("example-agent"), Some("2.1.0"))
+    }
 
     /// A made-up config folder with session files whose content is the
     /// number of input tokens of one answer written now.
@@ -328,8 +317,7 @@ mod tests {
                 self.temp.path(),
                 listed(&paths),
                 &utc_now(),
-                None,
-                FORMAT,
+                format(),
                 |path| Ok(self.read(path)),
             )
         }
@@ -345,11 +333,14 @@ mod tests {
             self.opened.borrow_mut().push(name);
 
             let content = std::fs::read_to_string(path).unwrap_or_default();
-            let mut records = RecordCounts::default();
             if content.trim() == "changed" {
-                for _ in 0..10 {
-                    records.add_not_understood("message.usage", "", None);
-                }
+                let records = RecordCounts::of_plugin(
+                    10,
+                    0,
+                    None,
+                    vec![String::from("message.usage")],
+                    Vec::new(),
+                );
                 return FileSpend::default().with_records(records);
             }
 
@@ -359,10 +350,9 @@ mod tests {
                 Some("m"),
                 TokenCount::new(tokens, 0, 0),
             );
-            for _ in 0..10 {
-                records.add_understood();
-            }
-            FileSpend::new(None, vec![answer]).with_records(records)
+            let records =
+                RecordCounts::of_plugin(10, 10, None, Vec::new(), Vec::new());
+            FileSpend::new(vec![answer]).with_records(records)
         }
     }
 
@@ -433,8 +423,7 @@ mod tests {
             &other_dir,
             Vec::new(),
             &utc_now(),
-            None,
-            FORMAT,
+            format(),
             |path| Ok(folder.read(path)),
         )
         .expect("no file is no change");
@@ -503,8 +492,7 @@ mod tests {
             folder.temp.path(),
             listed(&paths()),
             &utc_now(),
-            None,
-            FORMAT,
+            format(),
             failing,
         );
         opened.borrow_mut().clear();
@@ -610,11 +598,10 @@ mod tests {
             CountedAnswer::new(at(NOW), Some("m"), TokenCount::default())
                 .with_session(Some("s1".to_string()));
         let other = mine.clone().with_session(Some("s2".to_string()));
-        let file = FileSpend::new(Some(PathBuf::from("/p")), vec![mine, other]);
+        let file = FileSpend::new(vec![mine, other]);
 
         let kept = file.only(|answer| answer.session() == Some("s1"));
 
-        assert_eq!(kept.project(), Some(Path::new("/p")));
         assert_eq!(kept.answers().len(), 1);
         assert_eq!(kept.answers()[0].session(), Some("s1"));
     }

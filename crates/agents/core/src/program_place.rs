@@ -57,10 +57,12 @@ impl ProgramPlace {
 /// [`Agent::start_program_from`].
 ///
 /// ```
+/// use std::path::Path;
+///
 /// use otty_agents::fixtures::codex_stand_in;
 /// use otty_agents::{ProgramPlace, find_program};
 ///
-/// let codex = codex_stand_in();
+/// let codex = codex_stand_in(Path::new("/home/user"));
 ///
 /// let place = find_program(codex.as_ref(), |program| program == "codex");
 ///

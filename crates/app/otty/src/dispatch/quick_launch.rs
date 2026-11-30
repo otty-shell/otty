@@ -120,7 +120,6 @@ mod tests {
     /// password.
     fn launches() -> QuickLaunchFile {
         serde_json::from_value(serde_json::json!({
-            "version": 1,
             "root": {"title": "Root", "expanded": true, "children": [{
                 "kind": "Command", "title": "laptop",
                 "spec": {"type": "Ssh", "ssh": {"host": "192.168.1.20",

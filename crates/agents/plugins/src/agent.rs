@@ -11,9 +11,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use otty_agents::{
-    Agent, AgentCommand, AgentEntry, AgentEnv, AgentId, AgentInstall,
-    AgentSession, ApiPrices, ConfigFolder, LaunchError, LocalNow, Profile,
-    ProfileStatus, ProjectStats, SessionId, SessionStats, SourceError, Spend,
+    Agent, AgentCommand, AgentEntry, AgentId, AgentInstall, AgentSession,
+    ApiPrices, ConfigFolder, LaunchError, LocalNow, Profile, ProfileStatus,
+    ProjectStats, SessionId, SessionStats, SourceError, Spend,
 };
 use otty_plugin_host::PartHealth;
 use otty_plugin_host::agents::agent::{
@@ -132,14 +132,14 @@ impl Agent for PluginAgent {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| format!(".{}", self.entry.id().as_str()));
 
-        ConfigFolder::of_plugin(name, self.folder_variable.clone())
+        ConfigFolder::new(name, self.folder_variable.clone())
     }
 
     fn writes_cost(&self) -> bool {
         self.writes_cost.load(Ordering::Relaxed)
     }
 
-    fn default_config_dir(&self, _env: &AgentEnv) -> Option<PathBuf> {
+    fn default_config_dir(&self) -> Option<PathBuf> {
         self.default_folder.clone()
     }
 
@@ -343,9 +343,8 @@ mod tests {
             NOW,
         );
         let agents: Vec<Box<dyn Agent>> = vec![Box::new(agent(&home))];
-        let env = AgentEnv::new(home.home().to_path_buf());
 
-        let list = profiles(&agents, &env, &[], &[], |_| true);
+        let list = profiles(&agents, &[], &[], |_| true);
 
         let listed: Vec<_> = list
             .iter()

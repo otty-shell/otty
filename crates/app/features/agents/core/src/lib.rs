@@ -309,10 +309,9 @@ impl Agents {
         self.state.api_prices()
     }
 
-    /// Return what the agents look at in the environment: the home folder
-    /// and the config folder variable of each agent. The binary gives it
-    /// to the read of the profiles, and a login tab opens in its home
-    /// folder, so the feature is its one owner.
+    /// Return what the agents look at in the environment: the home folder.
+    /// A login tab opens in it and the folder proposed for a new profile
+    /// is in it, so the feature is its one owner.
     pub fn env(&self) -> &AgentEnv {
         self.state.env()
     }

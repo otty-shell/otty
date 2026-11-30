@@ -313,7 +313,7 @@ mod tests {
     #[test]
     fn an_unknown_agent_reads_no_statistics() {
         let session = read_session_stats(
-            &test_agents(),
+            &test_agents(Path::new("/no/such/home")),
             &stranger(),
             &SessionId::new("a1"),
             &utc_now(),

@@ -163,15 +163,19 @@ impl Registry {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use otty_plugin_types::PluginPart;
 
     use super::*;
-    use crate::env::AgentEnv;
     use crate::profile::Profile;
     use crate::profiles;
     use crate::testing::{made_up_part, test_agents};
+
+    /// The home folder of the agents of the tests: nothing is read there.
+    fn home() -> &'static Path {
+        Path::new("/no/such/home")
+    }
 
     fn provider(id: &str, hosts: &[&str]) -> ProviderEntry {
         ProviderEntry::new(ProviderId::new(id), id, made_up_part(id))
@@ -184,7 +188,7 @@ mod tests {
 
     /// The registry of the agents of the tests and two made-up providers.
     fn registry() -> Registry {
-        let agents = test_agents()
+        let agents = test_agents(home())
             .iter()
             .map(|agent| agent.entry().clone())
             .collect();
@@ -357,12 +361,12 @@ mod tests {
                 .return_const(crate::testing::mock_entry("test-agent", "test"));
             Box::new(agent)
         };
-        let mut agents = test_agents();
+        let mut agents = test_agents(home());
         agents.push(made_up());
         let entries = agents.iter().map(|agent| agent.entry().clone());
         let registry = Registry::new(entries.collect(), Vec::new())
             .without_agent(&AgentId::new("test-agent"));
-        let mut listed_agents = test_agents();
+        let mut listed_agents = test_agents(home());
         listed_agents.push(made_up());
 
         let listed: Vec<_> = registry
@@ -391,10 +395,9 @@ mod tests {
             PathBuf::from("/no/such/home/.codex-old"),
         );
         let added = [work, old];
-        let env = AgentEnv::new(PathBuf::from("/no/such/home"));
         let names = |registry: &Registry| {
-            let agents = registry.listed_agents(test_agents());
-            profiles(&agents, &env, &[], &added, |_| true)
+            let agents = registry.listed_agents(test_agents(home()));
+            profiles(&agents, &[], &added, |_| true)
                 .iter()
                 .filter(|profile| *profile.agent() == agent)
                 .map(|profile| profile.name().to_string())

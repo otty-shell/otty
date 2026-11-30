@@ -196,7 +196,9 @@ mod tests {
         let login_env =
             login_env_with(&folder, &[("codex", "echo 'codex-cli 0.169.0'")]);
         let agents: AgentList =
-            std::sync::Arc::from(vec![otty_agents::fixtures::codex_stand_in()]);
+            std::sync::Arc::from(vec![otty_agents::fixtures::codex_stand_in(
+                folder.path(),
+            )]);
 
         let intents = task_outputs(load_version(
             &agents,

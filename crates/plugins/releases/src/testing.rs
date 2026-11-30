@@ -10,14 +10,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use mockall::mock;
-use otty_plugin_manifest::{Contract, ContractVersion, PartRef};
+use otty_plugin_host::PluginEngine;
+use otty_plugin_manifest::{
+    Contract, ContractVersion, Environment, Manifest, PartRef,
+};
 use otty_plugin_types::{
     CompilerError, ContractError, InstallError, InstallStep, InstalledPlugin,
     LoadError, PluginRecords,
 };
 use serde_json::json;
 
-use crate::compiler::MockPluginCompiler;
+use crate::compiler::{MockPluginCompiler, PluginCompiler};
 use crate::http::{HttpBody, HttpError, MockHttpClient, REPORT_EVERY};
 use crate::installer::Installer;
 use crate::package::MANIFEST_FILE;
@@ -45,6 +48,28 @@ mock! {
         fn save(&self, plugins: &[InstalledPlugin]) -> Result<(), InstallError>;
         fn last_update_check(&self) -> Result<Option<u64>, InstallError>;
         fn save_last_update_check(&self, seconds: u64) -> Result<(), InstallError>;
+    }
+}
+
+/// The real engine, for the one test that compiles the template plugin;
+/// the app compiles in the plugin process.
+impl PluginCompiler for PluginEngine {
+    fn compile(
+        &self,
+        manifest: &Manifest,
+        wasm: &Path,
+    ) -> Result<(), CompilerError> {
+        // The check needs no real folder: nothing is called.
+        let env = Environment::new(PathBuf::from("/"));
+
+        self.load(manifest.clone(), wasm, &env)?;
+
+        Ok(())
+    }
+
+    fn remove_compiled(&self, wasm_sha256: &str) -> Result<(), CompilerError> {
+        PluginEngine::remove_compiled(self, wasm_sha256)
+            .map_err(|error| CompilerError::RemoveCompiled(error.to_string()))
     }
 }
 

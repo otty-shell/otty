@@ -34,14 +34,12 @@ pub enum QuickLaunchType {
 /// ```
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QuickLaunchFile {
-    pub(crate) version: u32,
     pub(crate) root: QuickLaunchFolder,
 }
 
 impl Default for QuickLaunchFile {
     fn default() -> Self {
         Self {
-            version: 1,
             root: QuickLaunchFolder {
                 title: String::from("Root"),
                 expanded: true,
@@ -76,7 +74,7 @@ impl QuickLaunchFile {
     /// assert_eq!(file.root().title(), "Root");
     /// ```
     pub fn with_root(root: QuickLaunchFolder) -> Self {
-        Self { version: 1, root }
+        Self { root }
     }
 
     /// This tree with the launches of `imported`, the tree of an export
@@ -1061,7 +1059,6 @@ mod tests {
     #[test]
     fn given_valid_json_when_deserialized_then_structure_is_correct() {
         let json = serde_json::json!({
-            "version": 1,
             "root": {
                 "title": "Root",
                 "expanded": true,
@@ -1092,7 +1089,6 @@ mod tests {
     #[test]
     fn given_quick_launch_file_when_serialized_then_round_trips() {
         let data = QuickLaunchFile {
-            version: 1,
             root: QuickLaunchFolder {
                 title: String::from("Root"),
                 expanded: true,

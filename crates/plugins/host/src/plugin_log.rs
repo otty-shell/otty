@@ -11,7 +11,7 @@ use std::thread;
 use wasmtime_wasi::cli::OutputFile;
 
 /// How many bytes a plugin's log keeps (spec "Engine limits").
-pub const LOG_CAP: usize = 64 * 1024;
+pub(crate) const LOG_CAP: usize = 64 * 1024;
 
 /// What is told of each write to a log: the plugin process gives OTTY
 /// what its plugins write.

@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime};
 use jiff::tz::TimeZone;
 use mockall::mock;
 use otty_agents::{
-    Account, AccountKind, Agent, AgentCommand, AgentEntry, AgentEnv, AgentId,
+    Account, AccountKind, Agent, AgentCommand, AgentEntry, AgentId,
     AgentSession, ApiPrices, ConfigFolder, Dollars, FoundIn, LaunchError,
     LocalNow, Profile, ProfileStatus, ProjectStats, ProviderId, SessionId,
     SessionStats, SourceError, Spend, TokenPrices,
@@ -39,7 +39,7 @@ mock! {
         fn entry(&self) -> &AgentEntry;
         fn config_folder(&self) -> ConfigFolder;
         fn writes_cost(&self) -> bool;
-        fn default_config_dir(&self, env: &AgentEnv) -> Option<PathBuf>;
+        fn default_config_dir(&self) -> Option<PathBuf>;
         fn detect(&self, profile: &Profile) -> ProfileStatus;
         fn version(&self, profile: &Profile) -> Option<String>;
         fn launch<'a>(

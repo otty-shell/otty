@@ -113,7 +113,6 @@ impl PluginSpend {
                 profile.config_dir(),
                 listed,
                 now,
-                None,
                 format,
                 read_file,
             )
@@ -232,7 +231,7 @@ impl PluginSpend {
             })
             .collect();
 
-        FileSpend::new(None, counted).with_records(records)
+        FileSpend::new(counted).with_records(records)
     }
 
     /// The error of a read the part answered it could not do.
@@ -630,7 +629,7 @@ mod tests {
         assert_eq!((change.seen(), change.understood()), (6, 0));
         assert_eq!(change.version(), Some("1.4.2"));
         assert_eq!(change.tested_version(), "1.4.2");
-        assert_eq!(change.plugin().map(|part| part.plugin()), Some("example"));
+        assert_eq!(change.plugin().plugin(), "example");
         let report = change.report("Example Agent", "~/.example-agent");
         let version = home.plugin().manifest().plugin().version().to_string();
         assert!(

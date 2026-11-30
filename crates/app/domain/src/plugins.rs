@@ -50,8 +50,6 @@ pub struct OffPart {
     pub part: String,
     /// The part's name, such as "Example Cloud".
     pub part_name: String,
-    /// The hosts a provider part serves.
-    pub hosts: Vec<String>,
 }
 
 /// A part of an installed plugin that is broken: the manifest of its

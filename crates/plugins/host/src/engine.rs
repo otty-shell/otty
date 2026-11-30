@@ -25,7 +25,7 @@ use crate::terminal::StartTerminal;
 
 /// How often the epoch moves on: a call's deadline is counted in these
 /// ticks (the spike: 1.005 s for a 1 s deadline).
-pub const TICK: Duration = Duration::from_millis(10);
+pub(crate) const TICK: Duration = Duration::from_millis(10);
 
 /// The one engine of all plugins, and the ticker thread that moves its
 /// epoch on. The thread stops once the engine and every plugin loaded by

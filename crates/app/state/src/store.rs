@@ -8,7 +8,7 @@ use otty_agents::FetchedPrices;
 use otty_app_agents::SavedProfiles;
 use otty_app_domain::mode::Mode;
 use otty_app_quick_launch::QuickLaunchFile;
-use otty_app_settings::{SettingsData, SettingsLoad};
+use otty_app_settings::SettingsData;
 use otty_plugin_types::InstalledPlugin;
 use rusqlite::{Connection, Transaction};
 use rusqlite_migration::Migrations;
@@ -128,12 +128,11 @@ impl Store {
     }
 
     /// The saved settings, with `default_shell` for a setting that is
-    /// missing. No saved setting at all is the first start:
-    /// [`SettingsLoad::missing`].
+    /// missing. No saved setting at all is the first start: the defaults.
     pub fn read_settings(
         &self,
         default_shell: &str,
-    ) -> Result<SettingsLoad, StateError> {
+    ) -> Result<SettingsData, StateError> {
         self.read(|connection| settings::read(connection, default_shell))
     }
 
@@ -334,7 +333,6 @@ impl Store {
 mod tests {
     use std::fs;
 
-    use otty_app_settings::SettingsLoadStatus;
     use otty_app_testing::temp_dir::TempDir;
     use rusqlite_migration::M;
 
@@ -364,19 +362,16 @@ mod tests {
     fn a_store_in_memory_reads_back_what_was_written() {
         let store = Store::in_memory();
 
-        let (first, status) = store
+        let first = store
             .read_settings("/bin/sh")
-            .expect("the settings are read")
-            .into_parts();
+            .expect("the settings are read");
         store
             .write_settings(&settings_with("/bin/zsh"))
             .expect("the settings are saved");
-        let (settings, _) = store
+        let settings = store
             .read_settings("/bin/sh")
-            .expect("the settings are read")
-            .into_parts();
+            .expect("the settings are read");
 
-        assert!(matches!(status, SettingsLoadStatus::Missing));
         assert_eq!(first, SettingsData::defaults("/bin/sh"));
         assert_eq!(settings.terminal_shell(), "/bin/zsh");
         assert!(store.notice().is_none());
@@ -421,10 +416,9 @@ mod tests {
             .expect("the settings are saved");
 
         let store = store_in(&folder);
-        let (settings, _) = store
+        let settings = store
             .read_settings("/bin/sh")
-            .expect("the settings are read")
-            .into_parts();
+            .expect("the settings are read");
 
         assert_eq!(settings.terminal_shell(), "/bin/zsh");
     }
@@ -467,10 +461,9 @@ mod tests {
 
         let store = store_in(&folder);
         let failed = store.write_settings(&settings_with("/bin/fish"));
-        let (settings, status) = store
+        let settings = store
             .read_settings("/bin/sh")
-            .expect("the settings are read")
-            .into_parts();
+            .expect("the settings are read");
 
         assert!(store.is_read_only());
         assert!(matches!(
@@ -481,7 +474,6 @@ mod tests {
             })
         ));
         assert!(matches!(failed, Err(StateError::ReadOnly)));
-        assert!(matches!(status, SettingsLoadStatus::Loaded));
         assert_eq!(settings.terminal_shell(), "/bin/zsh");
         assert_eq!(fs::read(&path).expect("the file is read"), before);
         assert_eq!(version_of(&path), 7);
@@ -496,10 +488,9 @@ mod tests {
 
         let store = store_in(&folder);
         let saved = store.write_settings(&settings_with("/bin/zsh"));
-        let (settings, _) = store
+        let settings = store
             .read_settings("/bin/sh")
-            .expect("the settings are read")
-            .into_parts();
+            .expect("the settings are read");
 
         let Some(OpenNotice::MovedAside {
             broken, restored, ..
@@ -619,10 +610,9 @@ mod tests {
             .expect("the damaged file is written");
 
         let store = store_in(&folder);
-        let (settings, _) = store
+        let settings = store
             .read_settings("/bin/sh")
-            .expect("the settings are read")
-            .into_parts();
+            .expect("the settings are read");
 
         let made_at = fs::metadata(folder.path().join(BACKUP_FILE))
             .and_then(|metadata| metadata.modified())
@@ -647,16 +637,15 @@ mod tests {
             .expect("the damaged copy is written");
 
         let store = store_in(&folder);
-        let (_, status) = store
+        let settings = store
             .read_settings("/bin/sh")
-            .expect("the settings are read")
-            .into_parts();
+            .expect("the settings are read");
 
         assert!(matches!(
             store.notice(),
             Some(OpenNotice::MovedAside { restored: None, .. })
         ));
-        assert!(matches!(status, SettingsLoadStatus::Missing));
+        assert_eq!(settings, SettingsData::defaults("/bin/sh"));
     }
 
     /// A later step runs on a database with rows: a copy of the database

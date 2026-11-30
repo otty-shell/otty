@@ -4,7 +4,7 @@
 //! settings feature's work ([`SettingsData::from_json`]), so a missing or
 //! unknown setting keeps its default there.
 
-use otty_app_settings::{SettingsData, SettingsLoad, SettingsLoadStatus};
+use otty_app_settings::SettingsData;
 use rusqlite::Connection;
 use serde_json::{Map, Value};
 
@@ -15,7 +15,7 @@ use crate::error::StateError;
 pub(crate) fn read(
     connection: &Connection,
     default_shell: &str,
-) -> Result<SettingsLoad, StateError> {
+) -> Result<SettingsData, StateError> {
     let mut statement = connection.prepare("SELECT key, value FROM setting")?;
     let rows = statement
         .query_map([], |row| {
@@ -24,7 +24,7 @@ pub(crate) fn read(
         .collect::<Result<Vec<_>, _>>()?;
 
     if rows.is_empty() {
-        return Ok(SettingsLoad::missing(default_shell));
+        return Ok(SettingsData::defaults(default_shell));
     }
 
     let mut sections = Map::new();
@@ -43,9 +43,10 @@ pub(crate) fn read(
         }
     }
 
-    let settings =
-        SettingsData::from_json(&Value::Object(sections), default_shell);
-    Ok(SettingsLoad::new(settings, SettingsLoadStatus::Loaded))
+    Ok(SettingsData::from_json(
+        &Value::Object(sections),
+        default_shell,
+    ))
 }
 
 /// Save `settings` in place of the saved rows.
@@ -111,12 +112,10 @@ mod tests {
         store
             .write_settings(&settings)
             .expect("the settings are saved");
-        let (read, status) = store
+        let read = store
             .read_settings(DEFAULT_SHELL)
-            .expect("the settings are read")
-            .into_parts();
+            .expect("the settings are read");
 
-        assert!(matches!(status, SettingsLoadStatus::Loaded));
         assert_eq!(read, settings);
     }
 
@@ -161,12 +160,10 @@ mod tests {
         let folder = TempDir::new("state-settings-missing");
         let store = store_in(&folder);
 
-        let (read, status) = store
+        let read = store
             .read_settings(DEFAULT_SHELL)
-            .expect("the settings are read")
-            .into_parts();
+            .expect("the settings are read");
 
-        assert!(matches!(status, SettingsLoadStatus::Missing));
         assert_eq!(read, SettingsData::defaults(DEFAULT_SHELL));
     }
 
@@ -186,10 +183,9 @@ mod tests {
             )
             .expect("unknown settings are added");
 
-        let (read, _) = store
+        let read = store
             .read_settings(DEFAULT_SHELL)
-            .expect("the settings are read")
-            .into_parts();
+            .expect("the settings are read");
 
         assert_eq!(read, SettingsData::defaults("/bin/zsh"));
     }

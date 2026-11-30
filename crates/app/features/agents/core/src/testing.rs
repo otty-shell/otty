@@ -100,9 +100,11 @@ pub(crate) fn no_agents() -> AgentList {
 
 /// [`agents`] as a list the registry is made from.
 fn stand_in_agents() -> Vec<Box<dyn otty_agents::Agent>> {
+    let home = env();
+
     vec![
-        otty_agents::fixtures::claude_code_stand_in(),
-        otty_agents::fixtures::codex_stand_in(),
+        otty_agents::fixtures::claude_code_stand_in(home.home()),
+        otty_agents::fixtures::codex_stand_in(home.home()),
     ]
 }
 
@@ -639,7 +641,7 @@ pub(crate) fn agent_icon(id: &str) -> EntryIcon {
 
     let icon = entry
         .and_then(|entry| entry.icon())
-        .map(|icon| svg::Handle::from_memory(icon.clone()));
+        .map(|icon| svg::Handle::from_memory(icon.to_vec()));
 
     EntryIcon::of(icon.as_ref(), id)
 }
@@ -653,7 +655,7 @@ pub(crate) fn provider_icon(id: &str) -> EntryIcon {
 
     let icon = entry
         .and_then(|entry| entry.icon())
-        .map(|icon| svg::Handle::from_memory(icon.clone()));
+        .map(|icon| svg::Handle::from_memory(icon.to_vec()));
 
     EntryIcon::of(icon.as_ref(), name)
 }

@@ -41,7 +41,7 @@ impl EntryIcons {
                 let icon = entry.icon()?;
                 Some((
                     entry.id().clone(),
-                    svg::Handle::from_memory(icon.clone()),
+                    svg::Handle::from_memory(icon.to_vec()),
                 ))
             })
             .collect();
@@ -52,7 +52,7 @@ impl EntryIcons {
                 let icon = entry.icon()?;
                 let key =
                     (entry.part().plugin().to_string(), entry.id().clone());
-                Some((key, svg::Handle::from_memory(icon.clone())))
+                Some((key, svg::Handle::from_memory(icon.to_vec())))
             })
             .collect();
 
@@ -81,14 +81,14 @@ mod tests {
     #[test]
     fn each_entry_with_an_svg_has_its_icon() {
         let codex =
-            agent("codex", "openai").with_icon(b"<svg>codex</svg>".as_slice());
+            agent("codex", "openai").with_icon(b"<svg>codex</svg>".to_vec());
         let coder = agent("coder", "coder");
         let cloud = ProviderEntry::new(
             ProviderId::new("cloud"),
             "Cloud",
             part("cloud", "cloud"),
         )
-        .with_icon(b"<svg>cloud</svg>".as_slice());
+        .with_icon(b"<svg>cloud</svg>".to_vec());
         let registry = Registry::new(
             vec![codex.clone(), coder.clone()],
             vec![cloud.clone()],
@@ -111,10 +111,10 @@ mod tests {
             "Anthropic",
             part("anthropic", "anthropic"),
         )
-        .with_icon(b"<svg>first</svg>".as_slice());
+        .with_icon(b"<svg>first</svg>".to_vec());
         let second =
             ProviderEntry::new(id, "Anthropic", part("example", "anthropic"))
-                .with_icon(b"<svg>second</svg>".as_slice());
+                .with_icon(b"<svg>second</svg>".to_vec());
         let registry =
             Registry::new(Vec::new(), vec![first.clone(), second.clone()]);
 

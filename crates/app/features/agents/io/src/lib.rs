@@ -43,9 +43,9 @@
 //! login tab closed, and remove that folder when it holds no login or the
 //! user removed its account; [`log_in_again`] asks the part for the login
 //! command of a folder made before.
-//! [`PluginParts`] loads the parts that are on of the installed plugins
-//! ([`Readers`]): the agents, the provider parts and the registry, which
-//! run in the plugin process, `otty-app-plugin-host`. [`engine_setup`]
+//! The parts that are on of the installed plugins, the agents, the
+//! provider parts and the registry, run in the plugin process,
+//! `otty-app-plugin-host`. [`engine_setup`]
 //! tells how that process sets its engine up, and [`readers_now`] and
 //! [`load_readers`] give what Agents mode reads with once the installed
 //! plugins are loaded ([`LoadedReaders`]), at start and on a thread of its
@@ -87,7 +87,7 @@ pub use own_login::{
     remove_own_login_folder,
 };
 pub use plugin_language::{LanguageReceivers, tell_language};
-pub use plugin_parts::{PluginParts, ProviderList, Readers};
+pub use plugin_parts::ProviderList;
 pub use plugin_readers::{
     LoadedReaders, engine_setup, load_readers, plugin_variables, readers_now,
 };

@@ -878,8 +878,6 @@ pub enum Key {
     EnvValuePlaceholder,
     /// Shown when the custom editor state is inconsistent.
     InvalidCustomEditorState,
-    /// Shown when the SSH editor state is inconsistent.
-    InvalidSshEditorState,
 
     // Shared buttons.
     /// Persist pending changes.
@@ -1049,12 +1047,9 @@ pub enum Key {
     /// Notification when the settings could not be saved; the popup keeps
     /// the edits. Placeholder: `{error}`.
     TplSettingsSaveFailed,
-    /// Notification when the settings file could not be read.
+    /// Notification when the saved settings could not be read.
     /// Placeholder: `{error}`.
     TplSettingsReadFailed,
-    /// Notification when the settings file is broken and the defaults are
-    /// used instead. Placeholder: `{error}`.
-    TplSettingsFileInvalid,
     /// Settings section with Export… and Import…
     SectionTransfer,
     /// Row of the Export and import section.
@@ -1331,10 +1326,6 @@ pub enum Key {
     TplAgentsCreditsUsedOf,
     /// Label of the numbers of today on the profile dashboard, and the last day under the bars per day.
     AgentsToday,
-    /// Label of the numbers of the last 7 days on the profile dashboard.
-    AgentsLastSevenDays,
-    /// Label of the money of the current month on the dashboard of an API key profile.
-    AgentsThisMonth,
     /// Tooltip of the mark "at API prices": the tokens priced at the API list prices of LiteLLM fetched at a time. Placeholder: `{time}`.
     TplAgentsMoneyAtApiPrices,
     /// Short mark next to money of tokens at the API list prices, on a subscription too.
@@ -1360,8 +1351,6 @@ pub enum Key {
     AgentsTokens,
     /// Column of the top models table: the model.
     AgentsColumnModel,
-    /// Column of the top models table: the requests of the model.
-    AgentsColumnRequests,
     /// Line under the typed path of a new profile: the folder must already exist.
     AgentsTypedFolderHint,
     /// Choice of a key field: a file that holds the key.
@@ -1528,10 +1517,6 @@ pub enum Key {
     TplAgentsNeedFormatChangedTitle,
     /// Title of the need of a profile whose agent changed its session files, when the files name no version. Placeholder: `{agent}`.
     TplAgentsNeedFormatChangedNoVersion,
-    /// Line of the need of a profile whose agent changed its session files, with the time of the last good count. Placeholders: `{agent}`, `{tested}`, `{time}`.
-    TplAgentsNeedFormatChangedText,
-    /// Line of the need of a profile whose agent changed its session files, before any good count. Placeholders: `{agent}`, `{tested}`.
-    TplAgentsNeedFormatChangedNoNumbers,
     /// Line of the need of a profile whose agent changed its session files, read by a plugin part, with the time of the last good count. Placeholders: `{plugin}`, `{version}`, `{agent}`, `{tested}`, `{time}`.
     TplAgentsNeedFormatChangedPluginText,
     /// Line of the need of a profile whose agent changed its session files, read by a plugin part, before any good count. Placeholders: `{plugin}`, `{version}`, `{agent}`, `{tested}`.
@@ -2118,7 +2103,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 973] = [
+    pub(super) const ALL: [Self; 966] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2524,7 +2509,6 @@ impl Key {
         Self::EnvKeyPlaceholder,
         Self::EnvValuePlaceholder,
         Self::InvalidCustomEditorState,
-        Self::InvalidSshEditorState,
         Self::ButtonSave,
         Self::ButtonCancel,
         Self::ButtonRemove,
@@ -2598,7 +2582,6 @@ impl Key {
         Self::TplLaunchesSaveFailed,
         Self::TplSettingsSaveFailed,
         Self::TplSettingsReadFailed,
-        Self::TplSettingsFileInvalid,
         Self::SectionTransfer,
         Self::FieldSettingsFile,
         Self::DescSettingsFile,
@@ -2723,8 +2706,6 @@ impl Key {
         Self::TplAgentsAmountOf,
         Self::TplAgentsCreditsUsedOf,
         Self::AgentsToday,
-        Self::AgentsLastSevenDays,
-        Self::AgentsThisMonth,
         Self::TplAgentsMoneyAtApiPrices,
         Self::AgentsApiPricesMark,
         Self::TplAgentsAmountAtApiPrices,
@@ -2736,7 +2717,6 @@ impl Key {
         Self::AgentsColumnProject,
         Self::AgentsTokens,
         Self::AgentsColumnModel,
-        Self::AgentsColumnRequests,
         Self::AgentsTypedFolderHint,
         Self::AgentsKeyPlaceFile,
         Self::AgentsKeyPlaceVariable,
@@ -2820,8 +2800,6 @@ impl Key {
         Self::PluginFailureCouldNotRead,
         Self::TplAgentsNeedFormatChangedTitle,
         Self::TplAgentsNeedFormatChangedNoVersion,
-        Self::TplAgentsNeedFormatChangedText,
-        Self::TplAgentsNeedFormatChangedNoNumbers,
         Self::TplAgentsNeedFormatChangedPluginText,
         Self::TplAgentsNeedFormatChangedPluginNoNumbers,
         Self::AgentsCopyReport,

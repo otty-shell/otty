@@ -25,32 +25,32 @@ use crate::plugin_language::LanguageReceivers;
 /// background thread.
 pub type ProviderList = Arc<[PluginProvider]>;
 
-/// The readers of Agents mode: the agents, plugin parts first, the
-/// provider parts, the registry that names them all, the plugins that
-/// run, and those of them told when the language changes. A plain bag of
-/// what [`PluginParts::into_readers`] gives.
-pub struct Readers {
-    /// The agents, each served once.
-    pub agents: Vec<Box<dyn Agent>>,
+/// The readers of Agents mode: the agents, the provider parts, the
+/// registry that names them all, the plugins that run, and those of them
+/// told when the language changes. A plain bag of what
+/// [`PluginParts::into_readers`] gives.
+pub(crate) struct Readers {
+    /// The agent parts that are on; the registry lists each agent once.
+    pub(crate) agents: Vec<Box<dyn Agent>>,
     /// The provider parts that are on.
-    pub providers: Vec<PluginProvider>,
+    pub(crate) providers: Vec<PluginProvider>,
     /// The agents and providers OTTY knows.
-    pub registry: Registry,
+    pub(crate) registry: Registry,
     /// Each loaded plugin with its log and the health of its parts.
-    pub running: Vec<RunningParts>,
+    pub(crate) running: Vec<RunningParts>,
     /// The loaded plugins with a part on that export the language
     /// receiver.
-    pub language_receivers: LanguageReceivers,
+    pub(crate) language_receivers: LanguageReceivers,
     /// The plugins that were not loaded, with why: their files changed
     /// outside OTTY, or the engine refused them. Plugins mode shows them
     /// broken.
-    pub failed: Vec<PluginLoadFailure>,
+    pub(crate) failed: Vec<PluginLoadFailure>,
 }
 
 /// The parts of the installed plugins that are on, loaded and ready to
 /// read.
 #[derive(Default)]
-pub struct PluginParts {
+pub(crate) struct PluginParts {
     agents: Vec<PluginAgent>,
     providers: Vec<PluginProvider>,
     running: Vec<RunningParts>,
@@ -59,16 +59,6 @@ pub struct PluginParts {
 }
 
 impl PluginParts {
-    /// The agent parts.
-    pub fn agents(&self) -> &[PluginAgent] {
-        &self.agents
-    }
-
-    /// The provider parts.
-    pub fn providers(&self) -> &[PluginProvider] {
-        &self.providers
-    }
-
     /// The parts that are on of the plugins `installed`, loaded in the
     /// plugin process `process` from the manifest Plugins mode read and
     /// the very bytes of the `.wasm` whose hash was checked. The parts see
@@ -77,7 +67,7 @@ impl PluginParts {
     /// plugin that can not be read is left out, with a warning in the log;
     /// one whose files changed outside OTTY or that the process refused is
     /// named with why.
-    pub fn load(
+    pub(crate) fn load(
         process: &PluginProcess,
         installed: &[PartsToLoad],
         home: PathBuf,
@@ -121,8 +111,10 @@ impl PluginParts {
         parts
     }
 
-    /// The readers of Agents mode: these parts.
-    pub fn into_readers(self) -> Readers {
+    /// The readers of Agents mode: these parts and their registry. The
+    /// agents are not listed by the registry yet: the caller lists them
+    /// once it took out the hidden ones.
+    pub(crate) fn into_readers(self) -> Readers {
         let agents: Vec<Box<dyn Agent>> = self
             .agents
             .into_iter()
@@ -131,7 +123,6 @@ impl PluginParts {
 
         let registry =
             otty_agents_plugins::registry_of(&agents, &self.providers);
-        let agents = registry.listed_agents(agents);
         Readers {
             agents,
             providers: self.providers,

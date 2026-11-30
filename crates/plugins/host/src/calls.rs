@@ -49,15 +49,14 @@ impl CallKind {
     }
 }
 
-/// What the store of one batch of calls holds: the plugin and the part the
-/// calls are for, the environment, the plugin's log, and the running
-/// call's deadline. Host operations get it.
-pub struct CallState {
+/// What the store of one batch of calls holds: the plugin the calls are
+/// for, the environment, the plugin's log, and the running call's
+/// deadline. Host operations get it.
+pub(crate) struct CallState {
     wasi: WasiCtx,
     table: ResourceTable,
     memory: MemoryCap,
     plugin: String,
-    part: PartRef,
     env: Environment,
     log: PluginLog,
     outside: Arc<Outside>,
@@ -74,11 +73,6 @@ impl CallState {
     /// kept by.
     pub(crate) fn plugin(&self) -> &str {
         &self.plugin
-    }
-
-    /// The part being called.
-    pub fn part(&self) -> &PartRef {
-        &self.part
     }
 
     /// The home folder and the variables the app read.
@@ -245,7 +239,7 @@ impl<'plugin> CallBatch<'plugin> {
     /// trap, a missed deadline or the memory cap fails this call only.
     /// The programs and hidden terminals the call started are stopped
     /// when it ends.
-    pub fn call<T>(
+    pub(crate) fn call<T>(
         &mut self,
         kind: CallKind,
         call: impl FnOnce(&mut Store<CallState>, &Instance) -> wasmtime::Result<T>,
@@ -300,7 +294,6 @@ impl<'plugin> CallBatch<'plugin> {
             table: ResourceTable::new(),
             memory: MemoryCap::new(),
             plugin: self.plugin.manifest().plugin().id().to_string(),
-            part: self.part.clone(),
             env: self.plugin.env().clone(),
             log: self.plugin.log().clone(),
             outside: Arc::clone(self.plugin.outside()),
@@ -673,23 +666,6 @@ mod tests {
 
         assert_eq!(held, Ok(32 * 1024 * 1024));
         assert_eq!(grabbed, Err(CallError::MemoryCap));
-    }
-
-    #[test]
-    fn a_call_names_its_part() {
-        let cache = TempDir::new();
-        let engine =
-            PluginEngine::new(cache.path().to_path_buf()).expect("engine");
-        let plugin = load_fixture(&engine, "minimal");
-        let mut batch = plugin
-            .start_calls(&PartRef::agent("test-agent"))
-            .expect("a listed part");
-
-        let part = batch
-            .call(CallKind::Quick, |store, _| Ok(store.data().part().clone()))
-            .expect("the state");
-
-        assert_eq!(part, PartRef::agent("test-agent"));
     }
 
     #[test]

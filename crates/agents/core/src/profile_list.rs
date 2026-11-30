@@ -6,7 +6,6 @@
 use std::path::{Path, PathBuf};
 
 use crate::agent::{Agent, AgentId, agent_of};
-use crate::env::AgentEnv;
 use crate::profile::{Profile, ProfileStatus};
 use crate::program_place::{ProgramPlace, find_program};
 
@@ -89,23 +88,20 @@ impl DefaultProfileChanges {
 /// not.
 ///
 /// ```
-/// use std::path::PathBuf;
+/// use std::path::Path;
 ///
 /// use otty_agents::fixtures::codex_stand_in;
-/// use otty_agents::{AgentEnv, profiles};
+/// use otty_agents::profiles;
 ///
-/// let env = AgentEnv::new(PathBuf::from("/no/such/home"));
+/// let agents = [codex_stand_in(Path::new("/no/such/home"))];
 ///
-/// let list = profiles(&[codex_stand_in()], &env, &[], &[], |program| {
-///     program == "codex"
-/// });
+/// let list = profiles(&agents, &[], &[], |program| program == "codex");
 ///
 /// assert_eq!(list.len(), 1);
 /// assert_eq!(list[0].name(), "Codex");
 /// ```
 pub fn profiles(
     agents: &[Box<dyn Agent>],
-    env: &AgentEnv,
     default_changes: &[DefaultProfileChanges],
     added: &[Profile],
     is_program_found: impl Fn(&str) -> bool,
@@ -116,8 +112,7 @@ pub fn profiles(
         let changes = default_changes
             .iter()
             .find(|changes| changes.agent() == agent.entry().id());
-        let Some(profile) = default_profile(agent.as_ref(), env, changes)
-        else {
+        let Some(profile) = default_profile(agent.as_ref(), changes) else {
             continue;
         };
 
@@ -130,7 +125,7 @@ pub fn profiles(
 
     for profile in added {
         if let Some(agent) = agent_of(agents, profile.agent()) {
-            let default_dir = agent.default_config_dir(env);
+            let default_dir = agent.default_config_dir();
             list.push(
                 profile
                     .clone()
@@ -154,7 +149,7 @@ pub fn profiles(
 /// 2026-11-23-accounts-apart-from-profiles).
 ///
 /// ```
-/// use std::path::PathBuf;
+/// use std::path::{Path, PathBuf};
 ///
 /// use otty_agents::fixtures::codex_stand_in;
 /// use otty_agents::{
@@ -168,7 +163,7 @@ pub fn profiles(
 /// );
 ///
 /// let status = profile_status(
-///     codex_stand_in().as_ref(),
+///     codex_stand_in(Path::new("/no/such/home")).as_ref(),
 ///     &profile,
 ///     &ProgramPlace::Nowhere,
 /// );
@@ -194,11 +189,10 @@ pub fn profile_status(
 /// `None` when the agent has no default folder, so no default profile.
 fn default_profile(
     agent: &dyn Agent,
-    env: &AgentEnv,
     changes: Option<&DefaultProfileChanges>,
 ) -> Option<Profile> {
     let entry = agent.entry();
-    let default_dir = agent.default_config_dir(env)?;
+    let default_dir = agent.default_config_dir()?;
 
     let Some(changes) = changes else {
         return Some(Profile::default_for(
@@ -235,10 +229,6 @@ mod tests {
         AgentId::new("codex")
     }
 
-    fn env_in(home: &Path) -> AgentEnv {
-        AgentEnv::new(home.to_path_buf())
-    }
-
     fn make_dir(path: &Path) -> PathBuf {
         std::fs::create_dir_all(path).expect("create test folder");
         path.to_path_buf()
@@ -252,16 +242,16 @@ mod tests {
     fn a_default_profile_is_in_the_default_folder_in_the_home_folder() {
         let temp = TempDir::new();
         let codex_dir = make_dir(&temp.path().join(".codex"));
-        let env = env_in(temp.path());
+        let agents = test_agents(temp.path());
 
-        let list = profiles(&test_agents(), &env, &[], &[], no_program);
+        let list = profiles(&agents, &[], &[], no_program);
 
         assert_eq!(
             list,
             [Profile::default_for(codex_id(), "Codex", codex_dir)]
         );
         assert_eq!(
-            test_agents()[0].launch(&list[0], None).expect("allowed"),
+            agents[0].launch(&list[0], None).expect("allowed"),
             AgentCommand::new("codex")
         );
     }
@@ -269,11 +259,9 @@ mod tests {
     #[test]
     fn a_default_profile_with_no_folder_is_shown_when_its_program_is_found() {
         let temp = TempDir::new();
-        let env = env_in(temp.path());
+        let agents = test_agents(temp.path());
 
-        let list = profiles(&test_agents(), &env, &[], &[], |program| {
-            program == "codex"
-        });
+        let list = profiles(&agents, &[], &[], |program| program == "codex");
 
         assert_eq!(
             list,
@@ -290,19 +278,19 @@ mod tests {
         let temp = TempDir::new();
         make_dir(&temp.path().join(".codex"));
         let moved_dir = make_dir(&temp.path().join("data/codex"));
-        let env = env_in(temp.path());
+        let agents = test_agents(temp.path());
         let changes = [DefaultProfileChanges::new(codex_id())
             .with_name("Codex (Home)")
             .with_config_dir(moved_dir.clone())];
 
-        let list = profiles(&test_agents(), &env, &changes, &[], no_program);
+        let list = profiles(&agents, &changes, &[], no_program);
 
         let expected =
             Profile::default_for(codex_id(), "Codex (Home)", moved_dir.clone())
                 .with_agent_default_dir(Some(&temp.path().join(".codex")));
         assert_eq!(list, [expected]);
         assert_eq!(
-            test_agents()[0].launch(&list[0], None).expect("allowed"),
+            agents[0].launch(&list[0], None).expect("allowed"),
             AgentCommand::new("codex")
                 .with_env("CODEX_HOME", moved_dir.to_string_lossy())
         );
@@ -311,12 +299,12 @@ mod tests {
     #[test]
     fn a_changed_default_profile_of_an_agent_not_installed_is_left_out() {
         let temp = TempDir::new();
-        let env = env_in(temp.path());
+        let agents = test_agents(temp.path());
         let changes = [
             DefaultProfileChanges::new(codex_id()).with_name("Codex (Home)")
         ];
 
-        let list = profiles(&test_agents(), &env, &changes, &[], no_program);
+        let list = profiles(&agents, &changes, &[], no_program);
 
         assert!(list.is_empty());
     }
@@ -325,7 +313,7 @@ mod tests {
     fn added_profiles_come_after_the_default_ones_in_their_order() {
         let temp = TempDir::new();
         let codex_dir = make_dir(&temp.path().join(".codex"));
-        let env = env_in(temp.path());
+        let agents = test_agents(temp.path());
         let codex_work = Profile::added(
             codex_id(),
             "Codex (Work)",
@@ -343,7 +331,7 @@ mod tests {
         );
         let added = [codex_work.clone(), future, codex_home.clone()];
 
-        let list = profiles(&test_agents(), &env, &[], &added, no_program);
+        let list = profiles(&agents, &[], &added, no_program);
 
         assert_eq!(
             list,
@@ -359,7 +347,7 @@ mod tests {
     fn an_added_profile_in_the_agents_default_folder_sets_no_variable() {
         let temp = TempDir::new();
         let moved_dir = make_dir(&temp.path().join("data/codex"));
-        let env = env_in(temp.path());
+        let agents = test_agents(temp.path());
         let changes = [
             DefaultProfileChanges::new(codex_id()).with_config_dir(moved_dir)
         ];
@@ -369,13 +357,11 @@ mod tests {
             temp.path().join(".codex"),
         )];
 
-        let list = profiles(&test_agents(), &env, &changes, &added, no_program);
+        let list = profiles(&agents, &changes, &added, no_program);
 
         let commands: Vec<_> = list
             .iter()
-            .map(|profile| {
-                test_agents()[0].launch(profile, None).expect("allowed")
-            })
+            .map(|profile| agents[0].launch(profile, None).expect("allowed"))
             .collect();
         assert_eq!(
             commands,
@@ -409,9 +395,9 @@ mod tests {
         let codex_dir = make_dir(&temp.path().join(".codex"));
         codex_session_and_login(&temp.path().join(".codex-work"));
         codex_session_and_login(&temp.path().join(".codex_old"));
-        let env = env_in(temp.path());
+        let agents = test_agents(temp.path());
 
-        let list = profiles(&test_agents(), &env, &[], &[], no_program);
+        let list = profiles(&agents, &[], &[], no_program);
 
         assert_eq!(
             list,
@@ -427,22 +413,17 @@ mod tests {
         let codex_dir = make_dir(&temp.path().join(".codex"));
         let work = temp.path().join(".codex-work");
         codex_session_and_login(&work);
-        let env = env_in(temp.path());
+        let agents = test_agents(temp.path());
         let added = Profile::added(codex_id(), "Codex (Work)", work.clone());
-        let list = profiles(
-            &test_agents(),
-            &env,
-            &[],
-            std::slice::from_ref(&added),
-            no_program,
-        );
+        let list =
+            profiles(&agents, &[], std::slice::from_ref(&added), no_program);
 
         assert_eq!(
             list,
             [Profile::default_for(codex_id(), "Codex", codex_dir), added]
         );
         assert_eq!(
-            test_agents()[0].launch(&list[1], None).expect("allowed"),
+            agents[0].launch(&list[1], None).expect("allowed"),
             AgentCommand::new("codex")
                 .with_env("CODEX_HOME", work.to_string_lossy())
         );
@@ -466,7 +447,6 @@ mod tests {
 
         let list = profiles(
             &agents,
-            &env_in(temp.path()),
             &changes,
             std::slice::from_ref(&added),
             finds_mock,
@@ -540,7 +520,7 @@ mod tests {
             .return_const(Some(home.join(".mock")));
         let agents: Vec<Box<dyn Agent>> = vec![Box::new(agent)];
 
-        let list = profiles(&agents, &env_in(&home), &[], &[], no_program);
+        let list = profiles(&agents, &[], &[], no_program);
 
         assert_eq!(
             list,

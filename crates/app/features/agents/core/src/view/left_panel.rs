@@ -835,7 +835,7 @@ mod tests {
         let logos: Vec<&[u8]> = registry
             .agents()
             .iter()
-            .filter_map(|entry| entry.icon().map(|icon| icon.as_ref()))
+            .filter_map(|entry| entry.icon())
             .collect();
 
         assert_eq!(

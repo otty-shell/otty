@@ -120,7 +120,7 @@ mod tests {
     use iced_test::simulator;
     use otty_app_explorer::{ExplorerMenuAction, FileNode};
     use otty_app_i18n::{self as i18n, Key};
-    use otty_app_settings::{SettingsIntent, SettingsLoad, SettingsLoadStatus};
+    use otty_app_settings::SettingsIntent;
     use otty_app_testing::temp_dir::TempDir;
     use otty_ui_term::settings::SessionKind;
 
@@ -314,13 +314,7 @@ mod tests {
         );
         let mut saved = test_settings();
         saved.set_terminal_editor(String::from(TEST_SHELL_PATH));
-        let _none = deliver(
-            &mut app,
-            SettingsIntent::ReloadLoaded(SettingsLoad::new(
-                saved,
-                SettingsLoadStatus::Loaded,
-            )),
-        );
+        let _none = deliver(&mut app, SettingsIntent::ReloadLoaded(saved));
 
         let _open = click(&mut app, "notes.txt");
 
@@ -348,13 +342,7 @@ mod tests {
         let mut app = app();
         let mut saved = test_settings();
         saved.set_terminal_editor(String::from("otty-saved-editor"));
-        let _none = deliver(
-            &mut app,
-            SettingsIntent::ReloadLoaded(SettingsLoad::new(
-                saved,
-                SettingsLoadStatus::Loaded,
-            )),
-        );
+        let _none = deliver(&mut app, SettingsIntent::ReloadLoaded(saved));
         open_settings(&mut app);
         let _none = deliver(
             &mut app,
@@ -374,13 +362,7 @@ mod tests {
         let mut app = app();
         let mut saved = test_settings();
         saved.set_terminal_editor(String::from("nvim '"));
-        let _none = deliver(
-            &mut app,
-            SettingsIntent::ReloadLoaded(SettingsLoad::new(
-                saved,
-                SettingsLoadStatus::Loaded,
-            )),
-        );
+        let _none = deliver(&mut app, SettingsIntent::ReloadLoaded(saved));
 
         let task = open_file(&mut app, Path::new("/tmp/project/notes.txt"));
 

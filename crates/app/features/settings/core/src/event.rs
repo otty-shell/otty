@@ -5,7 +5,7 @@ use otty_app_theme::theme::BuiltinTheme;
 use crate::imported_settings::ImportedSettings;
 use crate::notice::SettingsNotice;
 use crate::problem::SettingsProblem;
-use crate::types::{LanguageSetting, SettingsData, SettingsLoad};
+use crate::types::{LanguageSetting, SettingsData};
 
 /// What the Settings dialog is asked to do.
 #[derive(Debug, Clone)]
@@ -17,10 +17,10 @@ pub enum SettingsIntent {
     /// close cross, a press on the dimmed area around it, or Esc in a field
     /// of the dialog.
     Close,
-    /// The settings file was read; the binary's answer to
+    /// The saved settings were read; the binary's answer to
     /// [`SettingsOutcome::ReadSaved`].
-    ReloadLoaded(SettingsLoad),
-    /// The settings file could not be read; carries the error.
+    ReloadLoaded(SettingsData),
+    /// The saved settings could not be read; carries the error.
     ReloadFailed(String),
     /// Save the current draft.
     Save,

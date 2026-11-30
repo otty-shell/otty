@@ -415,7 +415,7 @@ fn app_with_terminal(
 
 /// The agents of a test app: a stand-in for Codex, which a plugin reads.
 fn test_agents() -> Vec<Box<dyn otty_agents::Agent>> {
-    vec![otty_agents::fixtures::codex_stand_in()]
+    vec![otty_agents::fixtures::codex_stand_in(&test_home())]
 }
 
 /// The registry of a test app: the stand-in for Codex and a made-up

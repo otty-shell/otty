@@ -24,7 +24,7 @@
 //! let store = Store::open(Path::new("/home/user/.local/share/otty"))?;
 //!
 //! store.write_settings(&SettingsData::defaults("/bin/zsh"))?;
-//! let (settings, _) = store.read_settings("/bin/sh")?.into_parts();
+//! let settings = store.read_settings("/bin/sh")?;
 //!
 //! assert_eq!(settings.terminal_shell(), "/bin/zsh");
 //! # Ok::<(), otty_app_state::StateError>(())

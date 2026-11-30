@@ -4,8 +4,6 @@
 //!
 //! [`Registry`]: crate::Registry
 
-use std::borrow::Cow;
-
 use otty_plugin_types::PluginPart;
 
 use crate::account::AccountKind;
@@ -99,7 +97,7 @@ impl ProviderRef {
 pub struct ProviderEntry {
     id: ProviderId,
     name: String,
-    icon: Option<Cow<'static, [u8]>>,
+    icon: Option<Vec<u8>>,
     usage_page: Option<String>,
     plan_usage_page: Option<String>,
     hosts: Vec<String>,
@@ -121,8 +119,8 @@ impl ProviderEntry {
 
     /// The SVG of its icon, in one color the app tints; `None` when it has
     /// none, and the app draws the first letter of its name.
-    pub fn icon(&self) -> Option<&Cow<'static, [u8]>> {
-        self.icon.as_ref()
+    pub fn icon(&self) -> Option<&[u8]> {
+        self.icon.as_deref()
     }
 
     /// The domains of its servers, such as `example.com`. A server is the
@@ -211,8 +209,8 @@ impl ProviderEntry {
     }
 
     /// The same entry with the SVG `icon`.
-    pub fn with_icon(mut self, icon: impl Into<Cow<'static, [u8]>>) -> Self {
-        self.icon = Some(icon.into());
+    pub fn with_icon(mut self, icon: Vec<u8>) -> Self {
+        self.icon = Some(icon);
         self
     }
 
@@ -298,14 +296,7 @@ impl LogInWith {
 /// Whether `host` is `domain` or ends with `.` and `domain`: the rule by
 /// which a provider serves the host of a server. Neither is trimmed nor
 /// put in lower case here.
-///
-/// ```
-/// use otty_agents::is_host_of;
-///
-/// assert!(is_host_of("api.example.com", "example.com"));
-/// assert!(!is_host_of("notexample.com", "example.com"));
-/// ```
-pub fn is_host_of(host: &str, domain: &str) -> bool {
+fn is_host_of(host: &str, domain: &str) -> bool {
     host == domain
         || host
             .strip_suffix(domain)

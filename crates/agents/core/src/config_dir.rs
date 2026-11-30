@@ -114,10 +114,14 @@ mod tests {
     use crate::testing::{TempDir, write_file};
 
     /// A config folder named like Claude Code's.
-    const CLAUDE: ConfigFolder =
-        ConfigFolder::new(".claude", "CLAUDE_CONFIG_DIR");
+    fn claude() -> ConfigFolder {
+        ConfigFolder::new(".claude", "CLAUDE_CONFIG_DIR")
+    }
+
     /// A config folder named like Codex's.
-    const CODEX: ConfigFolder = ConfigFolder::new(".codex", "CODEX_HOME");
+    fn codex() -> ConfigFolder {
+        ConfigFolder::new(".codex", "CODEX_HOME")
+    }
 
     fn env_in(home: &Path) -> AgentEnv {
         AgentEnv::new(home.to_path_buf())
@@ -126,15 +130,15 @@ mod tests {
     fn propose(name: &str) -> Option<PathBuf> {
         let env = env_in(Path::new("/home/user"));
 
-        proposed_config_dir(CLAUDE, &env, name)
+        proposed_config_dir(claude(), &env, name)
     }
 
     #[test]
     fn the_proposed_folder_is_the_agents_folder_with_the_name() {
         let env = env_in(Path::new("/home/user"));
 
-        let claude = proposed_config_dir(CLAUDE, &env, "Semrush");
-        let codex = proposed_config_dir(CODEX, &env, "Semrush");
+        let claude = proposed_config_dir(claude(), &env, "Semrush");
+        let codex = proposed_config_dir(codex(), &env, "Semrush");
 
         assert_eq!(claude, Some(PathBuf::from("/home/user/.claude-semrush")));
         assert_eq!(codex, Some(PathBuf::from("/home/user/.codex-semrush")));

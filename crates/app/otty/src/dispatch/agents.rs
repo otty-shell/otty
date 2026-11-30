@@ -102,7 +102,6 @@ impl Delivery for AgentsIntent {
             AgentsOutcome::LoadProfiles => agents_io::load_profiles(
                 app.agents.known_agents(),
                 &app.plugin_providers,
-                app.agents.env(),
                 &app.store,
                 &app.plugins_folder,
                 &app.login_env,

@@ -17,11 +17,8 @@ use otty_app_i18n::{self as i18n, Key};
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingsProblem {
-    /// The settings file is there but could not be read; carries the error.
+    /// The saved settings could not be read; carries the error.
     ReadFailed(String),
-    /// The settings file is broken, so the defaults are used; carries the
-    /// error. The next save writes over the file.
-    FileInvalid(String),
     /// The settings could not be written; carries the error.
     SaveFailed(String),
     /// The export file could not be made or written; carries the error.
@@ -43,9 +40,6 @@ impl SettingsProblem {
         match self {
             Self::ReadFailed(error) => {
                 i18n::with_error(Key::TplSettingsReadFailed, error)
-            },
-            Self::FileInvalid(error) => {
-                i18n::with_error(Key::TplSettingsFileInvalid, error)
             },
             Self::SaveFailed(error) => {
                 i18n::with_error(Key::TplSettingsSaveFailed, error)
@@ -79,10 +73,6 @@ mod tests {
                 Key::TplSettingsReadFailed,
             ),
             (
-                SettingsProblem::FileInvalid(String::from("expected value")),
-                Key::TplSettingsFileInvalid,
-            ),
-            (
                 SettingsProblem::SaveFailed(String::from("disk full")),
                 Key::TplSettingsSaveFailed,
             ),
@@ -97,7 +87,6 @@ mod tests {
         ] {
             let error = match &problem {
                 SettingsProblem::ReadFailed(error)
-                | SettingsProblem::FileInvalid(error)
                 | SettingsProblem::SaveFailed(error)
                 | SettingsProblem::ExportFailed(error)
                 | SettingsProblem::ImportFailed(error) => error.clone(),

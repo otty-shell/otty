@@ -13,7 +13,6 @@ use crate::account::{Account, AccountKind, FoundIn};
 use crate::agent::{Agent, AgentEntry, AgentId, ConfigFolder};
 use crate::command::AgentCommand;
 use crate::dollars::Dollars;
-use crate::env::AgentEnv;
 use crate::error::SourceError;
 use crate::file_stamp::FileStamp;
 use crate::fixtures::codex_stand_in;
@@ -45,7 +44,7 @@ mock! {
         fn entry(&self) -> &AgentEntry;
         fn config_folder(&self) -> ConfigFolder;
         fn writes_cost(&self) -> bool;
-        fn default_config_dir(&self, env: &AgentEnv) -> Option<PathBuf>;
+        fn default_config_dir(&self) -> Option<PathBuf>;
         fn detect(&self, profile: &Profile) -> ProfileStatus;
         fn version(&self, profile: &Profile) -> Option<String>;
         fn launch<'a>(
@@ -110,9 +109,10 @@ impl Drop for TempDir {
 }
 
 /// The agents of the tests of this crate: the Codex stand-in of the
-/// fixtures, the one stand-in agent of OTTY's tests.
-pub(crate) fn test_agents() -> Vec<Box<dyn Agent>> {
-    vec![codex_stand_in()]
+/// fixtures, the one stand-in agent of OTTY's tests, its config folder in
+/// the home folder `home`.
+pub(crate) fn test_agents(home: &Path) -> Vec<Box<dyn Agent>> {
+    vec![codex_stand_in(home)]
 }
 
 /// Each of the files `paths` that is there now, with its stamp, as the

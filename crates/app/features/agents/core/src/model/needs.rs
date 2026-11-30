@@ -508,11 +508,10 @@ fn program_not_found_need(
 }
 
 /// The need of a profile whose agent changed the format of its session
-/// files (spec 2026-11-19, Decision 9): it names the version and, when a
-/// plugin part reads the files, the plugin (spec 2026-11-19-agent-plugins,
-/// "What the UI shows"), says since when the tokens are missing while the
-/// last good numbers stay, and copies a report for the makers of OTTY or
-/// of the plugin.
+/// files (spec 2026-11-19, Decision 9): it names the version and the
+/// plugin that reads the files (spec 2026-11-19-agent-plugins, "What the
+/// UI shows"), says since when the tokens are missing while the last good
+/// numbers stay, and copies a report for the makers of the plugin.
 fn format_changed_need(
     state: &AgentsState,
     shown: &ProfileState,
@@ -522,21 +521,14 @@ fn format_changed_need(
     let agent = state.agent_name(profile.agent());
     let folder = tilde_path(profile.config_dir(), state.env().home());
     let tested = change.tested_version();
+    let part = change.plugin();
 
     let time = shown
         .spend()
         .last_good()
         .map(|(_, counted_at)| date_time_text(counted_at, state.time_zone()));
-    let line = match (change.plugin(), time) {
-        (None, Some(time)) => i18n::filled(
-            Key::TplAgentsNeedFormatChangedText,
-            &[("agent", agent), ("tested", tested), ("time", &time)],
-        ),
-        (None, None) => i18n::filled(
-            Key::TplAgentsNeedFormatChangedNoNumbers,
-            &[("agent", agent), ("tested", tested)],
-        ),
-        (Some(part), Some(time)) => i18n::filled(
+    let line = match time {
+        Some(time) => i18n::filled(
             Key::TplAgentsNeedFormatChangedPluginText,
             &[
                 ("plugin", part.name()),
@@ -546,7 +538,7 @@ fn format_changed_need(
                 ("time", &time),
             ],
         ),
-        (Some(part), None) => i18n::filled(
+        None => i18n::filled(
             Key::TplAgentsNeedFormatChangedPluginNoNumbers,
             &[
                 ("plugin", part.name()),
@@ -573,7 +565,7 @@ fn format_changed_need(
 /// Open plugin repository, for a changed format a plugin part saw whose
 /// plugin names its repository, an `https` page with a host.
 fn plugin_repository(change: &FormatChange) -> Option<NeedFixViewModel> {
-    let repository = change.plugin()?.repository();
+    let repository = change.plugin().repository();
     let page = WebPage::parse_plugin_page(repository).ok()?;
 
     Some(NeedFixViewModel {
@@ -1199,8 +1191,10 @@ mod tests {
                     &[("agent", "Claude Code"), ("version", "2.2.0")]
                 ),
                 line: i18n::filled(
-                    Key::TplAgentsNeedFormatChangedText,
+                    Key::TplAgentsNeedFormatChangedPluginText,
                     &[
+                        ("plugin", "Example"),
+                        ("version", "0.1.0"),
                         ("agent", "Claude Code"),
                         ("tested", "2.1.0"),
                         ("time", &since)
@@ -1212,7 +1206,14 @@ mod tests {
                         change.report("Claude Code", "~/.claude")
                     )),
                 }),
-                extra: None,
+                extra: Some(NeedFixViewModel {
+                    label: i18n::t(Key::AgentsOpenPluginRepository).to_string(),
+                    action: Some(NeedAction::OpenPage(
+                        crate::testing::web_page(
+                            "https://github.com/otty-shell/otty-plugin-example"
+                        )
+                    )),
+                }),
             }]
         );
         assert!(account_needs(&state).is_empty());
@@ -1242,8 +1243,13 @@ mod tests {
         assert_eq!(
             needs[0].line,
             i18n::filled(
-                Key::TplAgentsNeedFormatChangedNoNumbers,
-                &[("agent", "Claude Code"), ("tested", "2.1.0")]
+                Key::TplAgentsNeedFormatChangedPluginNoNumbers,
+                &[
+                    ("plugin", "Example"),
+                    ("version", "0.1.0"),
+                    ("agent", "Claude Code"),
+                    ("tested", "2.1.0")
+                ]
             )
         );
     }

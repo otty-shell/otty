@@ -11,7 +11,6 @@ use otty_plugin_types::PluginPart;
 
 use crate::agent::{Agent, AgentEntry, AgentId, ConfigFolder};
 use crate::command::AgentCommand;
-use crate::env::AgentEnv;
 use crate::error::{SourceError, Unavailable};
 use crate::launch_error::LaunchError;
 use crate::local_time::LocalNow;
@@ -27,11 +26,13 @@ const CIRCLE_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="
 /// Another made-up icon, a square.
 const SQUARE_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12"/></svg>"#;
 
-/// A stand-in: the entry, the config folder and the commands of an agent,
-/// and sessions, spend and statistics that are never there.
+/// A stand-in: the entry, the config folder in the home folder `home` and
+/// the commands of an agent, and sessions, spend and statistics that are
+/// never there.
 struct StandIn {
     entry: AgentEntry,
     folder: ConfigFolder,
+    home: PathBuf,
     /// The argument before a session id that continues the session.
     resume: &'static str,
     /// The argument that logs in, when the agent has one.
@@ -67,8 +68,9 @@ impl Agent for StandIn {
         false
     }
 
-    fn default_config_dir(&self, env: &AgentEnv) -> Option<PathBuf> {
-        Some(default_config_dir(&self.folder, env))
+    /// The agent's config folder name in the home folder.
+    fn default_config_dir(&self) -> Option<PathBuf> {
+        Some(self.home.join(self.folder.name()))
     }
 
     /// Nobody is logged in: the need runs the agent's login.
@@ -145,36 +147,40 @@ impl Agent for StandIn {
 }
 
 /// Claude Code as the tests of the app know it: id `claude-code`, name
-/// "Claude Code", program `claude`, config folder `~/.claude` moved by
-/// `CLAUDE_CONFIG_DIR`, read by the made-up part `claude-code` of the
-/// plugin `anthropic`, with a made-up icon and statistics. It reads
+/// "Claude Code", program `claude`, config folder `.claude` in `home`
+/// moved by `CLAUDE_CONFIG_DIR`, read by the made-up part `claude-code` of
+/// the plugin `anthropic`, with a made-up icon and statistics. It reads
 /// nothing and shows no limits; its statistics are never there.
 ///
 /// ```
+/// use std::path::Path;
+///
 /// use otty_agents::fixtures::claude_code_stand_in;
 ///
-/// let agent = claude_code_stand_in();
+/// let agent = claude_code_stand_in(Path::new("/home/user"));
 ///
 /// assert_eq!(agent.entry().name(), "Claude Code");
 /// ```
-pub fn claude_code_stand_in() -> Box<dyn Agent> {
-    Box::new(claude_code())
+pub fn claude_code_stand_in(home: &Path) -> Box<dyn Agent> {
+    Box::new(claude_code(home))
 }
 
 /// Codex as the tests of the app know it: id `codex`, name "Codex",
 /// program `codex` (`codex resume <id>`, `codex login`), config folder
-/// `~/.codex` moved by `CODEX_HOME`, read by the made-up part `codex` of
-/// the plugin `openai`, with a made-up icon and statistics. It reads
-/// nothing and shows no limits; its statistics are never there.
+/// `.codex` in `home` moved by `CODEX_HOME`, read by the made-up part
+/// `codex` of the plugin `openai`, with a made-up icon and statistics. It
+/// reads nothing and shows no limits; its statistics are never there.
 ///
 /// ```
+/// use std::path::Path;
+///
 /// use otty_agents::fixtures::codex_stand_in;
 ///
-/// let agent = codex_stand_in();
+/// let agent = codex_stand_in(Path::new("/home/user"));
 ///
 /// assert_eq!(agent.entry().name(), "Codex");
 /// ```
-pub fn codex_stand_in() -> Box<dyn Agent> {
+pub fn codex_stand_in(home: &Path) -> Box<dyn Agent> {
     let entry = AgentEntry::new(
         AgentId::new("codex"),
         "Codex",
@@ -182,11 +188,12 @@ pub fn codex_stand_in() -> Box<dyn Agent> {
         "OpenAI",
         official_part("openai", "OpenAI", "codex"),
     )
-    .with_icon(SQUARE_ICON);
+    .with_icon(SQUARE_ICON.to_vec());
 
     Box::new(StandIn {
         entry,
         folder: ConfigFolder::new(".codex", "CODEX_HOME"),
+        home: home.to_path_buf(),
         resume: "resume",
         login: Some("login"),
     })
@@ -214,7 +221,10 @@ pub fn codex_stand_in() -> Box<dyn Agent> {
 /// ));
 /// ```
 pub fn not_logged_in(profile: &Profile) -> ProfileStatus {
-    [claude_code_stand_in(), codex_stand_in()]
+    // The need does not depend on the home folder.
+    let home = Path::new("/");
+
+    [claude_code_stand_in(home), codex_stand_in(home)]
         .into_iter()
         .find(|agent| agent.entry().id() == profile.agent())
         .map_or(ProfileStatus::NotLoggedIn(None), |agent| {
@@ -243,20 +253,14 @@ fn profile_command(
         .with_env(config_dir_variable, profile.config_dir().to_string_lossy())
 }
 
-/// The default config folder of `agent`: the agent's config folder name
-/// in the home folder.
-fn default_config_dir(agent: &ConfigFolder, env: &AgentEnv) -> PathBuf {
-    env.home().join(agent.name())
-}
-
 /// Why the sessions, the spend and the statistics of a stand-in are never
 /// there: it has no session files.
 fn not_there() -> SourceError {
     SourceError::NotAvailable(Unavailable::NoSessionFiles)
 }
 
-/// The Claude Code stand-in.
-fn claude_code() -> StandIn {
+/// The Claude Code stand-in, its config folder in `home`.
+fn claude_code(home: &Path) -> StandIn {
     let entry = AgentEntry::new(
         AgentId::new("claude-code"),
         "Claude Code",
@@ -264,11 +268,12 @@ fn claude_code() -> StandIn {
         "Anthropic",
         official_part("anthropic", "Anthropic", "claude-code"),
     )
-    .with_icon(CIRCLE_ICON);
+    .with_icon(CIRCLE_ICON.to_vec());
 
     StandIn {
         entry,
         folder: ConfigFolder::new(".claude", "CLAUDE_CONFIG_DIR"),
+        home: home.to_path_buf(),
         resume: "--resume",
         login: None,
     }

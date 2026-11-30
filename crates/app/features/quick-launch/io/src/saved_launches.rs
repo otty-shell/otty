@@ -93,7 +93,6 @@ mod tests {
     /// A tree with one launch of `bash`.
     fn one_launch() -> QuickLaunchFile {
         serde_json::from_value(serde_json::json!({
-            "version": 1,
             "root": {"title": "Root", "expanded": true, "children": [{
                 "kind": "Command", "title": "Run",
                 "spec": {"type": "Custom", "custom": {"program": "bash",

@@ -23,7 +23,6 @@ pub(crate) fn notes(state: &PluginsState) -> PluginNotes {
                 side: side_of(reference.kind()),
                 part: reference.id().to_string(),
                 part_name: plugin.part_name(&reference),
-                hosts: part.hosts().to_vec(),
             });
         }
     }
@@ -83,7 +82,6 @@ mod tests {
                 side: PartSide::Provider,
                 part: String::from("example-cloud"),
                 part_name: String::from("Example Cloud"),
-                hosts: vec![String::from("example.com")],
             }]
         );
     }

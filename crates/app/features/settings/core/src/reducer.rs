@@ -7,7 +7,7 @@ use super::imported_settings::ImportedSettings;
 use super::notice::SettingsNotice;
 use super::problem::SettingsProblem;
 use super::state::SettingsState;
-use super::types::{SettingsLoad, SettingsLoadStatus};
+use super::types::SettingsData;
 
 /// Reduce a settings intent into state changes and the outcomes the frame
 /// reads: reading and writing the saved settings, the export and the
@@ -24,7 +24,9 @@ pub(super) fn reduce(
     match intent {
         SettingsIntent::Open => open(state),
         SettingsIntent::Close => close(state),
-        SettingsIntent::ReloadLoaded(load) => reload_loaded(state, load),
+        SettingsIntent::ReloadLoaded(settings) => {
+            reload_loaded(state, settings)
+        },
         SettingsIntent::ReloadFailed(message) => {
             log::warn!("settings read failed: {message}");
             vec![SettingsOutcome::Failed(SettingsProblem::ReadFailed(
@@ -191,26 +193,14 @@ fn import_completed(
 }
 
 /// Show the settings read when the dialog opened and ask for them to be
-/// applied. A broken file gave the defaults, and the user is told so after
-/// they are applied, in the language they bring.
+/// applied.
 fn reload_loaded(
     state: &mut SettingsState,
-    load: SettingsLoad,
+    settings: SettingsData,
 ) -> Vec<SettingsOutcome> {
-    let (settings, status) = load.into_parts();
-
     state.replace_with_settings(settings.clone());
 
-    let applied = SettingsOutcome::Applied(settings);
-    let SettingsLoadStatus::Invalid(message) = status else {
-        return vec![applied];
-    };
-
-    log::warn!("settings file invalid: {message}");
-    vec![
-        applied,
-        SettingsOutcome::Failed(SettingsProblem::FileInvalid(message)),
-    ]
+    vec![SettingsOutcome::Applied(settings)]
 }
 
 #[cfg(test)]
@@ -219,7 +209,7 @@ mod tests {
     use otty_app_theme::theme::BuiltinTheme;
 
     use super::*;
-    use crate::types::{LanguageSetting, SettingsData};
+    use crate::types::LanguageSetting;
 
     fn default_state() -> SettingsState {
         SettingsState::default()
@@ -243,11 +233,8 @@ mod tests {
         (state, saved)
     }
 
-    fn loaded(
-        settings: SettingsData,
-        status: SettingsLoadStatus,
-    ) -> SettingsIntent {
-        SettingsIntent::ReloadLoaded(SettingsLoad::new(settings, status))
+    fn loaded(settings: SettingsData) -> SettingsIntent {
+        SettingsIntent::ReloadLoaded(settings)
     }
 
     /// The dialog takes the keyboard from the terminal, so typed keys do
@@ -448,47 +435,17 @@ mod tests {
         assert_eq!(state.draft(), &shown);
     }
 
-    /// A broken file still gives the defaults, which are applied first, so
-    /// the user is told in the language they bring.
+    /// Settings that were read tell nothing: they are only applied.
     #[test]
-    fn an_invalid_file_applies_the_defaults_and_tells_the_user() {
+    fn read_settings_are_only_applied() {
         let mut state = open_state_with_an_edit();
 
-        let outcomes = reduce(
-            &mut state,
-            loaded(
-                SettingsData::default(),
-                SettingsLoadStatus::Invalid(String::from("expected value")),
-            ),
-        );
+        let outcomes = reduce(&mut state, loaded(SettingsData::default()));
 
         assert_eq!(
             outcomes,
-            vec![
-                SettingsOutcome::Applied(SettingsData::default()),
-                SettingsOutcome::Failed(SettingsProblem::FileInvalid(
-                    String::from("expected value")
-                )),
-            ]
+            vec![SettingsOutcome::Applied(SettingsData::default())]
         );
-        assert_eq!(state.draft(), &SettingsData::default());
-    }
-
-    /// A read file, or a missing one at first start, tells nothing.
-    #[test]
-    fn a_read_or_a_missing_file_only_applies_the_settings() {
-        for status in [SettingsLoadStatus::Loaded, SettingsLoadStatus::Missing]
-        {
-            let mut state = open_state_with_an_edit();
-
-            let outcomes =
-                reduce(&mut state, loaded(SettingsData::default(), status));
-
-            assert_eq!(
-                outcomes,
-                vec![SettingsOutcome::Applied(SettingsData::default())]
-            );
-        }
     }
 
     #[test]
@@ -497,10 +454,7 @@ mod tests {
         state.set_shell(String::from("/bin/zsh"));
         let read = SettingsData::default();
 
-        let _applied = reduce(
-            &mut state,
-            loaded(read.clone(), SettingsLoadStatus::Loaded),
-        );
+        let _applied = reduce(&mut state, loaded(read.clone()));
 
         assert_eq!(state.draft(), &read);
         assert!(!state.is_dirty());
@@ -512,10 +466,7 @@ mod tests {
         let mut read = SettingsData::default();
         read.set_theme(BuiltinTheme::OttyLight);
 
-        let outcomes = reduce(
-            &mut state,
-            loaded(read.clone(), SettingsLoadStatus::Loaded),
-        );
+        let outcomes = reduce(&mut state, loaded(read.clone()));
 
         assert_eq!(outcomes, vec![SettingsOutcome::Applied(read)]);
         assert_eq!(state.draft().theme(), BuiltinTheme::OttyLight);

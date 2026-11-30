@@ -170,9 +170,7 @@ mod tests {
 
     use iced_test::simulator;
     use otty_app_domain::mode::Mode;
-    use otty_app_settings::{
-        SettingsLoad, SettingsLoadStatus, SettingsNotice, SettingsProblem,
-    };
+    use otty_app_settings::{SettingsNotice, SettingsProblem};
     use otty_app_state::{ExportFile, Store};
     use otty_app_testing::task::task_outputs;
     use otty_app_theme::theme::BuiltinTheme;
@@ -237,18 +235,13 @@ mod tests {
         let mut app = app();
         open_settings(&mut app);
 
-        let _shell = deliver(
-            &mut app,
-            SettingsIntent::ReloadLoaded(SettingsLoad::new(
-                light_settings(),
-                SettingsLoadStatus::Loaded,
-            )),
-        );
+        let _shell =
+            deliver(&mut app, SettingsIntent::ReloadLoaded(light_settings()));
 
         assert_eq!(app.theme().to_string(), BuiltinTheme::OttyLight.title());
     }
 
-    /// A failed read, a failed save and a broken file each become a toast.
+    /// A failed read and a failed save each become a toast.
     #[test]
     fn a_failure_becomes_a_toast() {
         let failures = [
@@ -272,29 +265,6 @@ mod tests {
             assert_eq!(app.notifications.unseen_count(), 1);
             assert!(ui.find(problem.text()).is_ok(), "{problem:?}");
         }
-    }
-
-    #[test]
-    fn a_broken_file_applies_the_defaults_and_becomes_a_toast() {
-        let mut app = app();
-        app.theme_manager.set_theme(BuiltinTheme::OttyLight);
-        open_settings(&mut app);
-        edit_the_shell(&mut app, "/bin/edited");
-
-        let _shell = deliver(
-            &mut app,
-            SettingsIntent::ReloadLoaded(SettingsLoad::new(
-                test_settings(),
-                SettingsLoadStatus::Invalid(String::from("expected value")),
-            )),
-        );
-
-        let problem =
-            SettingsProblem::FileInvalid(String::from("expected value"));
-        assert_eq!(app.theme().to_string(), BuiltinTheme::OttyDark.title());
-        assert!(!app.settings.has_unsaved_edits());
-        assert_eq!(app.notifications.unseen_count(), 1);
-        assert!(simulator(view(&app)).find(problem.text()).is_ok());
     }
 
     /// Closing drops the edits; without a terminal tab nothing takes the
@@ -383,7 +353,6 @@ mod tests {
                     "terminal": { "shell": "/opt/otty-test/missing-shell" },
                 },
                 "quick_launches": {
-                    "version": 1,
                     "root": {"title": "Root", "expanded": true, "children": [{
                         "kind": "Command", "title": "laptop",
                         "spec": {"type": "Custom", "custom": {

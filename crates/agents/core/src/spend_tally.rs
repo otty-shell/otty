@@ -40,8 +40,7 @@ pub(crate) fn first_counted_day(now: &LocalNow) -> Date {
 
 /// The tokens of the answers in `files`, by day from
 /// [`first_counted_day`] to today, by provider, account and model, and by
-/// project for the last 30 days. The answers that name no provider are
-/// counted under `profile_provider`.
+/// project for the last 30 days.
 ///
 /// The same answer can be written in more than one file, or more than
 /// once in one file: the answers with the same identity are counted once,
@@ -50,7 +49,6 @@ pub(crate) fn first_counted_day(now: &LocalNow) -> Date {
 pub(crate) fn tally<'a>(
     files: impl Iterator<Item = &'a FileSpend>,
     now: &LocalNow,
-    profile_provider: Option<&'a ProviderRef>,
 ) -> Spend {
     let today = now.today();
     let first_day = first_counted_day(now);
@@ -66,21 +64,21 @@ pub(crate) fn tally<'a>(
             .collect();
     let mut hours: Vec<Parts> = (0..HOURS).map(|_| HashMap::new()).collect();
     let mut projects: HashMap<&Path, TokenCount> = HashMap::new();
-    for (file, answer) in answers {
+    for answer in answers {
         let day = now.date_of(answer.at());
         let Some((models, parts)) = days.get_mut(&day) else {
             continue;
         };
 
-        count_answer(models, answer, profile_provider);
-        count_part(parts, file, answer, profile_provider);
+        count_answer(models, answer);
+        count_part(parts, answer);
         if day == today {
             let hour = now.time_of_day(answer.at()).hour();
             if let Some(parts) = hours.get_mut(hour.unsigned_abs() as usize) {
-                count_part(parts, file, answer, profile_provider);
+                count_part(parts, answer);
             }
         }
-        if let Some(project) = answer.project().or(file.project())
+        if let Some(project) = answer.project()
             && day >= first_project_day
         {
             *projects.entry(project).or_default() += answer.tokens();
@@ -108,7 +106,7 @@ pub(crate) fn models_of<'a>(
 ) -> Vec<ModelTokens> {
     let mut models = HashMap::new();
     for answer in answers {
-        count_answer(&mut models, answer, None);
+        count_answer(&mut models, answer);
     }
 
     let mut models: Vec<ModelTokens> = models.into_values().collect();
@@ -116,29 +114,27 @@ pub(crate) fn models_of<'a>(
     models
 }
 
-/// The answers of `files` with their file, each answer once: of the
-/// answers with the same identity, the one with the most output tokens.
-/// An answer with no identity is always counted.
+/// The answers of `files`, each answer once: of the answers with the
+/// same identity, the one with the most output tokens. An answer with no
+/// identity is always counted.
 pub(crate) fn once_each<'a>(
     files: impl Iterator<Item = &'a FileSpend>,
-) -> Vec<(&'a FileSpend, &'a CountedAnswer)> {
-    let mut by_identity: HashMap<u64, (&FileSpend, &CountedAnswer)> =
-        HashMap::new();
+) -> Vec<&'a CountedAnswer> {
+    let mut by_identity: HashMap<u64, &CountedAnswer> = HashMap::new();
     let mut answers = Vec::new();
 
     for file in files {
         for answer in file.answers() {
             let Some(identity) = answer.identity() else {
-                answers.push((file, answer));
+                answers.push(answer);
                 continue;
             };
 
-            let is_better =
-                by_identity.get(&identity).is_none_or(|(_, kept)| {
-                    answer.tokens().output() > kept.tokens().output()
-                });
+            let is_better = by_identity.get(&identity).is_none_or(|kept| {
+                answer.tokens().output() > kept.tokens().output()
+            });
             if is_better {
-                by_identity.insert(identity, (file, answer));
+                by_identity.insert(identity, answer);
             }
         }
     }
@@ -147,14 +143,12 @@ pub(crate) fn once_each<'a>(
     answers
 }
 
-/// Counts `answer` among `models`, under its provider and model. An
-/// answer that names no provider is counted under `profile_provider`.
+/// Counts `answer` among `models`, under its provider and model.
 fn count_answer<'a>(
     models: &mut HashMap<ModelKey<'a>, ModelTokens>,
     answer: &'a CountedAnswer,
-    profile_provider: Option<&'a ProviderRef>,
 ) {
-    let provider = answer.provider().or(profile_provider);
+    let provider = answer.provider();
     let key = (provider, answer.model());
 
     models
@@ -166,16 +160,11 @@ fn count_answer<'a>(
         .count_request(answer.tokens(), answer.money());
 }
 
-/// Counts `answer` of `file` among `parts`, under its project, provider
-/// and model, as [`count_answer`] does.
-fn count_part<'a>(
-    parts: &mut Parts<'a>,
-    file: &'a FileSpend,
-    answer: &'a CountedAnswer,
-    profile_provider: Option<&'a ProviderRef>,
-) {
-    let provider = answer.provider().or(profile_provider);
-    let project = answer.project().or(file.project());
+/// Counts `answer` among `parts`, under its project, provider and model,
+/// as [`count_answer`] does.
+fn count_part<'a>(parts: &mut Parts<'a>, answer: &'a CountedAnswer) {
+    let provider = answer.provider();
+    let project = answer.project();
     let key = (project, (provider, answer.model()));
 
     parts
@@ -264,8 +253,14 @@ mod tests {
             .with_cost(Some(AnswerCost::Written(Dollars::default())))
     }
 
+    /// A file whose answers were given in the project `project`.
     fn file(project: &str, answers: Vec<CountedAnswer>) -> FileSpend {
-        FileSpend::new(Some(PathBuf::from(project)), answers)
+        let answers = answers
+            .into_iter()
+            .map(|answer| answer.with_project(Some(PathBuf::from(project))))
+            .collect();
+
+        FileSpend::new(answers)
     }
 
     fn date(month: i8, day: i8) -> Date {
@@ -289,7 +284,7 @@ mod tests {
             ),
         ];
 
-        let spend = tally(files.iter(), &utc_now(), None);
+        let spend = tally(files.iter(), &utc_now());
 
         assert_eq!(spend.today(), TokenCount::new(30, 100, 3));
         assert_eq!(spend.last_7_days(), TokenCount::new(60, 100, 6));
@@ -352,10 +347,10 @@ mod tests {
                 "/home/user/docs",
                 vec![answer(NOW - 7200, "opus", input(7))],
             ),
-            FileSpend::new(None, vec![answer(NOW, "opus", input(1))]),
+            FileSpend::new(vec![answer(NOW, "opus", input(1))]),
         ];
 
-        let spend = tally(files.iter(), &utc_now(), None);
+        let spend = tally(files.iter(), &utc_now());
 
         let days = spend.last_30_days_by_day();
         assert_eq!(
@@ -396,7 +391,7 @@ mod tests {
         let files = [file("/a", vec![answer(NOW, "m", input(1))])];
 
         let in_moscow =
-            tally(files.iter(), &LocalNow::new(at(NOW), hours_east(3)), None);
+            tally(files.iter(), &LocalNow::new(at(NOW), hours_east(3)));
 
         let hours = in_moscow.today_by_hour();
         assert_eq!(hours[13].parts(), [part(Some("/a"), "m", input(1), 1)]);
@@ -414,9 +409,9 @@ mod tests {
             vec![answer(late, "m", input(1)), answer(later, "m", input(2))],
         )];
 
-        let in_utc = tally(files.iter(), &utc_now(), None);
+        let in_utc = tally(files.iter(), &utc_now());
         let in_moscow =
-            tally(files.iter(), &LocalNow::new(at(NOW), hours_east(3)), None);
+            tally(files.iter(), &LocalNow::new(at(NOW), hours_east(3)));
 
         assert_eq!(in_utc.today(), TokenCount::default());
         assert_eq!(in_utc.last_7_days(), input(3));
@@ -432,8 +427,7 @@ mod tests {
         let files =
             [file("/a", vec![answer(just_after_midnight, "m", input(1))])];
 
-        let spend =
-            tally(files.iter(), &LocalNow::new(at(NOW), berlin()), None);
+        let spend = tally(files.iter(), &LocalNow::new(at(NOW), berlin()));
 
         let bars = spend.last_30_days_by_day();
         assert_eq!(bars[3].date(), date(10, 21));
@@ -453,7 +447,7 @@ mod tests {
             ],
         )];
 
-        let spend = tally(files.iter(), &utc_now(), None);
+        let spend = tally(files.iter(), &utc_now());
 
         assert_eq!(spend.last_30_days(), input(1));
         assert_eq!(spend.projects()[0].tokens(), input(1));
@@ -474,7 +468,7 @@ mod tests {
         )];
         let now = LocalNow::new(at(new_years_eve), TimeZone::UTC);
 
-        let spend = tally(files.iter(), &now, None);
+        let spend = tally(files.iter(), &now);
 
         assert_eq!(spend.last_30_days(), input(2));
         assert_eq!(spend.projects()[0].tokens(), input(2));
@@ -505,7 +499,7 @@ mod tests {
             file("/a", vec![copy, unnamed]),
         ];
 
-        let spend = tally(files.iter(), &utc_now(), None);
+        let spend = tally(files.iter(), &utc_now());
 
         // The complete answer once, the other one, and both answers with
         // no identity.
@@ -536,7 +530,7 @@ mod tests {
             vec![costly(NOW, 300), listed, costly(NOW - DAY, 7)],
         )];
 
-        let spend = tally(files.iter(), &utc_now(), None);
+        let spend = tally(files.iter(), &utc_now());
 
         let today = &spend.last_30_days_by_day()[29];
         let money = today.models()[0].money();
@@ -567,17 +561,17 @@ mod tests {
         let unpriced = answer(NOW, "mystery", input(4)).with_cost(None);
         let files = [file("/a", vec![unpriced])];
 
-        let spend = tally(files.iter(), &utc_now(), None);
+        let spend = tally(files.iter(), &utc_now());
 
         let model = &spend.last_30_days_by_day()[29].models()[0];
         assert_eq!(model.money(), MoneyTotal::unpriced(1));
     }
 
     #[test]
-    fn a_file_with_no_project_counts_by_day_and_model_only() {
-        let files = [FileSpend::new(None, vec![answer(NOW, "m", input(4))])];
+    fn an_answer_with_no_project_counts_by_day_and_model_only() {
+        let files = [FileSpend::new(vec![answer(NOW, "m", input(4))])];
 
-        let spend = tally(files.iter(), &utc_now(), None);
+        let spend = tally(files.iter(), &utc_now());
 
         assert_eq!(spend.today(), input(4));
         assert!(spend.projects().is_empty());
@@ -603,7 +597,7 @@ mod tests {
             file("/a", vec![answer(NOW, "gpt-5", input(4))]),
         ];
 
-        let spend = tally(files.iter(), &utc_now(), None);
+        let spend = tally(files.iter(), &utc_now());
 
         let expected = [
             ModelTokens::new(Some("gpt-5"), input(4), 1),
@@ -615,80 +609,12 @@ mod tests {
         assert_eq!(spend.today(), input(7));
     }
 
-    /// Claude Code does not write the provider, so its answers take the
-    /// provider of the profile's login or server.
-    #[test]
-    fn an_answer_with_no_provider_takes_the_profiles() {
-        let files = [
-            file("/a", vec![answer(NOW, "m", input(1))]),
-            file(
-                "/a",
-                vec![
-                    answer(NOW, "m", input(2))
-                        .with_provider(Some(ProviderRef::of_id("tealcloud"))),
-                ],
-            ),
-        ];
-
-        let spend = tally(
-            files.iter(),
-            &utc_now(),
-            Some(&ProviderRef::of_id("anthropic")),
-        );
-
-        let expected = [
-            ModelTokens::new(Some("m"), input(2), 1)
-                .with_provider(Some(ProviderRef::of_id("tealcloud"))),
-            ModelTokens::new(Some("m"), input(1), 1)
-                .with_provider(Some(ProviderRef::of_id("anthropic"))),
-        ];
-        assert_eq!(spend.last_30_days_by_day()[29].models(), expected);
-    }
-
     #[test]
     fn no_answers_give_30_empty_days() {
-        let spend = tally(std::iter::empty(), &utc_now(), None);
+        let spend = tally(std::iter::empty(), &utc_now());
 
         assert_eq!(spend.last_30_days_by_day().len(), 30);
         assert!(spend.last_30_days().is_zero());
         assert_eq!(spend.last_30_days_by_day()[0].models(), []);
-    }
-    /// A plugin part names the project and the provider of each answer
-    /// (spec 2026-11-19-agent-plugins, "SDK"): they go before the project
-    /// of the file and the provider of the profile.
-    #[test]
-    fn the_project_and_provider_of_an_answer_go_first() {
-        let own = answer(NOW, "m", input(1))
-            .with_project(Some(PathBuf::from("/b")))
-            .with_provider(Some(ProviderRef::of_id("example-cloud")));
-        let files = [file("/a", vec![own, answer(NOW, "m", input(2))])];
-
-        let spend = tally(
-            files.iter(),
-            &utc_now(),
-            Some(&ProviderRef::of_id("anthropic")),
-        );
-
-        let projects: Vec<_> = spend
-            .projects()
-            .iter()
-            .map(|project| (project.folder().to_path_buf(), project.tokens()))
-            .collect();
-        assert_eq!(
-            projects,
-            [
-                (PathBuf::from("/a"), input(2)),
-                (PathBuf::from("/b"), input(1))
-            ]
-        );
-        assert_eq!(
-            spend.this_month_by_model(),
-            [
-                ModelTokens::new(Some("m"), input(2), 1)
-                    .with_provider(Some(ProviderRef::of_id("anthropic"))),
-                ModelTokens::new(Some("m"), input(1), 1)
-                    .with_provider(Some(ProviderRef::of_id("example-cloud"))),
-            ]
-        );
     }
 }

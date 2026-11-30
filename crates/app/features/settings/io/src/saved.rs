@@ -8,10 +8,7 @@
 use std::sync::Arc;
 
 use iced::Task;
-use otty_app_settings::{
-    SettingsData, SettingsIntent, SettingsLoad, SettingsLoadStatus,
-    SettingsProblem,
-};
+use otty_app_settings::{SettingsData, SettingsIntent, SettingsProblem};
 use otty_app_state::{StateError, Store};
 
 /// Read the saved settings from `store` at start. Nothing saved is the
@@ -98,15 +95,11 @@ pub fn write(
 /// What the read at start gives: the settings of `read`, or the defaults
 /// with `default_shell` and the problem to tell.
 fn settings_at_start(
-    read: Result<SettingsLoad, StateError>,
+    read: Result<SettingsData, StateError>,
     default_shell: &str,
 ) -> (SettingsData, Option<SettingsProblem>) {
-    match read.map(SettingsLoad::into_parts) {
-        Ok((data, SettingsLoadStatus::Invalid(message))) => {
-            log::warn!("saved settings invalid: {message}");
-            (data, Some(SettingsProblem::FileInvalid(message)))
-        },
-        Ok((data, _)) => (data, None),
+    match read {
+        Ok(data) => (data, None),
         Err(err) => {
             log::warn!("settings read failed: {err}");
             let problem = SettingsProblem::ReadFailed(format!("{err}"));
@@ -115,9 +108,9 @@ fn settings_at_start(
     }
 }
 
-fn read_finished(result: Result<SettingsLoad, StateError>) -> SettingsIntent {
+fn read_finished(result: Result<SettingsData, StateError>) -> SettingsIntent {
     match result {
-        Ok(load) => SettingsIntent::ReloadLoaded(load),
+        Ok(settings) => SettingsIntent::ReloadLoaded(settings),
         Err(err) => SettingsIntent::ReloadFailed(format!("{err}")),
     }
 }
@@ -191,8 +184,8 @@ mod tests {
         ));
         assert!(matches!(
             reread.as_slice(),
-            [SettingsIntent::ReloadLoaded(load)]
-                if load.clone().into_parts().0 == changed()
+            [SettingsIntent::ReloadLoaded(settings)]
+                if *settings == changed()
         ));
         assert_eq!(at_start, changed());
         assert_eq!(problem, None);
@@ -221,25 +214,8 @@ mod tests {
     #[test]
     fn a_finished_read_reaches_the_feature() {
         assert!(matches!(
-            read_finished(Ok(SettingsLoad::missing(DEFAULT_SHELL))),
+            read_finished(Ok(SettingsData::defaults(DEFAULT_SHELL))),
             SettingsIntent::ReloadLoaded(_)
         ));
-    }
-
-    /// Kept for the status the feature reads: a load that says its saved
-    /// settings were broken tells the user, with the defaults.
-    #[test]
-    fn at_start_broken_saved_settings_tell_the_problem() {
-        let broken = SettingsLoad::new(
-            SettingsData::defaults(DEFAULT_SHELL),
-            SettingsLoadStatus::Invalid(String::from("not JSON")),
-        );
-
-        let (_, problem) = settings_at_start(Ok(broken), DEFAULT_SHELL);
-
-        assert_eq!(
-            problem,
-            Some(SettingsProblem::FileInvalid(String::from("not JSON")))
-        );
     }
 }
