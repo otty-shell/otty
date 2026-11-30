@@ -2,7 +2,7 @@
 name = "otty-app-settings-io"
 homepage = "https://otty.run"
 repository = "https://github.com/otty-shell/otty"
-description = "I/O of the OTTY app settings: reading and writing the settings file"
+description = "I/O of the OTTY app settings: reading and writing the saved settings"
 readme = "README.md"
 authors = ["Ilya Shvyryalkin <ilyashvy@gmail.com>"]
 version = "0.1.0"
@@ -11,14 +11,14 @@ edition = { workspace = true }
 rust-version = { workspace = true }
 
 # The I/O crate of the settings: it depends on its feature (for the Intent)
-# and on what the I/O needs, never on another feature. Its own clippy.toml
-# has no I/O bans. iced runs the reads and writes on tokio, as in the app.
+# and on what the I/O needs, never on another feature. The settings are kept
+# in the state store, otty-app-state. Its own clippy.toml has no I/O bans.
+# iced runs the reads and writes on tokio, as in the app.
 [dependencies]
 iced = { workspace = true, features = ["tokio"] }
 log = { workspace = true }
 otty-app-settings = { path = "../core", version = "0.1.0" }
-serde_json = { workspace = true }
-thiserror = { workspace = true }
+otty-app-state = { path = "../../../state", version = "0.1.0" }
 
 [dev-dependencies]
 otty-app-i18n = { path = "../../../i18n", version = "0.1.0" }

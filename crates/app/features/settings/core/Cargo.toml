@@ -13,7 +13,7 @@ rust-version = { workspace = true }
 # A feature crate: helper crates, otty-ui-* and libraries only. No other
 # feature, no binary, no io crate, no tokio and no notify. The bans of
 # crates/app/features/clippy.toml apply: otty-app-settings-io reads and
-# writes the settings file.
+# writes the saved settings.
 [dependencies]
 iced = { workspace = true, features = ["svg"] }
 log = { workspace = true }

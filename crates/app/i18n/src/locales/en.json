@@ -499,6 +499,9 @@
     "tpl_link_open_failed": "Could not open the link: {error}",
     "tpl_launches_read_failed": "Could not read the launches: {error}",
     "tpl_pinned_modes_read_failed": "Could not read the pinned modes: {error}",
+    "state_made_by_newer_otty": "A newer OTTY saved your settings and data, so this OTTY only reads them: nothing you change now is kept.",
+    "tpl_state_moved_aside": "OTTY's saved data was damaged, so it was moved to {path} and OTTY starts with the defaults: {error}",
+    "tpl_state_open_failed": "Could not open OTTY's saved data, so nothing you change is kept after OTTY closes: {error}",
     "tpl_files_delete_title": "Delete \"{name}\"?",
     "tpl_files_change_failed": "Could not change \"{name}\": {error}",
 

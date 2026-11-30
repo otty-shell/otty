@@ -499,6 +499,9 @@
     "tpl_link_open_failed": "Não foi possível abrir o link: {error}",
     "tpl_launches_read_failed": "Não foi possível ler os lançamentos: {error}",
     "tpl_pinned_modes_read_failed": "Não foi possível ler os modos fixados: {error}",
+    "state_made_by_newer_otty": "Um OTTY mais novo salvou suas configurações e dados, então este OTTY só os lê: o que você mudar agora não será guardado.",
+    "tpl_state_moved_aside": "Os dados salvos do OTTY estavam corrompidos, então foram movidos para {path} e o OTTY começa com os valores padrão: {error}",
+    "tpl_state_open_failed": "Não foi possível abrir os dados salvos do OTTY, então o que você mudar não será guardado depois que o OTTY fechar: {error}",
     "tpl_files_delete_title": "Excluir “{name}”?",
     "tpl_files_change_failed": "Não foi possível alterar “{name}”: {error}",
 

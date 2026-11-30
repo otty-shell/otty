@@ -499,6 +499,9 @@
     "tpl_link_open_failed": "Не удалось открыть ссылку: {error}",
     "tpl_launches_read_failed": "Не удалось прочитать запуски: {error}",
     "tpl_pinned_modes_read_failed": "Не удалось прочитать закреплённые режимы: {error}",
+    "state_made_by_newer_otty": "Ваши настройки и данные сохранила более новая версия OTTY, поэтому эта версия только читает их: то, что вы сейчас измените, не сохранится.",
+    "tpl_state_moved_aside": "Сохранённые данные OTTY были повреждены, поэтому они перемещены в {path}, а OTTY запускается с настройками по умолчанию: {error}",
+    "tpl_state_open_failed": "Не удалось открыть сохранённые данные OTTY, поэтому изменения не сохранятся после закрытия OTTY: {error}",
     "tpl_files_delete_title": "Удалить «{name}»?",
     "tpl_files_change_failed": "Не удалось изменить «{name}»: {error}",
 

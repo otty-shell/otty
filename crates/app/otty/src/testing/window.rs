@@ -52,7 +52,8 @@ pub(crate) fn test_settings() -> SettingsData {
 }
 
 /// A new app as on a first start: the default theme, Terminal mode and the
-/// default pinned modes. It reads no settings or modes file.
+/// default pinned modes. It opens no state database: what it saves is kept
+/// in memory.
 pub(crate) fn app() -> App {
     app_with_launches(QuickLaunchFile::default())
 }
@@ -391,6 +392,8 @@ fn app_with_terminal(
         config_dir,
         cache_dir,
         data_dir,
+        // No test app opens a file: what it saves is kept in memory.
+        std::sync::Arc::new(otty_app_state::Store::in_memory()),
         std::sync::Arc::from(test_agents()),
         std::sync::Arc::new(test_registry()),
         otty_agents::AgentEnv::new(test_home()),

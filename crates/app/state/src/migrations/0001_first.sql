@@ -66,7 +66,8 @@ CREATE TABLE plugin (
     source      TEXT NOT NULL,         -- release URL or local folder
     version     TEXT NOT NULL,
     tag         TEXT NOT NULL,
-    wasm        TEXT NOT NULL
+    wasm        TEXT NOT NULL,
+    position    INTEGER NOT NULL       -- list order: as installed
 ) STRICT, WITHOUT ROWID;
 
 CREATE TABLE plugin_file_hash (
@@ -83,6 +84,7 @@ CREATE TABLE plugin_part (
     id     TEXT NOT NULL,              -- 'claude-code'
     is_on  INTEGER NOT NULL CHECK (is_on IN (0, 1)),
     hosts  TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(hosts)),
+    position INTEGER NOT NULL,         -- order of the plugin's manifest
     PRIMARY KEY (plugin, kind, id)
 ) STRICT, WITHOUT ROWID;
 
@@ -132,7 +134,8 @@ CREATE TABLE own_login (
     id       TEXT PRIMARY KEY,         -- '6f0c1e2a'
     plugin   TEXT NOT NULL REFERENCES plugin(id) ON DELETE CASCADE,
     provider TEXT NOT NULL,
-    agent    TEXT NOT NULL
+    agent    TEXT NOT NULL,
+    position INTEGER NOT NULL          -- the order they were made in
 ) STRICT, WITHOUT ROWID;
 
 CREATE TABLE keyring_allowed (

@@ -109,8 +109,8 @@ impl Modes {
 
         if state.pinned().len() < pinned.len() {
             log::warn!(
-                "modes.json: Terminal, repeated modes and modes past the pin \
-                 limit skipped"
+                "pinned modes: Terminal, repeated modes and modes past the \
+                 pin limit skipped"
             );
         }
 

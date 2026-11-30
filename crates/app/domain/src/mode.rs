@@ -38,7 +38,7 @@ impl Mode {
         Self::Plugins,
     ];
 
-    /// Name of the mode in `modes.json`, e.g. `"containers"`.
+    /// Name the mode is saved under, e.g. `"containers"`.
     pub fn storage_name(self) -> &'static str {
         match self {
             Self::Terminal => "terminal",
@@ -54,7 +54,7 @@ impl Mode {
         !matches!(self, Self::Agents | Self::Plugins)
     }
 
-    /// Mode saved under `name` in `modes.json`; `None` for a name this
+    /// Mode saved under `name`; `None` for a name this
     /// version does not know.
     pub fn from_storage_name(name: &str) -> Option<Self> {
         // Files saved before the mode was renamed still say "docker".

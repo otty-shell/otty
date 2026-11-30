@@ -34,8 +34,7 @@ impl Delivery for ModesIntent {
                 deliver(app, AgentsIntent::ModeChanged(mode)),
             ]),
             ModesOutcome::SavePinned(pinned) => {
-                otty_app_modes_io::save(&app.config_dir, pinned)
-                    .map(AppEvent::Modes)
+                otty_app_modes_io::save(&app.store, pinned).map(AppEvent::Modes)
             },
             ModesOutcome::MenuOpened => super::take_keyboard(),
             // The terminal decides: once the menu closes in Terminal mode the

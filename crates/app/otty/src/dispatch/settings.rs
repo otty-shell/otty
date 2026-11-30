@@ -32,12 +32,12 @@ impl Delivery for SettingsIntent {
             // keys do not reach the shell and Esc reaches the frame.
             SettingsOutcome::Opened => super::take_keyboard(),
             SettingsOutcome::ReadSaved => otty_app_settings_io::read(
-                &app.config_dir,
+                &app.store,
                 app.default_shell.clone(),
             )
             .map(AppEvent::Settings),
             SettingsOutcome::WriteSaved(settings) => {
-                otty_app_settings_io::write(&app.config_dir, settings)
+                otty_app_settings_io::write(&app.store, settings)
                     .map(AppEvent::Settings)
             },
             SettingsOutcome::Applied(settings) => apply(app, &settings),

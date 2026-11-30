@@ -499,6 +499,9 @@
     "tpl_link_open_failed": "링크를 열 수 없습니다: {error}",
     "tpl_launches_read_failed": "실행 항목을 읽을 수 없습니다: {error}",
     "tpl_pinned_modes_read_failed": "고정한 모드를 읽을 수 없습니다: {error}",
+    "state_made_by_newer_otty": "더 새로운 OTTY가 설정과 데이터를 저장했기 때문에 이 OTTY는 읽기만 합니다. 지금 바꾼 내용은 저장되지 않습니다.",
+    "tpl_state_moved_aside": "OTTY의 저장된 데이터가 손상되어 {path}(으)로 옮기고 기본값으로 시작합니다: {error}",
+    "tpl_state_open_failed": "OTTY의 저장된 데이터를 열 수 없어, OTTY를 닫으면 바꾼 내용이 남지 않습니다: {error}",
     "tpl_files_delete_title": "'{name}'을(를) 삭제할까요?",
     "tpl_files_change_failed": "'{name}'을(를) 변경할 수 없습니다: {error}",
 

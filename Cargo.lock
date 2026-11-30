@@ -4137,6 +4137,7 @@ dependencies = [
  "otty-app-settings-io",
  "otty-app-shell",
  "otty-app-slots",
+ "otty-app-state",
  "otty-app-tabs",
  "otty-app-terminal",
  "otty-app-testing",
@@ -4360,9 +4361,8 @@ dependencies = [
  "otty-app-domain",
  "otty-app-i18n",
  "otty-app-modes",
+ "otty-app-state",
  "otty-app-testing",
- "serde_json",
- "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -4472,6 +4472,7 @@ dependencies = [
  "otty-app-login-shell",
  "otty-app-quick-launch",
  "otty-app-shell",
+ "otty-app-state",
  "otty-app-testing",
  "otty-libterm",
  "otty-ui-term",
@@ -4503,10 +4504,9 @@ dependencies = [
  "log",
  "otty-app-i18n",
  "otty-app-settings",
+ "otty-app-state",
  "otty-app-testing",
  "otty-app-theme",
- "serde_json",
- "thiserror 2.0.18",
 ]
 
 [[package]]

@@ -108,6 +108,23 @@ pub(crate) fn open(
     }
 }
 
+/// Open a new empty database in memory with the schema steps
+/// `migrations`.
+pub(crate) fn open_in_memory(
+    migrations: &Migrations<'_>,
+) -> Result<Opened, StateError> {
+    let mut connection = Connection::open_in_memory()?;
+
+    migrations.to_latest(&mut connection)?;
+    connection.pragma_update(None, "foreign_keys", true)?;
+
+    Ok(Opened {
+        connection,
+        is_read_only: false,
+        notice: None,
+    })
+}
+
 /// Open `file` to read and write it, after SQLite's own check, and run
 /// the missing schema steps; a database of a newer OTTY is opened again
 /// read-only.

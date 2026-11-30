@@ -24,7 +24,7 @@ struct PluginRow {
     wasm: String,
 }
 
-/// The installed plugins, by id.
+/// The installed plugins, in the order they were installed.
 pub(crate) fn read(
     connection: &Connection,
 ) -> Result<Vec<InstalledPlugin>, StateError> {
@@ -80,17 +80,18 @@ pub(crate) fn write(
             connection.execute("DELETE FROM plugin WHERE id = ?1", [&id])?;
         }
     }
-    for plugin in installed {
-        write_plugin(connection, plugin)?;
+    for (position, plugin) in (0_i64..).zip(installed) {
+        write_plugin(connection, position, plugin)?;
     }
 
     Ok(())
 }
 
-/// Save `plugin` in place of its saved rows. Its row is changed, not
-/// removed, so what Agents mode keeps for it stays.
+/// Save `plugin` at `position` of the list in place of its saved rows. Its
+/// row is changed, not removed, so what Agents mode keeps for it stays.
 fn write_plugin(
     connection: &Connection,
+    position: i64,
     plugin: &InstalledPlugin,
 ) -> Result<(), StateError> {
     let (source_kind, source) = match plugin.source() {
@@ -100,15 +101,17 @@ fn write_plugin(
     let id = plugin.id();
 
     connection.execute(
-        "INSERT INTO plugin (id, name, source_kind, source, version, tag, wasm)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        "INSERT INTO plugin
+         (id, name, source_kind, source, version, tag, wasm, position)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT (id) DO UPDATE SET
              name = excluded.name,
              source_kind = excluded.source_kind,
              source = excluded.source,
              version = excluded.version,
              tag = excluded.tag,
-             wasm = excluded.wasm",
+             wasm = excluded.wasm,
+             position = excluded.position",
         (
             id,
             plugin.name(),
@@ -117,6 +120,7 @@ fn write_plugin(
             plugin.version().to_string(),
             plugin.tag(),
             plugin.wasm(),
+            position,
         ),
     )?;
     connection
@@ -134,10 +138,10 @@ fn write_plugin(
     }
 
     let mut insert_part = connection.prepare(
-        "INSERT INTO plugin_part (plugin, kind, id, is_on, hosts)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO plugin_part (plugin, kind, id, is_on, hosts, position)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
-    for part in plugin.parts() {
+    for (position, part) in (0_i64..).zip(plugin.parts()) {
         let part_ref = part.part();
         insert_part.execute((
             id,
@@ -145,19 +149,20 @@ fn write_plugin(
             part_ref.id(),
             part.is_on(),
             serde_json::to_string(part.hosts())?,
+            position,
         ))?;
     }
 
     Ok(())
 }
 
-/// Every row of `plugin`, by id.
+/// Every row of `plugin`, in the order they were installed.
 fn read_plugin_rows(
     connection: &Connection,
 ) -> Result<Vec<PluginRow>, StateError> {
     let mut statement = connection.prepare(
         "SELECT id, name, source_kind, source, version, tag, wasm
-         FROM plugin ORDER BY id",
+         FROM plugin ORDER BY position",
     )?;
 
     let rows = statement
@@ -207,14 +212,13 @@ fn read_hashes(
     Ok(hashes)
 }
 
-/// The parts of each plugin, by plugin, the agent parts first, each kind
-/// by id.
+/// The parts of each plugin, by plugin, in the order of its manifest.
 fn read_parts(
     connection: &Connection,
 ) -> Result<HashMap<String, Vec<InstalledPart>>, StateError> {
     let mut statement = connection.prepare(
         "SELECT plugin, kind, id, is_on, hosts FROM plugin_part
-         ORDER BY plugin, kind, id",
+         ORDER BY plugin, position",
     )?;
     let rows = statement
         .query_map([], |row| {
@@ -286,7 +290,8 @@ mod tests {
             BTreeMap::new(),
             local.parts().to_vec(),
         );
-        let installed = vec![plugin("anthropic"), local];
+        // Listed as installed, not by id.
+        let installed = vec![local, plugin("anthropic")];
 
         store
             .write_plugins(&installed)

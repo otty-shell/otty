@@ -5,7 +5,7 @@
 //!
 //! The feature keeps the tree and decides everything about it. What needs
 //! the outside world comes back as a [`QuickLaunchOutcome`]:
-//! `otty-app-quick-launch-io` reads and writes the launches file, checks a
+//! `otty-app-quick-launch-io` reads and writes the saved launches, checks a
 //! launch before it runs and builds its terminal settings, and the binary
 //! hands a ready launch to the tabs. The
 //! answers come back as [`QuickLaunchIntent`]s. Which machine a launch runs

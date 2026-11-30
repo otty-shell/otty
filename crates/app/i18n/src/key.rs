@@ -1069,6 +1069,17 @@ pub enum Key {
     /// Notification at start when the modes file could not be read; the
     /// default modes are pinned. Placeholder: `{error}`.
     TplPinnedModesReadFailed,
+    /// Notification at start when OTTY's saved data was made by a newer
+    /// OTTY: this one only reads it, and nothing changed is kept.
+    StateMadeByNewerOtty,
+    /// Notification at start when OTTY's saved data was damaged: it was
+    /// moved aside and OTTY starts anew with the defaults. Placeholders:
+    /// `{path}`, `{error}`.
+    TplStateMovedAside,
+    /// Notification at start when OTTY's saved data could not be opened:
+    /// OTTY runs with the defaults and keeps nothing after it closes.
+    /// Placeholder: `{error}`.
+    TplStateOpenFailed,
     /// Title of the dialog that asks before a file or a folder in Files is
     /// deleted. Placeholder: `{name}`.
     TplFilesDeleteTitle,
@@ -2067,7 +2078,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 952] = [
+    pub(super) const ALL: [Self; 955] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2553,6 +2564,9 @@ impl Key {
         Self::TplLinkOpenFailed,
         Self::TplLaunchesReadFailed,
         Self::TplPinnedModesReadFailed,
+        Self::StateMadeByNewerOtty,
+        Self::TplStateMovedAside,
+        Self::TplStateOpenFailed,
         Self::TplFilesDeleteTitle,
         Self::TplFilesChangeFailed,
         Self::AgentsSectionProfiles,

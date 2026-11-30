@@ -499,6 +499,9 @@
     "tpl_link_open_failed": "No se pudo abrir el enlace: {error}",
     "tpl_launches_read_failed": "No se pudieron leer los lanzamientos: {error}",
     "tpl_pinned_modes_read_failed": "No se pudieron leer los modos fijados: {error}",
+    "state_made_by_newer_otty": "Un OTTY más reciente guardó tus ajustes y datos, así que este OTTY solo los lee: lo que cambies ahora no se guarda.",
+    "tpl_state_moved_aside": "Los datos guardados de OTTY estaban dañados, así que se movieron a {path} y OTTY empieza con los valores predeterminados: {error}",
+    "tpl_state_open_failed": "No se pudieron abrir los datos guardados de OTTY, así que lo que cambies no se conserva al cerrar OTTY: {error}",
     "tpl_files_delete_title": "¿Eliminar «{name}»?",
     "tpl_files_change_failed": "No se pudo cambiar «{name}»: {error}",
 

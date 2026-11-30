@@ -20,8 +20,8 @@ pub enum QuickLaunchType {
 }
 
 /// The launches as they are saved: the tree of folders and launches under
-/// its root folder. The binary reads and writes it as JSON in
-/// `~/.config/otty/quick_launches.json`; an empty tree is the default.
+/// its root folder. `otty-app-quick-launch-io` reads and writes it in OTTY's
+/// state database; an empty tree is the default.
 ///
 /// # Example
 ///

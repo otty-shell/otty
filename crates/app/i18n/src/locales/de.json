@@ -499,6 +499,9 @@
     "tpl_link_open_failed": "Der Link konnte nicht geöffnet werden: {error}",
     "tpl_launches_read_failed": "Die Starts konnten nicht gelesen werden: {error}",
     "tpl_pinned_modes_read_failed": "Die angehefteten Modi konnten nicht gelesen werden: {error}",
+    "state_made_by_newer_otty": "Ein neueres OTTY hat Ihre Einstellungen und Daten gespeichert, daher liest dieses OTTY sie nur: Was Sie jetzt ändern, wird nicht gespeichert.",
+    "tpl_state_moved_aside": "Die gespeicherten Daten von OTTY waren beschädigt. Sie wurden nach {path} verschoben, und OTTY startet mit den Standardwerten: {error}",
+    "tpl_state_open_failed": "Die gespeicherten Daten von OTTY konnten nicht geöffnet werden, daher bleibt nichts, was Sie ändern, nach dem Schließen von OTTY erhalten: {error}",
     "tpl_files_delete_title": "„{name}“ löschen?",
     "tpl_files_change_failed": "„{name}“ konnte nicht geändert werden: {error}",
 

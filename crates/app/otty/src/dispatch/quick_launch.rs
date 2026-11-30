@@ -70,7 +70,7 @@ impl Delivery for QuickLaunchIntent {
                 deliver(app, TabsIntent::CloseTab { tab_id })
             },
             QuickLaunchOutcome::SaveLaunches(data) => {
-                quick_launch_io::save(&app.config_dir, data)
+                quick_launch_io::save(&app.store, data)
                     .map(AppEvent::QuickLaunch)
             },
             QuickLaunchOutcome::FocusInput(id) => operation::focus(id),

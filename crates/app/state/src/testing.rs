@@ -27,8 +27,9 @@ pub(crate) fn store_in(folder: &TempDir) -> Store {
     Store::open(folder.path()).expect("the store should open")
 }
 
-/// The installed plugin `id` from a release, with an agent part, a provider
-/// part that is off and serves a host, and the hashes of one tag.
+/// The installed plugin `id` from a release, with two agent parts listed
+/// out of the order of their ids, a provider part that is off and serves a
+/// host, and the hashes of one tag.
 pub(crate) fn plugin(id: &str) -> InstalledPlugin {
     let version = PluginVersion::parse("0.1.0").expect("a version");
     let wasm = format!("{id}.wasm");
@@ -39,7 +40,13 @@ pub(crate) fn plugin(id: &str) -> InstalledPlugin {
     let parts = vec![
         InstalledPart::new(
             PartKind::Agent,
-            &format!("{id}-agent"),
+            &format!("{id}-writer"),
+            true,
+            Vec::new(),
+        ),
+        InstalledPart::new(
+            PartKind::Agent,
+            &format!("{id}-coder"),
             true,
             Vec::new(),
         ),
@@ -88,7 +95,8 @@ pub(crate) fn own_login(plugin: &str, id: &str) -> OwnLogin {
 }
 
 /// Saved profiles with a row in every table of the agents group, for the
-/// plugin `plugin`. The lists are in the order the store reads them back.
+/// plugin `plugin`. The lists are in the order the store reads them back:
+/// the own logins in the order they were made, not by id.
 pub(crate) fn saved_profiles_of(plugin: &str) -> SavedProfiles {
     SavedProfiles::default()
         .with_default_changes(
@@ -134,6 +142,7 @@ pub(crate) fn saved_profiles_of(plugin: &str) -> SavedProfiles {
             true,
         )
         .with_own_login(own_login(plugin, &format!("{plugin}-login")))
+        .with_own_login(own_login(plugin, &format!("{plugin}-a-login")))
         .with_found_report_shown()
         .with_keyring_allowed_for(plugin)
 }

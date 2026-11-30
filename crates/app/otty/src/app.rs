@@ -9,6 +9,7 @@ use otty_app_agents_io::{LanguageReceivers, ProviderList};
 use otty_app_containers::{Containers, ContainersIntent};
 use otty_app_domain::mode::Mode;
 use otty_app_explorer::Explorer;
+use otty_app_i18n::{self as i18n, Key};
 use otty_app_login_shell::{LoginEnvironment, this_binary};
 use otty_app_modes::Modes;
 use otty_app_notifications::{Notifications, NotificationsIntent};
@@ -20,6 +21,7 @@ use otty_app_quick_launch::{QuickLaunchFile, QuickLaunches};
 use otty_app_settings::{Settings, SettingsData};
 use otty_app_shell::ShellSession;
 use otty_app_slots::Component;
+use otty_app_state::{OpenNotice, StateError, Store};
 use otty_app_tabs::Tabs;
 use otty_app_terminal::TerminalWorkspace;
 use otty_app_theme::theme::ThemeManager;
@@ -50,10 +52,16 @@ pub(crate) struct App {
     /// The user's home folder, read from `HOME` at start. Terminal tabs
     /// get it when they open and write folders inside it as `~`.
     pub(crate) home: Option<PathBuf>,
-    /// The folder of the app's files (`~/.config/otty`): the settings, the
-    /// launches and the pinned modes. It is found once at start and given
-    /// to every read and write of those files.
+    /// The folder of the app's files (`~/.config/otty`): the installed
+    /// plugins and what Agents mode keeps, until they move into the state
+    /// database too. It is found once at start and given to every read and
+    /// write of those files.
     pub(crate) config_dir: PathBuf,
+    /// What OTTY remembers in `state.db` of its data folder: the settings,
+    /// the launches and the pinned modes. It is opened once at start,
+    /// before the first frame, and the io crates read and write it in the
+    /// background.
+    pub(crate) store: Arc<Store>,
     /// OTTY's cache folder (`~/.cache/otty`): the kept price table of
     /// Agents mode and the folder its hidden terminals run in. It is found
     /// once at start, next to `config_dir`.
@@ -116,8 +124,9 @@ pub(crate) struct App {
 
 impl App {
     /// Read the home folder from `HOME` and the system shell from `SHELL`,
-    /// find the config folder, read what the frame needs from it (the
-    /// settings, the launches and the pinned modes), build the window state
+    /// find OTTY's folders, open the state database and read what the
+    /// frame needs from it (the settings, the launches and the pinned
+    /// modes), build the window state
     /// and return the startup work: the shell integration files, the host
     /// name and then the first tab.
     pub(crate) fn new() -> (Self, Task<Message>) {
@@ -129,17 +138,20 @@ impl App {
         let cache_dir = cache_dir(&files_home);
         let data_dir = data_dir(&files_home, std::env::var_os("XDG_DATA_HOME"));
 
+        let (store, open_error) = open_store(&data_dir);
+
         let (saved, settings_problem) =
-            otty_app_settings_io::read_at_start(&config_dir, &default_shell);
+            otty_app_settings_io::read_at_start(&store, &default_shell);
         // The language must be active before any text is built, the texts
         // of the problems too.
         language::apply(saved.language().fixed());
         let (launches, launches_problem) =
-            otty_app_quick_launch_io::load_at_start(&config_dir);
+            otty_app_quick_launch_io::load_at_start(&store);
         let (pinned_modes, modes_problem) =
-            otty_app_modes_io::load_at_start(&config_dir);
+            otty_app_modes_io::load_at_start(&store);
         let shell = saved.terminal_shell().to_string();
         let problems = start_problems(
+            state_problem(store.notice(), open_error.as_ref()),
             settings_problem.map(|problem| problem.text()),
             launches_problem,
             modes_problem,
@@ -167,6 +179,7 @@ impl App {
             config_dir,
             cache_dir,
             data_dir,
+            store,
             Arc::from(Vec::new()),
             Arc::new(Registry::default()),
             AgentEnv::new(files_home.clone()),
@@ -198,7 +211,8 @@ impl App {
     /// Build the window state from what was read at start: the saved
     /// settings (the theme, the shell new terminals start, ...), the pinned
     /// modes, the saved launches, the home folder, the system shell, the
-    /// config, cache and data folders, the agents OTTY knows, the registry that
+    /// config, cache and data folders, the open state database `store`
+    /// they were read from, the agents OTTY knows, the registry that
     /// names the agents and their providers, and what the agents look at
     /// in the environment. It reads nothing from disk.
     ///
@@ -216,6 +230,7 @@ impl App {
         config_dir: PathBuf,
         cache_dir: PathBuf,
         data_dir: PathBuf,
+        store: Arc<Store>,
         agents: AgentList,
         registry: Arc<Registry>,
         agent_env: AgentEnv,
@@ -255,6 +270,7 @@ impl App {
             login_env,
             home,
             config_dir,
+            store,
             cache_dir,
             shell_integration_dir,
             plugins_folder: plugins_folder.clone(),
@@ -281,10 +297,10 @@ impl App {
         }
     }
 
-    /// Tell the user about each file that could not be read at start (the
-    /// settings, the launches, the pinned modes): it fell back to the
-    /// defaults, and the next save writes over it. Each text, already in the
-    /// user's language, shows as a toast.
+    /// Tell the user about what could not be read at start (the state
+    /// database, the settings, the launches, the pinned modes): it fell
+    /// back to the defaults, and the next save writes over it. Each text,
+    /// already in the user's language, shows as a toast.
     pub(crate) fn tell_start_problems(
         &mut self,
         problems: impl IntoIterator<Item = String>,
@@ -488,15 +504,63 @@ fn entry_ids(ids: &str) -> Vec<String> {
         .collect()
 }
 
-/// Return the texts of the files that could not be read at start, in the
-/// order they are read and told: the settings, the launches, then the
+/// Open the state database in `data_dir`. One that can not be opened is
+/// logged and replaced by an empty one in memory, so OTTY starts with the
+/// defaults; the error is returned to tell the user.
+fn open_store(data_dir: &Path) -> (Arc<Store>, Option<StateError>) {
+    match Store::open(data_dir) {
+        Ok(store) => (Arc::new(store), None),
+        Err(error) => {
+            log::warn!(
+                "the state database in {} could not be opened: {error}",
+                data_dir.display()
+            );
+            (Arc::new(Store::in_memory()), Some(error))
+        },
+    }
+}
+
+/// The text that tells the user about the open of the state database: it
+/// could not be opened (`open_error`), or its `notice`, a database of a
+/// newer OTTY or a damaged one moved aside. `None` when all went well.
+fn state_problem(
+    notice: Option<&OpenNotice>,
+    open_error: Option<&StateError>,
+) -> Option<String> {
+    if let Some(error) = open_error {
+        let reason = format!("{error}");
+        return Some(i18n::with_error(Key::TplStateOpenFailed, &reason));
+    }
+
+    match notice? {
+        OpenNotice::MadeByNewerOtty { .. } => {
+            Some(i18n::t(Key::StateMadeByNewerOtty).to_string())
+        },
+        OpenNotice::MovedAside { broken, reason } => {
+            let path = broken.display().to_string();
+            Some(i18n::filled(
+                Key::TplStateMovedAside,
+                &[("path", &path), ("error", reason)],
+            ))
+        },
+    }
+}
+
+/// Return the texts of what could not be read at start, in the order it is
+/// read and told: the state database, the settings, the launches, then the
 /// pinned modes.
 fn start_problems(
+    state: Option<String>,
     settings: Option<String>,
     launches: Option<String>,
     modes: Option<String>,
 ) -> Vec<String> {
-    settings.into_iter().chain(launches).chain(modes).collect()
+    state
+        .into_iter()
+        .chain(settings)
+        .chain(launches)
+        .chain(modes)
+        .collect()
 }
 
 #[cfg(test)]
@@ -524,8 +588,8 @@ mod tests {
         assert!(ui.find("Could not read the pinned modes").is_ok());
     }
 
-    /// Every file the app reads and writes (the settings, the launches,
-    /// the pinned modes) lies in its config folder, the kept files of
+    /// Every file the app reads and writes (the installed plugins, what
+    /// Agents mode keeps) lies in its config folder, the kept files of
     /// Agents mode in its cache folder, and the shell integration in its
     /// data folder. A test app keeps them under the system temp folder, so
     /// no test reads or writes the files of the user running it.
@@ -626,19 +690,21 @@ mod tests {
         assert_eq!(entry_ids(" tealcloud, ,codex "), ["tealcloud", "codex"]);
     }
 
-    /// With several broken files the user is told about them in the order
-    /// they are read: the settings, the launches, then the pinned modes.
+    /// With several problems the user is told about them in the order
+    /// they are read: the state database, the settings, the launches, then
+    /// the pinned modes.
     #[test]
-    fn start_problems_come_in_the_order_the_files_are_read() {
+    fn start_problems_come_in_the_order_they_are_read() {
         let problems = start_problems(
+            Some(String::from("state")),
             Some(String::from("settings")),
             Some(String::from("launches")),
             Some(String::from("modes")),
         );
 
-        assert_eq!(problems, ["settings", "launches", "modes"]);
+        assert_eq!(problems, ["state", "settings", "launches", "modes"]);
         assert_eq!(
-            start_problems(None, Some(String::from("launches")), None),
+            start_problems(None, None, Some(String::from("launches")), None),
             ["launches"]
         );
     }

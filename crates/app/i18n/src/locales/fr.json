@@ -499,6 +499,9 @@
     "tpl_link_open_failed": "Impossible d’ouvrir le lien : {error}",
     "tpl_launches_read_failed": "Impossible de lire les lancements : {error}",
     "tpl_pinned_modes_read_failed": "Impossible de lire les modes épinglés : {error}",
+    "state_made_by_newer_otty": "Un OTTY plus récent a enregistré vos paramètres et vos données, cet OTTY les lit donc seulement : ce que vous changez maintenant n’est pas conservé.",
+    "tpl_state_moved_aside": "Les données enregistrées d’OTTY étaient endommagées : elles ont été déplacées vers {path} et OTTY démarre avec les valeurs par défaut : {error}",
+    "tpl_state_open_failed": "Impossible d’ouvrir les données enregistrées d’OTTY, ce que vous changez n’est donc pas conservé après la fermeture d’OTTY : {error}",
     "tpl_files_delete_title": "Supprimer « {name} » ?",
     "tpl_files_change_failed": "Impossible de modifier « {name} » : {error}",
 

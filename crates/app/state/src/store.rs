@@ -72,6 +72,34 @@ impl Store {
         Self::open_with(data_dir, &MIGRATIONS)
     }
 
+    /// A new empty database in memory, with the whole schema: what is
+    /// written is read back until the store is dropped, and then it is
+    /// gone. The binary runs on it when `state.db` can not be opened, and
+    /// the tests of the app use it so that they touch no file.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use otty_app_state::Store;
+    ///
+    /// let store = Store::in_memory();
+    ///
+    /// assert_eq!(store.read_pinned_modes()?, None);
+    /// # Ok::<(), otty_app_state::StateError>(())
+    /// ```
+    pub fn in_memory() -> Self {
+        // Only a lack of memory fails it: the schema steps are checked by
+        // a test on an empty database in memory.
+        let opened = opening::open_in_memory(&MIGRATIONS)
+            .expect("an empty state database in memory should open");
+
+        Self {
+            connection: Mutex::new(opened.connection),
+            is_read_only: opened.is_read_only,
+            notice: opened.notice,
+        }
+    }
+
     /// The saved settings, with `default_shell` for a setting that is
     /// missing. No saved setting at all is the first start:
     /// [`SettingsLoad::missing`].
@@ -118,7 +146,7 @@ impl Store {
         self.write(|transaction| pinned_modes::write(transaction, pinned))
     }
 
-    /// The installed plugins, by id.
+    /// The installed plugins, in the order they were installed.
     pub fn read_plugins(&self) -> Result<Vec<InstalledPlugin>, StateError> {
         self.read(plugins::read)
     }
@@ -273,6 +301,31 @@ mod tests {
         connection
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .expect("the version is read")
+    }
+
+    /// A store in memory starts as the first start, and keeps what is
+    /// written while it is open.
+    #[test]
+    fn a_store_in_memory_reads_back_what_was_written() {
+        let store = Store::in_memory();
+
+        let (first, status) = store
+            .read_settings("/bin/sh")
+            .expect("the settings are read")
+            .into_parts();
+        store
+            .write_settings(&settings_with("/bin/zsh"))
+            .expect("the settings are saved");
+        let (settings, _) = store
+            .read_settings("/bin/sh")
+            .expect("the settings are read")
+            .into_parts();
+
+        assert!(matches!(status, SettingsLoadStatus::Missing));
+        assert_eq!(first, SettingsData::defaults("/bin/sh"));
+        assert_eq!(settings.terminal_shell(), "/bin/zsh");
+        assert!(store.notice().is_none());
+        assert!(!store.is_read_only());
     }
 
     #[test]

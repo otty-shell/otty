@@ -499,6 +499,9 @@
     "tpl_link_open_failed": "无法打开链接：{error}",
     "tpl_launches_read_failed": "无法读取启动项：{error}",
     "tpl_pinned_modes_read_failed": "无法读取已固定的模式：{error}",
+    "state_made_by_newer_otty": "较新版本的 OTTY 保存了你的设置和数据，因此此 OTTY 只读取它们：现在所做的更改不会被保存。",
+    "tpl_state_moved_aside": "OTTY 保存的数据已损坏，已移至 {path}，OTTY 将使用默认设置启动：{error}",
+    "tpl_state_open_failed": "无法打开 OTTY 保存的数据，因此关闭 OTTY 后所做的更改不会保留：{error}",
     "tpl_files_delete_title": "删除“{name}”？",
     "tpl_files_change_failed": "无法更改“{name}”：{error}",
 

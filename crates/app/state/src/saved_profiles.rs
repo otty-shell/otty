@@ -191,15 +191,17 @@ fn write_plugin_choices(
     saved: &SavedProfiles,
 ) -> Result<(), StateError> {
     let mut insert_login = connection.prepare(
-        "INSERT INTO own_login (id, plugin, provider, agent)
-         SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM plugin WHERE id = ?2)",
+        "INSERT INTO own_login (id, plugin, provider, agent, position)
+         SELECT ?1, ?2, ?3, ?4, ?5
+         WHERE EXISTS (SELECT 1 FROM plugin WHERE id = ?2)",
     )?;
-    for login in saved.own_logins() {
+    for (position, login) in (0_i64..).zip(saved.own_logins()) {
         insert_login.execute((
             login.id(),
             login.plugin(),
             login.provider().as_str(),
             login.agent().as_str(),
+            position,
         ))?;
     }
 
@@ -352,12 +354,12 @@ fn read_hidden(
     Ok(rows)
 }
 
-/// OTTY's own logins, by id.
+/// OTTY's own logins, in the order they were made.
 fn read_own_logins(
     connection: &Connection,
 ) -> Result<Vec<OwnLogin>, StateError> {
     let mut statement = connection.prepare(
-        "SELECT id, plugin, provider, agent FROM own_login ORDER BY id",
+        "SELECT id, plugin, provider, agent FROM own_login ORDER BY position",
     )?;
 
     let rows = statement
