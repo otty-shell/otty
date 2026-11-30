@@ -248,11 +248,11 @@ mod tests {
     use super::*;
     use crate::actions::PruneViewModel;
     use crate::model::NoEngineViewModel;
-    use crate::reducer::reduce;
     use crate::resource_rows;
     use crate::sort::{TableSorts, default_sort};
     use crate::state::ContainersState;
     use crate::table_search::{keys, keys_in};
+    use crate::testing::reduce;
     use crate::types::{LoadedLists, NoEngineCase, Place, ResourceKind};
 
     const NOW: i64 = 1_793_557_960;

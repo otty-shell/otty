@@ -108,7 +108,7 @@ mod tests {
     use crate::accounts::key_dialog::KeyDialogIntent;
     use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
-    use crate::reducer::reduce;
+    use crate::testing::reduce;
 
     /// The state with the key dialog of the admin key of the organization
     /// open.

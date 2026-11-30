@@ -21,7 +21,9 @@ pub(crate) fn left_panel<'a>(
     app: &'a App,
     theme: ThemeProps<'a>,
 ) -> Element<'a, AppEvent> {
-    app.agents.left_panel(theme).map(AppEvent::Agents)
+    app.agents
+        .left_panel(theme, std::time::SystemTime::now())
+        .map(AppEvent::Agents)
 }
 
 /// Main area of Agents mode: the sessions table of the selected project,
@@ -31,7 +33,7 @@ pub(crate) fn main<'a>(
     theme: ThemeProps<'a>,
 ) -> Element<'a, AppEvent> {
     app.agents
-        .main_area(theme)
+        .main_area(theme, std::time::SystemTime::now())
         .into_element(theme)
         .map(AppEvent::Agents)
 }
@@ -122,7 +124,7 @@ mod tests {
         let mut app = agents_app();
         let _ = app.agents.reduce(
             AgentsIntent::SelectProject(PathBuf::from("/work/otty")),
-            AgentsCtx::default(),
+            crate::testing::agents::agents_ctx(),
         );
         let mut ui = simulator(view(&app));
         ui.find("Fix the tabs").expect("the session should show");
@@ -130,9 +132,10 @@ mod tests {
             .expect("the table should show");
         drop(ui);
 
-        let _ = app
-            .agents
-            .reduce(AgentsIntent::OpenSessionMenu(0), AgentsCtx::default());
+        let _ = app.agents.reduce(
+            AgentsIntent::OpenSessionMenu(0),
+            crate::testing::agents::agents_ctx(),
+        );
         let mut ui = simulator(view(&app));
 
         assert!(crate::guards::top_overlay(&app).is_some());
@@ -224,7 +227,7 @@ mod tests {
         let mut app = agents_app();
         let _ = app.agents.reduce(
             AgentsIntent::SelectProfile(codex_profile()),
-            AgentsCtx::default(),
+            crate::testing::agents::agents_ctx(),
         );
 
         app
@@ -281,7 +284,7 @@ mod tests {
         let mut app = agents_app();
         let _ = app.agents.reduce(
             AgentsIntent::SelectProject(PathBuf::from("/work/otty")),
-            AgentsCtx::default(),
+            crate::testing::agents::agents_ctx(),
         );
         let width = crate::app::MIN_WINDOW_WIDTH;
         let mut ui = window_of(&app, width, 600.0);
@@ -325,7 +328,7 @@ mod tests {
                 spend: otty_app_agents::SpendCount::Counted(spend),
                 counted_at: std::time::SystemTime::now(),
             }),
-            AgentsCtx::default(),
+            crate::testing::agents::agents_ctx(),
         );
         let mut ui = window_of(&app, 1280.0, 1400.0);
         ui.find("claude-sonnet-4-5").expect("By model shows first");
@@ -346,9 +349,10 @@ mod tests {
     #[test]
     fn the_profile_dialog_is_drawn_over_the_window_and_takes_the_click() {
         let mut app = agents_app();
-        let _ = app
-            .agents
-            .reduce(AgentsIntent::OpenAddProfile, AgentsCtx::default());
+        let _ = app.agents.reduce(
+            AgentsIntent::OpenAddProfile,
+            crate::testing::agents::agents_ctx(),
+        );
         let mut ui = simulator(view(&app));
 
         assert!(crate::guards::top_overlay(&app).is_some());
@@ -372,9 +376,7 @@ mod tests {
         let ctx = AgentsCtx {
             cursor: iced::Point::new(60.0, 120.0),
             screen_size: iced::Size::new(1024.0, 700.0),
-            has_local_pane: false,
-            local_folder: None,
-            shell: String::new(),
+            ..crate::testing::agents::agents_ctx()
         };
         let _ = app
             .agents
@@ -404,11 +406,12 @@ mod tests {
         let mut app = agents_app();
         let _ = app.agents.reduce(
             AgentsIntent::SelectProject(PathBuf::from("/work/otty")),
-            AgentsCtx::default(),
+            crate::testing::agents::agents_ctx(),
         );
-        let _ = app
-            .agents
-            .reduce(AgentsIntent::OpenSessionMenu(0), AgentsCtx::default());
+        let _ = app.agents.reduce(
+            AgentsIntent::OpenSessionMenu(0),
+            crate::testing::agents::agents_ctx(),
+        );
         let mut ui = window_of(&app, 1280.0, 800.0);
         ui.click(i18n::t(Key::AgentsShowStatistics))
             .expect("the item should show");
@@ -443,7 +446,9 @@ mod tests {
             AgentsIntent::SelectProject(PathBuf::from("/work/otty")),
             AgentsIntent::OpenSessionMenu(0),
         ] {
-            let _ = app.agents.reduce(intent, AgentsCtx::default());
+            let _ = app
+                .agents
+                .reduce(intent, crate::testing::agents::agents_ctx());
         }
         let mut running = RunningApp::new(app);
         let stats = otty_app_agents::AgentsOverlay::StatsDialog;
@@ -467,7 +472,7 @@ mod tests {
         let mut app = agents_app();
         let _ = app.agents.reduce(
             AgentsIntent::SelectProject(PathBuf::from("/work/otty")),
-            AgentsCtx::default(),
+            crate::testing::agents::agents_ctx(),
         );
         let mut ui = window_of(&app, 1280.0, 800.0);
         let button = ui
@@ -568,7 +573,7 @@ mod tests {
         assert_eq!(app.tabs.len(), 1);
         assert_eq!(app.tabs.active_tab_title(), Some("Codex"));
         assert_eq!(app.modes.active(), Mode::Terminal);
-        assert_eq!(app.terminal.focused_local_folder(), Some(home));
+        assert_eq!(app.terminal.focused_local_folder(), Some(home.as_path()));
     }
 
     /// Owner, issue 38: typing `~/.c` in the config folder field of the
@@ -587,7 +592,9 @@ mod tests {
                 ),
             ),
         ] {
-            let _ = app.agents.reduce(intent, AgentsCtx::default());
+            let _ = app
+                .agents
+                .reduce(intent, crate::testing::agents::agents_ctx());
         }
         let mut ui = window_of(&app, 1280.0, 800.0);
         ui.click(otty_app_agents::PROFILE_CONFIG_FOLDER)
@@ -735,7 +742,9 @@ mod tests {
                 ),
             ),
         ] {
-            let _ = app.agents.reduce(intent, AgentsCtx::default());
+            let _ = app
+                .agents
+                .reduce(intent, crate::testing::agents::agents_ctx());
         }
         let mut ui = window_of(&app, 1280.0, 800.0);
         ui.click(otty_app_agents::PROFILE_NAME_FIELD)
@@ -779,9 +788,10 @@ mod tests {
     #[test]
     fn tab_in_the_new_session_dialog_never_leaves_it() {
         let mut app = agents_app();
-        let _ = app
-            .agents
-            .reduce(AgentsIntent::ToggleProjectSearch, AgentsCtx::default());
+        let _ = app.agents.reduce(
+            AgentsIntent::ToggleProjectSearch,
+            crate::testing::agents::agents_ctx(),
+        );
         press_widget(&mut app, otty_app_agents::NEW_SESSION_BUTTON_ID);
         let mut ui = window_of(&app, 1280.0, 800.0);
         ui.find(otty_app_agents::PROJECT_SEARCH)

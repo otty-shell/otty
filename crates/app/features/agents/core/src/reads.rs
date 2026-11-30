@@ -235,13 +235,12 @@ mod tests {
 
     use super::*;
     use crate::event::AgentsIntent;
-    use crate::reducer::reduce;
     use crate::testing::{
         agents, at, billed_claude_loaded, chatgpt_login, claude, claude_login,
         claude_work, codex, codex_work, connected, env, fetched_prices,
         five_hour_limits, fresh_profiles_loaded, limits_usage, load_bill,
         organization, price_table, prices_answer, prices_loaded,
-        profiles_with_accounts_loaded, registry, saved_with_given_key,
+        profiles_with_accounts_loaded, reduce, registry, saved_with_given_key,
         sessions_loaded, spend_loaded, spend_of, usage_loaded, with_profiles,
     };
 
@@ -281,7 +280,7 @@ mod tests {
     ) -> AgentsIntent {
         let mut loaded = profiles_with_accounts_loaded(profiles, saved);
         if let AgentsIntent::ProfilesLoaded(profiles) = &mut loaded {
-            profiles.read_at = SystemTime::now();
+            profiles.read_at = crate::testing::real_now();
         }
 
         loaded
@@ -313,7 +312,10 @@ mod tests {
         let shown = [(claude(), connected(), vec![claude_login()])];
         let saved = crate::AgentsSetup::default();
         let (profiles, read_at) = if is_fresh {
-            (fresh_accounts_loaded(&shown, saved), SystemTime::now())
+            (
+                fresh_accounts_loaded(&shown, saved),
+                crate::testing::real_now(),
+            )
         } else {
             (profiles_with_accounts_loaded(&shown, saved), at(10))
         };
@@ -409,7 +411,7 @@ mod tests {
         let _ = reduce(&mut state, AgentsIntent::LoadInBackground);
         let mut loaded = billed_claude_loaded();
         if let AgentsIntent::ProfilesLoaded(profiles) = &mut loaded {
-            profiles.read_at = SystemTime::now();
+            profiles.read_at = crate::testing::real_now();
         }
 
         let profiles = reduce(&mut state, loaded);
@@ -645,10 +647,15 @@ mod tests {
         );
         let prices = reduce(
             &mut state,
-            failed_fetch(SystemTime::now(), Some(SystemTime::now())),
+            failed_fetch(
+                crate::testing::real_now(),
+                Some(crate::testing::real_now()),
+            ),
         );
-        let first = reduce(&mut state, counted(&claude(), SystemTime::now()));
-        let second = reduce(&mut state, counted(&codex(), SystemTime::now()));
+        let first =
+            reduce(&mut state, counted(&claude(), crate::testing::real_now()));
+        let second =
+            reduce(&mut state, counted(&codex(), crate::testing::real_now()));
 
         assert!(counts(&profiles).is_empty(), "{profiles:?}");
         assert!(profiles.contains(&load_prices(false)), "{profiles:?}");
@@ -677,12 +684,13 @@ mod tests {
         );
 
         let no_prices =
-            reduce(&mut state, failed_fetch(SystemTime::now(), None));
+            reduce(&mut state, failed_fetch(crate::testing::real_now(), None));
         let counted_without =
-            reduce(&mut state, counted(&claude(), SystemTime::now()));
-        let arrived = reduce(&mut state, good_prices(SystemTime::now()));
+            reduce(&mut state, counted(&claude(), crate::testing::real_now()));
+        let arrived =
+            reduce(&mut state, good_prices(crate::testing::real_now()));
         let counted_with =
-            reduce(&mut state, counted(&claude(), SystemTime::now()));
+            reduce(&mut state, counted(&claude(), crate::testing::real_now()));
 
         assert!(counts(&profiles).is_empty(), "{profiles:?}");
         assert_eq!(counts(&no_prices), [&AgentsOutcome::LoadSpend(claude())]);
@@ -766,8 +774,10 @@ mod tests {
                 AgentsState::new(agents(), crate::testing::registry(), env());
             let _ = reduce(&mut state, AgentsIntent::Enter);
             let _ = prices_asked(&mut state);
-            let _ =
-                reduce(&mut state, failed_fetch(SystemTime::now(), kept_at));
+            let _ = reduce(
+                &mut state,
+                failed_fetch(crate::testing::real_now(), kept_at),
+            );
 
             let _ = reduce(&mut state, AgentsIntent::Refresh);
             let refreshed = prices_asked(&mut state);
@@ -782,7 +792,7 @@ mod tests {
             AgentsState::new(agents(), crate::testing::registry(), env());
         let _ = reduce(&mut state, AgentsIntent::Enter);
         let _ = prices_asked(&mut state);
-        let _ = reduce(&mut state, good_prices(SystemTime::now()));
+        let _ = reduce(&mut state, good_prices(crate::testing::real_now()));
 
         let _ = reduce(&mut state, AgentsIntent::Refresh);
         let refreshed = prices_asked(&mut state);
@@ -797,7 +807,8 @@ mod tests {
             AgentsState::new(agents(), crate::testing::registry(), env());
         let _ = reduce(&mut state, AgentsIntent::Enter);
         let _ = prices_asked(&mut state);
-        let _ = reduce(&mut state, good_prices(SystemTime::now() - day));
+        let _ =
+            reduce(&mut state, good_prices(crate::testing::real_now() - day));
 
         let _ = reduce(&mut state, AgentsIntent::Refresh);
         let refreshed = prices_asked(&mut state);
@@ -813,7 +824,7 @@ mod tests {
             AgentsIntent::LoadInBackground,
             fresh_profiles_loaded(&[(claude(), connected())]),
             sessions_loaded(&claude(), Vec::new()),
-            counted(&claude(), SystemTime::now()),
+            counted(&claude(), crate::testing::real_now()),
             failed_fetch(at(10), None),
         ] {
             let _ = reduce(&mut state, intent);
@@ -856,7 +867,7 @@ mod tests {
                 crate::AgentsSetup::default(),
             ),
             sessions_loaded(&claude(), Vec::new()),
-            good_prices(SystemTime::now()),
+            good_prices(crate::testing::real_now()),
             login_answered(at(10)),
             counted(&claude(), at(10)),
         ] {
@@ -890,8 +901,10 @@ mod tests {
         let opened = reduce(&mut state, AgentsIntent::Enter);
         let sessions =
             reduce(&mut state, sessions_loaded(&claude(), Vec::new()));
-        let prices = reduce(&mut state, good_prices(SystemTime::now()));
-        let count = reduce(&mut state, counted(&claude(), SystemTime::now()));
+        let prices =
+            reduce(&mut state, good_prices(crate::testing::real_now()));
+        let count =
+            reduce(&mut state, counted(&claude(), crate::testing::real_now()));
 
         assert!(opened.is_empty(), "{opened:?}");
         assert!(sessions.is_empty(), "{sessions:?}");
@@ -972,9 +985,10 @@ mod tests {
         }
         let opened = reduce(&mut state, AgentsIntent::Enter);
 
-        let failed = reduce(&mut state, login_failed(SystemTime::now()));
+        let failed =
+            reduce(&mut state, login_failed(crate::testing::real_now()));
         let failed_on_screen =
-            reduce(&mut state, login_failed(SystemTime::now()));
+            reduce(&mut state, login_failed(crate::testing::real_now()));
 
         assert!(opened.is_empty(), "the start's reads are on their way");
         assert_eq!(failed, vec![usage_read(claude_login(), true)]);
@@ -1150,11 +1164,15 @@ mod tests {
                 ],
                 crate::AgentsSetup::default(),
             ),
-            usage_loaded(&chatgpt_login(), Err(down), SystemTime::now()),
+            usage_loaded(
+                &chatgpt_login(),
+                Err(down),
+                crate::testing::real_now(),
+            ),
             usage_loaded(
                 &claude_login(),
                 Ok(limits_usage(five_hour_limits(10.0))),
-                SystemTime::now(),
+                crate::testing::real_now(),
             ),
         ] {
             let _ = reduce(&mut state, intent);

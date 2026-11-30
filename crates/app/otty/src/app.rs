@@ -118,6 +118,9 @@ pub(crate) struct App {
     pub(crate) plugin_io: PluginIo,
     /// The loads of the installed plugins asked so far.
     pub(crate) plugin_loads: PluginLoads,
+    /// The ids of the agents and providers every load of the plugins
+    /// leaves out of the registry ([`hidden_entries`]), read once at start.
+    pub(crate) hidden_entries: Vec<String>,
 }
 
 impl App {
@@ -261,8 +264,10 @@ impl App {
         let screen_size = layout::screen_size_from_window(window_size);
         // The containers row menu is kept inside the window.
         let mut containers = Containers::new();
-        let _none =
-            containers.reduce(ContainersIntent::WindowResized(window_size), ());
+        let _none = containers.reduce(
+            ContainersIntent::WindowResized(window_size),
+            dispatch::containers_ctx(),
+        );
 
         Self {
             theme_manager,
@@ -293,6 +298,7 @@ impl App {
             language_receivers: Arc::from(Vec::new()),
             plugin_io,
             plugin_loads: PluginLoads::default(),
+            hidden_entries: hidden_entries(),
         }
     }
 
@@ -425,7 +431,7 @@ impl PluginIo {
 /// debug build those `OTTY_HIDE_ENTRIES` lists, such as `example-cloud,coder`,
 /// so the owner can see an agent or a provider no plugin serves; none in
 /// a release build.
-pub(crate) fn hidden_entries() -> Vec<String> {
+fn hidden_entries() -> Vec<String> {
     #[cfg(debug_assertions)]
     if let Ok(ids) = std::env::var("OTTY_HIDE_ENTRIES") {
         return entry_ids(&ids);

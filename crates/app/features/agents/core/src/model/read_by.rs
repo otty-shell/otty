@@ -97,9 +97,8 @@ mod tests {
 
     use super::*;
     use crate::event::AgentsIntent;
-    use crate::reducer::reduce;
     use crate::testing::{
-        claude, connected, registry_without_tealcloud, with_profiles,
+        claude, connected, reduce, registry_without_tealcloud, with_profiles,
     };
     use crate::types::AgentReaders;
 

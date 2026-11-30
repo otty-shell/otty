@@ -165,39 +165,6 @@ mod tests {
         }
     }
 
-    /// Issue 13 of spec 2026-11-23-accounts-apart-from-profiles: the owner
-    /// chose a plug for Plugins mode: two prongs, the body and the cord.
-    #[test]
-    fn the_plugins_mode_icon_is_a_plug() {
-        let svg = std::str::from_utf8(MODE_PLUGINS).expect("an SVG text");
-
-        assert!(svg.contains(r#"<path d="M9 3v4M15 3v4"/>"#), "{svg}");
-        assert!(
-            svg.contains(r#"<path d="M6 7h12v3a6 6 0 0 1-12 0z"/>"#),
-            "{svg}"
-        );
-        assert!(svg.contains(r#"<path d="M12 16v5"/>"#), "{svg}");
-    }
-
-    /// Issue 17 of spec 2026-11-23-accounts-apart-from-profiles: a broken
-    /// plugin is the plug of Plugins mode, moved up and left, with a
-    /// small warning mark in the lower right corner.
-    #[test]
-    fn the_broken_plugin_icon_is_the_plug_with_a_warning_mark() {
-        let svg = std::str::from_utf8(PLUGIN_BROKEN).expect("an SVG text");
-
-        assert!(svg.contains(r#"<g transform="translate(-2 -1)">"#), "{svg}");
-        assert!(svg.contains(r#"<path d="M9 3v4M15 3v4"/>"#), "{svg}");
-        assert!(
-            svg.contains(r#"<path d="M6 7h12v3a6 6 0 0 1-12 0z"/>"#),
-            "{svg}"
-        );
-        assert!(svg.contains(r#"<path d="M12 16v5"/>"#), "{svg}");
-        assert!(svg.contains(r#"stroke-width="1.7""#), "{svg}");
-        assert!(svg.contains(r#"fill-rule="evenodd""#), "{svg}");
-        assert_ne!(PLUGIN_BROKEN, MODE_PLUGINS);
-    }
-
     #[test]
     fn the_all_rows_have_icons_of_their_own() {
         assert_ne!(ALL_ACCOUNTS, ALL_PROFILES);

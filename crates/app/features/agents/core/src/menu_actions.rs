@@ -145,10 +145,9 @@ mod tests {
         AccountAction, AgentsIntent, AgentsOutcome, ProfileAction,
     };
     use crate::found_report::FoundReportIntent;
-    use crate::reducer::reduce;
     use crate::testing::{
         chatgpt_login, codex, connected, open_account_menu, open_profile_menu,
-        report_shown, with_accounts,
+        reduce, report_shown, with_accounts,
     };
 
     #[test]

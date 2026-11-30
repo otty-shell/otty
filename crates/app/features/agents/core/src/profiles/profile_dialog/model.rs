@@ -162,10 +162,9 @@ mod tests {
     use crate::event::AgentsIntent;
     use crate::folder_field::FolderFieldIntent;
     use crate::profiles::profile_dialog::ProfileDialogIntent;
-    use crate::reducer::reduce;
     use crate::testing::{
         PLUGINS_FOLDER, claude, claude_id, codex, connected, folder_looked_up,
-        folder_query, with_agents_setup,
+        folder_query, reduce, with_agents_setup,
     };
     use crate::types::FolderAsker;
 

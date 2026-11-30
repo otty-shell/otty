@@ -50,6 +50,8 @@ mod event;
 mod model;
 mod reducer;
 mod state;
+#[cfg(test)]
+mod testing;
 mod view;
 
 use std::time::Duration;
@@ -199,7 +201,7 @@ mod tests {
     #[test]
     fn while_a_toast_shows_the_timer_runs_and_stops_after_it() {
         let mut notifications = Notifications::new();
-        let pushed = Instant::now();
+        let pushed = crate::testing::now();
         let _ = notifications.reduce(
             NotificationsIntent::Push(String::from("disk full")),
             at(pushed),
@@ -227,7 +229,7 @@ mod tests {
 
         let _ = notifications.reduce(
             NotificationsIntent::Push(String::from("disk full")),
-            at(Instant::now()),
+            at(crate::testing::now()),
         );
 
         assert!(without);
@@ -244,7 +246,7 @@ mod tests {
         let closed = notifications.overlay(theme).is_none();
 
         let _ = notifications
-            .reduce(NotificationsIntent::OpenList, at(Instant::now()));
+            .reduce(NotificationsIntent::OpenList, at(crate::testing::now()));
 
         let kind = notifications.overlay(theme).map(|open| open.kind());
         assert!(closed);

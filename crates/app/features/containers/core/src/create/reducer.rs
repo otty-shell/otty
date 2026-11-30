@@ -147,8 +147,8 @@ mod tests {
 
     use super::*;
     use crate::event::{ContainersIntent, ContainersOutcome};
-    use crate::reducer::reduce as reduce_containers;
     use crate::state::ContainersState;
+    use crate::testing::reduce as reduce_containers;
     use crate::types::{
         DEFAULT_TAG, EngineAction, LoadedLists, Place, PullHandle, ResourceKind,
     };

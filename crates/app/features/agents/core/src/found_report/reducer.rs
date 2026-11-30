@@ -67,11 +67,10 @@ mod tests {
     use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::found_report::FoundReportIntent;
-    use crate::reducer::reduce;
     use crate::testing::{
         claude, codex, connected, open_fix_tab, organization,
-        profiles_loaded_from, profiles_loaded_with_problem, report_shown,
-        with_accounts, with_agents_setup,
+        profiles_loaded_from, profiles_loaded_with_problem, reduce,
+        report_shown, with_accounts, with_agents_setup,
     };
 
     fn save_shown() -> AgentsOutcome {

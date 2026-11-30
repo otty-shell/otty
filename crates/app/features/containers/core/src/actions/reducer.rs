@@ -406,8 +406,8 @@ mod tests {
     use crate::create::FormDialogViewModel;
     use crate::create::types::FormField;
     use crate::event::{ContainersIntent, ContainersOutcome};
-    use crate::reducer::reduce as reduce_containers;
     use crate::state::ContainersState;
+    use crate::testing::reduce as reduce_containers;
     use crate::types::{LoadedLists, OpenList, Place};
 
     /// Where the tests find the `docker` command: an install folder, not

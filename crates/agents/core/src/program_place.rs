@@ -111,9 +111,10 @@ pub fn find_program(
 
 /// Whether `path` is a file its owner, group or anyone may run.
 ///
-/// A forced copy of `is_executable_file` of `otty-app-login-shell`: this
-/// library outside the app depends on no app crate, and that crate may not
-/// depend on otty-agents (`deny.toml`). Change both together.
+/// A forced copy of `is_executable_file` of `otty-app-login-shell` (and of
+/// the one of `otty-containers`): this library outside the app depends on
+/// no app crate, and that crate may not depend on otty-agents
+/// (`deny.toml`). Change them together.
 fn is_program_file(path: &Path) -> bool {
     let Ok(metadata) = std::fs::metadata(path) else {
         return false;

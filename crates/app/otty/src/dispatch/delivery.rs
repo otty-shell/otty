@@ -86,7 +86,10 @@ mod tests {
 
         let tab_id = app.tabs.active_tab_id().expect("the editor tab");
         let theme = app.theme_manager.current().clone();
-        let shown = match app.quick_launch.main_area(ThemeProps::new(&theme)) {
+        let shown = match app
+            .quick_launch
+            .main_area(ThemeProps::new(&theme), std::time::SystemTime::now())
+        {
             MainContent::Screen { id, .. } => Some(id),
             _ => None,
         };

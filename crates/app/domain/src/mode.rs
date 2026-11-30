@@ -48,12 +48,6 @@ impl Mode {
         }
     }
 
-    /// Whether the mode fills the right panel. Agents and Plugins mode do
-    /// not, so the frame hides the panel there and its toggle does nothing.
-    pub fn has_right_panel(self) -> bool {
-        !matches!(self, Self::Agents | Self::Plugins)
-    }
-
     /// Mode saved under `name`; `None` for a name this
     /// version does not know.
     pub fn from_storage_name(name: &str) -> Option<Self> {
@@ -98,21 +92,12 @@ mod tests {
         );
     }
 
-    /// Issue 30: Plugins is a mode of its own, last in the All modes menu,
-    /// with no right panel.
+    /// Issue 30: Plugins is a mode of its own, last in the All modes menu.
     #[test]
-    fn plugins_is_a_mode_after_agents_without_a_right_panel() {
+    fn plugins_is_a_mode_after_agents() {
         assert_eq!(Mode::Plugins.storage_name(), "plugins");
         assert_eq!(Mode::from_storage_name("plugins"), Some(Mode::Plugins));
         assert_eq!(Mode::ALL.last(), Some(&Mode::Plugins));
-        assert!(!Mode::Plugins.has_right_panel());
-    }
-
-    #[test]
-    fn agents_mode_has_no_right_panel() {
-        assert!(Mode::Terminal.has_right_panel());
-        assert!(Mode::Containers.has_right_panel());
-        assert!(!Mode::Agents.has_right_panel());
     }
 
     #[test]

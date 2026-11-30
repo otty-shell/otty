@@ -19,8 +19,8 @@ use super::profiles::{claude, connected};
 use super::{agents, at, env, now};
 use crate::event::{AgentsIntent, AgentsOutcome};
 use crate::model::MoneyKind;
-use crate::reducer::reduce;
 use crate::state::AgentsState;
+use crate::testing::reduce;
 use crate::types::{LoadedBill, LoadedPrices, LoadedSpend, SpendCount};
 
 /// Tokens spent: `today` input tokens today, 2026-11-16, and `earlier`
@@ -264,11 +264,11 @@ pub(crate) fn prices_loaded(
 /// Count the money in `state` at `prices`, as if LiteLLM gave them
 /// just now.
 pub(crate) fn set_prices(state: &mut AgentsState, prices: PriceTable) {
-    let fetched = FetchedPrices::new(prices, SystemTime::now());
+    let fetched = FetchedPrices::new(prices, super::real_now());
     let answer = std::iter::once((SourceId::LiteLlmPrices, Ok(fetched)));
 
     state.apply_prices(LoadedPrices {
         prices: otty_agents::fixtures::walked(answer),
-        read_at: SystemTime::now(),
+        read_at: super::real_now(),
     });
 }

@@ -98,7 +98,7 @@ fn toast_text(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use otty_app_i18n::Key;
 
@@ -107,7 +107,7 @@ mod tests {
     fn state_with(texts: &[&str]) -> NotificationsState {
         let mut state = NotificationsState::default();
         for text in texts {
-            state.push(String::from(*text), Instant::now());
+            state.push(String::from(*text), crate::testing::now());
         }
 
         state
@@ -143,9 +143,12 @@ mod tests {
     #[test]
     fn a_finished_action_is_marked_done_in_its_toast_and_row() {
         let mut state = NotificationsState::default();
-        state.push_done(String::from("Plugin X reloaded"), Instant::now());
+        state.push_done(
+            String::from("Plugin X reloaded"),
+            crate::testing::now(),
+        );
         let toasts = ToastStackViewModel::from_state(&state);
-        let _ = state.open_list(Instant::now());
+        let _ = state.open_list(crate::testing::now());
 
         let list = NotificationListViewModel::from_state(&state)
             .expect("the list is open");
@@ -163,10 +166,14 @@ mod tests {
             plugin: String::from("openai"),
             account: String::from("chatgpt:made-up"),
         };
-        state.push_with_place(String::from("refused"), place, Instant::now());
-        state.push(String::from("disk full"), Instant::now());
+        state.push_with_place(
+            String::from("refused"),
+            place,
+            crate::testing::now(),
+        );
+        state.push(String::from("disk full"), crate::testing::now());
         let toasts = ToastStackViewModel::from_state(&state);
-        let _ = state.open_list(Instant::now());
+        let _ = state.open_list(crate::testing::now());
 
         let list = NotificationListViewModel::from_state(&state)
             .expect("the list is open");
@@ -215,7 +222,7 @@ mod tests {
     fn the_rows_show_newest_first_with_their_ids_and_age_when_the_list_opened()
     {
         let mut state = NotificationsState::default();
-        let first = Instant::now();
+        let first = crate::testing::now();
         state.push(String::from("disk full"), first);
         state.push(String::from("busy"), first + Duration::from_secs(180));
         let _ = state.open_list(first + Duration::from_secs(210));
@@ -252,7 +259,7 @@ mod tests {
     fn a_row_shows_the_whole_text() {
         let long = "a".repeat(TOAST_TEXT_LIMIT + 20);
         let mut state = state_with(&[&long]);
-        let _ = state.open_list(Instant::now());
+        let _ = state.open_list(crate::testing::now());
 
         let vm = NotificationListViewModel::from_state(&state)
             .expect("the list is open");
@@ -263,7 +270,7 @@ mod tests {
     #[test]
     fn an_empty_list_has_nothing_to_clear() {
         let mut state = NotificationsState::default();
-        let _ = state.open_list(Instant::now());
+        let _ = state.open_list(crate::testing::now());
 
         let vm = NotificationListViewModel::from_state(&state)
             .expect("the list is open");

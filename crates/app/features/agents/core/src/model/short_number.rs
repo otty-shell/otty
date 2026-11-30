@@ -194,13 +194,12 @@ mod tests {
 
     use super::*;
     use crate::agents_setup::AgentsSetup;
-    use crate::reducer::reduce;
     use crate::testing::{
         at, bill_loaded, bill_of, chatgpt_login, chatgpt_login_in,
         chatgpt_with_limits, claude, codex, connected, five_hour_limits,
-        input_money, organization, price_table, read, saved_with_given_key,
-        session, set_prices, spend_loaded, spend_of, usage_loaded,
-        with_accounts, with_profiles,
+        input_money, organization, price_table, read, reduce,
+        saved_with_given_key, session, set_prices, spend_loaded, spend_of,
+        usage_loaded, with_accounts, with_profiles,
     };
     use crate::types::SpendCount;
 

@@ -47,9 +47,8 @@ impl StatusBarViewModel {
 mod tests {
     use super::*;
     use crate::event::AgentsIntent;
-    use crate::reducer::reduce;
     use crate::testing::{
-        agents, claude, connected, env, read, session,
+        agents, claude, connected, env, read, reduce, session,
         two_agents_with_sessions, with_profiles,
     };
 

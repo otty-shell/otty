@@ -69,6 +69,32 @@ pub enum SettingsIntent {
     TransferFailed(SettingsProblem),
 }
 
+impl SettingsIntent {
+    /// Whether the intent answers the open Settings dialog: its fields,
+    /// choices and buttons, its close cross, Esc in its fields and a press
+    /// on the dimmed area around it, which sends what the cross sends. The
+    /// answers of the reads and writes it asked for arrive on their own, so
+    /// they are none.
+    pub fn answers_dialog(&self) -> bool {
+        matches!(
+            self,
+            SettingsIntent::ThemeSelected(_)
+                | SettingsIntent::LanguageChanged(_)
+                | SettingsIntent::LanguageListToggled
+                | SettingsIntent::ShellChanged(_)
+                | SettingsIntent::EditorChanged(_)
+                | SettingsIntent::EqualizePanesToggled(_)
+                | SettingsIntent::Save
+                | SettingsIntent::Reset
+                | SettingsIntent::Close
+                | SettingsIntent::Export
+                | SettingsIntent::Import
+                | SettingsIntent::ImportConfirmed
+                | SettingsIntent::ImportDismissed
+        )
+    }
+}
+
 /// What the Settings dialog reports back to the frame.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SettingsOutcome {
@@ -101,4 +127,21 @@ pub enum SettingsOutcome {
     Import,
     /// Tell the user how an export or an import went.
     Told(SettingsNotice),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_buttons_of_the_dialog_answer_it_and_the_answers_of_its_reads_do_not()
+    {
+        assert!(SettingsIntent::Save.answers_dialog());
+        assert!(SettingsIntent::Close.answers_dialog());
+        assert!(
+            SettingsIntent::ShellChanged(String::from("zsh")).answers_dialog()
+        );
+        assert!(!SettingsIntent::Open.answers_dialog());
+        assert!(!SettingsIntent::TransferCancelled.answers_dialog());
+    }
 }

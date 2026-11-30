@@ -11,13 +11,12 @@ use otty_app_agents_io::{self as agents_io, LoadedReaders};
 use otty_app_domain::mode::Mode;
 use otty_app_domain::plugin_load::PartsToLoad;
 use otty_app_domain::plugins::PluginsPlace;
-use otty_app_modes::ModesIntent;
 use otty_app_notifications::NotificationsIntent;
 use otty_app_plugins::{Plugins, PluginsCtx, PluginsIntent, PluginsOutcome};
 use otty_app_plugins_io as plugins_io;
 
 use super::{Delivery, deliver};
-use crate::app::{App, hidden_entries};
+use crate::app::App;
 use crate::message::AppEvent;
 
 /// Plugins mode gets the pointer and the size of the main area for the
@@ -82,9 +81,7 @@ impl Delivery for PluginsIntent {
             PluginsOutcome::OpenPage(page) => {
                 plugins_io::open_page(page).map(AppEvent::Plugins)
             },
-            PluginsOutcome::CopyText(text) => {
-                agents_io::copy_text(text).map(AppEvent::Agents)
-            },
+            PluginsOutcome::CopyText(text) => iced::clipboard::write(text),
             PluginsOutcome::LoadParts(parts) => load_parts(app, parts),
             PluginsOutcome::Notes(notes) => {
                 deliver(app, AgentsIntent::PluginNotesChanged(notes))
@@ -122,10 +119,7 @@ pub(crate) fn open_plugins_mode(
     app: &mut App,
     place: PluginsPlace,
 ) -> Task<AppEvent> {
-    let shown = deliver(app, ModesIntent::Select(Mode::Plugins));
-    let opened = deliver(app, PluginsIntent::Open(place));
-
-    Task::batch([shown, opened])
+    super::show_mode_then(app, Mode::Plugins, PluginsIntent::Open(place))
 }
 
 /// Loads the parts `parts` of the installed plugins in the background, as
@@ -142,7 +136,7 @@ pub(crate) fn load_parts(
         parts,
         app.agents.env().home().to_path_buf(),
         agents_io::plugin_variables(),
-        hidden_entries(),
+        app.hidden_entries.clone(),
     )
     .map(move |loaded| AppEvent::PluginsLoaded(load, loaded))
 }
@@ -180,6 +174,7 @@ pub(crate) fn loaded_plugins(
 #[cfg(test)]
 mod tests {
     use iced_test::simulator;
+    use otty_app_modes::ModesIntent;
 
     use super::*;
     use crate::testing::window::app;

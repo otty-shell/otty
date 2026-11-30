@@ -25,15 +25,21 @@
 //! loaded and its events watched.
 //!
 //! ```
+//! use std::time::{Instant, SystemTime};
+//!
 //! use otty_app_containers::{
-//!     Containers, ContainersIntent, ContainersOutcome,
+//!     Containers, ContainersCtx, ContainersIntent, ContainersOutcome,
 //! };
 //! use otty_app_slots::Component;
 //! use otty_containers::{EngineKind, fixtures};
 //!
+//! let ctx = || ContainersCtx {
+//!     now: Instant::now(),
+//!     time: SystemTime::now(),
+//! };
 //! let mut containers = Containers::new();
 //!
-//! let entered = containers.reduce(ContainersIntent::Enter, ());
+//! let entered = containers.reduce(ContainersIntent::Enter, ctx());
 //! assert_eq!(entered, vec![ContainersOutcome::Discover]);
 //!
 //! // The binary searched and gives the result back.
@@ -42,7 +48,7 @@
 //!     ContainersIntent::DiscoveryFinished(fixtures::discovery(&[
 //!         EngineKind::Docker,
 //!     ])),
-//!     (),
+//!     ctx(),
 //! );
 //! assert_eq!(found, vec![ContainersOutcome::LoadLists(docker.clone())]);
 //! assert_eq!(containers.watched_engines(), vec![&docker]);
@@ -50,6 +56,7 @@
 
 mod actions;
 mod create;
+mod ctx;
 mod event;
 mod format;
 mod inspector;
@@ -68,12 +75,13 @@ mod testing;
 mod types;
 mod view;
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use actions::view::{confirm_dialog, row_menu};
 use actions::{ConfirmDialogViewModel, RowMenuViewModel};
 use create::FormDialogViewModel;
 use create::view::form_dialog;
+pub use ctx::ContainersCtx;
 pub use event::{ContainersIntent, ContainersOutcome};
 use iced::{Element, Subscription};
 use model::{
@@ -250,19 +258,20 @@ impl Containers {
 impl Component for Containers {
     type Intent = ContainersIntent;
     type Outcome = ContainersOutcome;
-    type Ctx<'a> = ();
+    type Ctx<'a> = ContainersCtx;
 
-    /// Reduce an intent into state changes and outcomes. The clock of the
-    /// tag search moves after the intent, so the rows the next view shows
-    /// and the rows the next press is looked up in are counted at one time.
+    /// Reduce an intent into state changes and outcomes at the time of
+    /// `ctx`. The clock of the tag search moves to it after the intent, so
+    /// the rows the next view shows and the rows the next press is looked
+    /// up in are counted at one time.
     fn reduce(
         &mut self,
         intent: ContainersIntent,
-        _ctx: (),
+        ctx: ContainersCtx,
     ) -> Vec<ContainersOutcome> {
-        let outcomes = reducer::reduce(&mut self.state, intent);
+        let outcomes = reducer::reduce(&mut self.state, intent, ctx.now);
 
-        self.state.set_age_clock(format::unix_now());
+        self.state.set_age_clock(format::unix_seconds(ctx.time));
 
         outcomes
     }
@@ -299,6 +308,36 @@ pub enum ContainersOverlay {
     RowMenu,
 }
 
+impl ContainersOverlay {
+    /// Whether `intent` answers this overlay when it is a dialog: the
+    /// fields, Create and Cancel of a create dialog, or the switch, the
+    /// action and Cancel of the confirmation dialog, each with its close
+    /// cross and a press on the dimmed area around it, which sends what
+    /// Cancel sends. A menu takes no answers: what it sends comes marked as
+    /// sent from it.
+    pub fn answers(self, intent: &ContainersIntent) -> bool {
+        match self {
+            ContainersOverlay::CreateDialog => matches!(
+                intent,
+                ContainersIntent::Create(
+                    CreateIntent::Changed(..)
+                        | CreateIntent::Submitted
+                        | CreateIntent::Cancelled
+                )
+            ),
+            ContainersOverlay::ConfirmDialog => matches!(
+                intent,
+                ContainersIntent::Actions(
+                    ActionsIntent::ConfirmSwitchToggled(_)
+                        | ActionsIntent::ConfirmAccepted
+                        | ActionsIntent::ConfirmCancelled
+                )
+            ),
+            ContainersOverlay::RowMenu => false,
+        }
+    }
+}
+
 /// Which screen fills the main area of Containers mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ContainersScreen {
@@ -317,12 +356,13 @@ impl MainArea for Containers {
 
     /// The Run container form while it is open, else the open list of an
     /// engine, a spinner while the engines are looked for, or a card when
-    /// none is found; ages are counted up to the current time. Every screen
+    /// none is found; ages are counted up to `now`, the time of the draw. Every screen
     /// keeps the minimum width and scrolls sideways below it, the open list
     /// too, whose table scrolls down on its own (issue 39).
     fn main_area<'a>(
         &'a self,
         theme: ThemeProps<'a>,
+        now: SystemTime,
     ) -> MainContent<'a, ContainersIntent, ContainersScreen> {
         let run_ctx = self.state.run_ctx();
         if let Some(vm) =
@@ -337,7 +377,10 @@ impl MainArea for Containers {
             };
         }
 
-        let vm = MainAreaViewModel::from_state(&self.state, format::unix_now());
+        let vm = MainAreaViewModel::from_state(
+            &self.state,
+            format::unix_seconds(now),
+        );
         let id = match &vm {
             MainAreaViewModel::Table(table) => {
                 ContainersScreen::List(table.page.clone())
@@ -462,14 +505,15 @@ mod tests {
     use otty_ui_kit::{fonts, size, spacing};
 
     use super::*;
+    use crate::testing::{NOW, ctx, time};
 
     /// Containers mode active with the fixture engines of `kinds` found.
     fn found(kinds: &[EngineKind]) -> Containers {
         let mut containers = Containers::new();
-        let _ = containers.reduce(ContainersIntent::Enter, ());
+        let _ = containers.reduce(ContainersIntent::Enter, ctx());
         let _ = containers.reduce(
             ContainersIntent::DiscoveryFinished(fixtures::discovery(kinds)),
-            (),
+            ctx(),
         );
 
         containers
@@ -490,7 +534,7 @@ mod tests {
                     networks: Ok(resources.networks().to_vec()),
                 },
             },
-            (),
+            ctx(),
         );
 
         containers
@@ -501,9 +545,9 @@ mod tests {
         let mut containers = Containers::new();
         assert_eq!(containers.state.age_clock(), 0);
 
-        let _ = containers.reduce(ContainersIntent::Leave, ());
+        let _ = containers.reduce(ContainersIntent::Leave, ctx());
 
-        assert!(containers.state.age_clock() > 0);
+        assert_eq!(containers.state.age_clock(), NOW);
     }
 
     #[test]
@@ -527,17 +571,17 @@ mod tests {
         let mut containers = Containers::new();
         assert!(containers.watched_engines().is_empty());
 
-        let _ = containers.reduce(ContainersIntent::Enter, ());
+        let _ = containers.reduce(ContainersIntent::Enter, ctx());
         let _ = containers.reduce(
             ContainersIntent::DiscoveryFinished(fixtures::discovery(&[
                 EngineKind::Docker,
                 EngineKind::Podman,
             ])),
-            (),
+            ctx(),
         );
         assert_eq!(containers.watched_engines().len(), 2);
 
-        let _ = containers.reduce(ContainersIntent::Leave, ());
+        let _ = containers.reduce(ContainersIntent::Leave, ctx());
         assert!(containers.watched_engines().is_empty());
     }
 
@@ -570,7 +614,7 @@ mod tests {
             let mut containers = found(&[]);
 
             let _ = containers
-                .reduce(ContainersIntent::DiscoveryFinished(discovery), ());
+                .reduce(ContainersIntent::DiscoveryFinished(discovery), ctx());
 
             assert!(containers.engine_search_period().is_some());
         }
@@ -586,7 +630,7 @@ mod tests {
     #[test]
     fn the_engine_timer_does_not_run_before_the_first_search_finishes() {
         let mut containers = Containers::new();
-        let _ = containers.reduce(ContainersIntent::Enter, ());
+        let _ = containers.reduce(ContainersIntent::Enter, ctx());
 
         assert_eq!(containers.engine_search_period(), None);
     }
@@ -595,7 +639,7 @@ mod tests {
     fn the_engine_timer_stops_when_containers_mode_is_left() {
         let mut containers = found(&[]);
 
-        let _ = containers.reduce(ContainersIntent::Leave, ());
+        let _ = containers.reduce(ContainersIntent::Leave, ctx());
 
         assert_eq!(containers.engine_search_period(), None);
         assert_eq!(containers.subscription().units(), 0);
@@ -609,7 +653,7 @@ mod tests {
             ContainersIntent::BackgroundSearchFinished(fixtures::discovery(&[
                 EngineKind::Docker,
             ])),
-            (),
+            ctx(),
         );
 
         assert_eq!(containers.engine_search_period(), None);
@@ -620,7 +664,7 @@ mod tests {
     fn the_engine_timer_waits_while_check_again_runs() {
         let mut containers = found(&[]);
 
-        let _ = containers.reduce(ContainersIntent::CheckAgain, ());
+        let _ = containers.reduce(ContainersIntent::CheckAgain, ctx());
 
         assert_eq!(containers.engine_search_period(), None);
     }
@@ -654,7 +698,8 @@ mod tests {
         let containers = loaded();
         let docker = fixtures::engine(EngineKind::Docker);
 
-        let content = containers.main_area(ThemeProps::new(themes.current()));
+        let content =
+            containers.main_area(ThemeProps::new(themes.current()), time());
 
         let MainContent::TableScreen { id, content } = content else {
             panic!("the open list is a screen with a table");
@@ -680,7 +725,8 @@ mod tests {
         let theme = ThemeProps::new(themes.current());
         let containers = loaded();
         let search_field = |width: f32| {
-            let content = containers.main_area(theme).into_element(theme);
+            let content =
+                containers.main_area(theme, time()).into_element(theme);
             let mut ui = iced_test::Simulator::with_size(
                 iced::Settings::default(),
                 Size::new(width, 600.0),
@@ -702,8 +748,9 @@ mod tests {
     fn the_cards_are_screens_named_by_what_they_show() {
         let themes = ThemeManager::new();
         let mut containers = Containers::new();
-        let _ = containers.reduce(ContainersIntent::Enter, ());
-        let searching = containers.main_area(ThemeProps::new(themes.current()));
+        let _ = containers.reduce(ContainersIntent::Enter, ctx());
+        let searching =
+            containers.main_area(ThemeProps::new(themes.current()), time());
         let searching = matches!(
             searching,
             MainContent::Screen {
@@ -713,7 +760,7 @@ mod tests {
         );
 
         let card = found(&[]);
-        let card = card.main_area(ThemeProps::new(themes.current()));
+        let card = card.main_area(ThemeProps::new(themes.current()), time());
 
         assert!(searching);
         assert!(matches!(
@@ -730,7 +777,7 @@ mod tests {
         let themes = ThemeManager::new();
         let containers = loaded();
         let content = containers
-            .main_area(ThemeProps::new(themes.current()))
+            .main_area(ThemeProps::new(themes.current()), time())
             .into_element(ThemeProps::new(themes.current()));
         let mut ui = simulator(content);
 
@@ -763,7 +810,7 @@ mod tests {
     /// Reduce each of `intents` in order.
     fn send(containers: &mut Containers, intents: Vec<ContainersIntent>) {
         for intent in intents {
-            let _ = containers.reduce(intent, ());
+            let _ = containers.reduce(intent, ctx());
         }
     }
 
@@ -964,7 +1011,8 @@ mod tests {
         let mut containers = loaded();
         send(&mut containers, vec![ContainersIntent::OpenCreate]);
 
-        let content = containers.main_area(ThemeProps::new(themes.current()));
+        let content =
+            containers.main_area(ThemeProps::new(themes.current()), time());
 
         assert!(matches!(
             content,
@@ -1057,6 +1105,22 @@ mod tests {
         assert_eq!(create.top_overlay(), Some(ContainersOverlay::CreateDialog));
     }
 
+    #[test]
+    fn each_dialog_takes_only_its_own_answers_and_the_row_menu_none() {
+        let cancel_create = ContainersIntent::Create(CreateIntent::Cancelled);
+        let accept = ContainersIntent::Actions(ActionsIntent::ConfirmAccepted);
+
+        assert!(ContainersOverlay::CreateDialog.answers(&cancel_create));
+        assert!(!ContainersOverlay::CreateDialog.answers(&accept));
+        assert!(ContainersOverlay::ConfirmDialog.answers(&accept));
+        assert!(!ContainersOverlay::ConfirmDialog.answers(&cancel_create));
+        assert!(!ContainersOverlay::RowMenu.answers(&accept));
+        assert!(
+            !ContainersOverlay::CreateDialog
+                .answers(&ContainersIntent::Refresh)
+        );
+    }
+
     /// The row menu is kept inside the window the binary told about.
     #[test]
     fn the_row_menu_opens_inside_the_window() {
@@ -1146,7 +1210,7 @@ mod tests {
         height: f32,
     ) -> iced_test::Simulator<'a, ContainersIntent> {
         let form = containers
-            .main_area(ThemeProps::new(theme))
+            .main_area(ThemeProps::new(theme), time())
             .into_element(ThemeProps::new(theme));
 
         iced_test::Simulator::with_size(

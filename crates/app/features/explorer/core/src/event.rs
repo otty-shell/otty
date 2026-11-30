@@ -78,6 +78,17 @@ pub enum ExplorerIntent {
     },
 }
 
+impl ExplorerIntent {
+    /// Whether the intent answers the open delete dialog of the Files tree:
+    /// Delete or Cancel.
+    pub fn answers_delete_dialog(&self) -> bool {
+        matches!(
+            self,
+            ExplorerIntent::DeleteConfirmed | ExplorerIntent::DeleteCancelled
+        )
+    }
+}
+
 /// What the explorer reports back to the binary: a folder to read, a file
 /// to open, a disk operation to run, a terminal or an agent session to
 /// open, the keyboard
@@ -137,4 +148,18 @@ pub enum ExplorerMenuAction {
     Rename,
     /// Delete the file or the folder, after the user confirms it.
     Delete,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_delete_and_cancel_answer_the_delete_dialog() {
+        assert!(ExplorerIntent::DeleteConfirmed.answers_delete_dialog());
+        assert!(ExplorerIntent::DeleteCancelled.answers_delete_dialog());
+        assert!(
+            !ExplorerIntent::BackgroundRightClicked.answers_delete_dialog()
+        );
+    }
 }

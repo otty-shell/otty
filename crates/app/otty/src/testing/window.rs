@@ -294,7 +294,9 @@ pub(crate) fn containers_app_with_lists() -> App {
             },
         },
     ] {
-        let _ = app.containers.reduce(intent, ());
+        let _ = app
+            .containers
+            .reduce(intent, crate::dispatch::containers_ctx());
     }
 
     app
@@ -313,7 +315,9 @@ pub(crate) fn app_with_card(discovery: otty_containers::Discovery) -> App {
         ContainersIntent::WindowResized(crate::testing::frames::SMALL_WINDOW),
         ContainersIntent::DiscoveryFinished(discovery),
     ] {
-        let _ = app.containers.reduce(intent, ());
+        let _ = app
+            .containers
+            .reduce(intent, crate::dispatch::containers_ctx());
     }
 
     app
@@ -341,7 +345,9 @@ pub(crate) fn open_create_dialog(app: &mut App) {
         )),
         ContainersIntent::OpenCreate,
     ] {
-        let _ = app.containers.reduce(intent, ());
+        let _ = app
+            .containers
+            .reduce(intent, crate::dispatch::containers_ctx());
     }
 }
 
@@ -353,7 +359,7 @@ pub(crate) fn open_row_menu(app: &mut App) {
             index: 5,
             position: iced::Point::new(400.0, 200.0),
         },
-        (),
+        crate::dispatch::containers_ctx(),
     );
 }
 
@@ -363,7 +369,7 @@ pub(crate) fn open_confirm(app: &mut App) {
     open_row_menu(app);
     let _ = app.containers.reduce(
         ContainersIntent::Actions(ActionsIntent::Act(RowAction::Remove)),
-        (),
+        crate::dispatch::containers_ctx(),
     );
 }
 

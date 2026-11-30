@@ -175,9 +175,8 @@ mod tests {
 
     use super::*;
     use crate::event::{AgentsIntent, SessionAction};
-    use crate::reducer::reduce;
     use crate::testing::{
-        claude, codex, codex_work, connected, read, session,
+        claude, codex, codex_work, connected, read, reduce, session,
         two_agents_with_sessions, with_profiles,
     };
     use crate::types::ProjectStatsFailure;

@@ -76,7 +76,7 @@ mod tests {
         let outcomes = reduce(
             &mut state,
             NotificationsIntent::Push(String::from("disk full")),
-            at(Instant::now()),
+            at(crate::testing::now()),
         );
 
         assert!(outcomes.is_empty());
@@ -91,7 +91,7 @@ mod tests {
         let outcomes = reduce(
             &mut state,
             NotificationsIntent::PushDone(String::from("Plugin X reloaded")),
-            at(Instant::now()),
+            at(crate::testing::now()),
         );
 
         assert!(outcomes.is_empty());
@@ -103,7 +103,7 @@ mod tests {
     #[test]
     fn a_tick_five_seconds_after_the_push_hides_the_toast() {
         let mut state = NotificationsState::default();
-        let pushed = Instant::now();
+        let pushed = crate::testing::now();
         let _ = reduce(
             &mut state,
             NotificationsIntent::Push(String::from("disk full")),
@@ -131,7 +131,7 @@ mod tests {
     #[test]
     fn opening_the_list_hides_the_toasts_and_reports_it_once() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
         let _ = reduce(
             &mut state,
             NotificationsIntent::Push(String::from("disk full")),
@@ -152,7 +152,7 @@ mod tests {
     #[test]
     fn closing_the_list_reports_it_only_when_it_was_open() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
         let while_closed =
             reduce(&mut state, NotificationsIntent::CloseList, at(now));
         let _ = reduce(&mut state, NotificationsIntent::OpenList, at(now));
@@ -168,7 +168,7 @@ mod tests {
     #[test]
     fn clear_empties_the_open_list() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
         let _ = reduce(
             &mut state,
             NotificationsIntent::Push(String::from("disk full")),
@@ -186,7 +186,7 @@ mod tests {
     #[test]
     fn the_cross_of_a_row_removes_that_notification_and_keeps_the_list_open() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
         for text in ["disk full", "busy"] {
             let _ = reduce(
                 &mut state,
@@ -245,7 +245,7 @@ mod tests {
     #[test]
     fn a_press_on_a_toast_with_a_place_reports_the_place() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
         let id = push_with_place(&mut state, now);
 
         let outcomes =
@@ -264,7 +264,7 @@ mod tests {
     #[test]
     fn a_press_on_a_row_with_a_place_closes_the_list_and_reports_the_place() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
         let id = push_with_place(&mut state, now);
         let _ = reduce(&mut state, NotificationsIntent::OpenList, at(now));
 
@@ -286,7 +286,7 @@ mod tests {
     #[test]
     fn a_press_on_a_notification_without_a_place_does_nothing() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
         let _ = reduce(
             &mut state,
             NotificationsIntent::Push(String::from("disk full")),
@@ -307,7 +307,7 @@ mod tests {
     #[test]
     fn the_cross_of_a_toast_hides_it() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
         let _ = reduce(
             &mut state,
             NotificationsIntent::Push(String::from("disk full")),

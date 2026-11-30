@@ -10,8 +10,8 @@ use otty_agents::{
 use super::at;
 use super::profiles::{claude, codex, connected, read, with_profiles};
 use crate::event::{AgentsIntent, AgentsOutcome};
-use crate::reducer::reduce;
 use crate::state::AgentsState;
+use crate::testing::reduce;
 use crate::types::{
     FolderAsker, FolderQuery, LoadedFolder, LoadedSessions, SessionsRead,
 };

@@ -24,6 +24,30 @@ pub struct Settings {
     pub interaction: InteractionSettings,
 }
 
+impl Settings {
+    /// Return these settings with the session the terminal starts: a
+    /// shell, a command or an SSH connection.
+    ///
+    /// # Example
+    /// ```rust
+    /// use otty_ui_term::settings::{LocalSessionOptions, SessionKind, Settings};
+    ///
+    /// let session = SessionKind::from_local_options(
+    ///     LocalSessionOptions::default().with_program("htop"),
+    /// );
+    /// let settings = Settings::default().with_session(session);
+    ///
+    /// match &settings.engine.session {
+    ///     SessionKind::Local(options) => assert_eq!(options.program(), "htop"),
+    ///     SessionKind::Ssh(_) => unreachable!("a local session"),
+    /// }
+    /// ```
+    pub fn with_session(mut self, session: SessionKind) -> Self {
+        self.engine = self.engine.with_session(session);
+        self
+    }
+}
+
 /// Determines how pointer clicks affect terminal block selection.
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Default)]
 pub enum BlockSelectionMode {

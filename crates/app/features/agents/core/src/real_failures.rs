@@ -212,12 +212,11 @@ mod tests {
     use super::*;
     use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
-    use crate::reducer::reduce;
     use crate::state::AgentsState;
     use crate::testing::{
         agents, at, chatgpt_login, claude, codex, connected, env,
         io_failed_text, prices_answer, prices_loaded,
-        profiles_loaded_with_problem, sessions_loaded, usage_loaded,
+        profiles_loaded_with_problem, reduce, sessions_loaded, usage_loaded,
         with_accounts, with_profiles,
     };
     use crate::types::LoadedSessions;

@@ -52,9 +52,10 @@ pub(crate) fn view(app: &App) -> Element<'_, AppEvent> {
     let overlays = match mode {
         Mode::Terminal => terminal::overlays(app, theme),
         Mode::Containers => containers::overlays(app, theme),
-        Mode::Agents => {
-            mode_overlays(app.agents.overlay(theme), AppEvent::Agents)
-        },
+        Mode::Agents => mode_overlays(
+            app.agents.overlay(theme, std::time::SystemTime::now()),
+            AppEvent::Agents,
+        ),
         Mode::Plugins => {
             mode_overlays(app.plugins.overlay(theme), AppEvent::Plugins)
         },
@@ -173,7 +174,9 @@ fn view_header<'a>(
         theme,
         left_open: sidebar_vm.is_left_open,
         right_open: sidebar_vm.is_right_open,
-        right_panel_enabled: app.modes.active().has_right_panel(),
+        right_panel_enabled: crate::screens::has_right_panel(
+            app.modes.active(),
+        ),
         focus_mode: sidebar_vm.is_focus_mode,
         notifications_open: app.notifications.is_list_open(),
         unseen_notifications: app.notifications.unseen_count(),

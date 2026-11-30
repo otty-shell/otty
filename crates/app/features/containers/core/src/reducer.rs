@@ -21,11 +21,14 @@ use super::{actions, create, inspector, run};
 /// Containers mode is active (spec Decision 14); the reducer itself does no
 /// I/O. After every intent the inspector follows the selection, the open tab
 /// and whether it is on screen: see [`InspectorIntent::FollowSelection`].
+/// `now` is the time the intent is handled at: an engine search that ended
+/// shortly before it is still trusted.
 pub(super) fn reduce(
     state: &mut ContainersState,
     intent: ContainersIntent,
+    now: Instant,
 ) -> Vec<ContainersOutcome> {
-    let mut outcomes = reduce_intent(state, intent);
+    let mut outcomes = reduce_intent(state, intent, now);
 
     outcomes.extend(reduce_inspector(state, InspectorIntent::FollowSelection));
     outcomes
@@ -34,11 +37,12 @@ pub(super) fn reduce(
 fn reduce_intent(
     state: &mut ContainersState,
     intent: ContainersIntent,
+    now: Instant,
 ) -> Vec<ContainersOutcome> {
     match intent {
         ContainersIntent::FromPage { page, intent } => {
             if state.place() == Some(&page) {
-                reduce_intent(state, *intent)
+                reduce_intent(state, *intent, now)
             } else {
                 log::debug!(
                     "containers intent of a page no longer open dropped"
@@ -47,10 +51,10 @@ fn reduce_intent(
             }
         },
         ContainersIntent::ModeChanged(Mode::Containers) => {
-            reduce_intent(state, ContainersIntent::Enter)
+            reduce_intent(state, ContainersIntent::Enter, now)
         },
         ContainersIntent::ModeChanged(_) => {
-            reduce_intent(state, ContainersIntent::Leave)
+            reduce_intent(state, ContainersIntent::Leave, now)
         },
         ContainersIntent::LoadInBackground => search_at_start(state),
         ContainersIntent::Enter => {
@@ -58,7 +62,7 @@ fn reduce_intent(
 
             // The timer did not run in the other mode, so the open form asks
             // about its folders now rather than in up to 2 seconds.
-            let mut outcomes = search_unless_fresh(state, Instant::now());
+            let mut outcomes = search_unless_fresh(state, now);
             outcomes.extend(reduce_run(state, RunIntent::RecheckFolders));
             outcomes
         },
@@ -76,11 +80,11 @@ fn reduce_intent(
             Vec::new()
         },
         ContainersIntent::DiscoveryFinished(discovery) => {
-            take_search_result(state, discovery, Instant::now())
+            take_search_result(state, discovery, now)
         },
         ContainersIntent::EngineSearchTick => search_behind_the_card(state),
         ContainersIntent::BackgroundSearchFinished(discovery) => {
-            finish_search_behind_the_card(state, discovery, Instant::now())
+            finish_search_behind_the_card(state, discovery, now)
         },
         ContainersIntent::ListsLoaded { engine, lists } => {
             if !state.apply_lists(&engine, lists) {
@@ -672,7 +676,7 @@ mod tests {
     use crate::sort::default_sort;
     use crate::state::ListLoad;
     use crate::table_search::{COMPOSE_KEY, keys, keys_in};
-    use crate::testing::web_page;
+    use crate::testing::{reduce, web_page};
     use crate::types::{
         ActionRequest, ContainersError, EngineAction, InspectorTab,
         LoadedLists, Place,

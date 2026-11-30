@@ -20,11 +20,10 @@ const DOCKER_NAME: &str = "Docker";
 /// Brand name of a Podman engine; not translated.
 const PODMAN_NAME: &str = "Podman";
 
-/// The current time in Unix seconds, for the age column of the tables; 0 when
-/// the clock is before 1970.
-pub(crate) fn unix_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+/// `time` in Unix seconds, for the age column of the tables; 0 when the
+/// clock is before 1970.
+pub(crate) fn unix_seconds(time: std::time::SystemTime) -> i64 {
+    time.duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| {
             i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX)
         })

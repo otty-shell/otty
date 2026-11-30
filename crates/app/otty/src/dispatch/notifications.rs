@@ -5,7 +5,6 @@ use otty_app_agents::AgentsIntent;
 use otty_app_domain::mode::Mode;
 use otty_app_domain::place::AppPlace;
 use otty_app_domain::plugins::PluginsPlace;
-use otty_app_modes::ModesIntent;
 use otty_app_notifications::{
     Notifications, NotificationsCtx, NotificationsIntent, NotificationsOutcome,
 };
@@ -46,12 +45,11 @@ impl Delivery for NotificationsIntent {
             NotificationsOutcome::OpenPlace(AppPlace::Plugin { plugin }) => {
                 super::open_plugins_mode(app, PluginsPlace::Plugin(plugin))
             },
-            NotificationsOutcome::OpenPlace(place) => {
-                let shown = deliver(app, ModesIntent::Select(Mode::Agents));
-                let opened = deliver(app, AgentsIntent::OpenPlace(place));
-
-                Task::batch([shown, opened])
-            },
+            NotificationsOutcome::OpenPlace(place) => super::show_mode_then(
+                app,
+                Mode::Agents,
+                AgentsIntent::OpenPlace(place),
+            ),
         }
     }
 }

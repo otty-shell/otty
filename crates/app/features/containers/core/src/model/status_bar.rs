@@ -144,11 +144,10 @@ mod tests {
 
     use super::*;
     use crate::event::ContainersIntent;
-    use crate::reducer::reduce;
     use crate::run::RunFormViewModel;
     use crate::run::event::RunIntent;
     use crate::state::{ContainersState, EngineState};
-    use crate::testing::{docker, found, lists, open, podman};
+    use crate::testing::{docker, found, lists, open, podman, reduce};
     use crate::types::{ContainersError, LoadedLists, ResourceKind};
     use crate::view::status_bar::items as status_items;
 

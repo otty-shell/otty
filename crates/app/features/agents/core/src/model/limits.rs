@@ -312,11 +312,10 @@ mod tests {
     use super::*;
     use crate::agents_setup::AgentsSetup;
     use crate::model::time_text::{DAY, HOUR, MINUTE};
-    use crate::reducer::reduce;
     use crate::state::AgentsState;
     use crate::testing::{
         chatgpt_login, claude, claude_login, codex, connected,
-        five_hour_limits, limits_usage, moscow, now, usage_loaded,
+        five_hour_limits, limits_usage, moscow, now, reduce, usage_loaded,
         with_accounts,
     };
 

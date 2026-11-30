@@ -71,7 +71,9 @@
 //! ```
 //! use std::path::PathBuf;
 //! use std::sync::Arc;
+//! use std::time::SystemTime;
 //!
+//! use iced::{Point, Size};
 //! use otty_agents::{
 //!     AgentEnv, AgentId, FoundAccounts, Profile, ProfileStatus,
 //! };
@@ -81,13 +83,22 @@
 //! };
 //! use otty_app_slots::Component;
 //!
+//! let ctx = || AgentsCtx {
+//!     cursor: Point::ORIGIN,
+//!     screen_size: Size::new(1200.0, 800.0),
+//!     has_local_pane: false,
+//!     local_folder: None,
+//!     shell: "/bin/zsh",
+//!     now: SystemTime::now(),
+//! };
+//!
 //! let mut agents = Agents::new(
 //!     Arc::from(Vec::new()),
 //!     Arc::new(otty_agents::Registry::default()),
 //!     AgentEnv::new(PathBuf::from("/home/user")),
 //! );
 //!
-//! let entered = agents.reduce(AgentsIntent::Enter, AgentsCtx::default());
+//! let entered = agents.reduce(AgentsIntent::Enter, ctx());
 //! assert_eq!(entered, vec![AgentsOutcome::LoadProfiles]);
 //!
 //! // The binary read the profiles and gives the answer back.
@@ -110,7 +121,7 @@
 //!         time_zone: None,
 //!         read_at: std::time::SystemTime::UNIX_EPOCH,
 //!     }),
-//!     AgentsCtx::default(),
+//!     ctx(),
 //! );
 //! assert_eq!(
 //!     loaded,
@@ -127,7 +138,7 @@
 //!         prices: Err(Vec::new()),
 //!         read_at: std::time::SystemTime::UNIX_EPOCH,
 //!     }),
-//!     AgentsCtx::default(),
+//!     ctx(),
 //! );
 //! assert_eq!(priced, vec![AgentsOutcome::LoadSpend(coder)]);
 //! ```
@@ -195,9 +206,7 @@ use model::{
 };
 pub use need::NeedAction;
 use otty_agents::{AgentEnv, ApiPrices, Registry};
-use otty_app_slots::{
-    Component, MainArea, MainContent, Overlay, Overlays, StatusBar,
-};
+use otty_app_slots::{Component, MainArea, MainContent, Overlay, StatusBar};
 use otty_app_theme::theme::ThemeProps;
 use otty_ui_kit::components::context_menu::MenuPlace;
 use otty_ui_kit::components::status_bar::StatusItem;
@@ -387,102 +396,30 @@ impl Agents {
     /// trait draws one of the stacked sections of Terminal mode, whose open
     /// state and header menus the frame keeps. Agents mode keeps its three
     /// sections, their open state and their menus itself, and fills the
-    /// whole left panel, like the engine tree of Containers mode.
+    /// whole left panel, like the engine tree of Containers mode. The ages
+    /// count up to `now`, the time of the draw.
     pub fn left_panel<'a>(
         &'a self,
         theme: ThemeProps<'a>,
+        now: SystemTime,
     ) -> Element<'a, AgentsIntent> {
         left_panel::view(left_panel::LeftPanelProps {
-            vm: LeftPanelViewModel::from_state(&self.state, SystemTime::now()),
+            vm: LeftPanelViewModel::from_state(&self.state, now),
             theme,
         })
     }
-}
 
-impl Component for Agents {
-    type Intent = AgentsIntent;
-    type Outcome = AgentsOutcome;
-    type Ctx<'a> = AgentsCtx;
-
-    /// Reduce an intent into state changes and outcomes. The pointer of
-    /// `ctx` is kept as the place the next menu opens at, whether Terminal
-    /// mode has a pane to continue a session in a split, the folder of
-    /// that pane, where the New session dialog opens, and the user's shell,
-    /// which the commands shown are written for.
-    fn reduce(
-        &mut self,
-        intent: AgentsIntent,
-        ctx: AgentsCtx,
-    ) -> Vec<AgentsOutcome> {
-        self.state
-            .set_pointer(MenuPlace::new(ctx.cursor, ctx.screen_size));
-        self.state.set_has_local_pane(ctx.has_local_pane);
-        self.state.set_local_folder(ctx.local_folder);
-        self.state.set_shell(ctx.shell);
-
-        reducer::reduce(&mut self.state, intent)
-    }
-
-    /// The timer of the accounts while Agents mode is active, none while it
-    /// is away; the reads themselves are I/O, so `otty-app-agents-io` runs
-    /// them.
-    fn subscription(&self) -> Subscription<AgentsIntent> {
-        if !self.state.is_active() {
-            return Subscription::none();
-        }
-
-        iced::time::every(freshness::READ_PERIOD)
-            .map(|_| AgentsIntent::LimitsTick)
-    }
-}
-
-impl MainArea for Agents {
-    type Screen = AgentsScreen;
-
-    /// A screen: the page of the selected project, whose sessions table
-    /// scrolls down on its own, the page of a profile, the page of an
-    /// account, the All accounts or All profiles page, or a card; the ages
-    /// count up to the current time. Every screen keeps the minimum width
-    /// and scrolls sideways below it (issue 38).
-    fn main_area<'a>(
-        &'a self,
-        theme: ThemeProps<'a>,
-    ) -> MainContent<'a, AgentsIntent, AgentsScreen> {
-        let vm = MainAreaViewModel::from_state(&self.state, SystemTime::now());
-        let id = match &vm {
-            MainAreaViewModel::NoAgentPart => AgentsScreen::NoAgentPart,
-            MainAreaViewModel::Loading => AgentsScreen::Loading,
-            MainAreaViewModel::NoAgent => AgentsScreen::NoAgent,
-            MainAreaViewModel::Start => AgentsScreen::Start,
-            MainAreaViewModel::Project(project) => {
-                AgentsScreen::Project(project.info.path.clone())
-            },
-            MainAreaViewModel::Profile(page) => {
-                AgentsScreen::Profile(page.name.clone())
-            },
-            MainAreaViewModel::Account(page) => AgentsScreen::Account(
-                own_account_name(self.state.registry(), &page.account),
-            ),
-            MainAreaViewModel::AllAccounts(_) => AgentsScreen::AllAccounts,
-            MainAreaViewModel::AllProfiles(_) => AgentsScreen::AllProfiles,
-        };
-        let has_table = matches!(vm, MainAreaViewModel::Project(_));
-
-        let content = main_area::view(vm, theme.theme.ui());
-        if has_table {
-            return MainContent::TableScreen { id, content };
-        }
-
-        MainContent::Screen { id, content }
-    }
-}
-
-impl Overlays for Agents {
     /// The overlay on top ([`Agents::top_overlay`]): a dialog lies over
-    /// the whole window, and a menu at the pointer in the main area.
-    fn overlay<'a>(
+    /// the whole window, and a menu at the pointer in the main area. The
+    /// statistics dialog counts its periods up to `now`, the time of the
+    /// draw.
+    ///
+    /// It is a method of its own and not [`otty_app_slots::Overlays`]: no
+    /// other overlay needs the time, so that trait does not pass it.
+    pub fn overlay<'a>(
         &'a self,
         theme: ThemeProps<'a>,
+        now: SystemTime,
     ) -> Option<Overlay<'a, AgentsIntent>> {
         match self.top_overlay()? {
             AgentsOverlay::ProfileDialog => {
@@ -551,7 +488,7 @@ impl Overlays for Agents {
             AgentsOverlay::StatsDialog => {
                 let vm = stats_dialog::StatsDialogViewModel::from_state(
                     &self.state,
-                    SystemTime::now(),
+                    now,
                 )?;
                 let dialog =
                     stats_dialog::view(stats_dialog::StatsDialogProps {
@@ -591,6 +528,85 @@ impl Overlays for Agents {
                 Some(Overlay::menu(menu))
             },
         }
+    }
+}
+
+impl Component for Agents {
+    type Intent = AgentsIntent;
+    type Outcome = AgentsOutcome;
+    type Ctx<'a> = AgentsCtx<'a>;
+
+    /// Reduce an intent into state changes and outcomes. The pointer of
+    /// `ctx` is kept as the place the next menu opens at, whether Terminal
+    /// mode has a pane to continue a session in a split, the folder of
+    /// that pane, where the New session dialog opens, and the user's shell,
+    /// which the commands shown are written for.
+    fn reduce(
+        &mut self,
+        intent: AgentsIntent,
+        ctx: AgentsCtx<'_>,
+    ) -> Vec<AgentsOutcome> {
+        self.state
+            .set_pointer(MenuPlace::new(ctx.cursor, ctx.screen_size));
+        self.state.set_has_local_pane(ctx.has_local_pane);
+        self.state.set_local_folder(ctx.local_folder);
+        self.state.set_shell(ctx.shell);
+
+        reducer::reduce(&mut self.state, intent, ctx.now)
+    }
+
+    /// The timer of the accounts while Agents mode is active, none while it
+    /// is away; the reads themselves are I/O, so `otty-app-agents-io` runs
+    /// them.
+    fn subscription(&self) -> Subscription<AgentsIntent> {
+        if !self.state.is_active() {
+            return Subscription::none();
+        }
+
+        iced::time::every(freshness::READ_PERIOD)
+            .map(|_| AgentsIntent::LimitsTick)
+    }
+}
+
+impl MainArea for Agents {
+    type Screen = AgentsScreen;
+
+    /// A screen: the page of the selected project, whose sessions table
+    /// scrolls down on its own, the page of a profile, the page of an
+    /// account, the All accounts or All profiles page, or a card; the ages
+    /// count up to `now`, the time of the draw. Every screen keeps the minimum width
+    /// and scrolls sideways below it (issue 38).
+    fn main_area<'a>(
+        &'a self,
+        theme: ThemeProps<'a>,
+        now: SystemTime,
+    ) -> MainContent<'a, AgentsIntent, AgentsScreen> {
+        let vm = MainAreaViewModel::from_state(&self.state, now);
+        let id = match &vm {
+            MainAreaViewModel::NoAgentPart => AgentsScreen::NoAgentPart,
+            MainAreaViewModel::Loading => AgentsScreen::Loading,
+            MainAreaViewModel::NoAgent => AgentsScreen::NoAgent,
+            MainAreaViewModel::Start => AgentsScreen::Start,
+            MainAreaViewModel::Project(project) => {
+                AgentsScreen::Project(project.info.path.clone())
+            },
+            MainAreaViewModel::Profile(page) => {
+                AgentsScreen::Profile(page.name.clone())
+            },
+            MainAreaViewModel::Account(page) => AgentsScreen::Account(
+                own_account_name(self.state.registry(), &page.account),
+            ),
+            MainAreaViewModel::AllAccounts(_) => AgentsScreen::AllAccounts,
+            MainAreaViewModel::AllProfiles(_) => AgentsScreen::AllProfiles,
+        };
+        let has_table = matches!(vm, MainAreaViewModel::Project(_));
+
+        let content = main_area::view(vm, theme.theme.ui());
+        if has_table {
+            return MainContent::TableScreen { id, content };
+        }
+
+        MainContent::Screen { id, content }
     }
 }
 
@@ -638,8 +654,8 @@ mod tests {
     use super::*;
     use crate::agents_setup::AgentsSetup;
     use crate::testing::{
-        agents, claude, connected, env, profiles_loaded, profiles_loaded_from,
-        session, sessions_loaded,
+        agents, claude, connected, ctx, env, profiles_loaded,
+        profiles_loaded_from, session, sessions_loaded,
     };
 
     fn agents_with_a_project() -> Agents {
@@ -654,7 +670,7 @@ mod tests {
             sessions_loaded(&claude(), vec![session("c1", "/work/otty", 1)]),
             AgentsIntent::SelectProject(PathBuf::from("/work/otty")),
         ] {
-            let _ = feature.reduce(intent, AgentsCtx::default());
+            let _ = feature.reduce(intent, ctx());
         }
 
         feature
@@ -685,7 +701,7 @@ mod tests {
             AgentsIntent::Enter,
             profiles_loaded_from(&[(claude(), connected())], saved),
         ] {
-            let _ = feature.reduce(intent, AgentsCtx::default());
+            let _ = feature.reduce(intent, ctx());
         }
 
         assert!(unread.is_empty());
@@ -703,9 +719,9 @@ mod tests {
         let mut feature =
             Agents::new(agents(), crate::testing::registry(), env());
 
-        let _ = feature.reduce(AgentsIntent::Enter, AgentsCtx::default());
+        let _ = feature.reduce(AgentsIntent::Enter, ctx());
         assert!(feature.is_active());
-        let _ = feature.reduce(AgentsIntent::Leave, AgentsCtx::default());
+        let _ = feature.reduce(AgentsIntent::Leave, ctx());
         assert!(!feature.is_active());
     }
 
@@ -715,9 +731,9 @@ mod tests {
             Agents::new(agents(), crate::testing::registry(), env());
         let before = feature.subscription().units();
 
-        let _ = feature.reduce(AgentsIntent::Enter, AgentsCtx::default());
+        let _ = feature.reduce(AgentsIntent::Enter, ctx());
         let active = feature.subscription().units();
-        let _ = feature.reduce(AgentsIntent::Leave, AgentsCtx::default());
+        let _ = feature.reduce(AgentsIntent::Leave, ctx());
 
         assert_eq!(before, 0);
         assert_eq!(active, 1);
@@ -733,7 +749,8 @@ mod tests {
         let feature = agents_with_a_project();
         let theme = AppTheme::default();
 
-        let content = feature.main_area(ThemeProps::new(&theme));
+        let content = feature
+            .main_area(ThemeProps::new(&theme), crate::testing::real_now());
 
         let MainContent::TableScreen { id, content } = content else {
             panic!("the project page is a screen with a table");
@@ -752,7 +769,7 @@ mod tests {
         let theme = AppTheme::default();
         let updated_x = |width: f32| {
             let content = feature
-                .main_area(ThemeProps::new(&theme))
+                .main_area(ThemeProps::new(&theme), crate::testing::real_now())
                 .into_element(ThemeProps::new(&theme));
             let mut ui = iced_test::Simulator::with_size(
                 iced::Settings::default(),
@@ -779,7 +796,7 @@ mod tests {
         let mut feature = agents_with_a_project();
         let with_pane = AgentsCtx {
             has_local_pane: true,
-            ..AgentsCtx::default()
+            ..ctx()
         };
         let _ =
             feature.reduce(AgentsIntent::OpenSessionMenu(0), with_pane.clone());
@@ -802,22 +819,20 @@ mod tests {
     fn the_profile_dialog_and_the_remove_dialog_are_dialogs_over_the_window() {
         let mut feature = agents_with_a_project();
         let theme = AppTheme::default();
-        let closed = feature.overlay(ThemeProps::new(&theme)).is_none();
+        let closed = feature
+            .overlay(ThemeProps::new(&theme), crate::testing::real_now())
+            .is_none();
 
-        let _ =
-            feature.reduce(AgentsIntent::OpenAddProfile, AgentsCtx::default());
+        let _ = feature.reduce(AgentsIntent::OpenAddProfile, ctx());
         let add = feature
-            .overlay(ThemeProps::new(&theme))
+            .overlay(ThemeProps::new(&theme), crate::testing::real_now())
             .map(|open| open.kind());
         let on_top = feature.top_overlay();
         let _ = feature.reduce(
             AgentsIntent::ProfileDialog(ProfileDialogIntent::Cancelled),
-            AgentsCtx::default(),
+            ctx(),
         );
-        let _ = feature.reduce(
-            AgentsIntent::RemoveProfile(claude()),
-            AgentsCtx::default(),
-        );
+        let _ = feature.reduce(AgentsIntent::RemoveProfile(claude()), ctx());
 
         assert!(closed);
         assert_eq!(add, Some(otty_app_slots::OverlayKind::Dialog));
@@ -832,16 +847,11 @@ mod tests {
         let mut feature = agents_with_a_project();
         let none = feature.top_overlay();
 
-        let _ =
-            feature.reduce(AgentsIntent::OpenFilterMenu, AgentsCtx::default());
+        let _ = feature.reduce(AgentsIntent::OpenFilterMenu, ctx());
         let menu = feature.top_overlay();
-        let _ = feature.reduce(
-            AgentsIntent::OpenNewSessionDialog(None),
-            AgentsCtx::default(),
-        );
+        let _ = feature.reduce(AgentsIntent::OpenNewSessionDialog(None), ctx());
         let new_session = feature.top_overlay();
-        let _ =
-            feature.reduce(AgentsIntent::OpenAddProfile, AgentsCtx::default());
+        let _ = feature.reduce(AgentsIntent::OpenAddProfile, ctx());
         let profile = feature.top_overlay();
 
         assert_eq!(none, None);
@@ -857,8 +867,8 @@ mod tests {
         let mut feature = agents_with_a_project();
         let theme = AppTheme::default();
         let ctx = AgentsCtx {
-            local_folder: Some(PathBuf::from("/work/otty")),
-            ..AgentsCtx::default()
+            local_folder: Some(std::path::Path::new("/work/otty")),
+            ..ctx()
         };
 
         let outcomes =
@@ -878,7 +888,7 @@ mod tests {
         );
         assert!(outcomes.contains(&AgentsOutcome::FocusNewSessionFolder));
         let overlay = feature
-            .overlay(ThemeProps::new(&theme))
+            .overlay(ThemeProps::new(&theme), crate::testing::real_now())
             .expect("the dialog is open");
         assert_eq!(overlay.kind(), otty_app_slots::OverlayKind::Dialog);
         let mut ui = simulator(overlay.into_content());
@@ -893,24 +903,21 @@ mod tests {
         let mut feature =
             Agents::new(agents(), crate::testing::registry(), env());
         let theme = AppTheme::default();
-        let _ = feature.reduce(AgentsIntent::Enter, AgentsCtx::default());
-        let _ = feature.reduce(
-            profiles_loaded(&[(claude(), connected())]),
-            AgentsCtx::default(),
-        );
+        let _ = feature.reduce(AgentsIntent::Enter, ctx());
+        let _ =
+            feature.reduce(profiles_loaded(&[(claude(), connected())]), ctx());
 
         let on_top = feature.top_overlay();
         {
             let overlay = feature
-                .overlay(ThemeProps::new(&theme))
+                .overlay(ThemeProps::new(&theme), crate::testing::real_now())
                 .expect("the report is open");
             assert_eq!(overlay.kind(), otty_app_slots::OverlayKind::Dialog);
             let mut ui = simulator(overlay.into_content());
             ui.find(i18n::t(Key::AgentsFoundTitle))
                 .expect("the title should show");
         }
-        let _ =
-            feature.reduce(AgentsIntent::OpenAddProfile, AgentsCtx::default());
+        let _ = feature.reduce(AgentsIntent::OpenAddProfile, ctx());
 
         assert_eq!(on_top, Some(AgentsOverlay::FoundReport));
         assert_eq!(feature.top_overlay(), Some(AgentsOverlay::ProfileDialog));
@@ -920,11 +927,10 @@ mod tests {
     fn the_add_dialog_shows_its_fields() {
         let mut feature = agents_with_a_project();
         let theme = AppTheme::default();
-        let _ =
-            feature.reduce(AgentsIntent::OpenAddProfile, AgentsCtx::default());
+        let _ = feature.reduce(AgentsIntent::OpenAddProfile, ctx());
 
         let overlay = feature
-            .overlay(ThemeProps::new(&theme))
+            .overlay(ThemeProps::new(&theme), crate::testing::real_now())
             .expect("the dialog is open");
         let mut ui = simulator(overlay.into_content());
 
@@ -939,13 +945,11 @@ mod tests {
     #[test]
     fn a_selected_profile_fills_the_main_area() {
         let mut feature = agents_with_a_project();
-        let _ = feature.reduce(
-            AgentsIntent::SelectProfile(claude()),
-            AgentsCtx::default(),
-        );
+        let _ = feature.reduce(AgentsIntent::SelectProfile(claude()), ctx());
         let theme = AppTheme::default();
 
-        let content = feature.main_area(ThemeProps::new(&theme));
+        let content = feature
+            .main_area(ThemeProps::new(&theme), crate::testing::real_now());
 
         assert!(matches!(
             content,
@@ -959,7 +963,8 @@ mod tests {
         let feature = Agents::new(agents(), crate::testing::registry(), env());
         let theme = AppTheme::default();
 
-        let content = feature.main_area(ThemeProps::new(&theme));
+        let content = feature
+            .main_area(ThemeProps::new(&theme), crate::testing::real_now());
 
         assert!(matches!(
             content,
@@ -975,7 +980,11 @@ mod tests {
         let feature = agents_with_a_project();
         let theme = AppTheme::default();
 
-        let mut ui = simulator(feature.left_panel(ThemeProps::new(&theme)));
+        let mut ui =
+            simulator(feature.left_panel(
+                ThemeProps::new(&theme),
+                crate::testing::real_now(),
+            ));
         ui.find("otty").expect("the project should show");
         ui.find("Claude Code").expect("the profile should show");
 
@@ -1000,7 +1009,8 @@ mod tests {
             screen_size: iced::Size::new(1000.0, 700.0),
             has_local_pane: false,
             local_folder: None,
-            shell: String::new(),
+            shell: "",
+            now: crate::testing::real_now(),
         };
         let _ = feature.reduce(AgentsIntent::ToggleProjectSearch, ctx.clone());
 
@@ -1009,7 +1019,7 @@ mod tests {
         assert_eq!(opened, vec![AgentsOutcome::MenuOpened]);
         assert_eq!(feature.top_overlay(), Some(AgentsOverlay::Menu));
         let overlay = feature
-            .overlay(ThemeProps::new(&theme))
+            .overlay(ThemeProps::new(&theme), crate::testing::real_now())
             .expect("the menu is open");
         assert_eq!(overlay.kind(), otty_app_slots::OverlayKind::Menu);
         let mut ui = simulator(overlay.into_content());

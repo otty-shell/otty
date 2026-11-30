@@ -58,11 +58,10 @@ mod tests {
 
     use super::*;
     use crate::event::ContainersIntent;
-    use crate::reducer::reduce;
     use crate::resource_rows::{self};
     use crate::state::ContainersState;
     use crate::testing::{
-        build, docker, found, lists, load, open, two_tags_of_one_image,
+        build, docker, found, lists, load, open, reduce, two_tags_of_one_image,
     };
     use crate::types::ResourceKind;
 

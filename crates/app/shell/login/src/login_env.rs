@@ -118,6 +118,38 @@ impl LoginEnvironment {
         self
     }
 
+    /// The environment of the user's shell at `shell`, asked with the same
+    /// binary, home folder and OTTY's own folders as this one: another
+    /// shell gives its programs another environment. `None` when `shell`
+    /// is this one, which keeps the copies asked so far.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use std::path::Path;
+    ///
+    /// use otty_app_login_shell::LoginEnvironment;
+    ///
+    /// let zsh = LoginEnvironment::new(
+    ///     "/bin/zsh",
+    ///     Path::new("/usr/bin/otty"),
+    ///     Path::new("/home/user"),
+    /// );
+    ///
+    /// assert!(zsh.for_shell("/bin/zsh").is_none());
+    /// let fish = zsh.for_shell("/usr/bin/fish").expect("another shell");
+    /// assert_eq!(fish.shell(), "/usr/bin/fish");
+    /// ```
+    pub fn for_shell(&self, shell: &str) -> Option<Self> {
+        if shell == self.shell {
+            return None;
+        }
+
+        let env = Self::new(shell, &self.binary, &self.home)
+            .with_otty_zdotdirs(self.otty_zdotdirs().to_vec());
+        Some(env)
+    }
+
     /// The variables of the copy of `folder`, asked the first time.
     fn vars(&self, folder: &Path) -> Arc<BTreeMap<String, String>> {
         let folder_copy = self.folder_copy(folder);
@@ -519,6 +551,28 @@ mod tests {
         std::fs::create_dir_all(&bin).expect("the folder is made");
 
         executable_script(&bin, program, "exit 0")
+    }
+
+    /// Settings named another shell: its environment is asked anew, in
+    /// the same home folder and with the same own folders; the same shell
+    /// keeps the environment it has.
+    #[test]
+    fn another_shell_gives_a_new_environment_and_the_same_shell_none() {
+        let folders = vec![PathBuf::from("/home/user/.config/otty")];
+        let zsh = LoginEnvironment::new(
+            "/bin/zsh",
+            Path::new("/usr/bin/otty"),
+            Path::new("/home/user"),
+        )
+        .with_otty_zdotdirs(folders.clone());
+
+        let same = zsh.for_shell("/bin/zsh");
+        let fish = zsh.for_shell("/usr/bin/fish").expect("another shell");
+
+        assert!(same.is_none());
+        assert_eq!(fish.shell(), "/usr/bin/fish");
+        assert_eq!(fish.home(), Path::new("/home/user"));
+        assert_eq!(fish.otty_zdotdirs(), folders);
     }
 
     #[test]

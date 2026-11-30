@@ -77,11 +77,10 @@ mod tests {
     use super::*;
     use crate::event::AgentsIntent;
     use crate::folder_field::FolderFieldIntent;
-    use crate::reducer::reduce;
     use crate::sessions::new_session_dialog::NewSessionDialogIntent;
     use crate::testing::{
         claude, claude_work, codex, connected, folder_looked_up, folder_query,
-        with_profiles,
+        reduce, with_profiles,
     };
     use crate::types::FolderAsker;
 

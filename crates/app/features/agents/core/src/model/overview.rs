@@ -166,12 +166,11 @@ mod tests {
     use crate::event::AgentsIntent;
     use crate::model::UNKNOWN;
     use crate::need::NeedAction;
-    use crate::reducer::reduce;
     use crate::testing::{
         agents, at, chatgpt_login, chatgpt_login_in, claude, codex, codex_work,
         connected, env, five_hour_limits, limits_usage, organization,
-        profiles_with_accounts_loaded, spend_loaded, spend_of, usage_loaded,
-        with_versions,
+        profiles_with_accounts_loaded, reduce, spend_loaded, spend_of,
+        usage_loaded, with_versions,
     };
     use crate::types::SpendCount;
 

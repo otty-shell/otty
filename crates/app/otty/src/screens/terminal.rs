@@ -87,12 +87,12 @@ pub(crate) fn main<'a>(
     match app.tabs.active_tab_content() {
         Some(TabContent::Terminal) => app
             .terminal
-            .main_area(theme)
+            .main_area(theme, std::time::SystemTime::now())
             .into_element(theme)
             .map(AppEvent::Terminal),
         Some(TabContent::QuickLaunchWizard) => app
             .quick_launch
-            .main_area(theme)
+            .main_area(theme, std::time::SystemTime::now())
             .into_element(theme)
             .map(AppEvent::QuickLaunch),
         None => view_start_card(theme),

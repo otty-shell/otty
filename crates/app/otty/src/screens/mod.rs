@@ -73,8 +73,15 @@ pub(crate) fn mode_overlays<'a, Message: 'a>(
     vec![layer.into()]
 }
 
+/// Whether `mode` fills the right panel. Agents and Plugins mode do not, so
+/// the frame hides the panel there and its toggle does nothing.
+pub(crate) fn has_right_panel(mode: Mode) -> bool {
+    !matches!(mode, Mode::Agents | Mode::Plugins)
+}
+
 /// Right panel of Agents mode and Plugins mode: empty. The frame hides the
-/// panel in these modes, so it is drawn only if it is ever shown.
+/// panel in these modes ([`has_right_panel`]), so it is drawn only if it is
+/// ever shown.
 pub(crate) fn empty_right_panel<'a>() -> Element<'a, AppEvent> {
     Space::new().width(Length::Fill).height(Length::Fill).into()
 }
@@ -149,4 +156,18 @@ pub(crate) fn bar_with_sessions<'a>(
     });
 
     container(bar).height(size::STATUSBAR).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Issue 30: Agents mode and Plugins mode fill no right panel.
+    #[test]
+    fn only_terminal_and_containers_mode_fill_the_right_panel() {
+        assert!(has_right_panel(Mode::Terminal));
+        assert!(has_right_panel(Mode::Containers));
+        assert!(!has_right_panel(Mode::Agents));
+        assert!(!has_right_panel(Mode::Plugins));
+    }
 }

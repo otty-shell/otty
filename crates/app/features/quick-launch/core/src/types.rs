@@ -8,7 +8,7 @@ use otty_ui_tree::TreeNode;
 use serde::{Deserialize, Serialize};
 
 use crate::constants::{IMPORTED_FOLDER, SSH_DEFAULT_PORT};
-use crate::errors::TitleError;
+use crate::errors::{LaunchError, TitleError};
 
 /// Quick launch command type selector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -550,8 +550,8 @@ pub enum QuickLaunchSetupOutcome {
         launch_id: u64,
         /// The launch that failed.
         command: Box<QuickLaunch>,
-        /// Why, in the user's language.
-        error: String,
+        /// Why; its text is built when it is told.
+        error: LaunchError,
     },
     /// The SSH launch must be retried with a secret typed by the user.
     SecretRequired {

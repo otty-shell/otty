@@ -1,5 +1,5 @@
-//! The clipboard of Agents mode: the command that continues a session and
-//! the id of a session.
+//! The clipboard of Agents mode: the command that continues a session. The
+//! binary copies a plain text, such as the id of a session, itself.
 
 use iced::Task;
 use otty_agents::AgentCommand;
@@ -19,9 +19,4 @@ pub fn copy_command(shell: &str, command: &AgentCommand) -> Task<AgentsIntent> {
             Task::none()
         },
     }
-}
-
-/// Put `text` on the clipboard.
-pub fn copy_text(text: String) -> Task<AgentsIntent> {
-    iced::clipboard::write(text)
 }

@@ -59,7 +59,7 @@ use iced::widget::operation;
 use otty_app_agents::AgentsIntent;
 use otty_app_containers::ContainersIntent;
 use otty_app_domain::mode::Mode;
-use otty_app_login_shell::{LoginEnvironment, this_binary};
+use otty_app_modes::ModesIntent;
 use otty_app_slots::focus;
 use otty_app_tabs::TabsIntent;
 use otty_app_terminal::TerminalIntent;
@@ -67,6 +67,7 @@ use otty_app_terminal::TerminalIntent;
 #[cfg(test)]
 pub(crate) use self::agents::AgentPlace;
 pub(crate) use self::agents::AgentSession;
+pub(crate) use self::containers::containers_ctx;
 pub(crate) use self::delivery::{Delivery, deliver};
 pub(crate) use self::plugins::{load_parts, loaded_plugins, open_plugins_mode};
 use crate::app::App;
@@ -98,15 +99,10 @@ pub(crate) fn dispatch(app: &mut App, event: AppEvent) -> Task<AppEvent> {
         AppEvent::ShellIntegrated(shell_session) => {
             // Another shell gives its programs another environment; the
             // same shell keeps the copies asked so far.
-            if shell_session.program() != app.login_env.shell() {
-                app.login_env = Arc::new(
-                    LoginEnvironment::new(
-                        shell_session.program(),
-                        &this_binary(),
-                        app.login_env.home(),
-                    )
-                    .with_otty_zdotdirs(app.login_env.otty_zdotdirs().to_vec()),
-                );
+            if let Some(login_env) =
+                app.login_env.for_shell(shell_session.program())
+            {
+                app.login_env = Arc::new(login_env);
             }
             app.shell_session = shell_session;
 
@@ -158,6 +154,20 @@ pub(crate) fn dispatch(app: &mut App, event: AppEvent) -> Task<AppEvent> {
 /// reaches the frame.
 pub(crate) fn take_keyboard() -> Task<AppEvent> {
     operation::focus(focus::NOTHING)
+}
+
+/// Show `mode`, then deliver `intent`, in one update: the feature takes the
+/// intent with its mode on screen, such as a split that takes the size of
+/// the pane grid of Terminal mode.
+pub(crate) fn show_mode_then<I: Delivery>(
+    app: &mut App,
+    mode: Mode,
+    intent: I,
+) -> Task<AppEvent> {
+    let shown = deliver(app, ModesIntent::Select(mode));
+    let delivered = deliver(app, intent);
+
+    Task::batch([shown, delivered])
 }
 
 /// Let the window manager resize the window from the grip at `direction`.
@@ -223,7 +233,7 @@ mod tests {
                 index: 0,
                 position: iced::Point::new(590.0, 390.0),
             },
-            (),
+            crate::dispatch::containers_ctx(),
         );
         let theme = app.theme_manager.current().clone();
         let menu = app

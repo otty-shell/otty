@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use iced::Task;
 use iced::widget::{operation, pane_grid};
@@ -7,19 +8,17 @@ use otty_app_agents::{Agents, AgentsCtx, AgentsIntent, AgentsOutcome};
 use otty_app_agents_io as agents_io;
 use otty_app_domain::exit_behavior::ExitBehavior;
 use otty_app_domain::mode::Mode;
-use otty_app_domain::tab::TabMachine;
 use otty_app_explorer::ExplorerIntent;
 use otty_app_modes::ModesIntent;
 use otty_app_notifications::NotificationsIntent;
 use otty_app_tabs::TabsIntent;
 use otty_app_terminal::TerminalIntent;
-use otty_ui_term::settings::{SessionKind, Settings};
+use otty_ui_term::settings::SessionKind;
 
 use super::{Delivery, deliver, terminal};
 use crate::app::App;
 use crate::frame::sidebar::SidebarIntent;
 use crate::message::AppEvent;
-use crate::terminal_settings;
 
 /// Where the session of an agent's command opens once it is built.
 #[derive(Debug, Clone)]
@@ -85,13 +84,14 @@ impl Delivery for AgentsIntent {
     /// has a pane on this computer, which Continue in a split splits; the
     /// folder of that pane, where the New session dialog opens; and the
     /// user's shell, which the commands it shows are written for.
-    fn parts(app: &mut App) -> (&mut Agents, AgentsCtx) {
+    fn parts(app: &mut App) -> (&mut Agents, AgentsCtx<'_>) {
         let ctx = AgentsCtx {
             cursor: app.sidebar.cursor(),
             screen_size: app.screen_size,
             has_local_pane: app.terminal.has_local_pane_in_front(),
             local_folder: app.terminal.focused_local_folder(),
-            shell: app.shell_session.program().to_string(),
+            shell: app.shell_session.program(),
+            now: SystemTime::now(),
         };
 
         (&mut app.agents, ctx)
@@ -273,9 +273,7 @@ impl Delivery for AgentsIntent {
                 agents_io::launch(app.agents.known_agents(), ask)
                     .map(AppEvent::Agents)
             },
-            AgentsOutcome::CopyText(text) => {
-                agents_io::copy_text(text).map(AppEvent::Agents)
-            },
+            AgentsOutcome::CopyText(text) => iced::clipboard::write(text),
             AgentsOutcome::OpenPage(page) => {
                 agents_io::open_page(page).map(AppEvent::Agents)
             },
@@ -323,10 +321,61 @@ pub(super) fn new_session_in(
     app: &mut App,
     folder: Option<PathBuf>,
 ) -> Task<AppEvent> {
-    let shown = deliver(app, ModesIntent::Select(Mode::Agents));
-    let opened = deliver(app, AgentsIntent::OpenNewSessionDialog(folder));
+    super::show_mode_then(
+        app,
+        Mode::Agents,
+        AgentsIntent::OpenNewSessionDialog(folder),
+    )
+}
 
-    Task::batch([shown, opened])
+/// Open the built session of an agent's command where Agents mode asked.
+/// A tab stays open when the agent fails, so its error can be read, and
+/// shows Terminal mode, as every opened tab does. For a split Terminal
+/// mode shows first, so the panes take its grid size; then the new pane
+/// opens on the right of the focused one.
+pub(crate) fn open_agent_session(
+    app: &mut App,
+    built: AgentSession,
+) -> Task<AppEvent> {
+    let session = built.session;
+
+    match built.place {
+        AgentPlace::Tab { title } => {
+            deliver(app, command_tab(app, title, session))
+        },
+        AgentPlace::FixTab { title } => {
+            let opened = deliver(app, command_tab(app, title, session));
+            let watched = match app.tabs.active_tab_id() {
+                Some(tab_id) => {
+                    deliver(app, AgentsIntent::FixTabOpened(tab_id))
+                },
+                None => Task::none(),
+            };
+            Task::batch([opened, watched])
+        },
+        AgentPlace::LoginTab { title, login } => {
+            let opened = deliver(app, command_tab(app, title, session));
+            let watched = match app.tabs.active_tab_id() {
+                Some(tab_id) => {
+                    deliver(app, AgentsIntent::LoginTabOpened { tab_id, login })
+                },
+                None => Task::none(),
+            };
+            Task::batch([opened, watched])
+        },
+        AgentPlace::Split => {
+            let settings = terminal::base_settings(app).with_session(session);
+
+            super::show_mode_then(
+                app,
+                Mode::Terminal,
+                TerminalIntent::SplitFocusedPaneWith {
+                    axis: pane_grid::Axis::Vertical,
+                    settings: Box::new(settings),
+                },
+            )
+        },
+    }
 }
 
 /// Build, off the UI thread, the session that runs the agent `command` in
@@ -357,65 +406,16 @@ fn build_agent_session(
     })
 }
 
-/// Open the built session of an agent's command where Agents mode asked.
-/// A tab stays open when the agent fails, so its error can be read, and
-/// shows Terminal mode, as every opened tab does. For a split Terminal
-/// mode shows first, so the panes take its grid size; then the new pane
-/// opens on the right of the focused one.
-pub(crate) fn open_agent_session(
-    app: &mut App,
-    built: AgentSession,
-) -> Task<AppEvent> {
-    let settings = terminal_settings::for_session(
-        &terminal::base_settings(app),
-        built.session,
-    );
-
-    match built.place {
-        AgentPlace::Tab { title } => deliver(app, command_tab(title, settings)),
-        AgentPlace::FixTab { title } => {
-            let opened = deliver(app, command_tab(title, settings));
-            let watched = match app.tabs.active_tab_id() {
-                Some(tab_id) => {
-                    deliver(app, AgentsIntent::FixTabOpened(tab_id))
-                },
-                None => Task::none(),
-            };
-            Task::batch([opened, watched])
-        },
-        AgentPlace::LoginTab { title, login } => {
-            let opened = deliver(app, command_tab(title, settings));
-            let watched = match app.tabs.active_tab_id() {
-                Some(tab_id) => {
-                    deliver(app, AgentsIntent::LoginTabOpened { tab_id, login })
-                },
-                None => Task::none(),
-            };
-            Task::batch([opened, watched])
-        },
-        AgentPlace::Split => Task::batch([
-            deliver(app, ModesIntent::Select(Mode::Terminal)),
-            deliver(
-                app,
-                TerminalIntent::SplitFocusedPaneWith {
-                    axis: pane_grid::Axis::Vertical,
-                    settings: Box::new(settings),
-                },
-            ),
-        ]),
-    }
-}
-
-/// The command tab on this computer titled `title` whose terminal starts
-/// with `settings`. The tab stays open when its program fails, so the
-/// error can be read.
-fn command_tab(title: String, settings: Settings) -> TabsIntent {
-    TabsIntent::OpenCommandTab {
+/// The command tab on this computer titled `title` whose terminal runs
+/// `session`. The tab stays open when its program fails, so the error can
+/// be read.
+fn command_tab(app: &App, title: String, session: SessionKind) -> TabsIntent {
+    terminal::local_command_tab(
+        app,
         title,
-        settings: Box::new(settings),
-        exit_behavior: ExitBehavior::CloseOnSuccess,
-        machine: TabMachine::ThisComputer,
-    }
+        session,
+        ExitBehavior::CloseOnSuccess,
+    )
 }
 
 #[cfg(test)]
@@ -650,7 +650,10 @@ mod tests {
     #[test]
     fn the_feature_is_told_the_folder_of_the_focused_local_tab() {
         let (mut app, _terminals) = app_with_scripted_terminals();
-        let before = AgentsIntent::parts(&mut app).1.local_folder;
+        let before = AgentsIntent::parts(&mut app)
+            .1
+            .local_folder
+            .map(Path::to_path_buf);
         let _ = deliver(
             &mut app,
             TabsIntent::OpenTerminalTab {
@@ -661,7 +664,7 @@ mod tests {
         let told = AgentsIntent::parts(&mut app).1.local_folder;
 
         assert_eq!(before, None);
-        assert_eq!(told, Some(PathBuf::from("/work/otty")));
+        assert_eq!(told, Some(Path::new("/work/otty")));
     }
 
     /// The session of an agent's command, as it comes back built, that

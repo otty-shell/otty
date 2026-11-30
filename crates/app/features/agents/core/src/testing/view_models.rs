@@ -15,8 +15,8 @@ use crate::model::{
     SpentAtApiPricesViewModel, UsageBarViewModel, UsageBlockViewModel,
     UsageTableRowViewModel,
 };
-use crate::reducer::reduce;
 use crate::state::AgentsState;
+use crate::testing::reduce;
 use crate::usage::{UsagePeriod, UsageTab};
 
 /// A usage block of `sources` in every project, in the home folder

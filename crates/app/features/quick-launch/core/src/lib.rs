@@ -78,11 +78,11 @@ mod types;
 mod view;
 mod wizard_draft;
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use constants::QUICK_LAUNCHES_TICK_MS;
 pub use ctx::QuickLaunchCtx;
-pub use errors::LaunchesReadFailed;
+pub use errors::{LaunchError, LaunchesReadFailed};
 pub use event::{LaunchRequest, QuickLaunchIntent, QuickLaunchOutcome};
 use iced::Subscription;
 use model::{
@@ -263,6 +263,7 @@ impl MainArea for QuickLaunches {
     fn main_area<'a>(
         &'a self,
         theme: ThemeProps<'a>,
+        _now: SystemTime,
     ) -> MainContent<'a, QuickLaunchIntent, QuickLaunchScreen> {
         let editor = self.state.wizard().front_tab_id().and_then(|tab_id| {
             WizardFormViewModel::from_state(&self.state, tab_id)
@@ -468,7 +469,7 @@ mod tests {
         let theme = ThemeProps::new(themes.current());
         let mut launches = QuickLaunches::new(saved());
         let is_missing = matches!(
-            launches.main_area(theme),
+            launches.main_area(theme, SystemTime::UNIX_EPOCH),
             MainContent::Screen {
                 id: QuickLaunchScreen::MissingEditor,
                 ..
@@ -482,7 +483,8 @@ mod tests {
             ctx(),
         );
 
-        let MainContent::Screen { id, content } = launches.main_area(theme)
+        let MainContent::Screen { id, content } =
+            launches.main_area(theme, SystemTime::UNIX_EPOCH)
         else {
             panic!("the editor is a screen");
         };
@@ -528,7 +530,9 @@ mod tests {
                     ctx(),
                 );
 
-                let editor = launches.main_area(theme).into_element(theme);
+                let editor = launches
+                    .main_area(theme, SystemTime::UNIX_EPOCH)
+                    .into_element(theme);
                 let mut ui = iced_test::Simulator::with_size(
                     iced::Settings::default(),
                     (1024.0, 1400.0),

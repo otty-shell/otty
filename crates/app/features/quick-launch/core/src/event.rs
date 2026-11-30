@@ -281,6 +281,19 @@ pub enum QuickLaunchIntent {
     Tick,
 }
 
+impl QuickLaunchIntent {
+    /// Whether the intent answers the open secret prompt of an SSH launch:
+    /// typing in its field, Enter, and Cancel or Esc.
+    pub fn answers_secret_prompt(&self) -> bool {
+        matches!(
+            self,
+            QuickLaunchIntent::SecretPromptChanged(_)
+                | QuickLaunchIntent::SecretPromptSubmit
+                | QuickLaunchIntent::SecretPromptCancel
+        )
+    }
+}
+
 /// What quick launch reports back to the frame: news for the tabs and the
 /// terminal, I/O to start, the keyboard focus, and a failure to tell.
 #[derive(Debug, Clone)]
@@ -394,5 +407,21 @@ impl fmt::Debug for LaunchRequest {
             .field("launch_id", &self.launch_id)
             .field("secret", &self.secret.as_ref().map(|_| "<redacted>"))
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_field_and_the_buttons_of_the_prompt_answer_it() {
+        assert!(
+            QuickLaunchIntent::SecretPromptChanged(String::from("pass"))
+                .answers_secret_prompt()
+        );
+        assert!(QuickLaunchIntent::SecretPromptSubmit.answers_secret_prompt());
+        assert!(QuickLaunchIntent::SecretPromptCancel.answers_secret_prompt());
+        assert!(!QuickLaunchIntent::Tick.answers_secret_prompt());
     }
 }

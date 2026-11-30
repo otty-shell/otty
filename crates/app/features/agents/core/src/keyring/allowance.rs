@@ -185,10 +185,9 @@ mod tests {
     use crate::keyring::{KeyringDialogIntent, KeyringDialogViewModel};
     use crate::model::account_needs;
     use crate::need::NeedAction;
-    use crate::reducer::reduce;
     use crate::testing::{
-        agents, claude, connected, env, profiles_loaded_from, report_shown,
-        save as saved,
+        agents, claude, connected, env, profiles_loaded_from, reduce,
+        report_shown, save as saved,
     };
     use crate::types::AgentReaders;
 

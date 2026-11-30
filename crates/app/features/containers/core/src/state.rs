@@ -1228,7 +1228,7 @@ mod tests {
             || fixtures::discovery(&[EngineKind::Docker, EngineKind::Podman]);
         let docker = fixtures::engine(EngineKind::Docker);
         let mut state = ContainersState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
 
         let first = state.finish_search(both(), now);
         state.open(Place::new(docker.address().clone(), ResourceKind::Images));
@@ -1251,7 +1251,7 @@ mod tests {
     #[test]
     fn a_search_stays_fresh_for_the_search_period_after_it_finished() {
         let mut state = ContainersState::default();
-        let finished = Instant::now();
+        let finished = crate::testing::now();
 
         let _ = state.finish_search(fixtures::discovery(&[]), finished);
 

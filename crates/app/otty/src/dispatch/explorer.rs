@@ -3,7 +3,6 @@ use std::path::Path;
 use iced::Task;
 use iced::widget::operation;
 use otty_app_domain::exit_behavior::ExitBehavior;
-use otty_app_domain::tab::TabMachine;
 use otty_app_explorer::{
     Explorer, ExplorerCtx, ExplorerIntent, ExplorerOutcome,
 };
@@ -94,23 +93,19 @@ fn open_file(app: &mut App, file_path: &Path) -> Task<AppEvent> {
 /// the editor command can not be read.
 fn open_file_intent(app: &App, file_path: &Path) -> Option<TabsIntent> {
     let editor = app.settings.terminal_editor().trim();
-    let settings = terminal_settings::for_editor(
-        editor,
-        &terminal::base_settings(app),
-        file_path,
-    )?;
+    let session = terminal_settings::editor_session(editor, file_path)?;
     let title = file_path
         .file_name()
         .and_then(|name| name.to_str())
         .map(ToString::to_string)
         .unwrap_or_else(|| file_path.display().to_string());
 
-    Some(TabsIntent::OpenCommandTab {
+    Some(terminal::local_command_tab(
+        app,
         title,
-        settings: Box::new(settings),
-        exit_behavior: ExitBehavior::Close,
-        machine: TabMachine::ThisComputer,
-    })
+        session,
+        ExitBehavior::Close,
+    ))
 }
 
 #[cfg(test)]

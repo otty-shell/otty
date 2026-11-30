@@ -219,10 +219,10 @@ mod tests {
     use super::*;
     use crate::agents_setup::AgentsSetup;
     use crate::event::{AgentsIntent, AgentsOutcome};
-    use crate::reducer::reduce as reduce_all;
     use crate::testing::{
         claude, claude_id, claude_own_login, codex_id, connected,
-        second_codex_own_login, with_agents_setup, with_registry_and_profiles,
+        reduce as reduce_all, second_codex_own_login, with_agents_setup,
+        with_registry_and_profiles,
     };
     use crate::types::PreparedOwnLogin;
 

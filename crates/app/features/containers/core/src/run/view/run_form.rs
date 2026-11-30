@@ -415,8 +415,8 @@ mod tests {
 
     use super::*;
     use crate::event::ContainersIntent;
-    use crate::reducer::reduce as reduce_containers;
     use crate::state::ContainersState;
+    use crate::testing::reduce as reduce_containers;
     use crate::types::{ContainersError, LoadedLists, Place, ResourceKind};
 
     /// The Run form of `state` as the widget builds it.

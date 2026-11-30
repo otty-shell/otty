@@ -240,10 +240,9 @@ mod tests {
     use crate::event::AgentsIntent;
     use crate::model::MainAreaViewModel;
     use crate::model::time_text::date_time_text;
-    use crate::reducer::reduce;
     use crate::testing::{
         at, chatgpt_login, claude, claude_work, codex, connected, now,
-        organization, read, session, with_accounts, with_profiles,
+        organization, read, reduce, session, with_accounts, with_profiles,
     };
     use crate::types::LoadedSessions;
 

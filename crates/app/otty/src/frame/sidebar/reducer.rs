@@ -71,9 +71,9 @@ pub(super) fn reduce(
 
             outcomes
         },
-        SidebarIntent::ModeChanged(mode) => main_area_resized(
-            state.set_right_panel_allowed(mode.has_right_panel()),
-        ),
+        SidebarIntent::RightPanelAllowed(is_allowed) => {
+            main_area_resized(state.set_right_panel_allowed(is_allowed))
+        },
         SidebarIntent::FocusNoteFrame(now) => {
             state.advance_focus_note(now);
             Vec::new()

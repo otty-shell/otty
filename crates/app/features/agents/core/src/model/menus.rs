@@ -228,12 +228,12 @@ mod tests {
     use super::*;
     use crate::agents_setup::AgentsSetup;
     use crate::event::{AgentsIntent, SessionAction};
-    use crate::reducer::reduce;
     use crate::sessions::project_filter::ProjectFilterChange;
     use crate::testing::{
         agents, chatgpt_login, claude, claude_id, claude_work, codex, codex_id,
         codex_work, connected, env, organization, profiles_with_hidden_loaded,
-        read, session, two_agents_with_sessions, with_accounts, with_profiles,
+        read, reduce, session, two_agents_with_sessions, with_accounts,
+        with_profiles,
     };
     use crate::types::LoadedSessions;
 

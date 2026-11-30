@@ -189,12 +189,13 @@ impl MainArea for Plugins {
     type Screen = PluginsScreen;
 
     /// The page of the selected plugin, or the card that says what to do;
-    /// the ages of the last failures count up to the current time.
+    /// the ages of the last failures count up to `now`.
     fn main_area<'a>(
         &'a self,
         theme: ThemeProps<'a>,
+        now: SystemTime,
     ) -> MainContent<'a, PluginsIntent, PluginsScreen> {
-        let vm = MainViewModel::from_state(&self.state, SystemTime::now());
+        let vm = MainViewModel::from_state(&self.state, now);
         let id = match &vm {
             MainViewModel::Hint { .. } => PluginsScreen::Hint,
             MainViewModel::Plugin(page) => {
@@ -264,7 +265,11 @@ mod tests {
         let mut panel = simulator(
             plugins.left_panel(theme, SectionState::new(true, false)),
         );
-        let mut main = simulator(plugins.main_area(theme).into_element(theme));
+        let mut main = simulator(
+            plugins
+                .main_area(theme, crate::testing::now())
+                .into_element(theme),
+        );
 
         assert!(panel.find("Example").is_ok());
         assert!(main.find(i18n::t(Key::PluginsOfficial)).is_ok());
@@ -324,7 +329,9 @@ mod tests {
         plugins: &'a Plugins,
         theme: ThemeProps<'a>,
     ) -> iced_test::Simulator<'a, PluginsIntent> {
-        let content = plugins.main_area(theme).into_element(theme);
+        let content = plugins
+            .main_area(theme, crate::testing::now())
+            .into_element(theme);
 
         iced_test::Simulator::with_size(
             iced::Settings::default(),

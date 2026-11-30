@@ -161,12 +161,11 @@ mod tests {
         AccountAction, AgentsIntent, AgentsOutcome, ProfileAction,
     };
     use crate::model::LeftPanelViewModel;
-    use crate::reducer::reduce;
     use crate::state::AgentsState;
     use crate::testing::{
         chatgpt_login, claude, codex, codex_id, connected, now,
-        open_account_menu, open_profile_menu, profiles_loaded_from, save,
-        with_accounts, with_profiles,
+        open_account_menu, open_profile_menu, profiles_loaded_from, reduce,
+        save, with_accounts, with_profiles,
     };
 
     fn with_chatgpt(saved: AgentsSetup) -> AgentsState {

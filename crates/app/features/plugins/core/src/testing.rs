@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::time::{Duration, SystemTime};
 
 use otty_app_domain::plugin_load::{LoadFailure, PluginLoadFailure};
 use otty_plugin_manifest::{Manifest, ManifestError, PartRef};
@@ -14,6 +15,11 @@ use otty_plugin_types::{
 };
 
 use crate::types::{ListedPlugin, PluginsSnapshot, RunningPart, RunningPlugin};
+
+/// The time the tests draw their pages at.
+pub(crate) fn now() -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000)
+}
 
 /// The agent part of the template plugin.
 pub(crate) fn agent() -> PartRef {

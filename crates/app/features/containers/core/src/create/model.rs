@@ -106,8 +106,8 @@ mod tests {
     use super::*;
     use crate::create::event::CreateIntent;
     use crate::event::ContainersIntent;
-    use crate::reducer::reduce;
     use crate::state::ContainersState;
+    use crate::testing::reduce;
     use crate::types::{LoadedLists, Place, ResourceKind};
 
     fn state_with_form(resource: ResourceKind) -> ContainersState {

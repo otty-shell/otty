@@ -218,11 +218,11 @@ mod tests {
     use crate::event::AgentsIntent;
     use crate::folder_field::FolderFieldIntent;
     use crate::profiles::profile_dialog::{FolderChoice, ProfileDialog};
-    use crate::reducer::reduce as reduce_agents;
     use crate::remove_dialog::RemoveDialogIntent;
     use crate::testing::{
         claude, claude_id, claude_work, codex, codex_id, codex_work, connected,
-        folder_looked_up, folder_query, with_agents_setup,
+        folder_looked_up, folder_query, reduce as reduce_agents,
+        with_agents_setup,
     };
     use crate::types::{FolderAsker, FolderQuery};
 

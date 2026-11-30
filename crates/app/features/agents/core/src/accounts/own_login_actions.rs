@@ -91,13 +91,12 @@ mod tests {
         AccountPageViewModel, AllAccountsViewModel, AllProfilesViewModel,
         FactViewModel,
     };
-    use crate::reducer::reduce;
     use crate::remove_dialog::{RemoveDialogIntent, RemoveDialogViewModel};
     use crate::testing::{
         OWN_LOGIN_FOLDER, chatgpt_login, chatgpt_login_in_both,
         chatgpt_own_login, codex, codex_own_login, codex_work, connected,
         found_in_folders, loaded_profiles, now, open_account_menu,
-        open_fix_tab, save, with_own_login, with_own_login_in,
+        open_fix_tab, reduce, save, with_own_login, with_own_login_in,
     };
     use crate::types::PreparedOwnLogin;
 

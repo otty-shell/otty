@@ -155,6 +155,20 @@ pub(crate) fn show_codex(app: &mut App) {
     let _ = dispatch::dispatch(app, AppEvent::Agents(loaded));
 }
 
+/// The ctx of an Agents intent handled now, with the pointer at the top
+/// left corner of an empty main area, no pane of Terminal mode and no
+/// shell told.
+pub(crate) fn agents_ctx() -> AgentsCtx<'static> {
+    AgentsCtx {
+        cursor: iced::Point::ORIGIN,
+        screen_size: iced::Size::ZERO,
+        has_local_pane: false,
+        local_folder: None,
+        shell: "",
+        now: SystemTime::now(),
+    }
+}
+
 /// Show Agents mode in `app` as [`show_codex`] does, with one Codex
 /// session, `c1`, in [`PROJECT`].
 pub(crate) fn show_codex_with_a_session(app: &mut App) {
@@ -162,7 +176,7 @@ pub(crate) fn show_codex_with_a_session(app: &mut App) {
 
     let _ = app.agents.reduce(
         one_session_loaded(codex_profile(), "c1"),
-        AgentsCtx::default(),
+        crate::testing::agents::agents_ctx(),
     );
 }
 

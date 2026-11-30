@@ -589,12 +589,12 @@ mod tests {
     use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::model::time_text::date_time_text;
-    use crate::reducer::reduce;
     use crate::testing::{
         at, bill_loaded, chatgpt_login, claude, claude_work, codex, codex_work,
-        connected, organization, registry_with_codex, saved_with_given_key,
-        spend_loaded, spend_of, usage_loaded, with_accounts, with_accounts_in,
-        with_profiles, with_registry_and_profiles,
+        connected, organization, reduce, registry_with_codex,
+        saved_with_given_key, spend_loaded, spend_of, usage_loaded,
+        with_accounts, with_accounts_in, with_profiles,
+        with_registry_and_profiles,
     };
     use crate::types::SpendCount;
 

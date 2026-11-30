@@ -26,7 +26,7 @@ pub(crate) fn main<'a>(
     theme: ThemeProps<'a>,
 ) -> Element<'a, AppEvent> {
     app.containers
-        .main_area(theme)
+        .main_area(theme, std::time::SystemTime::now())
         .into_element(theme)
         .map(AppEvent::Containers)
 }
@@ -212,7 +212,10 @@ mod tests {
     #[test]
     fn the_run_form_replaces_the_table_and_the_inspector() {
         let mut app = containers_app_with_lists();
-        let _ = app.containers.reduce(ContainersIntent::OpenCreate, ());
+        let _ = app.containers.reduce(
+            ContainersIntent::OpenCreate,
+            crate::dispatch::containers_ctx(),
+        );
         let mut ui = simulator(view(&app));
 
         ui.find(i18n::t(i18n::Key::ContainersRunSubtitle))
@@ -257,7 +260,7 @@ mod tests {
                 index: 5,
                 position: Point::new(400.0, 200.0),
             },
-            (),
+            crate::dispatch::containers_ctx(),
         );
 
         // The inspector shows a Start button too, under the menu; press
@@ -286,7 +289,7 @@ mod tests {
 
         let _ = app.containers.reduce(
             ContainersIntent::Actions(ActionsIntent::Act(RowAction::Remove)),
-            (),
+            crate::dispatch::containers_ctx(),
         );
         let mut dialog_ui = simulator(view(&app));
         dialog_ui
@@ -297,16 +300,19 @@ mod tests {
 
         let _ = app.containers.reduce(
             ContainersIntent::Actions(ActionsIntent::ConfirmCancelled),
-            (),
+            crate::dispatch::containers_ctx(),
         );
         let _ = app.containers.reduce(
             ContainersIntent::Open(Place::new(
                 docker.address().clone(),
                 ResourceKind::Images,
             )),
-            (),
+            crate::dispatch::containers_ctx(),
         );
-        let _ = app.containers.reduce(ContainersIntent::OpenCreate, ());
+        let _ = app.containers.reduce(
+            ContainersIntent::OpenCreate,
+            crate::dispatch::containers_ctx(),
+        );
         let mut pull_ui = simulator(view(&app));
         pull_ui
             .find(i18n::t(i18n::Key::ContainersFieldImage))
@@ -420,7 +426,10 @@ mod tests {
         use crate::testing::frames::{Frames, scroll_main_area};
 
         let mut app = containers_app_with_lists();
-        let _ = app.containers.reduce(ContainersIntent::OpenCreate, ());
+        let _ = app.containers.reduce(
+            ContainersIntent::OpenCreate,
+            crate::dispatch::containers_ctx(),
+        );
         let mut frames = Frames::new();
 
         let _ = frames.frame(&app, None);
@@ -430,9 +439,10 @@ mod tests {
             RunEdit::AddPort,
             RunEdit::PortHost(0, String::from("not a port")),
         ] {
-            let _ = app
-                .containers
-                .reduce(ContainersIntent::Run(RunIntent::Edited(edit)), ());
+            let _ = app.containers.reduce(
+                ContainersIntent::Run(RunIntent::Edited(edit)),
+                crate::dispatch::containers_ctx(),
+            );
             offsets.push(frames.frame(&app, None));
         }
 

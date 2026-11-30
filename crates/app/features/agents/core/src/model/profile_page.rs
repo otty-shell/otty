@@ -227,11 +227,10 @@ mod tests {
     use crate::event::AgentsIntent;
     use crate::model::NeedFixViewModel;
     use crate::need::NeedAction;
-    use crate::reducer::reduce;
     use crate::testing::{
         SESSION_VERSION, at_list_prices, chatgpt_login, claude, codex,
-        connected, month_spend, not_logged_in, now, price_table, read, session,
-        set_prices, spend_loaded, tokens_and_money, usage_loaded,
+        connected, month_spend, not_logged_in, now, price_table, read, reduce,
+        session, set_prices, spend_loaded, tokens_and_money, usage_loaded,
         with_accounts,
     };
     use crate::types::SpendCount;

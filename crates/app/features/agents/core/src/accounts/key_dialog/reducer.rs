@@ -123,10 +123,9 @@ mod tests {
     use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::need::NeedAction;
-    use crate::reducer::reduce as reduce_all;
     use crate::testing::{
         bill_key_needed, claude, connected, key_ask, now, organization,
-        profiles_with_accounts_loaded, with_accounts,
+        profiles_with_accounts_loaded, reduce as reduce_all, with_accounts,
     };
     use crate::types::LoadedBill;
 

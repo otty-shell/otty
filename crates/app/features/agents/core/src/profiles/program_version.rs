@@ -41,10 +41,9 @@ mod tests {
     use super::*;
     use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
-    use crate::reducer::reduce;
     use crate::testing::{
         agents, claude, claude_work, codex, connected, env,
-        profiles_loaded_from, with_versions,
+        profiles_loaded_from, reduce, with_versions,
     };
     use crate::types::LoadedVersion;
 

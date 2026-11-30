@@ -81,11 +81,11 @@ mod tests {
     use super::*;
     use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
-    use crate::reducer::reduce;
     use crate::state::AgentsState;
     use crate::testing::{
         at, bill_loaded, bill_of, claude, connected, found_key, input_money,
-        now, organization, saved_with_given_key, with_accounts, with_key_read,
+        now, organization, reduce, saved_with_given_key, with_accounts,
+        with_key_read,
     };
     use crate::types::LoadedAccountUsage;
 

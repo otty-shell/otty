@@ -38,7 +38,7 @@ pub(crate) fn main<'a>(
     theme: ThemeProps<'a>,
 ) -> Element<'a, AppEvent> {
     app.plugins
-        .main_area(theme)
+        .main_area(theme, std::time::SystemTime::now())
         .into_element(theme)
         .map(AppEvent::Plugins)
 }

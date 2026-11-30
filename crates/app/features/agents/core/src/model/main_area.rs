@@ -96,12 +96,11 @@ mod tests {
 
     use super::*;
     use crate::event::AgentsIntent;
-    use crate::reducer::reduce;
     use crate::testing::{
         agents, at, chatgpt_login, claude, codex, connected, env,
         five_hour_limits, limits_usage, no_agents, now, profiles_loaded,
-        profiles_with_accounts_loaded, two_agents_with_sessions, usage_loaded,
-        with_accounts, with_profiles,
+        profiles_with_accounts_loaded, reduce, two_agents_with_sessions,
+        usage_loaded, with_accounts, with_profiles,
     };
 
     fn select(state: &mut AgentsState, folder: &str) {

@@ -38,9 +38,8 @@ mod tests {
 
     use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
-    use crate::reducer::reduce;
     use crate::testing::{
-        claude, codex, codex_work, open_fix_tab, with_agents_setup,
+        claude, codex, codex_work, open_fix_tab, reduce, with_agents_setup,
     };
 
     #[test]

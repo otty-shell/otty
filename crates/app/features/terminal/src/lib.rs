@@ -157,7 +157,7 @@ impl TerminalWorkspace {
     /// when that tab runs on this computer: the folder Files follows, the
     /// one its shell reported, else the one the pane was started in. `None`
     /// for a tab over SSH or with no known folder.
-    pub fn focused_local_folder(&self) -> Option<std::path::PathBuf> {
+    pub fn focused_local_folder(&self) -> Option<&std::path::Path> {
         self.state.active_local_cwd()
     }
 
@@ -270,13 +270,16 @@ impl MainArea for TerminalWorkspace {
 
     /// The panes of the tab in front, each with its header. A tab whose
     /// terminal is missing shows a line about it. A running command shows
-    /// its time up to the moment the view is built.
+    /// its time up to `now`, the time of the draw.
     fn main_area<'a>(
         &'a self,
         theme: ThemeProps<'a>,
+        now: SystemTime,
     ) -> MainContent<'a, TerminalIntent, TerminalScreen> {
-        let vm =
-            TerminalWorkspaceViewModel::from_state(&self.state, unix_time_ms());
+        let vm = TerminalWorkspaceViewModel::from_state(
+            &self.state,
+            unix_time_ms(now),
+        );
 
         match vm.tab {
             Some(tab) => MainContent::ScrollsOnItsOwn(view::pane_grid::view(
@@ -324,15 +327,12 @@ impl Overlays for TerminalWorkspace {
     }
 }
 
-/// The time now in milliseconds since 1970: the clock the terminal stamps
-/// the start and the end of a command with. 0 when the clock is before
-/// 1970.
-fn unix_time_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| {
-            i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
-        })
+/// `time` in milliseconds since 1970, as the terminal stamps the start and
+/// the end of a command. 0 when the clock is before 1970.
+fn unix_time_ms(time: SystemTime) -> i64 {
+    time.duration_since(UNIX_EPOCH).map_or(0, |elapsed| {
+        i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+    })
 }
 
 #[cfg(test)]
@@ -436,7 +436,9 @@ mod tests {
         let mut terminal = TerminalWorkspace::starting_terminals_with(Rc::new(
             terminals.starter(),
         ));
-        let before = terminal.focused_local_folder();
+        let before = terminal
+            .focused_local_folder()
+            .map(std::path::Path::to_path_buf);
         open_shell_tab(&mut terminal, 1);
         let terminal_id = terminal.focused_terminal_id().expect("the pane");
 
@@ -446,7 +448,7 @@ mod tests {
         assert_eq!(before, None);
         assert_eq!(
             terminal.focused_local_folder(),
-            Some(std::path::PathBuf::from("/tmp/otty-agents/project"))
+            Some(std::path::Path::new("/tmp/otty-agents/project"))
         );
     }
 
@@ -771,7 +773,7 @@ mod tests {
         let theme = ThemeProps::new(themes.current());
         let mut terminal = scripted_workspace();
         let is_missing_screen = matches!(
-            terminal.main_area(theme),
+            terminal.main_area(theme, SystemTime::UNIX_EPOCH),
             MainContent::Screen {
                 id: TerminalScreen::MissingTab,
                 ..
@@ -782,7 +784,7 @@ mod tests {
 
         assert!(is_missing_screen);
         assert!(matches!(
-            terminal.main_area(theme),
+            terminal.main_area(theme, SystemTime::UNIX_EPOCH),
             MainContent::ScrollsOnItsOwn(_)
         ));
     }
@@ -795,7 +797,10 @@ mod tests {
         open_shell_tab(&mut terminal, 1);
 
         let content = terminal
-            .main_area(ThemeProps::new(themes.current()))
+            .main_area(
+                ThemeProps::new(themes.current()),
+                SystemTime::UNIX_EPOCH,
+            )
             .into_element(ThemeProps::new(themes.current()));
         let mut ui = iced_test::simulator(content);
 
@@ -904,7 +909,9 @@ mod tests {
             .and_then(|tab| tab.focused_terminal_entry())
             .map(|entry| entry.terminal().widget_id().clone())
             .expect("the tab in front has a focused pane");
-        let content = terminal.main_area(theme).into_element(theme);
+        let content = terminal
+            .main_area(theme, SystemTime::UNIX_EPOCH)
+            .into_element(theme);
         let mut renderer = headless_renderer();
         let mut ui = UserInterface::build(
             content,

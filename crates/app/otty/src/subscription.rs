@@ -55,7 +55,8 @@ pub(crate) fn subscription(app: &App) -> Subscription<AppEvent> {
     let terminals = app.terminal.subscription().map(AppEvent::Terminal);
 
     // Terminal mode only: while a command runs in a pane on screen, its
-    // status counts the seconds, so the window is drawn once a second.
+    // status counts the seconds, so the terminal gets the time once a
+    // second and the window is drawn again.
     // The terminal feature can not start a timer of its own: its iced has
     // no async runtime.
     let block_clock = if app.modes.active() == Mode::Terminal

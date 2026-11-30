@@ -40,12 +40,11 @@ mod tests {
 
     use crate::agents_setup::AgentsSetup;
     use crate::event::{AgentsIntent, AgentsOutcome};
-    use crate::reducer::reduce;
     use crate::state::AgentsState;
     use crate::testing::{
         agents, chatgpt_own_login, claude, codex_work, connected, env,
-        load_bill, organization, profiles_with_accounts_loaded, registry,
-        with_billed_claude, with_own_login, with_own_login_in,
+        load_bill, organization, profiles_with_accounts_loaded, reduce,
+        registry, with_billed_claude, with_own_login, with_own_login_in,
     };
 
     fn removed(state: &mut AgentsState, plugin: &str) -> Vec<AgentsOutcome> {

@@ -81,11 +81,10 @@ mod tests {
     use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::model::{account_needs, profile_needs};
-    use crate::reducer::reduce;
     use crate::testing::{
         asks_usage_of, at, chatgpt_login, claude, codex, connected,
         five_hour_limits, key_ask, limits_usage, open_fix_tab, organization,
-        profiles_with_accounts_loaded, report_shown, usage_loaded,
+        profiles_with_accounts_loaded, reduce, report_shown, usage_loaded,
         with_accounts, with_agents_setup,
     };
 

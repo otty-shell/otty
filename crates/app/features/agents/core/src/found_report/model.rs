@@ -143,10 +143,9 @@ mod tests {
     use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::found_report::FoundReportIntent;
-    use crate::reducer::reduce;
     use crate::testing::{
         agents, chatgpt_login_in, claude, codex, codex_work, connected, env,
-        organization, profiles_with_accounts_loaded, with_accounts,
+        organization, profiles_with_accounts_loaded, reduce, with_accounts,
         with_versions,
     };
 

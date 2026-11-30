@@ -61,8 +61,7 @@ impl RemoveDialogViewModel {
 mod tests {
     use super::*;
     use crate::event::AgentsIntent;
-    use crate::reducer::reduce;
-    use crate::testing::{claude_work, connected, with_profiles};
+    use crate::testing::{claude_work, connected, reduce, with_profiles};
 
     #[test]
     fn the_dialog_names_the_profile_and_says_its_folder_stays() {

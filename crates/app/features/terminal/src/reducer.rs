@@ -228,7 +228,7 @@ fn follows_folder(intent: &TerminalIntent) -> bool {
 /// The folder of the tab in front, if it runs on this computer and its
 /// shell reported one.
 fn folder_followed(state: &TerminalWorkspaceState) -> Option<TerminalOutcome> {
-    let cwd = state.active_local_cwd()?;
+    let cwd = state.active_local_cwd()?.to_path_buf();
 
     Some(TerminalOutcome::FolderFollowed { cwd })
 }

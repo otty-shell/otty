@@ -110,7 +110,6 @@ mod tests {
     use crate::dispatch::{dispatch, terminal};
     use crate::guards::{Overlay, top_overlay};
     use crate::message::Message;
-    use crate::terminal_settings;
     use crate::testing::task_outputs::{
         focuses_nothing, runs_widget_operation,
     };
@@ -191,10 +190,8 @@ mod tests {
         let session = SessionKind::from_local_options(shell_session_options(
             TEST_SHELL_PATH,
         ));
-        let settings: Settings = terminal_settings::for_session(
-            &terminal::base_settings(app),
-            session,
-        );
+        let settings: Settings =
+            terminal::base_settings(app).with_session(session);
 
         QuickLaunchSetupOutcome::Prepared {
             path: laptop(),
@@ -289,7 +286,9 @@ mod tests {
                 path: laptop(),
                 launch_id: 1,
                 command: laptop_launch(),
-                error: String::from("no route to host"),
+                error: otty_app_quick_launch::LaunchError::SshConnectionFailed(
+                    String::from("no route to host"),
+                ),
             },
         );
 
@@ -351,8 +350,9 @@ mod tests {
         )));
 
         let theme = app.theme_manager.current().clone();
-        let MainContent::Screen { id, content } =
-            app.quick_launch.main_area(ThemeProps::new(&theme))
+        let MainContent::Screen { id, content } = app
+            .quick_launch
+            .main_area(ThemeProps::new(&theme), std::time::SystemTime::now())
         else {
             panic!("the editor is a screen");
         };
@@ -386,7 +386,10 @@ mod tests {
         );
 
         let theme = app.theme_manager.current().clone();
-        let shown = match app.quick_launch.main_area(ThemeProps::new(&theme)) {
+        let shown = match app
+            .quick_launch
+            .main_area(ThemeProps::new(&theme), std::time::SystemTime::now())
+        {
             MainContent::Screen { id, .. } => Some(id),
             _ => None,
         };

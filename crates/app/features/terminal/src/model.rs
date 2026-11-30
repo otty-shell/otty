@@ -114,7 +114,7 @@ impl PaneLabel {
             running_program_from_blocks(blocks).unwrap_or(entry.title());
         let cwd = entry.folder();
 
-        Self::new(program, cwd.as_deref(), home)
+        Self::new(program, cwd, home)
     }
 
     /// Build the label. A folder inside `home` is written with `~`.

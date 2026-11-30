@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 
 use iced::widget::{Id, pane_grid};
@@ -63,7 +63,7 @@ impl TerminalWorkspaceState {
     /// the folder is known: reported by its shell or the one the pane was
     /// started in. SSH launches run elsewhere, so their folders are not
     /// here.
-    pub(crate) fn active_local_cwd(&self) -> Option<PathBuf> {
+    pub(crate) fn active_local_cwd(&self) -> Option<&Path> {
         let tab = self.active_tab().filter(|tab| tab.runs_locally())?;
 
         tab.focused_terminal_entry()?.folder()

@@ -161,8 +161,8 @@ mod tests {
     use super::*;
     use crate::event::ContainersIntent;
     use crate::links::LinkTarget;
-    use crate::reducer::reduce;
     use crate::state::ContainersState;
+    use crate::testing::reduce;
     use crate::types::{
         ContainersError, LoadedList, LoadedLists, Place, ResourceKind,
     };

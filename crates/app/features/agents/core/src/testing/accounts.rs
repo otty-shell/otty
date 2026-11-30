@@ -15,8 +15,8 @@ use super::profiles::{claude, codex, connected, loaded_profiles};
 use super::{agents, at, claude_id, codex_id, env, now, registry};
 use crate::agents_setup::AgentsSetup;
 use crate::event::{AgentsIntent, AgentsOutcome};
-use crate::reducer::reduce;
 use crate::state::AgentsState;
+use crate::testing::reduce;
 use crate::types::LoadedProfiles;
 
 /// A key of OpenAI the OpenAI plugin found in the default Codex profile,

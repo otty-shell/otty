@@ -86,10 +86,10 @@ mod tests {
     use crate::agents_setup::AgentsSetup;
     use crate::event::{AgentsIntent, AgentsOutcome};
     use crate::file_errors::OwnFolderError;
-    use crate::reducer::reduce;
     use crate::state::AgentsState;
     use crate::testing::{
-        claude, claude_own_login, connected, loaded_profiles, with_agents_setup,
+        claude, claude_own_login, connected, loaded_profiles, reduce,
+        with_agents_setup,
     };
     use crate::types::CheckedOwnLogin;
 

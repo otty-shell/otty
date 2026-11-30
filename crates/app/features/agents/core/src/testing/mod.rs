@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use iced::widget::svg;
+use iced::{Point, Size};
 use jiff::tz::TimeZone;
 use otty_agents::{
     AgentEnv, AgentId, LogInWith, ProviderEntry, ProviderId, Registry,
@@ -27,7 +28,9 @@ pub(crate) use self::profiles::*;
 pub(crate) use self::sessions::*;
 pub(crate) use self::view_models::*;
 use crate::model::EntryIcon;
+use crate::state::AgentsState;
 use crate::types::AgentList;
+use crate::{AgentsCtx, AgentsIntent, AgentsOutcome};
 
 /// The id of Claude Code.
 pub(crate) fn claude_id() -> AgentId {
@@ -48,6 +51,38 @@ pub(crate) fn registry() -> Arc<Registry> {
 /// The version of the agent the session files of the made-up profiles
 /// name, so no read asks a program for it.
 pub(crate) const SESSION_VERSION: &str = "1.0.0";
+
+/// The real time on the computer's clock: the time the tests handle their
+/// intents at, and the time of what they read "just now".
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the tests handle their intents at the real time, as the app does"
+)]
+pub(crate) fn real_now() -> SystemTime {
+    SystemTime::now()
+}
+
+/// Reduce `intent` at [`real_now`], as Agents mode does.
+pub(crate) fn reduce(
+    state: &mut AgentsState,
+    intent: AgentsIntent,
+) -> Vec<AgentsOutcome> {
+    crate::reducer::reduce(state, intent, real_now())
+}
+
+/// The ctx of an intent handled at [`real_now`], with the pointer at the
+/// top left corner of an empty main area, no pane of Terminal mode and no
+/// shell told.
+pub(crate) fn ctx() -> AgentsCtx<'static> {
+    AgentsCtx {
+        cursor: Point::ORIGIN,
+        screen_size: Size::ZERO,
+        has_local_pane: false,
+        local_folder: None,
+        shell: "",
+        now: real_now(),
+    }
+}
 
 /// The time the tests look at the sessions from.
 pub(crate) fn now() -> SystemTime {

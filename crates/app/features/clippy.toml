@@ -35,6 +35,10 @@ disallowed-methods = [
     { path = "jiff::Zoned::now", reason = "a feature reads no time zone; its io crate or the binary does it and passes the value" },
     { path = "jiff::tz::TimeZone::get", reason = "a feature reads no time zone database; its io crate or the binary does it and passes the value" },
     { path = "jiff::tz::db", reason = "a feature reads no time zone database; its io crate or the binary does it and passes the value" },
+    # The clock is read in the binary, which passes the time in the ctx of
+    # the feature, so a reduce stays plain and tests pick the time.
+    { path = "std::time::SystemTime::now", reason = "a feature reads no clock; the binary reads it and passes the time in the ctx" },
+    { path = "std::time::Instant::now", reason = "a feature reads no clock; the binary reads it and passes the time in the ctx" },
 
     # Files are read and written in the io crate or the binary.
     { path = "std::fs::read", reason = "a feature touches no files; its io crate or the binary does it" },

@@ -88,11 +88,6 @@ pub fn load_list(
     })
 }
 
-/// Put `text` on the clipboard.
-pub fn copy_to_clipboard(text: String) -> Task<ContainersIntent> {
-    iced::clipboard::write(text)
-}
-
 /// Open `page` in the default browser. Whether the browser could be
 /// started comes back as [`ContainersIntent::LinkOpened`].
 pub fn open_url(page: WebPage) -> Task<ContainersIntent> {
@@ -710,14 +705,6 @@ mod tests {
         assert_eq!(background.units(), 1);
         assert_eq!(load.units(), 1);
         assert_eq!(reload.units(), 1);
-    }
-
-    #[test]
-    fn copying_runs_one_clipboard_task() {
-        let copy =
-            copy_to_clipboard(String::from("sudo systemctl start docker"));
-
-        assert_eq!(copy.units(), 1);
     }
 
     #[test]

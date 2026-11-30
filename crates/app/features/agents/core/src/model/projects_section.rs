@@ -203,9 +203,8 @@ mod tests {
 
     use super::*;
     use crate::event::AgentsIntent;
-    use crate::reducer::reduce;
     use crate::testing::{
-        agents, claude, codex_id, connected, env, now, read, session,
+        agents, claude, codex_id, connected, env, now, read, reduce, session,
         two_agents_with_sessions, with_profiles,
     };
     use crate::types::LoadedSessions;

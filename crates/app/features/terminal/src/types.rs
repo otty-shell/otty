@@ -115,12 +115,11 @@ impl TerminalEntry {
     /// Return the folder the pane is in: the one its shell reported last,
     /// else the one it was started in. A program started without the shell
     /// integration, such as an agent, never reports one.
-    pub(crate) fn folder(&self) -> Option<PathBuf> {
+    pub(crate) fn folder(&self) -> Option<&Path> {
         let snapshot = self.terminal.snapshot();
-        let reported =
-            blocks::terminal_cwd_from_blocks(snapshot.view().blocks());
+        let reported = blocks::terminal_cwd_from_blocks(&snapshot.blocks);
 
-        reported.or_else(|| self.start_folder.clone())
+        reported.or(self.start_folder.as_deref())
     }
 
     /// Create the entry of a new pane opened as `title` in `start_folder`.

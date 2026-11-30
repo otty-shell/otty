@@ -196,7 +196,7 @@ mod tests {
             .new_session()
             .map(|dialog| dialog.text().to_string());
         let _ = reduce(&mut state, dialog(NewSessionDialogIntent::Cancelled));
-        state.set_local_folder(Some(PathBuf::from("/srv/app")));
+        state.set_local_folder(Some(Path::new("/srv/app")));
 
         let _ = reduce(&mut state, AgentsIntent::OpenNewSessionDialog(None));
 

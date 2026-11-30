@@ -13,11 +13,10 @@ use otty_app_domain::folder_path::expand_home;
 use otty_app_domain::quick_launch::{
     CommandSpec, CustomCommand, NodePath, QuickLaunch, SshCommand,
 };
-use otty_app_i18n::{self as i18n, Key};
 use otty_app_login_shell::{find_on_path, is_executable_file};
 use otty_app_quick_launch::{
-    LaunchRequest, QuickLaunchIntent, QuickLaunchSetupOutcome, SshSecretKind,
-    SshSecretRequest,
+    LaunchError, LaunchRequest, QuickLaunchIntent, QuickLaunchSetupOutcome,
+    SshSecretKind, SshSecretRequest,
 };
 use otty_app_shell::with_shell_integration;
 use otty_libterm::pty::{self, SSHAuth, Session, SessionError};
@@ -29,48 +28,16 @@ use thiserror::Error;
 /// How long an SSH launch waits for the server before it gives up.
 const QUICK_LAUNCH_SSH_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// Why a launch can not run, found by the check before it runs.
+/// Why the check of a launch stopped: the server asks for a secret the
+/// user types, or the launch can not run.
 #[derive(Debug, Error)]
-enum LaunchError {
-    /// A custom command has no program.
-    #[error("{}", i18n::t(Key::ErrProgramRequired))]
-    ProgramRequired,
-    /// An SSH command has no host.
-    #[error("{}", i18n::t(Key::ErrHostRequired))]
-    HostRequired,
-    /// An SSH command uses port zero.
-    #[error("{}", i18n::t(Key::ErrSshPortPositive))]
-    SshPortNotPositive,
-    /// An SSH connection attempt failed.
-    #[error("{}", i18n::with_error(Key::TplSshConnectionFailed, .0))]
-    SshConnectionFailed(String),
+enum CheckStop {
     /// An SSH connection needs a passphrase or password from the user.
-    #[error("{}", secret_prompt_title(.0.kind()))]
-    SshSecretRequired(SshSecretRequest),
-    /// A configured working directory does not exist.
-    #[error("{}", i18n::filled(Key::TplWorkingDirectoryNotFound, &[("path", .0)]))]
-    WorkingDirectoryNotFound(String),
-    /// A configured working path is not a directory.
-    #[error("{}", i18n::filled(Key::TplWorkingDirectoryNotDirectory, &[("path", .0)]))]
-    WorkingDirectoryNotDirectory(String),
-    /// A configured SSH identity file does not exist.
-    #[error("{}", i18n::filled(Key::TplIdentityFileNotFound, &[("path", .0)]))]
-    IdentityFileNotFound(String),
-    /// A configured SSH identity path is not a file.
-    #[error("{}", i18n::filled(Key::TplIdentityFileNotFile, &[("path", .0)]))]
-    IdentityFileNotFile(String),
-    /// A program name could not be resolved through `PATH`.
-    #[error("{}", i18n::filled(Key::TplProgramNotFoundInPath, &[("program", .0)]))]
-    ProgramNotFoundInPath(String),
-    /// An explicit program path does not exist.
-    #[error("{}", i18n::filled(Key::TplProgramNotFound, &[("program", .0)]))]
-    ProgramNotFound(String),
-    /// An explicit program path points to a directory.
-    #[error("{}", i18n::filled(Key::TplProgramIsDirectory, &[("program", .0)]))]
-    ProgramIsDirectory(String),
-    /// An explicit program path is not executable.
-    #[error("{}", i18n::filled(Key::TplProgramNotExecutable, &[("program", .0)]))]
-    ProgramNotExecutable(String),
+    #[error("the SSH server asks for a secret")]
+    SecretRequired(SshSecretRequest),
+    /// The launch can not run.
+    #[error(transparent)]
+    Failed(#[from] LaunchError),
 }
 
 /// Check `request` in the background and build its terminal settings from
@@ -135,7 +102,7 @@ fn prepare_launch(
             path,
             launch_id,
             command: Box::new(command),
-            error: format!("{error}"),
+            error,
         };
     }
 
@@ -154,7 +121,7 @@ fn prepare_launch(
         integration_dir,
         otty_zdotdirs,
     );
-    let settings = settings_for_session(base, session);
+    let settings = base.clone().with_session(session);
 
     if cancel.load(Ordering::Relaxed) {
         return QuickLaunchSetupOutcome::Canceled { path, launch_id };
@@ -196,7 +163,7 @@ fn probe_launch_runtime(
     command: &QuickLaunch,
     secret: Option<&str>,
     cancel: &Arc<AtomicBool>,
-) -> Result<(), LaunchError> {
+) -> Result<(), CheckStop> {
     match command.spec() {
         CommandSpec::Custom { .. } => Ok(()),
         CommandSpec::Ssh { ssh } => probe_ssh_session(ssh, secret, cancel),
@@ -209,10 +176,10 @@ fn probe_failure_outcome(
     path: NodePath,
     launch_id: u64,
     command: QuickLaunch,
-    error: LaunchError,
+    stop: CheckStop,
 ) -> QuickLaunchSetupOutcome {
-    match error {
-        LaunchError::SshSecretRequired(request) => {
+    match stop {
+        CheckStop::SecretRequired(request) => {
             QuickLaunchSetupOutcome::SecretRequired {
                 path,
                 launch_id,
@@ -220,11 +187,11 @@ fn probe_failure_outcome(
                 request,
             }
         },
-        _ => QuickLaunchSetupOutcome::Failed {
+        CheckStop::Failed(error) => QuickLaunchSetupOutcome::Failed {
             path,
             launch_id,
             command: Box::new(command),
-            error: format!("{error}"),
+            error,
         },
     }
 }
@@ -233,7 +200,7 @@ fn probe_ssh_session(
     ssh: &SshCommand,
     secret: Option<&str>,
     cancel: &Arc<AtomicBool>,
-) -> Result<(), LaunchError> {
+) -> Result<(), CheckStop> {
     let options = ssh_session(ssh, secret, cancel);
     let mut builder = pty::ssh()
         .with_host(options.host())
@@ -255,12 +222,12 @@ fn probe_ssh_session(
     Ok(())
 }
 
-/// Map an SSH session error to a launch error. Missing or wrong secrets
-/// become a request to ask the user again.
+/// Map an SSH session error to why the check stopped. Missing or wrong
+/// secrets become a request to ask the user again.
 fn ssh_connection_error(
     err: SessionError,
     options: &SSHSessionOptions,
-) -> LaunchError {
+) -> CheckStop {
     let key_target = || match options.auth() {
         SSHAuth::KeyFile {
             private_key_path, ..
@@ -290,10 +257,14 @@ fn ssh_connection_error(
             password_target(),
             true,
         ),
-        _ => return LaunchError::SshConnectionFailed(format!("{err}")),
+        _ => {
+            return CheckStop::Failed(LaunchError::SshConnectionFailed(
+                format!("{err}"),
+            ));
+        },
     };
 
-    LaunchError::SshSecretRequired(request)
+    CheckStop::SecretRequired(request)
 }
 
 fn command_session(
@@ -485,25 +456,6 @@ fn expand_home_prefix(path: &str, home: Option<&str>) -> String {
     match expand_home(path_from_tilde, Path::new(home)) {
         Some(expanded) => expanded.to_string_lossy().into_owned(),
         None => path.to_string(),
-    }
-}
-
-/// Return `base` with the session the launch starts. The binary builds
-/// the settings of its other terminals the same way.
-fn settings_for_session(base: &Settings, session: SessionKind) -> Settings {
-    let mut settings = base.clone();
-    settings.engine = settings.engine.clone().with_session(session);
-
-    settings
-}
-
-/// Title of the dialog that asks for an SSH secret of the given kind.
-fn secret_prompt_title(kind: SshSecretKind) -> &'static str {
-    match kind {
-        SshSecretKind::KeyPassphrase => {
-            i18n::t(Key::SecretPromptPassphraseTitle)
-        },
-        SshSecretKind::Password => i18n::t(Key::SecretPromptPasswordTitle),
     }
 }
 
@@ -850,7 +802,7 @@ mod tests {
         let error =
             ssh_connection_error(SessionError::PassphraseRequired, &options);
 
-        let LaunchError::SshSecretRequired(request) = error else {
+        let CheckStop::SecretRequired(request) = error else {
             panic!("expected secret request");
         };
         assert_eq!(request.kind(), SshSecretKind::KeyPassphrase);
@@ -868,7 +820,7 @@ mod tests {
         let error =
             ssh_connection_error(SessionError::WrongPassphrase, &options);
 
-        let LaunchError::SshSecretRequired(request) = error else {
+        let CheckStop::SecretRequired(request) = error else {
             panic!("expected secret request");
         };
         assert_eq!(request.kind(), SshSecretKind::KeyPassphrase);
@@ -885,7 +837,7 @@ mod tests {
         let error =
             ssh_connection_error(SessionError::PasswordRequired, &options);
 
-        let LaunchError::SshSecretRequired(request) = error else {
+        let CheckStop::SecretRequired(request) = error else {
             panic!("expected secret request");
         };
         assert_eq!(request.kind(), SshSecretKind::Password);
@@ -903,7 +855,7 @@ mod tests {
         let error =
             ssh_connection_error(SessionError::PasswordRejected, &options);
 
-        let LaunchError::SshSecretRequired(request) = error else {
+        let CheckStop::SecretRequired(request) = error else {
             panic!("expected secret request");
         };
         assert_eq!(request.kind(), SshSecretKind::Password);
@@ -918,7 +870,10 @@ mod tests {
 
         let error = ssh_connection_error(SessionError::NoAddresses, &options);
 
-        assert!(matches!(error, LaunchError::SshConnectionFailed(_)));
+        assert!(matches!(
+            error,
+            CheckStop::Failed(LaunchError::SshConnectionFailed(_))
+        ));
     }
 
     #[test]
@@ -933,7 +888,7 @@ mod tests {
             vec![String::from("Server")],
             7,
             ssh_command_launch(None),
-            LaunchError::SshSecretRequired(request.clone()),
+            CheckStop::SecretRequired(request.clone()),
         );
 
         let QuickLaunchSetupOutcome::SecretRequired {
@@ -956,7 +911,7 @@ mod tests {
             vec![String::from("Server")],
             7,
             ssh_command_launch(None),
-            LaunchError::HostRequired,
+            CheckStop::Failed(LaunchError::HostRequired),
         );
 
         assert!(matches!(outcome, QuickLaunchSetupOutcome::Failed { .. }));
@@ -1069,10 +1024,9 @@ mod tests {
             &[],
         );
 
-        let expected = i18n::filled(
-            Key::TplProgramNotFoundInPath,
-            &[("program", "otty-v3-test-bin-does-not-exist")],
-        );
+        let expected = LaunchError::ProgramNotFoundInPath(String::from(
+            "otty-v3-test-bin-does-not-exist",
+        ));
         assert!(matches!(
             outcome,
             QuickLaunchSetupOutcome::Failed { error, .. } if error == expected

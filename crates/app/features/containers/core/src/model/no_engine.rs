@@ -365,8 +365,8 @@ mod tests {
 
     use super::*;
     use crate::event::ContainersIntent;
-    use crate::reducer::reduce;
     use crate::state::ContainersState;
+    use crate::testing::reduce;
     use crate::types::NoEngineCase;
 
     /// The no-engine card of a state whose search found `discovery`.

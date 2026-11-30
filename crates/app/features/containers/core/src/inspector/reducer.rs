@@ -248,10 +248,10 @@ mod tests {
     use super::*;
     use crate::event::{ContainersIntent, ContainersOutcome};
     use crate::links::LinkTarget;
-    use crate::reducer::reduce as reduce_containers;
     use crate::run::event::RunIntent;
     use crate::state::ContainersState;
     use crate::table_search::keys;
+    use crate::testing::reduce as reduce_containers;
     use crate::types::{
         ContainersError, LoadedList, LoadedLists, OpenList, Place, ResourceKind,
     };

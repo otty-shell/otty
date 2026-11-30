@@ -97,10 +97,9 @@ mod tests {
     use super::*;
     use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
-    use crate::reducer::reduce;
     use crate::remove_dialog::RemoveDialogIntent;
     use crate::testing::{
-        claude, claude_work, codex_work, connected, with_agents_setup,
+        claude, claude_work, codex_work, connected, reduce, with_agents_setup,
     };
 
     fn save(saved: AgentsSetup) -> Vec<AgentsOutcome> {

@@ -53,10 +53,10 @@ pub(crate) fn agents_setup_unread() -> AgentsOutcome {
 mod tests {
     use crate::agents_setup::AgentsSetup;
     use crate::event::{AgentsIntent, AgentsOutcome};
-    use crate::reducer::reduce;
     use crate::remove_dialog::RemoveDialogIntent;
     use crate::testing::{
-        claude, claude_work, connected, profiles_loaded_from, with_agents_setup,
+        claude, claude_work, connected, profiles_loaded_from, reduce,
+        with_agents_setup,
     };
 
     #[test]

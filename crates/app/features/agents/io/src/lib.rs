@@ -31,8 +31,8 @@
 //! [`load_version`] asks an agent's program for its version with
 //! `--version`, which the feature asks for only while the mode is on
 //! screen. [`save_profiles`] creates the folder of a new profile and writes
-//! the agents setup; it never deletes a folder. [`copy_command`] and [`copy_text`] put the command that
-//! continues a session or its id on the clipboard. [`look_up_folder`]
+//! the agents setup; it never deletes a folder. [`copy_command`] puts the
+//! command that continues a session on the clipboard. [`look_up_folder`]
 //! tells the folder field of the New session and profile dialogs whether
 //! its typed folder is there and which folders it may stand for.
 //! [`open_page`] opens a page, such as the usage page of an account, in
@@ -78,7 +78,7 @@ mod version;
 pub use account_usage::load_account_usage;
 pub use bill::load_bill;
 pub use browser::open_page;
-pub use clipboard::{copy_command, copy_text};
+pub use clipboard::copy_command;
 pub use folder_lookup::look_up_folder;
 pub use launch::launch;
 pub use load::{load_profiles, load_sessions};

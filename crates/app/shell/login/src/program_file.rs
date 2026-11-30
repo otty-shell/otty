@@ -8,9 +8,10 @@ use std::path::{Path, PathBuf};
 /// an execute bit set, elsewhere any file. A folder, a missing path or one
 /// that can not be read is not.
 ///
-/// `is_program_file` of `otty-agents` is a forced copy of it: that library
-/// outside the app depends on no app crate, and this crate may not depend
-/// on otty-agents (`deny.toml`). Change both together.
+/// `is_program_file` of `otty-agents` and `is_executable_file` of
+/// `otty-containers` are forced copies of it: those libraries outside the
+/// app depend on no app crate, and this crate may not depend on
+/// otty-agents (`deny.toml`). Change them together.
 ///
 /// # Example
 ///

@@ -4,6 +4,8 @@
 //! whether a command can run now is checked before it gets here, by the
 //! source that sent it (see `AppCommand::is_available`).
 
+use std::path::Path;
+
 use iced::Task;
 use iced::widget::pane_grid;
 use otty_app_domain::commands::AppCommand;
@@ -84,7 +86,7 @@ fn name_new_folder(app: &mut App) -> Task<AppEvent> {
 /// The New session dialog opens over Agents mode on the folder of the
 /// focused tab on this computer.
 fn new_agent_session_here(app: &mut App) -> Task<AppEvent> {
-    let folder = app.terminal.focused_local_folder();
+    let folder = app.terminal.focused_local_folder().map(Path::to_path_buf);
 
     agents::new_session_in(app, folder)
 }

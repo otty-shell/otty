@@ -77,7 +77,7 @@ fn open_state(plugins: Vec<ListedPlugin>) -> PluginsState {
 
 /// The page of the selected plugin.
 fn page(state: &PluginsState) -> PluginPageViewModel {
-    match MainViewModel::from_state(state, std::time::SystemTime::now()) {
+    match MainViewModel::from_state(state, crate::testing::now()) {
         MainViewModel::Plugin(page) => *page,
         other => panic!("the page of a plugin: {other:?}"),
     }
@@ -224,7 +224,7 @@ fn removing_the_selected_plugin_selects_nothing() {
 
     assert_eq!(state.selected(), None);
     assert!(matches!(
-        MainViewModel::from_state(&state, std::time::SystemTime::now()),
+        MainViewModel::from_state(&state, crate::testing::now()),
         MainViewModel::Hint { .. }
     ));
 }

@@ -165,11 +165,10 @@ mod tests {
     use crate::accounts::add_account_dialog::AddAccountIntent;
     use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
-    use crate::reducer::reduce;
     use crate::state::AgentsState;
     use crate::testing::{
-        claude, claude_own_login, connected, provider_icon, with_agents_setup,
-        with_registry_and_profiles,
+        claude, claude_own_login, connected, provider_icon, reduce,
+        with_agents_setup, with_registry_and_profiles,
     };
     use crate::types::PreparedOwnLogin;
 

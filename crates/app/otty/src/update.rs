@@ -1683,15 +1683,19 @@ mod tests {
         use otty_app_containers::{RunEdit, RunIntent};
 
         let mut app = containers_app_with_lists();
-        let _ = app.containers.reduce(ContainersIntent::OpenCreate, ());
+        let _ = app.containers.reduce(
+            ContainersIntent::OpenCreate,
+            crate::dispatch::containers_ctx(),
+        );
         for edit in [
             RunEdit::AddVolume,
             RunEdit::VolumeSource(0, FOLDER.to_string()),
             RunEdit::VolumeTarget(0, String::from("/data")),
         ] {
-            let _ = app
-                .containers
-                .reduce(ContainersIntent::Run(RunIntent::Edited(edit)), ());
+            let _ = app.containers.reduce(
+                ContainersIntent::Run(RunIntent::Edited(edit)),
+                crate::dispatch::containers_ctx(),
+            );
         }
         let _ =
             update_input(&mut app, AppEvent::Modes(ModesIntent::ToggleMenu));
@@ -1712,7 +1716,7 @@ mod tests {
         let theme = app.theme_manager.current().clone();
         let form = app
             .containers
-            .main_area(ThemeProps::new(&theme))
+            .main_area(ThemeProps::new(&theme), std::time::SystemTime::now())
             .into_element(ThemeProps::new(&theme));
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),

@@ -247,11 +247,10 @@ mod tests {
     use super::*;
     use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
-    use crate::reducer::reduce;
     use crate::testing::{
         agents, at, chatgpt_login, chatgpt_login_in, claude, codex, connected,
-        env, five_hour_limits, limits_usage, now, organization, spend_loaded,
-        spend_of, usage_loaded, with_accounts, with_profiles,
+        env, five_hour_limits, limits_usage, now, organization, reduce,
+        spend_loaded, spend_of, usage_loaded, with_accounts, with_profiles,
     };
     use crate::types::SpendCount;
 

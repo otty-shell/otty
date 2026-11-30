@@ -50,11 +50,10 @@ mod tests {
     use super::*;
     use crate::agents_setup::AgentsSetup;
     use crate::event::{AccountAction, AgentsIntent, ProfileAction};
-    use crate::reducer::reduce;
     use crate::rename_dialog::RenameIntent;
     use crate::testing::{
         chatgpt_login, codex, connected, open_account_menu, open_profile_menu,
-        with_accounts,
+        reduce, with_accounts,
     };
 
     fn with_chatgpt() -> AgentsState {

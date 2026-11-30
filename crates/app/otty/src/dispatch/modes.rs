@@ -9,6 +9,7 @@ use super::{Delivery, deliver};
 use crate::app::App;
 use crate::frame::sidebar::SidebarIntent;
 use crate::message::AppEvent;
+use crate::screens;
 
 /// The modes widget reads what it reports.
 impl Delivery for ModesIntent {
@@ -28,7 +29,12 @@ impl Delivery for ModesIntent {
             // opens. Both read what they show once at start, too.
             // The sidebar hides the right panel in a mode without one.
             ModesOutcome::ModeChanged(mode) => Task::batch([
-                deliver(app, SidebarIntent::ModeChanged(mode)),
+                deliver(
+                    app,
+                    SidebarIntent::RightPanelAllowed(screens::has_right_panel(
+                        mode,
+                    )),
+                ),
                 deliver(app, TerminalIntent::ModeChanged),
                 deliver(app, ContainersIntent::ModeChanged(mode)),
                 deliver(app, AgentsIntent::ModeChanged(mode)),

@@ -2,7 +2,6 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::SystemTime;
 
 use jiff::tz::TimeZone;
 use otty_agents::{
@@ -17,8 +16,8 @@ use super::{SESSION_VERSION, agents, at, claude_id, codex_id, env};
 use crate::agents_setup::AgentsSetup;
 use crate::event::{AgentsIntent, AgentsOutcome};
 use crate::file_errors::{AgentsSetupError, SaveError};
-use crate::reducer::reduce;
 use crate::state::AgentsState;
+use crate::testing::reduce;
 use crate::types::{LoadedProfile, LoadedProfiles};
 
 /// The default Claude Code profile in `/home/user/.claude`.
@@ -142,7 +141,7 @@ pub(crate) fn fresh_profiles_loaded(
     profiles: &[(Profile, ProfileStatus)],
 ) -> AgentsIntent {
     AgentsIntent::ProfilesLoaded(LoadedProfiles {
-        read_at: SystemTime::now(),
+        read_at: super::real_now(),
         ..loaded_profiles(profiles, AgentsSetup::default())
     })
 }

@@ -133,8 +133,7 @@ mod tests {
 
     use super::*;
     use crate::event::AgentsIntent;
-    use crate::reducer::reduce;
-    use crate::testing::{found_key, with_registry_and_profiles};
+    use crate::testing::{found_key, reduce, with_registry_and_profiles};
 
     #[test]
     fn an_entry_with_no_icon_is_the_letter_of_its_name() {

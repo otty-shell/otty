@@ -248,7 +248,7 @@ mod tests {
     ) {
         ui.point_at(pointer);
         let _ = ui.simulate([iced::Event::Window(
-            iced::window::Event::RedrawRequested(iced::time::Instant::now()),
+            iced::window::Event::RedrawRequested(crate::testing::now()),
         )]);
         let _ =
             ui.simulate([iced::Event::Mouse(mouse::Event::WheelScrolled {

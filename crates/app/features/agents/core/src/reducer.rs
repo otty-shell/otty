@@ -23,23 +23,25 @@ use crate::{
 /// reads. The reducer reads no file and starts no program: it asks for the
 /// reads and for the terminal tab with outcomes, which reads and when is
 /// decided in `reads.rs`, and each answer is checked for a real failure to
-/// tell (`real_failures.rs`).
+/// tell (`real_failures.rs`). `now` is the time the intent is handled at:
+/// it tells what is fresh.
 pub(super) fn reduce(
     state: &mut AgentsState,
     intent: AgentsIntent,
+    now: SystemTime,
 ) -> Vec<AgentsOutcome> {
     match intent {
         AgentsIntent::ModeChanged(Mode::Agents) => {
-            reduce(state, AgentsIntent::Enter)
+            reduce(state, AgentsIntent::Enter, now)
         },
-        AgentsIntent::ModeChanged(_) => reduce(state, AgentsIntent::Leave),
+        AgentsIntent::ModeChanged(_) => reduce(state, AgentsIntent::Leave, now),
         AgentsIntent::Launched { ask, launched } => {
             crate::sessions::launch::launched(ask, launched)
         },
         AgentsIntent::LoadInBackground => reads::start_in_background(state),
         AgentsIntent::Enter => {
             state.set_active(true);
-            let mut outcomes = reads::on_open(state, SystemTime::now());
+            let mut outcomes = reads::on_open(state, now);
             outcomes.extend(program_version::ask(state));
             outcomes.extend(keyring::give_allowed(state));
             outcomes
@@ -84,7 +86,7 @@ pub(super) fn reduce(
 
             outcomes
                 .extend(to_read.into_iter().map(AgentsOutcome::LoadSessions));
-            outcomes.extend(reads::after_profiles(state, SystemTime::now()));
+            outcomes.extend(reads::after_profiles(state, now));
             outcomes.extend(program_version::ask(state));
             outcomes.extend(keyring::give_allowed(state));
             if is_reload_wanted {
@@ -482,7 +484,7 @@ mod tests {
         claude_work, codex, codex_work, connected, env, five_hour_limits,
         folders, io_failed_text, limits_usage, load_bill, no_files, now,
         open_menu, open_tab, organization, profiles_loaded,
-        profiles_with_accounts_loaded, read, select_project, session,
+        profiles_with_accounts_loaded, read, reduce, select_project, session,
         sessions_loaded, spend_loaded, spend_of, two_agents_with_sessions,
         usage_loaded, with_accounts, with_agents_setup, with_billed_claude,
         with_profiles,
@@ -1024,7 +1026,7 @@ mod tests {
         let entered = reduce(&mut state, AgentsIntent::Enter);
 
         assert!(!is_loaded);
-        assert!(!state.profiles().are_fresh(SystemTime::now()));
+        assert!(!state.profiles().are_fresh(crate::testing::real_now()));
         assert_eq!(entered, vec![AgentsOutcome::LoadProfiles]);
     }
 

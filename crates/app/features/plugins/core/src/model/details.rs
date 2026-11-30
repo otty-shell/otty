@@ -405,10 +405,10 @@ mod tests {
     #[test]
     fn the_page_has_its_first_action_off_while_the_installer_works() {
         let mut state = selected(vec![released_example()]);
-        let idle = page_of(&state, SystemTime::now());
+        let idle = page_of(&state, crate::testing::now());
         state.start_work_on(String::from("another"));
 
-        let working = page_of(&state, SystemTime::now());
+        let working = page_of(&state, crate::testing::now());
 
         assert_eq!(idle.first_action, FirstAction::CheckForUpdates);
         assert!(!idle.is_installer_working);
@@ -420,7 +420,7 @@ mod tests {
     fn with_nothing_installed_the_line_says_to_add_a_plugin() {
         let state = PluginsState::new(Vec::new());
 
-        let vm = MainViewModel::from_state(&state, SystemTime::now());
+        let vm = MainViewModel::from_state(&state, crate::testing::now());
 
         assert_eq!(
             vm,
@@ -437,7 +437,7 @@ mod tests {
     fn with_nothing_selected_the_line_says_to_pick_a_plugin() {
         let state = PluginsState::new(vec![official_example()]);
 
-        let vm = MainViewModel::from_state(&state, SystemTime::now());
+        let vm = MainViewModel::from_state(&state, crate::testing::now());
 
         assert_eq!(
             vm,
@@ -456,7 +456,7 @@ mod tests {
     fn the_page_says_what_the_plugin_is() {
         let state = selected(vec![official_example()]);
 
-        let page = page_of(&state, SystemTime::now());
+        let page = page_of(&state, crate::testing::now());
 
         assert_eq!(page.name, "Example");
         assert_eq!(page.version, "0.1.0");
@@ -485,7 +485,7 @@ mod tests {
     fn a_community_plugin_has_a_warn_tag() {
         let state = selected(vec![released_example()]);
 
-        let page = page_of(&state, SystemTime::now());
+        let page = page_of(&state, crate::testing::now());
 
         assert_eq!(
             page.trust,
@@ -503,7 +503,7 @@ mod tests {
     fn each_part_shows_its_kind_description_and_health() {
         let state = selected(vec![official_example()]);
 
-        let page = page_of(&state, SystemTime::now());
+        let page = page_of(&state, crate::testing::now());
 
         let names: Vec<(&str, &str)> = page
             .parts
@@ -546,7 +546,7 @@ mod tests {
             .with_manifest(Ok(Manifest::parse(&text).expect("valid")));
         let state = selected(vec![plugin]);
 
-        let page = page_of(&state, SystemTime::now());
+        let page = page_of(&state, crate::testing::now());
 
         assert_eq!(page.parts[0].description, None);
         assert!(page.parts[1].description.is_some());
@@ -559,7 +559,7 @@ mod tests {
     fn a_local_plugin_shows_its_folder_and_reloads() {
         let state = selected(vec![local_example()]);
 
-        let page = page_of(&state, SystemTime::now());
+        let page = page_of(&state, crate::testing::now());
 
         assert_eq!(page.trust.label, i18n::t(Key::PluginsLocal));
         assert_eq!(page.trust.note, i18n::t(Key::PluginsLocalNote));
@@ -578,7 +578,7 @@ mod tests {
         plugin = plugin.with_installed(installed);
         let state = selected(vec![plugin]);
 
-        let page = page_of(&state, SystemTime::now());
+        let page = page_of(&state, crate::testing::now());
 
         assert!(!page.parts[0].is_on);
         assert_eq!(page.parts[0].health.text, i18n::t(Key::PluginsHealthOff));
@@ -592,7 +592,7 @@ mod tests {
         let mut state = selected(vec![official_example()]);
         state.set_snapshot(running_example("", true, None));
 
-        let page = page_of(&state, SystemTime::now());
+        let page = page_of(&state, crate::testing::now());
 
         assert!(page.parts[0].is_paused);
         assert_eq!(
@@ -658,7 +658,7 @@ mod tests {
         state.set_news("example", PluginNews::Failed(String::from("offline")));
         state.set_too_new("example", Some(String::from("0.6.0")));
 
-        let page = page_of(&state, SystemTime::now());
+        let page = page_of(&state, crate::testing::now());
 
         assert_eq!(
             page.too_new,
@@ -674,7 +674,7 @@ mod tests {
     fn a_plugin_whose_manifest_can_not_be_read_is_shown_broken() {
         let state = selected(vec![crate::testing::broken_local_example()]);
 
-        let page = page_of(&state, SystemTime::now());
+        let page = page_of(&state, crate::testing::now());
 
         assert_eq!(
             page.broken,
@@ -706,8 +706,9 @@ mod tests {
         loaded
             .set_load_failures(vec![crate::testing::files_changed("example")]);
 
-        let from_listing = page_of(&selected(vec![listed]), SystemTime::now());
-        let from_load = page_of(&loaded, SystemTime::now());
+        let from_listing =
+            page_of(&selected(vec![listed]), crate::testing::now());
+        let from_load = page_of(&loaded, crate::testing::now());
 
         let text =
             i18n::filled(Key::TplPluginsFilesChanged, &[("name", "Example")]);
@@ -729,7 +730,7 @@ mod tests {
             "The .wasm exports the `language` contract twice",
         )]);
 
-        let page = page_of(&state, SystemTime::now());
+        let page = page_of(&state, crate::testing::now());
 
         assert_eq!(
             page.broken,
@@ -760,7 +761,7 @@ mod tests {
             "other", "no file",
         )]);
 
-        let page = page_of(&state, SystemTime::now());
+        let page = page_of(&state, crate::testing::now());
 
         assert_eq!(page.broken, None);
         assert_eq!(
@@ -780,12 +781,12 @@ mod tests {
     fn an_error_shows_on_the_page_only_without_a_dialog() {
         let mut state = selected(vec![official_example()]);
         state.set_error(Some(String::from("disk full")));
-        let on_page = page_of(&state, SystemTime::now()).error;
+        let on_page = page_of(&state, crate::testing::now()).error;
 
         state.show(crate::state::Dialog::Log(String::from("example")));
         state.set_error(Some(String::from("disk full")));
 
         assert_eq!(on_page.as_deref(), Some("disk full"));
-        assert_eq!(page_of(&state, SystemTime::now()).error, None);
+        assert_eq!(page_of(&state, crate::testing::now()).error, None);
     }
 }

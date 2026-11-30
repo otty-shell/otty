@@ -424,12 +424,12 @@ mod tests {
     use crate::create::event::CreateIntent;
     use crate::create::types::FormField;
     use crate::event::{ContainersIntent, ContainersOutcome};
-    use crate::reducer::reduce as reduce_containers;
     use crate::run::checks::check;
     use crate::run::ctx::RunEngine;
     use crate::run::state::ImageLookup;
     use crate::run::types::RunList;
     use crate::state::ContainersState;
+    use crate::testing::reduce as reduce_containers;
     use crate::types::{LoadedLists, Place, PullHandle, ResourceKind};
 
     fn docker() -> EngineInfo {

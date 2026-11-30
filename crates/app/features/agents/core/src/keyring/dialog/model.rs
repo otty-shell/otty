@@ -52,9 +52,8 @@ mod tests {
     use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::need::NeedAction;
-    use crate::reducer::reduce;
     use crate::testing::{
-        agents, claude, connected, env, profiles_loaded_from,
+        agents, claude, connected, env, profiles_loaded_from, reduce,
     };
 
     #[test]

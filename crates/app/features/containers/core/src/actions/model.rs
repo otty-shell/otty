@@ -337,8 +337,8 @@ mod tests {
     use super::*;
     use crate::actions::event::ActionsIntent;
     use crate::event::{ContainersIntent, ContainersOutcome};
-    use crate::reducer::reduce as reduce_containers;
     use crate::state::ContainersState;
+    use crate::testing::reduce as reduce_containers;
     use crate::types::{LoadedLists, Place, ResourceKind, image_name};
 
     /// Send `intent` to the actions through the feature's reducer.

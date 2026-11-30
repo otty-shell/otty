@@ -271,10 +271,9 @@ mod tests {
     use crate::agents_setup::AgentsSetup;
     use crate::event::{AgentsIntent, SessionAction};
     use crate::model::{PeriodPicker, UsageTableRowViewModel};
-    use crate::reducer::reduce;
     use crate::testing::{
         at, chatgpt_login, claude, codex, connected, input_money, month_spend,
-        now, organization, read, session, set_prices, spend_loaded,
+        now, organization, read, reduce, session, set_prices, spend_loaded,
         tokens_and_money, with_accounts, with_profiles,
     };
     use crate::types::{LoadedProjectStats, LoadedSessionStats, SpendCount};

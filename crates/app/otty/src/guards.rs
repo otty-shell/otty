@@ -12,7 +12,8 @@
 //! confirmation dialog and the row menu of Containers mode, and the profile
 //! dialog, the remove dialog, the statistics dialog, the New session dialog
 //! and the menus of Agents mode, and the dialogs of Plugins mode.
-//! A new dialog adds its answers to [`dialog_guard`]. A menu adds nothing:
+//! The feature of a dialog says which of its intents answer it, and a new
+//! dialog adds that question to [`dialog_guard`]. A menu adds nothing:
 //! what it sends comes marked as sent from it (see `screens::overlay_layer`)
 //! and reaches it; a new kind of menu adds its trigger to
 //! [`menu_opened_by`]. Agents mode keeps these rules for its own overlays
@@ -278,49 +279,6 @@ pub(crate) fn menu_opened_by(event: &AppEvent) -> Option<Overlay> {
     Some(opened)
 }
 
-/// Whether `event` leaves the open menus as they are: a pointer move over
-/// the window, its header, a tree, the panes or the rows of a usage block,
-/// a window control or grip, what a terminal reports, typing in the name
-/// field of a tree, and a block command from the fold arrow or the sticky
-/// header button of a block, which runs.
-fn keeps_menus_open(event: &AppEvent) -> bool {
-    #[cfg(not(target_os = "macos"))]
-    if matches!(event, AppEvent::ResizeWindow(_)) {
-        return true;
-    }
-
-    matches!(
-        event,
-        AppEvent::Sidebar(SidebarIntent::WorkspaceCursorMoved { .. })
-            | AppEvent::TitleBar(
-                TitleBarIntent::PressTitleBar
-                    | TitleBarIntent::MoveOnTitleBar
-                    | TitleBarIntent::ReleaseTitleBar
-                    | TitleBarIntent::MinimizeWindow
-                    | TitleBarIntent::ToggleMaximize
-                    | TitleBarIntent::CloseWindow
-            )
-            | AppEvent::QuickLaunch(
-                QuickLaunchIntent::CursorMoved { .. }
-                    | QuickLaunchIntent::NodeHovered { .. }
-                    | QuickLaunchIntent::InlineEditChanged(_)
-                    | QuickLaunchIntent::InlineEditSubmit
-            )
-            | AppEvent::Explorer(
-                ExplorerIntent::CursorMoved { .. }
-                    | ExplorerIntent::NodeHovered { .. }
-                    | ExplorerIntent::InlineEditChanged(_)
-                    | ExplorerIntent::InlineEditSubmit
-            )
-            | AppEvent::Terminal(
-                TerminalIntent::Widget(_)
-                    | TerminalIntent::PaneGridCursorMoved { .. }
-                    | TerminalIntent::RunBlockCommand { .. }
-            )
-            | AppEvent::Agents(AgentsIntent::HoverUsageRow(_))
-    )
-}
-
 /// Classify input from the user while `dialog` is on top: it returns only
 /// `Allow` or `Ignore`. A dialog waits for its answer, so only its own
 /// answers, pointer moves and window controls pass. Shortcuts, app buttons,
@@ -459,105 +417,82 @@ fn agents_overlay(app: &App) -> Option<Overlay> {
     app.agents.top_overlay().map(Overlay::Agents)
 }
 
+/// Whether `event` leaves the open menus as they are: what passes under
+/// every dialog ([`passes_every_dialog`]), a hover over the rows of a usage
+/// block, typing in the name field of a tree, and a block command from the
+/// fold arrow or the sticky header button of a block, which runs.
+fn keeps_menus_open(event: &AppEvent) -> bool {
+    passes_every_dialog(event)
+        || matches!(
+            event,
+            AppEvent::QuickLaunch(
+                QuickLaunchIntent::InlineEditChanged(_)
+                    | QuickLaunchIntent::InlineEditSubmit
+            ) | AppEvent::Explorer(
+                ExplorerIntent::InlineEditChanged(_)
+                    | ExplorerIntent::InlineEditSubmit
+            ) | AppEvent::Terminal(TerminalIntent::RunBlockCommand { .. })
+                | AppEvent::Agents(AgentsIntent::HoverUsageRow(_))
+        )
+}
+
 /// Whether `event` leaves a name being typed in a tree alone: a pointer
-/// move or a hover over the window, the Launches tree or the Files tree, a
-/// report of a terminal, a key press no widget took, or a press no widget
-/// took.
+/// move or a report of a terminal ([`is_pointer_move_or_report`]), the
+/// window dragged by its header, a key press no widget took, or a press no
+/// widget took.
 fn leaves_inline_edits(event: &AppEvent) -> bool {
-    matches!(
-        event,
-        AppEvent::QuickLaunch(
-            QuickLaunchIntent::CursorMoved { .. }
-                | QuickLaunchIntent::NodeHovered { .. }
-        ) | AppEvent::Explorer(
-            ExplorerIntent::CursorMoved { .. }
-                | ExplorerIntent::NodeHovered { .. }
-        ) | AppEvent::Sidebar(SidebarIntent::WorkspaceCursorMoved { .. })
-            | AppEvent::Terminal(
-                TerminalIntent::Widget(_)
-                    | TerminalIntent::PaneGridCursorMoved { .. },
-            )
-            | AppEvent::TitleBar(TitleBarIntent::MoveOnTitleBar)
-            | AppEvent::Keyboard(_)
-            | AppEvent::PressedAway
-    )
+    is_pointer_move_or_report(event)
+        || matches!(
+            event,
+            AppEvent::TitleBar(TitleBarIntent::MoveOnTitleBar)
+                | AppEvent::Keyboard(_)
+                | AppEvent::PressedAway
+        )
 }
 
 /// Whether `event` answers `dialog`: typing in it, its buttons and choices,
 /// its close cross, Esc in its fields and a press on the dimmed area
-/// around it, which sends what the cross sends.
+/// around it, which sends what the cross sends. The feature of the dialog
+/// knows its answers.
 fn is_dialog_answer(dialog: Overlay, event: &AppEvent) -> bool {
-    match dialog {
-        Overlay::SecretPrompt => matches!(
-            event,
-            AppEvent::QuickLaunch(
-                QuickLaunchIntent::SecretPromptChanged(_)
-                    | QuickLaunchIntent::SecretPromptSubmit
-                    | QuickLaunchIntent::SecretPromptCancel
-            )
-        ),
-        Overlay::Settings => matches!(
-            event,
-            AppEvent::Settings(
-                SettingsIntent::ThemeSelected(_)
-                    | SettingsIntent::LanguageChanged(_)
-                    | SettingsIntent::LanguageListToggled
-                    | SettingsIntent::ShellChanged(_)
-                    | SettingsIntent::EditorChanged(_)
-                    | SettingsIntent::EqualizePanesToggled(_)
-                    | SettingsIntent::Save
-                    | SettingsIntent::Reset
-                    | SettingsIntent::Close
-                    | SettingsIntent::Export
-                    | SettingsIntent::Import
-                    | SettingsIntent::ImportConfirmed
-                    | SettingsIntent::ImportDismissed
-            )
-        ),
+    match (dialog, event) {
+        (Overlay::SecretPrompt, AppEvent::QuickLaunch(intent)) => {
+            intent.answers_secret_prompt()
+        },
+        (Overlay::Settings, AppEvent::Settings(intent)) => {
+            intent.answers_dialog()
+        },
         // Every field and button of the dialogs of Plugins mode; the
         // answers of its I/O arrive on their own.
-        Overlay::PluginsDialog => matches!(event, AppEvent::Plugins(_)),
-        Overlay::FilesDeleteDialog => matches!(
-            event,
-            AppEvent::Explorer(
-                ExplorerIntent::DeleteConfirmed
-                    | ExplorerIntent::DeleteCancelled
-            )
-        ),
-        Overlay::ContainersConfirm => matches!(
-            event,
-            AppEvent::Containers(ContainersIntent::Actions(
-                ActionsIntent::ConfirmSwitchToggled(_)
-                    | ActionsIntent::ConfirmAccepted
-                    | ActionsIntent::ConfirmCancelled
-            ))
-        ),
-        Overlay::ContainersCreate => matches!(
-            event,
-            AppEvent::Containers(ContainersIntent::Create(
-                CreateIntent::Changed(..)
-                    | CreateIntent::Submitted
-                    | CreateIntent::Cancelled
-            ))
-        ),
-        Overlay::Agents(overlay) => matches!(
-            event,
-            AppEvent::Agents(intent) if overlay.answers(intent)
-        ),
+        (Overlay::PluginsDialog, AppEvent::Plugins(_)) => true,
+        (Overlay::FilesDeleteDialog, AppEvent::Explorer(intent)) => {
+            intent.answers_delete_dialog()
+        },
+        (Overlay::ContainersConfirm, AppEvent::Containers(intent)) => {
+            ContainersOverlay::ConfirmDialog.answers(intent)
+        },
+        (Overlay::ContainersCreate, AppEvent::Containers(intent)) => {
+            ContainersOverlay::CreateDialog.answers(intent)
+        },
+        (Overlay::Agents(overlay), AppEvent::Agents(intent)) => {
+            overlay.answers(intent)
+        },
         _ => false,
     }
 }
 
-/// Whether `event` passes under any dialog: a pointer move, a window
-/// control or a report of a terminal (its typed input is kept out before,
-/// see [`is_terminal_input_kept_out`]). A hover over a Files row or a
-/// Launches row passes too, so the tree under the dialog keeps its hover.
+/// Whether `event` passes under any dialog: a pointer move or a report of
+/// a terminal ([`is_pointer_move_or_report`]; its typed input is kept out
+/// before, see [`is_terminal_input_kept_out`]) or a window control
+/// ([`is_window_control`]).
 fn passes_every_dialog(event: &AppEvent) -> bool {
-    #[cfg(not(target_os = "macos"))]
-    if matches!(event, AppEvent::ResizeWindow(_)) {
-        return true;
-    }
+    is_pointer_move_or_report(event) || is_window_control(event)
+}
 
+/// Whether `event` is a pointer move over the window, a tree or the panes,
+/// a hover over a Files row or a Launches row, or a report of a terminal.
+/// No overlay and no name being typed is touched by it.
+fn is_pointer_move_or_report(event: &AppEvent) -> bool {
     matches!(
         event,
         AppEvent::Sidebar(SidebarIntent::WorkspaceCursorMoved { .. })
@@ -573,14 +508,28 @@ fn passes_every_dialog(event: &AppEvent) -> bool {
                 QuickLaunchIntent::CursorMoved { .. }
                     | QuickLaunchIntent::NodeHovered { .. }
             )
-            | AppEvent::TitleBar(
-                TitleBarIntent::ToggleMaximize
-                    | TitleBarIntent::MinimizeWindow
-                    | TitleBarIntent::CloseWindow
-                    | TitleBarIntent::PressTitleBar
-                    | TitleBarIntent::MoveOnTitleBar
-                    | TitleBarIntent::ReleaseTitleBar
-            )
+    )
+}
+
+/// Whether `event` is a window control: the header dragged, pressed or
+/// released, the minimize, maximize and close buttons, and the resize
+/// grips where OTTY draws them.
+fn is_window_control(event: &AppEvent) -> bool {
+    #[cfg(not(target_os = "macos"))]
+    if matches!(event, AppEvent::ResizeWindow(_)) {
+        return true;
+    }
+
+    matches!(
+        event,
+        AppEvent::TitleBar(
+            TitleBarIntent::ToggleMaximize
+                | TitleBarIntent::MinimizeWindow
+                | TitleBarIntent::CloseWindow
+                | TitleBarIntent::PressTitleBar
+                | TitleBarIntent::MoveOnTitleBar
+                | TitleBarIntent::ReleaseTitleBar
+        )
     )
 }
 
@@ -628,7 +577,7 @@ mod tests {
     use otty_app_domain::commands::AppCommand;
     use otty_app_explorer::ExplorerIntent;
     use otty_app_i18n as i18n;
-    use otty_app_slots::{Component, Overlays};
+    use otty_app_slots::Component;
     use otty_ui_term::BlockKey;
 
     use super::*;
@@ -834,9 +783,10 @@ mod tests {
         open_create_dialog(&mut app);
 
         let over_the_menu = top_overlay(&app);
-        let _ = app
-            .containers
-            .reduce(ContainersIntent::Create(CreateIntent::Cancelled), ());
+        let _ = app.containers.reduce(
+            ContainersIntent::Create(CreateIntent::Cancelled),
+            crate::dispatch::containers_ctx(),
+        );
 
         assert_eq!(over_the_menu, Some(Overlay::ContainersCreate));
         assert_eq!(
@@ -997,7 +947,7 @@ mod tests {
                 work_profile(),
                 crate::testing::agents::not_logged_in(),
             )]),
-            AgentsCtx::default(),
+            crate::testing::agents::agents_ctx(),
         );
 
         app
@@ -1012,9 +962,10 @@ mod tests {
     }
 
     fn open_profile_dialog(app: &mut App) {
-        let _ = app
-            .agents
-            .reduce(AgentsIntent::OpenAddProfile, AgentsCtx::default());
+        let _ = app.agents.reduce(
+            AgentsIntent::OpenAddProfile,
+            crate::testing::agents::agents_ctx(),
+        );
     }
 
     /// Rename… of the menu of Codex (Work).
@@ -1023,15 +974,18 @@ mod tests {
             AgentsIntent::OpenProfileMenu(work_profile()),
             AgentsIntent::ProfileMenu(otty_app_agents::ProfileAction::Rename),
         ] {
-            let _ = app.agents.reduce(intent, AgentsCtx::default());
+            let _ = app
+                .agents
+                .reduce(intent, crate::testing::agents::agents_ctx());
         }
     }
 
     /// The `+` of the Accounts section.
     fn open_add_account_dialog(app: &mut App) {
-        let _ = app
-            .agents
-            .reduce(AgentsIntent::OpenAddAccount, AgentsCtx::default());
+        let _ = app.agents.reduce(
+            AgentsIntent::OpenAddAccount,
+            crate::testing::agents::agents_ctx(),
+        );
     }
 
     /// The button of a need that asks for the admin key of the bill of an
@@ -1057,14 +1011,14 @@ mod tests {
                 plugin: String::from("Example"),
                 ask,
             }),
-            AgentsCtx::default(),
+            crate::testing::agents::agents_ctx(),
         );
     }
 
     fn open_remove_dialog(app: &mut App) {
         let _ = app.agents.reduce(
             AgentsIntent::RemoveProfile(work_profile()),
-            AgentsCtx::default(),
+            crate::testing::agents::agents_ctx(),
         );
     }
 
@@ -1072,7 +1026,7 @@ mod tests {
     fn open_keyring_dialog(app: &mut App) {
         let _ = app.agents.reduce(
             AgentsIntent::FixNeed(otty_app_agents::NeedAction::AllowKeyring),
-            AgentsCtx::default(),
+            crate::testing::agents::agents_ctx(),
         );
     }
 
@@ -1083,14 +1037,16 @@ mod tests {
             AgentsIntent::SelectProject(std::path::PathBuf::from(PROJECT)),
             AgentsIntent::ShowProjectStats,
         ] {
-            let _ = app.agents.reduce(intent, AgentsCtx::default());
+            let _ = app
+                .agents
+                .reduce(intent, crate::testing::agents::agents_ctx());
         }
     }
 
     fn open_new_session_dialog(app: &mut App) {
         let _ = app.agents.reduce(
             AgentsIntent::OpenNewSessionDialog(None),
-            AgentsCtx::default(),
+            crate::testing::agents::agents_ctx(),
         );
     }
 
@@ -1101,14 +1057,15 @@ mod tests {
                 work_profile(),
                 crate::testing::agents::not_logged_in(),
             )]),
-            AgentsCtx::default(),
+            crate::testing::agents::agents_ctx(),
         );
     }
 
     fn open_agents_menu(app: &mut App) {
-        let _ = app
-            .agents
-            .reduce(AgentsIntent::OpenFilterMenu, AgentsCtx::default());
+        let _ = app.agents.reduce(
+            AgentsIntent::OpenFilterMenu,
+            crate::testing::agents::agents_ctx(),
+        );
     }
 
     /// The Agents dialogs and menus are found in Agents mode only, and Esc
@@ -1804,13 +1761,11 @@ mod tests {
 
     /// Where the menus of Agents mode open in the tests, inside a main area
     /// big enough for each of them.
-    fn agents_menu_ctx() -> AgentsCtx {
+    fn agents_menu_ctx() -> AgentsCtx<'static> {
         AgentsCtx {
             cursor: iced::Point::new(40.0, 40.0),
             screen_size: iced::Size::new(1000.0, 700.0),
-            has_local_pane: false,
-            local_folder: None,
-            shell: String::new(),
+            ..crate::testing::agents::agents_ctx()
         }
     }
 
@@ -1850,9 +1805,10 @@ mod tests {
     /// panel or the main area under it.
     fn pressed_in_agents_menu(app: &App, label: &str) -> Vec<AppEvent> {
         let theme = otty_app_theme::theme::AppTheme::default();
-        let overlay = app
-            .agents
-            .overlay(otty_app_theme::theme::ThemeProps::new(&theme));
+        let overlay = app.agents.overlay(
+            otty_app_theme::theme::ThemeProps::new(&theme),
+            std::time::SystemTime::now(),
+        );
         let layer = iced::widget::Column::with_children(
             crate::screens::mode_overlays(overlay, AppEvent::Agents),
         );

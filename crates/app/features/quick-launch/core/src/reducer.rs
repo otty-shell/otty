@@ -396,6 +396,7 @@ fn reduce_setup_completed(
                 return Vec::new();
             }
 
+            let error = error.to_string();
             let text = i18n::filled(
                 Key::TplLaunchFailed,
                 &[("title", command.title()), ("error", &error)],
@@ -1126,6 +1127,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::errors::LaunchError;
     use crate::types::{QuickLaunchFile, SshSecretKind, SshSecretRequest};
 
     /// Size of the main area in the tests.
@@ -3500,7 +3502,16 @@ mod tests {
         let current_launch = launch_id(&state, &node);
         let expected = i18n::filled(
             Key::TplLaunchFailed,
-            &[("title", "Demo"), ("error", "no such program")],
+            &[
+                ("title", "Demo"),
+                (
+                    "error",
+                    &LaunchError::ProgramNotFound(String::from(
+                        "no such program",
+                    ))
+                    .to_string(),
+                ),
+            ],
         );
 
         let outcomes = reduce(
@@ -3510,7 +3521,9 @@ mod tests {
                     path: node.clone(),
                     launch_id: current_launch,
                     command: Box::new(sample_command()),
-                    error: String::from("no such program"),
+                    error: LaunchError::ProgramNotFound(String::from(
+                        "no such program",
+                    )),
                 },
             ),
             &ctx(),
@@ -3539,7 +3552,9 @@ mod tests {
                     path: node.clone(),
                     launch_id: stale_launch,
                     command: Box::new(sample_command()),
-                    error: String::from("no such program"),
+                    error: LaunchError::ProgramNotFound(String::from(
+                        "no such program",
+                    )),
                 },
             ),
             &ctx(),

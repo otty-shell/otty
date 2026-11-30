@@ -8,6 +8,7 @@ use std::path::Path;
 use iced::Task;
 use otty_app_domain::exit_behavior::ExitBehavior;
 use otty_app_domain::mode::Mode;
+use otty_app_domain::tab::TabMachine;
 use otty_app_explorer::ExplorerIntent;
 use otty_app_modes::ModesIntent;
 use otty_app_notifications::NotificationsIntent;
@@ -18,7 +19,7 @@ use otty_app_terminal::{
 };
 use otty_app_theme::fonts::FontsConfig;
 use otty_ui_term::TerminalView;
-use otty_ui_term::settings::Settings;
+use otty_ui_term::settings::{SessionKind, Settings};
 
 use super::{Delivery, deliver};
 use crate::app::App;
@@ -84,7 +85,7 @@ pub(crate) fn open_shell_tab(
     folder: Option<&Path>,
 ) -> Task<AppEvent> {
     let session = app.shell_session.session(folder);
-    let settings = terminal_settings::for_session(&base_settings(app), session);
+    let settings = base_settings(app).with_session(session);
 
     open_tab(app, tab_id, title, settings, TerminalKind::Shell)
 }
@@ -101,6 +102,24 @@ pub(crate) fn open_command_tab(
     let kind = TerminalKind::Command { exit_behavior };
 
     open_tab(app, tab_id, title, settings, kind)
+}
+
+/// The command tab on this computer titled `title` whose terminal runs
+/// `session` with the settings new terminals start with; `exit_behavior`
+/// says whether it closes when the command ends. The tabs show Terminal
+/// mode, as for every opened tab.
+pub(crate) fn local_command_tab(
+    app: &App,
+    title: String,
+    session: SessionKind,
+    exit_behavior: ExitBehavior,
+) -> TabsIntent {
+    TabsIntent::OpenCommandTab {
+        title,
+        settings: Box::new(base_settings(app).with_session(session)),
+        exit_behavior,
+        machine: TabMachine::ThisComputer,
+    }
 }
 
 /// The settings new terminals start with: the colors of the current theme

@@ -559,15 +559,20 @@ impl AgentsState {
     }
 
     /// Take the folder of the focused pane of the tab in front on this
-    /// computer, as the frame told with the latest intent.
-    pub(crate) fn set_local_folder(&mut self, folder: Option<PathBuf>) {
-        self.local_folder = folder;
+    /// computer, as the frame told with the latest intent; it is copied
+    /// only when it changed.
+    pub(crate) fn set_local_folder(&mut self, folder: Option<&Path>) {
+        if self.local_folder.as_deref() != folder {
+            self.local_folder = folder.map(Path::to_path_buf);
+        }
     }
 
     /// Take the path of the user's shell, as the frame told with the
-    /// latest intent.
-    pub(crate) fn set_shell(&mut self, shell: String) {
-        self.shell = shell;
+    /// latest intent; it is copied only when it changed.
+    pub(crate) fn set_shell(&mut self, shell: &str) {
+        if self.shell != shell {
+            self.shell = shell.to_string();
+        }
     }
 
     /// Open `menu` at the pointer, in place of the menu that was open. The
