@@ -16,5 +16,6 @@ pub mod v0_1;
 
 pub use otty_plugin_operations::OperationError;
 
+pub(crate) use crate::operations::keyring::KEYRING_READ_LIMIT;
 pub(crate) use crate::operations::operation_error::table_error;
 pub(crate) use crate::operations::serve::list_files;

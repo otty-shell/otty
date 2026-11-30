@@ -220,7 +220,13 @@ fn removing_the_selected_plugin_selects_nothing() {
     );
     let _ = reduce(&mut state, PluginsIntent::Remove);
 
-    let _ = reduce(&mut state, PluginsIntent::Changed(Ok(vec![fork()])));
+    let _ = reduce(
+        &mut state,
+        PluginsIntent::Removed {
+            plugin: String::from("example"),
+            answer: Ok(vec![fork()]),
+        },
+    );
 
     assert_eq!(state.selected(), None);
     assert!(matches!(
@@ -252,7 +258,10 @@ fn a_finished_install_selects_the_new_plugin() {
 
     let _ = reduce(
         &mut state,
-        PluginsIntent::Changed(Ok(vec![official_example(), fork()])),
+        PluginsIntent::Installed {
+            plugin: String::from("example-fork"),
+            answer: Ok(vec![official_example(), fork()]),
+        },
     );
 
     assert_eq!(state.selected(), Some("example-fork"));
@@ -356,7 +365,13 @@ fn a_finished_install_loads_the_parts_that_are_on() {
     let installed_fork = installed_fork.with_installed(installed);
     let now = vec![example.clone(), installed_fork.clone()];
 
-    let outcomes = reduce(&mut state, PluginsIntent::Changed(Ok(now)));
+    let outcomes = reduce(
+        &mut state,
+        PluginsIntent::Installed {
+            plugin: String::from("example-fork"),
+            answer: Ok(now),
+        },
+    );
 
     assert_eq!(state.dialog(), None);
     assert!(!state.is_busy());
@@ -1039,7 +1054,13 @@ fn remove_asks_first_then_removes() {
         PluginsIntent::AskRemove(String::from("example")),
     );
     let removed = reduce(&mut state, PluginsIntent::Remove);
-    let after = reduce(&mut state, PluginsIntent::Changed(Ok(Vec::new())));
+    let after = reduce(
+        &mut state,
+        PluginsIntent::Removed {
+            plugin: String::from("example"),
+            answer: Ok(Vec::new()),
+        },
+    );
 
     assert!(asked.is_empty());
     assert_eq!(removed, [PluginsOutcome::Remove(String::from("example"))]);
@@ -1099,13 +1120,20 @@ fn a_removed_plugin_is_told_once_it_is_gone() {
     let _ = reduce(&mut state, PluginsIntent::Remove);
     let failed = reduce(
         &mut state,
-        PluginsIntent::Changed(Err(InstallError::NotInstalled(String::from(
-            "example",
-        )))),
+        PluginsIntent::Removed {
+            plugin: String::from("example"),
+            answer: Err(InstallError::NotInstalled(String::from("example"))),
+        },
     );
     let _ = reduce(&mut state, PluginsIntent::Remove);
 
-    let removed = reduce(&mut state, PluginsIntent::Changed(Ok(Vec::new())));
+    let removed = reduce(
+        &mut state,
+        PluginsIntent::Removed {
+            plugin: String::from("example"),
+            answer: Ok(Vec::new()),
+        },
+    );
 
     let told = |outcomes: &[PluginsOutcome]| {
         outcomes.iter().any(|outcome| {
@@ -1114,6 +1142,74 @@ fn a_removed_plugin_is_told_once_it_is_gone() {
     };
     assert!(!told(&failed), "{failed:?}");
     assert!(told(&removed), "{removed:?}");
+}
+
+/// The answer of a removal says which plugin went: the user may leave
+/// the dialog while it runs, and Agents mode is still told.
+#[test]
+fn a_removal_answer_reports_removed_after_the_dialog_closed() {
+    let mut state = open_state(vec![released_example(), fork()]);
+    let _ = reduce(
+        &mut state,
+        PluginsIntent::AskRemove(String::from("example")),
+    );
+    let _ = reduce(&mut state, PluginsIntent::Remove);
+    let _ = reduce(&mut state, PluginsIntent::Back);
+
+    let outcomes = reduce(
+        &mut state,
+        PluginsIntent::Removed {
+            plugin: String::from("example"),
+            answer: Ok(vec![fork()]),
+        },
+    );
+
+    assert!(
+        outcomes.contains(&PluginsOutcome::Removed(String::from("example"))),
+        "{outcomes:?}"
+    );
+    assert!(!state.is_busy());
+}
+
+/// While a change runs, Remove asks nothing: one change at a time.
+#[test]
+fn ask_remove_while_busy_changes_nothing() {
+    let mut state = open_state(vec![released_example(), fork()]);
+    let _ = reduce(
+        &mut state,
+        PluginsIntent::AskRemove(String::from("example")),
+    );
+    let _ = reduce(&mut state, PluginsIntent::Remove);
+    let _ = reduce(&mut state, PluginsIntent::Back);
+
+    let outcomes = reduce(
+        &mut state,
+        PluginsIntent::AskRemove(String::from("example-fork")),
+    );
+
+    assert!(outcomes.is_empty());
+    assert_eq!(state.dialog(), None);
+}
+
+/// The answer of an install says which plugin came: it is selected even
+/// when the user left the dialog while it ran.
+#[test]
+fn an_install_answer_selects_the_plugin_after_the_dialog_closed() {
+    let mut state = open_state(vec![official_example()]);
+    let _ = reduce(&mut state, PluginsIntent::Found(Ok(Box::new(fork_plan()))));
+    let _ = reduce(&mut state, PluginsIntent::Install);
+    let _ = reduce(&mut state, PluginsIntent::Back);
+
+    let _ = reduce(
+        &mut state,
+        PluginsIntent::Installed {
+            plugin: String::from("example-fork"),
+            answer: Ok(vec![official_example(), fork()]),
+        },
+    );
+
+    assert_eq!(state.selected(), Some("example-fork"));
+    assert!(!state.is_busy());
 }
 
 #[test]
@@ -1360,7 +1456,10 @@ fn an_install_shows_each_step_until_it_ends() {
     let compiling = install_progress(&state);
     let _ = reduce(
         &mut state,
-        PluginsIntent::Changed(Ok(vec![official_example(), fork()])),
+        PluginsIntent::Installed {
+            plugin: String::from("example-fork"),
+            answer: Ok(vec![official_example(), fork()]),
+        },
     );
 
     assert_eq!(
@@ -1405,7 +1504,13 @@ fn a_failed_install_ends_its_progress_and_says_why() {
     let _ = reduce(&mut state, PluginsIntent::Progressed(downloading_wasm()));
     let failure = InstallError::Compile(String::from("it does not run"));
 
-    let _ = reduce(&mut state, PluginsIntent::Changed(Err(failure.clone())));
+    let _ = reduce(
+        &mut state,
+        PluginsIntent::Installed {
+            plugin: String::from("example-fork"),
+            answer: Err(failure.clone()),
+        },
+    );
     let after = match DialogViewModel::from_state(&state) {
         Some(DialogViewModel::Install(dialog)) => dialog,
         other => panic!("the install dialog stays: {other:?}"),

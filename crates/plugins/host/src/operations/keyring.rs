@@ -10,6 +10,11 @@ use crate::operations::OperationError;
 /// unlock the keyring first, as the Keychain or the Secret Service does.
 pub(crate) const KEYRING_WAIT: Duration = Duration::from_secs(120);
 
+/// How long the read itself may take before it fails as timed out: below
+/// [`KEYRING_WAIT`], so the read gives up before the plugin process is
+/// stopped for running past the wait it announced.
+pub(crate) const KEYRING_READ_LIMIT: Duration = Duration::from_secs(100);
+
 /// The text of the entry of `service` and `user`; none when there is no
 /// such entry. Refused until the user allowed the plugin to read the
 /// keyring.

@@ -4,6 +4,7 @@
 //! once, and what a call started is stopped when it ends, so a handle kept
 //! past its call finds nothing (spec "Host operations").
 
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use crate::operations::OperationError;
@@ -13,12 +14,10 @@ use crate::operations::OperationError;
 /// without end.
 pub(crate) const RUNNING_CAP: usize = 4;
 
-/// Which slot of which call of the batch holds a started item.
+/// The number of a started item. Numbers never repeat in a batch, so a
+/// handle of a stopped item never reaches an item started after it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct SlotHandle {
-    call: u64,
-    slot: usize,
-}
+pub(crate) struct SlotHandle(u64);
 
 /// The items of one kind the running call of a batch started, such as
 /// its talks.
@@ -26,8 +25,8 @@ pub(crate) struct CallSlots<T> {
     what: &'static str,
     lasts: Duration,
     stop: fn(&mut T),
-    call: u64,
-    slots: Vec<Option<Started<T>>>,
+    next: u64,
+    slots: BTreeMap<u64, Started<T>>,
     has_started: bool,
 }
 
@@ -49,8 +48,8 @@ impl<T> CallSlots<T> {
             what,
             lasts,
             stop,
-            call: 0,
-            slots: Vec::new(),
+            next: 0,
+            slots: BTreeMap::new(),
             has_started: false,
         }
     }
@@ -64,12 +63,11 @@ impl<T> CallSlots<T> {
     /// it gave find nothing any more.
     pub(crate) fn end_call(&mut self) {
         self.stop_all();
-        self.call += 1;
     }
 
     /// Refuses one more item once the call holds [`RUNNING_CAP`].
     pub(crate) fn check_room(&self) -> Result<(), OperationError> {
-        if self.slots.iter().flatten().count() < RUNNING_CAP {
+        if self.slots.len() < RUNNING_CAP {
             return Ok(());
         }
 
@@ -93,19 +91,11 @@ impl<T> CallSlots<T> {
             item,
         };
 
-        let slot = match self.slots.iter().position(Option::is_none) {
-            Some(free) => free,
-            None => {
-                self.slots.push(None);
-                self.slots.len() - 1
-            },
-        };
-        self.slots[slot] = Some(started);
+        let number = self.next;
+        self.next += 1;
+        self.slots.insert(number, started);
 
-        SlotHandle {
-            call: self.call,
-            slot,
-        }
+        SlotHandle(number)
     }
 
     /// The item of `handle`, if its call still runs.
@@ -113,12 +103,7 @@ impl<T> CallSlots<T> {
         &mut self,
         handle: SlotHandle,
     ) -> Result<&mut Started<T>, OperationError> {
-        let started = (handle.call == self.call)
-            .then(|| self.slots.get_mut(handle.slot))
-            .flatten()
-            .and_then(Option::as_mut);
-
-        started.ok_or_else(|| {
+        self.slots.get_mut(&handle.0).ok_or_else(|| {
             OperationError::Failed(format!(
                 "the {} ended with the call that started it",
                 self.what
@@ -149,18 +134,13 @@ impl<T> CallSlots<T> {
 
     /// The plugin dropped `handle`: its item is stopped.
     pub(crate) fn stop_one(&mut self, handle: SlotHandle) {
-        if handle.call != self.call {
-            return;
-        }
-
-        let started = self.slots.get_mut(handle.slot).and_then(Option::take);
-        if let Some(mut started) = started {
+        if let Some(mut started) = self.slots.remove(&handle.0) {
             (self.stop)(&mut started.item);
         }
     }
 
     fn stop_all(&mut self) {
-        for mut started in self.slots.drain(..).flatten() {
+        for mut started in std::mem::take(&mut self.slots).into_values() {
             (self.stop)(&mut started.item);
         }
     }
@@ -281,19 +261,29 @@ mod tests {
     }
 
     #[test]
-    fn a_freed_slot_is_used_again() {
+    fn a_handle_of_a_stopped_item_does_not_reach_the_next_one() {
         let mut slots = flags();
         let first = slots.insert("a", Flag::default());
-        let _second = slots.insert("b", Flag::default());
-
         slots.stop_one(first);
-        let third = slots.insert("c", Flag::default());
+        let next_stopped = Flag::default();
+        let next = slots.insert("b", Rc::clone(&next_stopped));
 
-        let name = slots
-            .running(third)
+        let old = slots
+            .running(first)
             .map(|started| started.name().to_string());
-        assert_eq!(third, first);
-        assert_eq!(name, Ok("c".to_string()));
+        slots.stop_one(first);
+        let name = slots
+            .running(next)
+            .map(|started| started.name().to_string());
+
+        assert_eq!(
+            old,
+            Err(OperationError::Failed(
+                "the flag ended with the call that started it".to_string()
+            ))
+        );
+        assert!(!next_stopped.get());
+        assert_eq!(name, Ok("b".to_string()));
     }
 
     #[test]

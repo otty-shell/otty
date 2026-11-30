@@ -72,12 +72,18 @@ pub fn find_local(
     )
 }
 
-/// Installs the plugin of `plan`; answers [`PluginsIntent::Changed`].
+/// Installs the plugin of `plan`; answers [`PluginsIntent::Installed`].
 pub fn install(
     shared: &SharedInstaller,
     plan: InstallPlan,
 ) -> Task<PluginsIntent> {
-    change(shared, move |installer| installer.install(&plan))
+    let plugin = plan.manifest().plugin().id().to_string();
+
+    change(
+        shared,
+        move |installer| installer.install(&plan),
+        move |answer| PluginsIntent::Installed { plugin, answer },
+    )
 }
 
 /// Turns the part `part` of the plugin `plugin` on or off; answers
@@ -88,14 +94,22 @@ pub fn set_part_on(
     part: PartRef,
     on: bool,
 ) -> Task<PluginsIntent> {
-    change(shared, move |installer| {
-        installer.set_part_on(&plugin, &part, on)
-    })
+    change(
+        shared,
+        move |installer| installer.set_part_on(&plugin, &part, on),
+        PluginsIntent::Changed,
+    )
 }
 
-/// Removes the plugin `plugin`; answers [`PluginsIntent::Changed`].
+/// Removes the plugin `plugin`; answers [`PluginsIntent::Removed`].
 pub fn remove(shared: &SharedInstaller, plugin: String) -> Task<PluginsIntent> {
-    change(shared, move |installer| installer.remove(&plugin))
+    let removing = plugin.clone();
+
+    change(
+        shared,
+        move |installer| installer.remove(&removing),
+        move |answer| PluginsIntent::Removed { plugin, answer },
+    )
 }
 
 /// Check for updates of the plugin `plugin`; answers
@@ -193,10 +207,12 @@ fn redo(
     )
 }
 
-/// Runs the change `work` and answers with the installed plugins after it.
+/// Runs the change `work` and answers `answer` of the installed plugins
+/// after it, or of why it failed.
 fn change(
     shared: &SharedInstaller,
     work: impl FnOnce(&mut Installer) -> Result<(), InstallError> + Send + 'static,
+    answer: impl FnOnce(ChangeAnswer) -> PluginsIntent + Send + 'static,
 ) -> Task<PluginsIntent> {
     let shared = shared.clone();
 
@@ -208,7 +224,7 @@ fn change(
             })
         },
         stopped,
-        PluginsIntent::Changed,
+        answer,
     )
 }
 
@@ -330,7 +346,7 @@ mod tests {
         );
         assert!(matches!(
             installed.last(),
-            Some(PluginsIntent::Changed(Ok(_)))
+            Some(PluginsIntent::Installed { answer: Ok(_), .. })
         ));
     }
 
@@ -392,9 +408,14 @@ mod tests {
         ));
         let removed = run(remove(&shared, String::from("example")));
 
-        let PluginsIntent::Changed(Ok(plugins)) = installed else {
+        let PluginsIntent::Installed {
+            plugin,
+            answer: Ok(plugins),
+        } = installed
+        else {
             panic!("installed: {installed:?}");
         };
+        assert_eq!(plugin, "example");
         assert_eq!(plugins.len(), 1);
         assert_eq!(
             plugins[0].installed().trust(),
@@ -408,9 +429,11 @@ mod tests {
         let parts = plugins[0].installed().parts();
         assert!(!parts[0].is_on());
         assert!(parts[1].is_on());
-        assert!(
-            matches!(removed, PluginsIntent::Changed(Ok(plugins)) if plugins.is_empty())
-        );
+        assert!(matches!(
+            removed,
+            PluginsIntent::Removed { plugin, answer: Ok(plugins) }
+                if plugin == "example" && plugins.is_empty()
+        ));
     }
 
     /// Issue 28: OTTY carries no plugin, so a first start has none; a
@@ -433,7 +456,10 @@ mod tests {
         let next_start = shared_with(&folder, &store).plugins();
 
         assert!(before.is_empty());
-        assert!(matches!(installed, PluginsIntent::Changed(Ok(_))));
+        assert!(matches!(
+            installed,
+            PluginsIntent::Installed { answer: Ok(_), .. }
+        ));
         let ids: Vec<&str> = next_start
             .iter()
             .map(|plugin| plugin.installed().id())
@@ -459,7 +485,10 @@ mod tests {
             panic!("the template is found");
         };
         let installed = run(install(shared, *plan));
-        assert!(matches!(installed, PluginsIntent::Changed(Ok(_))));
+        assert!(matches!(
+            installed,
+            PluginsIntent::Installed { answer: Ok(_), .. }
+        ));
         let folder = shared.plugins()[0].folder().to_path_buf();
         let manifest = folder.join(otty_plugin_releases::MANIFEST_FILE);
         let text = std::fs::read_to_string(&manifest).expect("the manifest");
@@ -504,7 +533,10 @@ mod tests {
             panic!("the template is found");
         };
         let installed = run(install(&shared, *plan));
-        assert!(matches!(installed, PluginsIntent::Changed(Ok(_))));
+        assert!(matches!(
+            installed,
+            PluginsIntent::Installed { answer: Ok(_), .. }
+        ));
         let installed_folder = shared.plugins()[0].folder().to_path_buf();
         std::fs::write(
             installed_folder.join("example-agent.svg"),

@@ -146,6 +146,10 @@ pub(crate) fn reduce(
             .unwrap_or_default(),
         PluginsIntent::PageOpened(result) => page_opened(result),
         PluginsIntent::AskRemove(plugin) => {
+            if state.is_busy() {
+                return Vec::new();
+            }
+
             let own_logins = ctx.own_logins.get(&plugin).copied().unwrap_or(0);
             state.show(Dialog::Remove { plugin, own_logins });
             Vec::new()
@@ -156,6 +160,12 @@ pub(crate) fn reduce(
             Vec::new()
         },
         PluginsIntent::Changed(answer) => changed(state, answer),
+        PluginsIntent::Installed { plugin, answer } => {
+            installed(state, plugin, answer)
+        },
+        PluginsIntent::Removed { plugin, answer } => {
+            removed(state, plugin, answer)
+        },
         PluginsIntent::Checked {
             reports,
             plugins,
@@ -399,12 +409,29 @@ fn remove(state: &mut PluginsState) -> Vec<PluginsOutcome> {
     vec![outcome]
 }
 
-/// A change finished: the dialog closes and the plugins are as they are
-/// now, a new one selected, and an update the user agreed to says so in a
-/// notification; or the reason it failed, in the open dialog or on the
-/// page.
+/// A switch of a part finished: the plugins as they are now, or the
+/// reason it failed on the page.
 fn changed(
     state: &mut PluginsState,
+    answer: ChangeAnswer,
+) -> Vec<PluginsOutcome> {
+    state.set_busy(false);
+
+    match answer {
+        Ok(plugins) => take_plugins(state, Some(plugins)),
+        Err(error) => {
+            state.set_error(Some(error_text(&error)));
+            Vec::new()
+        },
+    }
+}
+
+/// An install of `plugin` finished: the install dialog closes if it is
+/// still open, and the new plugin is selected; or the reason it failed,
+/// in the open dialog or on the page.
+fn installed(
+    state: &mut PluginsState,
+    plugin: String,
     answer: ChangeAnswer,
 ) -> Vec<PluginsOutcome> {
     state.set_busy(false);
@@ -416,25 +443,41 @@ fn changed(
         },
     };
 
-    let mut removed = None;
-    let installed = match state.dialog().cloned() {
-        Some(Dialog::Remove { plugin, .. }) => {
-            state.forget_news(&plugin);
-            removed = Some(PluginsOutcome::Removed(plugin));
-            None
+    if matches!(state.dialog(), Some(Dialog::Install { .. })) {
+        state.close_dialog();
+    }
+
+    let outcomes = take_plugins(state, Some(plugins));
+    state.select(Some(plugin));
+
+    outcomes
+}
+
+/// A removal of `plugin` finished: the Remove dialog closes if it is
+/// still open, and the binary is told the plugin went, also when the user
+/// left the dialog before it ended; or the reason it failed, in the open
+/// dialog or on the page.
+fn removed(
+    state: &mut PluginsState,
+    plugin: String,
+    answer: ChangeAnswer,
+) -> Vec<PluginsOutcome> {
+    state.set_busy(false);
+    let plugins = match answer {
+        Ok(plugins) => plugins,
+        Err(error) => {
+            state.set_error(Some(error_text(&error)));
+            return Vec::new();
         },
-        Some(Dialog::Install { plan }) => {
-            Some(plan.manifest().plugin().id().to_string())
-        },
-        _ => None,
     };
-    state.close_dialog();
+
+    state.forget_news(&plugin);
+    if matches!(state.dialog(), Some(Dialog::Remove { .. })) {
+        state.close_dialog();
+    }
 
     let mut outcomes = take_plugins(state, Some(plugins));
-    if installed.is_some() {
-        state.select(installed);
-    }
-    outcomes.extend(removed);
+    outcomes.push(PluginsOutcome::Removed(plugin));
 
     outcomes
 }

@@ -3,17 +3,19 @@
 //! keyring, and the language OTTY's interface shows now. The engine holds
 //! the real ones; tests give mocks.
 
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::https::{HttpsSend, UreqClient};
-use crate::operations::OperationError;
-use crate::system_keyring::{KeyringError, KeyringRead, SystemKeyring};
+use crate::operations::{KEYRING_READ_LIMIT, OperationError};
+use crate::system_keyring::{
+    KeyringError, KeyringRead, SystemKeyring, read_within,
+};
 
 /// The HTTPS client, the system keyring with the plugins that may read
 /// it, and the language of every plugin call.
 pub(crate) struct Outside {
     https: Box<dyn HttpsSend>,
-    keyring: Box<dyn KeyringRead>,
+    keyring: Arc<dyn KeyringRead>,
     keyring_plugins: Mutex<Vec<String>>,
     language: Mutex<String>,
 }
@@ -37,7 +39,7 @@ impl Outside {
     ) -> Self {
         Self {
             https,
-            keyring,
+            keyring: Arc::from(keyring),
             keyring_plugins: Mutex::new(Vec::new()),
             language: Mutex::new(String::from("en")),
         }
@@ -79,14 +81,17 @@ impl Outside {
             )));
         }
 
-        self.keyring
-            .password(service, user)
-            .map_err(|error| match error {
+        read_within(&self.keyring, service, user, KEYRING_READ_LIMIT).map_err(
+            |error| match error {
                 KeyringError::NotAllowed => {
                     OperationError::NotAllowed(error.to_string())
                 },
+                KeyringError::TimedOut => {
+                    OperationError::TimedOut(error.to_string())
+                },
                 _ => OperationError::Failed(error.to_string()),
-            })
+            },
+        )
     }
 }
 

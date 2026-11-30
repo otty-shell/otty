@@ -229,18 +229,18 @@ impl PluginsState {
         self
     }
 
-    /// Shows `dialog`, with no error and nothing waited for.
+    /// Shows `dialog`, with no error. A change that runs keeps running:
+    /// only its answer ends it.
     pub(crate) fn show(&mut self, dialog: Dialog) {
         self.dialog = Some(dialog);
         self.error = None;
-        self.set_busy(false);
     }
 
-    /// Closes the open dialog, with no error and nothing waited for.
+    /// Closes the open dialog, with no error. A change that runs keeps
+    /// running: only its answer ends it.
     pub(crate) fn close_dialog(&mut self) {
         self.dialog = None;
         self.error = None;
-        self.set_busy(false);
     }
 
     /// Opens the menu `menu` of a plugin in the left panel.

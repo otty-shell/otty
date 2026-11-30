@@ -8,6 +8,10 @@
 //! tested with a mock and never reach the real keyring. [`SystemKeyring`]
 //! makes the real read with the `keyring` crate.
 
+use std::sync::{Arc, mpsc};
+use std::thread;
+use std::time::Duration;
+
 use thiserror::Error;
 
 /// Why the system keyring could not be read. It never holds what the
@@ -26,6 +30,10 @@ pub(crate) enum KeyringError {
     /// for it.
     #[error("the keyring entry could not be read")]
     Unreadable,
+    /// The read did not end in its time, such as an unlock prompt the
+    /// user left open.
+    #[error("the system keyring did not answer in time")]
+    TimedOut,
 }
 
 /// Reads one entry of the system keyring.
@@ -65,6 +73,36 @@ impl KeyringRead for SystemKeyring {
     }
 }
 
+/// The text of the entry of `service` and `user` in `keyring`, read on a
+/// thread of its own so a read that waits past `limit`, such as for an
+/// unlock prompt left open, fails as [`KeyringError::TimedOut`]. The
+/// thread is left to end on its own.
+pub(crate) fn read_within(
+    keyring: &Arc<dyn KeyringRead>,
+    service: &str,
+    user: &str,
+    limit: Duration,
+) -> Result<Option<String>, KeyringError> {
+    let (send, answer) = mpsc::channel();
+    let keyring = Arc::clone(keyring);
+    let (service, user) = (service.to_string(), user.to_string());
+
+    let started = thread::Builder::new()
+        .name("otty-keyring-read".to_string())
+        .spawn(move || {
+            // The caller may have stopped waiting: then nobody takes it.
+            let _ = send.send(keyring.password(&service, &user));
+        });
+    if let Err(error) = started {
+        log::warn!("no thread to read the system keyring: {error}");
+        return Err(KeyringError::NotAvailable);
+    }
+
+    answer
+        .recv_timeout(limit)
+        .unwrap_or(Err(KeyringError::TimedOut))
+}
+
 /// What a failure of the `keyring` crate means for the user. Only the
 /// failures of the platform are logged: they say what the system answered,
 /// while the others may carry the bytes of the entry.
@@ -77,5 +115,29 @@ fn failure(error: keyring::Error) -> KeyringError {
             KeyringError::NotAvailable
         },
         _ => KeyringError::Unreadable,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+
+    #[test]
+    fn a_keyring_read_past_its_wait_times_out() {
+        let mut keyring = MockKeyringRead::new();
+        keyring.expect_password().returning(|_, _| {
+            thread::sleep(Duration::from_secs(2));
+            Ok(Some("ex-made-up-key".to_string()))
+        });
+        let keyring: Arc<dyn KeyringRead> = Arc::new(keyring);
+        let started = Instant::now();
+
+        let read =
+            read_within(&keyring, "made-up", "work", Duration::from_millis(50));
+
+        assert_eq!(read, Err(KeyringError::TimedOut));
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 }

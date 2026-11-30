@@ -94,8 +94,24 @@ pub enum PluginsIntent {
     /// The work that runs reached this step, such as a download: the open
     /// dialog or the page that started it shows it until the answer comes.
     Progressed(InstallStep),
-    /// A change finished: an install, a switch or a removal.
+    /// A switch of a part on or off finished.
     Changed(ChangeAnswer),
+    /// An install finished. It carries the plugin it installed, so the
+    /// answer does not depend on the dialog open when it comes.
+    Installed {
+        /// The id of the plugin it installed.
+        plugin: String,
+        /// The installed plugins after it, or why it failed.
+        answer: ChangeAnswer,
+    },
+    /// A removal finished. It carries the plugin it removed, so Agents
+    /// mode is told even when the user left the dialog before it ended.
+    Removed {
+        /// The id of the plugin it removed.
+        plugin: String,
+        /// The installed plugins after it, or why it failed.
+        answer: ChangeAnswer,
+    },
     /// Update checks finished, the daily one or Check for updates, with
     /// the plugins as they are after them.
     Checked {
@@ -157,7 +173,7 @@ pub enum PluginsOutcome {
     FindRelease(String),
     /// Find the plugin in this folder; answer [`PluginsIntent::Found`].
     FindLocal(PathBuf),
-    /// Install the plugin of the plan; answer [`PluginsIntent::Changed`].
+    /// Install the plugin of the plan; answer [`PluginsIntent::Installed`].
     Install {
         /// What the install dialog showed.
         plan: Box<InstallPlan>,
@@ -171,7 +187,7 @@ pub enum PluginsOutcome {
         /// Whether it is to be on.
         on: bool,
     },
-    /// Remove a plugin; answer [`PluginsIntent::Changed`].
+    /// Remove a plugin; answer [`PluginsIntent::Removed`].
     Remove(String),
     /// The plugin with this id was removed, its own login folders with it:
     /// Agents mode forgets those own logins.
