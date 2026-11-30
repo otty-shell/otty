@@ -39,7 +39,7 @@ The work before this is the review `specs/2026-11-25-agents-review`
 ## Order
 
 01 first, so the plugin process protects OTTY before the checks go away.
-Then 02 to 07 in order, then the followups spec, then 08.
+Then 02 to 07 in order, then the followups spec, then 08, then 09.
 
 ## Issues
 
@@ -53,3 +53,4 @@ Then 02 to 07 in order, then the followups spec, then 08.
 | 06 | [Commands start directly with the login shell's environment](issues/06-commands-start-directly.md) | done |
 | 07 | [OTTY's own robustness](issues/07-otty-robustness.md) | done |
 | 08 | [OTTY's state in one SQLite database](issues/08-state-in-sqlite.md) | ready-for-agent |
+| 09 | [Export and import of settings, quick launches and pinned modes](issues/09-export-import.md) | needs-triage |
