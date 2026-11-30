@@ -1,7 +1,11 @@
+use std::collections::HashMap;
+use std::path::Path;
 use std::time::SystemTime;
 
 use otty_agents::{Profile, Project};
-use otty_app_domain::folder_path::{folder_name, tilde_path};
+use otty_app_domain::folder_path::{
+    distinct_folder_names, folder_name, tilde_path,
+};
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::icons;
 use otty_ui_kit::components::data_table::{ColumnSort, TableCell, TableColumn};
@@ -34,8 +38,8 @@ pub(crate) struct ProjectViewModel<'a> {
     /// Whether Project statistics can open: a profile with a session in
     /// the project reads statistics, even while the folder is gone.
     pub(crate) can_show_stats: bool,
-    /// Project info: the path, the profiles, the sessions and the first
-    /// and the last activity.
+    /// Project info: the path, the profiles, the sessions and the last
+    /// activity.
     pub(crate) info: ProjectInfoViewModel,
     /// The search of this project: the field's text and the tags.
     pub(crate) search: &'a TagSearch,
@@ -95,7 +99,7 @@ impl<'a> ProjectViewModel<'a> {
             .is_some_and(|open| *open.menu() == AgentsMenu::NewSession);
 
         Self {
-            name: folder_name(folder, Some(state.env().home())),
+            name: project_name(state, folder),
             is_missing,
             can_start: state.can_start_in_selected_project(),
             is_new_session_menu_open,
@@ -114,8 +118,8 @@ impl<'a> ProjectViewModel<'a> {
 }
 
 /// Project info: the folder path, a chip for each profile with a session
-/// in the project, how many sessions there are and when the first and the
-/// last one changed. No account: nothing links a profile to an account
+/// in the project, how many sessions there are and when the last one
+/// changed. No account: nothing links a profile to an account
 /// (spec 2026-11-23-accounts-apart-from-profiles, Decision 1).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ProjectInfoViewModel {
@@ -123,14 +127,14 @@ pub(crate) struct ProjectInfoViewModel {
     pub(crate) path: String,
     /// The profiles with a session in the project, in their order.
     pub(crate) profiles: Vec<ProjectProfileViewModel>,
-    /// Sessions, First activity and Last activity.
+    /// Sessions and Last activity.
     pub(crate) facts: Vec<FactViewModel>,
 }
 
 impl ProjectInfoViewModel {
     /// The info of `project`. The session list tells when each session
-    /// last changed, not when it started: the first activity is the last
-    /// change of the oldest session.
+    /// last changed, not when it started, so there is no first activity
+    /// here; the statistics popup reads the true one.
     fn of(state: &AgentsState, project: &Project) -> Self {
         let home = state.env().home();
         let time_zone = state.time_zone();
@@ -151,9 +155,10 @@ impl ProjectInfoViewModel {
             })
             .collect();
 
-        let changes = sessions.iter().map(|entry| entry.session().changed_at());
-        let first = changes.clone().min();
-        let last = changes.max();
+        let last = sessions
+            .iter()
+            .map(|entry| entry.session().changed_at())
+            .max();
 
         Self {
             path: tilde_path(project.folder(), home),
@@ -162,10 +167,6 @@ impl ProjectInfoViewModel {
                 FactViewModel::new(
                     i18n::t(Key::AgentsSessions),
                     sessions.len().to_string(),
-                ),
-                FactViewModel::new(
-                    i18n::t(Key::AgentsStatsFirstActivity),
-                    date_time_or_unknown(first, time_zone),
                 ),
                 FactViewModel::new(
                     i18n::t(Key::AgentsStatsLastActivity),
@@ -185,6 +186,32 @@ pub(crate) struct ProjectProfileViewModel {
     pub(crate) icon: EntryIcon,
     /// The profile name.
     pub(crate) name: String,
+}
+
+/// The name of every project of `state`, keyed by its folder: the last
+/// part of the folder path, with as many parent folders as it takes to
+/// tell projects of the same folder name apart, such as "a/otty" and
+/// "b/otty". The names are counted over every project, not only the ones
+/// the search shows, so a name does not change while the user filters.
+pub(crate) fn project_names(state: &AgentsState) -> HashMap<&Path, String> {
+    let folders: Vec<&Path> = state
+        .profiles()
+        .projects()
+        .iter()
+        .map(Project::folder)
+        .collect();
+    let names = distinct_folder_names(&folders, Some(state.env().home()));
+
+    folders.into_iter().zip(names).collect()
+}
+
+/// The name of the project in `folder`, as [`project_names`] names it; a
+/// folder that is no project of `state` is named by its last part.
+pub(crate) fn project_name(state: &AgentsState, folder: &Path) -> String {
+    match project_names(state).remove(folder) {
+        Some(name) => name,
+        None => folder_name(folder, Some(state.env().home())),
+    }
 }
 
 /// The columns of the sessions table with their width shares and least
@@ -240,6 +267,7 @@ mod tests {
     use crate::event::AgentsIntent;
     use crate::model::MainAreaViewModel;
     use crate::model::time_text::date_time_text;
+    use crate::sessions::stats_dialog::StatsDialogViewModel;
     use crate::testing::{
         at, chatgpt_login, claude, claude_work, codex, connected, now,
         organization, read, reduce, session, with_accounts, with_profiles,
@@ -336,8 +364,8 @@ mod tests {
     }
 
     /// Spec 2026-11-19, Decision 6: Project info has the path, the
-    /// profiles with a session in the project, the sessions and the first
-    /// and the last activity. Spec 2026-11-23, Decision 1: it names no
+    /// profiles with a session in the project, the sessions and the last
+    /// activity. Spec 2026-11-23, Decision 1: it names no
     /// account, though its profiles are logged in to some.
     #[test]
     fn project_info_names_its_profiles_sessions_and_activity() {
@@ -397,15 +425,51 @@ mod tests {
             [
                 FactViewModel::new(i18n::t(Key::AgentsSessions), "3".into()),
                 FactViewModel::new(
-                    i18n::t(Key::AgentsStatsFirstActivity),
-                    when(1_000_000 - 7_200)
-                ),
-                FactViewModel::new(
                     i18n::t(Key::AgentsStatsLastActivity),
                     when(1_000_000 - 120)
                 ),
             ]
         );
+    }
+
+    /// Owner: the session list tells only when each session last changed,
+    /// not when the first one started, so Project info shows no First
+    /// activity; the statistics popup has the true one.
+    #[test]
+    fn project_info_has_no_first_activity() {
+        let state = otty();
+
+        let info = project(&state).info;
+
+        let first = i18n::t(Key::AgentsStatsFirstActivity);
+        assert!(info.facts.iter().all(|fact| fact.label != first));
+    }
+
+    /// The title of a project and of its statistics popup tell it from a
+    /// project of the same folder name by their parent folders.
+    #[test]
+    fn the_title_of_a_project_tells_it_from_one_of_the_same_folder_name() {
+        let mut state = with_profiles(&[(claude(), connected())]);
+        read(
+            &mut state,
+            &claude(),
+            vec![
+                session("c1", "/work/a/otty", 2),
+                session("c2", "/work/b/otty", 1),
+            ],
+        );
+        let _ = reduce(
+            &mut state,
+            AgentsIntent::SelectProject(PathBuf::from("/work/b/otty")),
+        );
+        let title = project(&state).name;
+
+        let _ = reduce(&mut state, AgentsIntent::ShowProjectStats);
+        let popup = StatsDialogViewModel::from_state(&state, now())
+            .expect("the popup is open");
+
+        assert_eq!(title, "b/otty");
+        assert_eq!(popup.title, "b/otty");
     }
 
     #[test]

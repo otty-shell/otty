@@ -3,9 +3,13 @@
 //! profile is of a [`MoneyKind`]: at API prices, the tokens priced at the
 //! LiteLLM list prices, on a subscription too, or exact, the cost the
 //! agent wrote (spec 2026-11-23-accounts-apart-from-profiles, Decision 3).
-//! The mark "at API prices" and its tooltip come out of it, and
-//! [`money_line_text`] writes a sum with its mark in one line, so no place
-//! adds a mark, a "~" or a note itself.
+//! The mark "at API prices" and its tooltip come out of it.
+//! [`money_cell_text`] is the one rule of a sum: "…" before the prices
+//! are read, "—" with no price, else the dollars; [`is_priced_estimate`]
+//! tells whether a sum gets the mark or a "~", and [`money_line_text`]
+//! writes a sum with its mark in one line. Only the sums that are
+//! estimates by their nature, such as the spend at API prices of an
+//! account, write their "~" by hand.
 
 use jiff::tz::TimeZone;
 use otty_agents::{FetchedPrices, MoneyByKind, MoneyTotal, TokenCount};
@@ -14,6 +18,7 @@ use otty_app_i18n::{self as i18n, Key};
 use super::breakdown::{Breakdown, BreakdownLine};
 use super::limits::UsageRowViewModel;
 use super::time_text::date_time_text;
+use super::{NOT_READ_YET, UNKNOWN};
 
 /// The Money block of an account page (spec 2026-11-19, Decision 5): when
 /// the money was read, then its rows like the usage windows of a
@@ -172,19 +177,48 @@ impl ApiPricesMarkViewModel {
     }
 }
 
+/// `money` as a cell of a Money column writes it: "$3.40", "—" when none
+/// of it has a price, such as a model the price list does not name, and
+/// "…" while the `prices` are not read. Every other text of money builds
+/// on it.
+pub(crate) fn money_cell_text(
+    money: &MoneyTotal,
+    prices: Option<&FetchedPrices>,
+) -> String {
+    if prices.is_none() {
+        return String::from(NOT_READ_YET);
+    }
+    if !money.has_price() {
+        return String::from(UNKNOWN);
+    }
+
+    i18n::dollars(money.cost().cents())
+}
+
+/// Whether `money` is a sum with a price that is an estimate: some of its
+/// requests were priced at API prices. Only such a sum carries the mark
+/// "at API prices" or a "~"; money with no price at all is "—", with no
+/// mark.
+pub(crate) fn is_priced_estimate(money: &MoneyTotal) -> bool {
+    money.has_price() && money.is_estimate()
+}
+
 /// The money of `total` in one line, where there is room for the mark
 /// but no place for it under the sum, such as the Cost of a project:
-/// "$42.10" for the cost the agent wrote, or "$42.10, at API prices" when
-/// some of its requests were priced at the list prices `prices`, fetched
-/// at a time the mark tells in the user's `time_zone`.
+/// [`money_cell_text`], followed by the mark "at API prices" when some of
+/// its requests were priced at the list prices `prices`, fetched at a time
+/// the mark tells in the user's `time_zone`: "$42.10, at API prices".
 pub(crate) fn money_line_text(
     total: &MoneyTotal,
-    prices: &FetchedPrices,
+    prices: Option<&FetchedPrices>,
     time_zone: Option<&TimeZone>,
 ) -> String {
-    let amount = i18n::dollars(total.cost().cents());
+    let amount = money_cell_text(total, prices);
+    let Some(prices) = prices else {
+        return amount;
+    };
 
-    match MoneyKind::at_prices(total.is_estimate(), prices, time_zone) {
+    match MoneyKind::at_prices(is_priced_estimate(total), prices, time_zone) {
         MoneyKind::AtApiPrices(mark) => mark.after(&amount),
         _ => amount,
     }
@@ -230,7 +264,7 @@ mod tests {
         let total = MoneyTotal::of_models(&[gpt_5(listed)]);
 
         let kind = MoneyKind::at_prices(total.is_estimate(), &prices, None);
-        let line = money_line_text(&total, &prices, None);
+        let line = money_line_text(&total, Some(&prices), None);
 
         let mark = kind.mark().expect("the money has its mark");
         assert_eq!(mark.label, i18n::t(Key::AgentsApiPricesMark));
@@ -249,7 +283,7 @@ mod tests {
         let kind = MoneyKind::at_prices(total.is_estimate(), &prices, None);
 
         assert_eq!(kind, MoneyKind::Exact);
-        assert_eq!(money_line_text(&total, &prices, None), "$0.50");
+        assert_eq!(money_line_text(&total, Some(&prices), None), "$0.50");
     }
 
     #[test]
@@ -261,5 +295,25 @@ mod tests {
             MoneyKind::Exact
         );
         assert!(MoneyKind::at_prices(true, &prices, None).mark().is_some());
+    }
+
+    /// A model the price list does not name has no money: the line is
+    /// "—", not "$0.00, at API prices".
+    #[test]
+    fn a_line_of_money_with_no_price_is_a_dash_with_no_mark() {
+        let prices = fetched_prices(at(10));
+        let total = MoneyTotal::of_models(&[gpt_5(MoneyTotal::unpriced(1))]);
+
+        let line = money_line_text(&total, Some(&prices), None);
+
+        assert_eq!(line, "—");
+    }
+
+    #[test]
+    fn a_line_before_the_prices_are_read_is_dots() {
+        let listed = MoneyTotal::at_api_prices(input_money(1_250_000), 1);
+        let total = MoneyTotal::of_models(&[gpt_5(listed)]);
+
+        assert_eq!(money_line_text(&total, None, None), "…");
     }
 }

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -5,9 +6,10 @@ use otty_agents::Project;
 use otty_app_domain::folder_path::folder_name;
 use otty_app_i18n::{self as i18n, Key};
 
+use super::project::project_names;
 use crate::menus::AgentsMenu;
 use crate::profiles::profile_state::ProfileState;
-use crate::sessions::project_filter::{ProjectFilterChange, shown_sessions};
+use crate::sessions::project_filter::ProjectFilterChange;
 use crate::state::AgentsState;
 
 /// The Projects section: the search field while it is open, then a row for
@@ -37,9 +39,12 @@ impl<'a> ProjectsSectionViewModel<'a> {
         let is_missing = |folder: &Path| state.profiles().is_missing(folder);
         let shown = search.shown(all, state.env().home(), is_missing, now);
 
+        let names = project_names(state);
         let projects: Vec<ProjectRowViewModel> = shown
             .iter()
-            .map(|project| ProjectRowViewModel::from_project(state, project))
+            .map(|project| {
+                ProjectRowViewModel::from_project(state, project, &names)
+            })
             .collect();
         let is_reading = state
             .profiles()
@@ -120,10 +125,11 @@ pub(crate) struct FilterChipViewModel {
 pub(crate) struct ProjectRowViewModel {
     /// The project folder, sent when the row is pressed.
     pub(crate) folder: PathBuf,
-    /// The last part of the folder path.
+    /// The last part of the folder path, with its parent folders when
+    /// another project has the same folder name.
     pub(crate) name: String,
-    /// The number of sessions the row counts: of the agent the filter
-    /// picks, or of every profile.
+    /// The number of sessions the row counts: of the agent the open
+    /// search picks, or of every profile.
     pub(crate) sessions: usize,
     /// Whether the folder no longer exists.
     pub(crate) is_missing: bool,
@@ -132,13 +138,22 @@ pub(crate) struct ProjectRowViewModel {
 }
 
 impl ProjectRowViewModel {
-    fn from_project(state: &AgentsState, project: &Project) -> Self {
+    /// The row of `project`, named as `names` names it.
+    fn from_project(
+        state: &AgentsState,
+        project: &Project,
+        names: &HashMap<&Path, String>,
+    ) -> Self {
         let folder = project.folder();
+        let name = match names.get(folder) {
+            Some(name) => name.clone(),
+            None => folder_name(folder, Some(state.env().home())),
+        };
 
         Self {
             folder: folder.to_path_buf(),
-            name: folder_name(folder, Some(state.env().home())),
-            sessions: shown_sessions(project, state.search().filter()),
+            name,
+            sessions: state.search().session_count(project),
             is_missing: state.profiles().is_missing(folder),
             is_selected: state.selected_folder() == Some(folder),
         }
@@ -204,8 +219,8 @@ mod tests {
     use super::*;
     use crate::event::AgentsIntent;
     use crate::testing::{
-        agents, claude, codex_id, connected, env, now, read, reduce, session,
-        two_agents_with_sessions, with_profiles,
+        agents, claude, codex, codex_id, connected, env, now, read, reduce,
+        session, two_agents_with_sessions, with_profiles,
     };
     use crate::types::LoadedSessions;
 
@@ -397,6 +412,19 @@ mod tests {
         assert_eq!(rows(&section(&state)), [("otty", 1)]);
     }
 
+    /// A closed search filters nothing: it shows every project, and each
+    /// row counts every session, not only those of the agent it picked.
+    #[test]
+    fn a_closed_search_counts_every_session_of_a_project() {
+        let mut state = two_agents_with_sessions();
+        search(&mut state, "");
+        filter(&mut state, ProjectFilterChange::Agent(Some(codex_id())));
+
+        let _ = reduce(&mut state, AgentsIntent::ToggleProjectSearch);
+
+        assert_eq!(rows(&section(&state)), [("site", 1), ("otty", 2)]);
+    }
+
     #[test]
     fn the_open_funnel_menu_lights_the_funnel() {
         let mut state = two_agents_with_sessions();
@@ -410,6 +438,33 @@ mod tests {
 
         let vm = section(&state).search.expect("the field is open");
         assert!(vm.is_funnel_lit);
+    }
+
+    /// Two projects named "otty" are told apart by their parent folders,
+    /// and a name stays the same while the search hides the other one.
+    #[test]
+    fn two_projects_with_one_folder_name_show_their_parent_folders() {
+        let mut state =
+            with_profiles(&[(claude(), connected()), (codex(), connected())]);
+        read(
+            &mut state,
+            &claude(),
+            vec![
+                session("c1", "/work/a/otty", 2),
+                session("c2", "/work/b/otty", 1),
+            ],
+        );
+        read(&mut state, &codex(), vec![session("x1", "/work/b/otty", 1)]);
+
+        let all = section(&state).projects;
+        search(&mut state, "");
+        filter(&mut state, ProjectFilterChange::Agent(Some(codex_id())));
+        let filtered = section(&state);
+
+        let names: Vec<&str> =
+            all.iter().map(|row| row.name.as_str()).collect();
+        assert_eq!(names, ["a/otty", "b/otty"]);
+        assert_eq!(rows(&filtered), [("b/otty", 1)]);
     }
 
     #[test]

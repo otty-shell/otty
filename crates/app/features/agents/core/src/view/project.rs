@@ -1,7 +1,7 @@
 //! The project screen of Agents mode: the title row with the folder name,
 //! Project statistics, Open the folder in a terminal tab and New session;
 //! the notice of a gone folder; Project info with the path, the profiles
-//! as chips, the sessions and the first and the last activity; and the
+//! as chips, the sessions and the last activity; and the
 //! sessions, with the search over them and Refresh in their title row, the
 //! tags, the table, whose Profile cells open their profile, and the line
 //! that says how to continue a session (spec Decision 6, canvas "Project:
@@ -136,7 +136,7 @@ fn title_row<'a>(
 }
 
 /// Project info, one list of facts: the path, the chips of the profiles,
-/// which open them, then the sessions and the first and the last activity.
+/// which open them, then the sessions and the last activity.
 fn info<'a>(
     vm: ProjectInfoViewModel,
     palette: &UiPalette,

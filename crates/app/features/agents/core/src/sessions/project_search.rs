@@ -7,7 +7,7 @@ use std::time::SystemTime;
 use otty_agents::Project;
 
 use crate::sessions::project_filter::{
-    ProjectFilter, ProjectFilterChange, filter_projects,
+    ProjectFilter, ProjectFilterChange, filter_projects, shown_sessions,
 };
 
 /// The search field under the Projects header: whether it is open, the
@@ -79,5 +79,17 @@ impl ProjectSearch {
 
         let (query, filter) = (&self.query, &self.filter);
         filter_projects(projects, query, filter, home, is_missing, now)
+    }
+
+    /// The number of sessions the row of `project` counts: while the
+    /// field is open, those of the agent its funnel picks (see
+    /// [`shown_sessions`]); else all of them, as a closed field filters
+    /// nothing.
+    pub(crate) fn session_count(&self, project: &Project) -> usize {
+        if !self.is_open {
+            return project.sessions().len();
+        }
+
+        shown_sessions(project, &self.filter)
     }
 }

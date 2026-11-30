@@ -504,6 +504,9 @@ impl ProviderPartCalls for PartCalls {
                 .part
                 .failure(READ_LOG_IN, PluginFailureKind::Unreachable)
                 .into()),
+            Err(LaunchError::PartFailed(failure)) => {
+                Err(SourceError::PluginFailed(failure))
+            },
         }
     }
 }

@@ -311,11 +311,10 @@ pub trait Agent: Send + Sync {
     }
 
     /// Program, arguments and variables that start a new session, or
-    /// continue `session` when it is given. A command the agent's part
-    /// returned that its manifest does not allow is refused: nothing may
-    /// run it (issue 01 of spec 2026-11-25-agents-review); nothing runs
-    /// either while the plugin process can not be reached. It may ask the
-    /// plugin process, so the app calls it off the UI thread.
+    /// continue `session` when it is given, as the agent's part returns
+    /// it. Nothing starts when the part's call fails or the plugin process
+    /// can not be reached: the error says why. It may ask the plugin
+    /// process, so the app calls it off the UI thread.
     fn launch(
         &self,
         profile: &Profile,

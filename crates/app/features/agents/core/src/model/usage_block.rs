@@ -21,15 +21,15 @@ use jiff::tz::TimeZone;
 use otty_agents::{FetchedPrices, MoneyTotal, SourceError, Spend, TokenCount};
 use otty_app_i18n::{self as i18n, Key};
 
+use super::UNKNOWN;
 use super::breakdown::Breakdown;
-use super::money::MoneyKind;
+use super::money::{MoneyKind, is_priced_estimate, money_cell_text};
 use super::time_text::{date_text, date_time_text, local_now};
 use super::tokens::count_failed_text;
 use super::usage_groups::{
     UsageGroup, UsageSource, group_usage, longest_source, period_days,
     point_count,
 };
-use super::{NOT_READ_YET, UNKNOWN};
 use crate::state::AgentsState;
 use crate::usage::{UsageChoice, UsagePeriod, UsageTab};
 
@@ -102,7 +102,7 @@ impl UsageBlockViewModel {
 
         let money_kind = prices.map(|prices| {
             MoneyKind::at_prices(
-                total_money.is_estimate(),
+                is_priced_estimate(&total_money),
                 prices,
                 subject.time_zone,
             )
@@ -438,8 +438,7 @@ fn tokens_and_money_text(
     prices: Option<&FetchedPrices>,
 ) -> String {
     let cell = money_cell_text(money, prices);
-    let money = if prices.is_some() && money.has_price() && money.is_estimate()
-    {
+    let money = if prices.is_some() && is_priced_estimate(money) {
         i18n::estimate(&cell)
     } else {
         cell
@@ -449,23 +448,6 @@ fn tokens_and_money_text(
         Key::TplAgentsTokensAndMoney,
         &[("tokens", &i18n::short_count(tokens)), ("money", &money)],
     )
-}
-
-/// `money` as a cell of the Money column writes it: "$3.40", "—" when
-/// none of it has a price, such as a model the price list does not name,
-/// and "…" while the `prices` are not read.
-fn money_cell_text(
-    money: &MoneyTotal,
-    prices: Option<&FetchedPrices>,
-) -> String {
-    if prices.is_none() {
-        return String::from(NOT_READ_YET);
-    }
-    if !money.has_price() {
-        return String::from(UNKNOWN);
-    }
-
-    i18n::dollars(money.cost().cents())
 }
 
 /// The share `value` is of `total`, such as "62 %"; "—" of nothing.
@@ -803,6 +785,30 @@ mod tests {
             mark.map(|mark| mark.label),
             Some(i18n::t(Key::AgentsApiPricesMark))
         );
+    }
+
+    /// Models the price list does not name have no money: every cell is
+    /// "—", and no mark "at API prices" stands under the table.
+    #[test]
+    fn a_table_of_models_with_no_price_has_no_api_prices_mark() {
+        let spend = spend();
+        let sources = [source(&spend)];
+        let prices = fetched_prices(now());
+
+        let vm = block(
+            &usage_subject(&sources, Some(&prices)),
+            &UsageChoice::default(),
+        );
+
+        assert_eq!(
+            texts(&vm.rows),
+            [
+                row("sonnet", "100", "—", "52 %"),
+                row("opus", "91", "—", "48 %")
+            ]
+        );
+        assert_eq!(vm.line, in_seven_days(&tokens_and_money("191", "—")));
+        assert_eq!(vm.money_kind.as_ref().and_then(MoneyKind::mark), None);
     }
 
     /// An agent that writes what each answer cost, such as OpenCode: that

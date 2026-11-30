@@ -16,7 +16,7 @@ use otty_agents::{
     ProjectStats, SessionId, SessionStats, SourceError, Spend,
 };
 use otty_plugin_host::agents::agent::{
-    Command as PartCommand, ProfilePlace, ProfileStatus as PartStatus,
+    ProfilePlace, ProfileStatus as PartStatus,
 };
 use otty_plugin_manifest::{
     PartRef, ProgramInstall, ProgramPlace as ManifestProgramPlace,
@@ -178,10 +178,10 @@ impl Agent for PluginAgent {
             .flatten()
     }
 
-    /// The part's command, its program started from where OTTY found it. A
-    /// read that fails falls back to the agent's own program with no
-    /// argument and no variable; nothing starts while the plugin process
-    /// can not be reached.
+    /// The part's command, its program started from where OTTY found it.
+    /// Nothing starts when the read fails or the plugin process can not be
+    /// reached: the agent's bare program would start in the wrong account,
+    /// or a new session instead of the one asked for.
     fn launch(
         &self,
         profile: &Profile,
@@ -192,13 +192,9 @@ impl Agent for PluginAgent {
 
         let command = self
             .part
-            .read("launch", |batch| batch.agent()?.launch(&asked, session));
+            .read("launch", |batch| batch.agent()?.launch(&asked, session))
+            .map_err(LaunchError::PartFailed)?;
 
-        let command = command.unwrap_or_else(|_| PartCommand {
-            program: self.entry.program().to_string(),
-            args: Vec::new(),
-            env: Vec::new(),
-        });
         command_to_start(&self.part, &command)
     }
 
@@ -554,10 +550,11 @@ mod tests {
         agent
     }
 
-    /// Issue 01: when the part's `launch` call fails, OTTY falls back to
-    /// the agent's own program with nothing more.
+    /// When the part's `launch` call fails nothing starts: the bare
+    /// program would open in the default account, or start a new session
+    /// instead of the one asked for.
     #[test]
-    fn the_fallback_of_a_failed_launch_is_the_agents_program() {
+    fn a_failed_launch_starts_nothing() {
         let home = TemplateHome::new();
         let agent = paused(
             PluginAgent::new(home.plugin(), AGENT).expect("the agent part"),
@@ -565,7 +562,10 @@ mod tests {
 
         let started = agent.launch(&home.profile(), None);
 
-        assert_eq!(started, Ok(AgentCommand::new(AGENT)));
+        assert!(
+            matches!(started, Err(LaunchError::PartFailed(_))),
+            "{started:?}"
+        );
     }
 
     #[test]

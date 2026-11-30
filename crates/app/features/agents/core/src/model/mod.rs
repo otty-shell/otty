@@ -11,7 +11,7 @@ pub(crate) mod money;
 pub(crate) mod needs;
 mod overview;
 mod profile_page;
-mod project;
+pub(crate) mod project;
 mod projects_section;
 mod read_by;
 mod reset_time;

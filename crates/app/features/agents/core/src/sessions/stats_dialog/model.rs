@@ -7,16 +7,16 @@
 use std::time::{Duration, SystemTime};
 
 use otty_agents::{MoneyTotal, Profile, ProjectStats, SessionStats};
-use otty_app_domain::folder_path::folder_name;
 use otty_app_i18n::{self as i18n, Key};
 
 use super::state::{StatsRead, StatsSubject};
 use crate::failure_text::{named_failure, source_error_text};
 use crate::model::money::money_line_text;
+use crate::model::project::project_name;
 use crate::model::time_text::{date_time_or_unknown, duration_text};
 use crate::model::usage_block::{UsageBlockViewModel, UsageSubject};
 use crate::model::usage_groups::UsageSource;
-use crate::model::{FactViewModel, NOT_READ_YET, UNKNOWN};
+use crate::model::{FactViewModel, UNKNOWN};
 use crate::profiles::profile_state::ProfileState;
 use crate::state::AgentsState;
 use crate::types::ProjectStatsFailure;
@@ -43,9 +43,7 @@ impl StatsDialogViewModel {
 
         let title = match dialog.subject() {
             StatsSubject::Session { title, .. } => title.clone(),
-            StatsSubject::Project(folder) => {
-                folder_name(folder, Some(state.env().home()))
-            },
+            StatsSubject::Project(folder) => project_name(state, folder),
         };
         // While the read is on its way, the spinner.
         let body = match (dialog.subject(), dialog.read()) {
@@ -187,7 +185,14 @@ impl StatsViewModel {
             ),
             fact(Key::AgentsSectionProfiles, i18n::list(&names)),
             fact(Key::AgentsTokens, i18n::short_count(all.tokens().total())),
-            fact(Key::AgentsColumnCost, cost_text(state, &cost)),
+            fact(
+                Key::AgentsColumnCost,
+                money_line_text(
+                    &cost,
+                    state.prices().last_good(),
+                    state.time_zone(),
+                ),
+            ),
         ];
 
         let sources: Vec<UsageSource> = shown
@@ -238,18 +243,6 @@ fn fact(key: Key, value: String) -> FactViewModel {
     FactViewModel::new(i18n::t(key), value)
 }
 
-/// What the tokens cost, `cost`, in one line of the facts, where there is
-/// room for the mark: the dollars of the requests with a price, followed
-/// by the mark "at API prices" when some are at the list prices; "…"
-/// while the prices are not read, as the parts could not have priced
-/// them.
-fn cost_text(state: &AgentsState, cost: &MoneyTotal) -> String {
-    match state.prices().last_good() {
-        Some(prices) => money_line_text(cost, prices, state.time_zone()),
-        None => String::from(NOT_READ_YET),
-    }
-}
-
 /// How long `length` is, in hours and minutes, such as "2 h 10 min".
 fn length_text(length: Duration) -> String {
     duration_text(length.as_secs())
@@ -270,7 +263,7 @@ mod tests {
     use super::*;
     use crate::agents_setup::AgentsSetup;
     use crate::event::{AgentsIntent, SessionAction};
-    use crate::model::{PeriodPicker, UsageTableRowViewModel};
+    use crate::model::{NOT_READ_YET, PeriodPicker, UsageTableRowViewModel};
     use crate::testing::{
         at, chatgpt_login, claude, codex, connected, input_money, month_spend,
         now, organization, read, reduce, session, set_prices, spend_loaded,

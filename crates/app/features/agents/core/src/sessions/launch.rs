@@ -13,6 +13,7 @@ use otty_agents::{AgentCommand, LaunchError, Profile, SessionId};
 use otty_app_i18n::{self as i18n, Key};
 
 use crate::event::AgentsOutcome;
+use crate::failure_text::plugin_failed_text;
 
 /// What to ask the agent of a profile for, and what to do with the
 /// command. A plain bag: the io crate passes it back with the command.
@@ -46,8 +47,8 @@ pub enum LaunchThen {
 }
 
 /// The agent of the profile of `ask` answered `launched`: the tab, the
-/// split or the copy of `ask`; while the plugins can not be reached, a
-/// notification says so.
+/// split or the copy of `ask`; while the plugins can not be reached, or
+/// when the part failed to answer, a notification says so.
 pub(crate) fn launched(
     ask: LaunchAsk,
     launched: Result<AgentCommand, LaunchError>,
@@ -59,6 +60,10 @@ pub(crate) fn launched(
                 Key::TplAgentsLaunchUnreachable,
                 &[("plugin", part.name())],
             );
+            return vec![AgentsOutcome::Failed(text)];
+        },
+        Err(LaunchError::PartFailed(failure)) => {
+            let text = plugin_failed_text(&failure);
             return vec![AgentsOutcome::Failed(text)];
         },
     };
@@ -79,7 +84,7 @@ pub(crate) fn launched(
 #[cfg(test)]
 mod tests {
     use otty_agents::{AgentCommand, LaunchError, Profile};
-    use otty_plugin_types::PluginPart;
+    use otty_plugin_types::{PluginFailure, PluginFailureKind, PluginPart};
 
     use super::*;
     use crate::testing::claude;
@@ -136,6 +141,29 @@ mod tests {
             Key::TplAgentsLaunchUnreachable,
             &[("plugin", "Anthropic")],
         );
+        assert_eq!(outcomes, vec![AgentsOutcome::Failed(text)]);
+    }
+
+    /// When the part's `launch` call failed nothing starts, and the
+    /// notification says which plugin failed and why.
+    #[test]
+    fn a_launch_that_failed_says_why() {
+        let part = PluginPart::new(
+            "anthropic",
+            "Anthropic",
+            "0.1.0",
+            "",
+            "claude-code",
+        );
+        let failure =
+            PluginFailure::new(part, "launch", PluginFailureKind::TooSlow);
+
+        let outcomes = launched(
+            ask(claude(), tab()),
+            Err(LaunchError::PartFailed(Box::new(failure.clone()))),
+        );
+
+        let text = plugin_failed_text(&failure);
         assert_eq!(outcomes, vec![AgentsOutcome::Failed(text)]);
     }
 }
