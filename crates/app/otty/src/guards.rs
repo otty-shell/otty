@@ -197,9 +197,10 @@ pub(crate) enum MenuGuard {
 /// [`menu_opened_by`]). The bell and the palette button close their own
 /// menu. A pointer move, a window control and what a
 /// terminal reports leave the menus open. A shortcut, a tab press and
-/// Settings close them and run. Other keys, a press on a pane and one in
-/// the Launches tree do nothing; any other press, also one no widget takes
-/// ([`AppEvent::PressedAway`]), only closes them.
+/// Settings close them and run. Other keys do nothing; any other press,
+/// on a pane or in the Launches tree too, and one no widget takes
+/// ([`AppEvent::PressedAway`]), only closes them. A right press on a pane
+/// or in the tree sends only the trigger of its menu.
 pub(crate) fn context_menu_guard(top: Overlay, event: &AppEvent) -> MenuGuard {
     use MenuGuard::*;
 
@@ -216,11 +217,6 @@ pub(crate) fn context_menu_guard(top: Overlay, event: &AppEvent) -> MenuGuard {
     }
 
     match event {
-        // A press on a pane comes with the right press that opens the pane
-        // menu, and a press in the Launches tree with the right press that
-        // opens its menu: they do nothing under a menu.
-        AppEvent::Terminal(TerminalIntent::PaneClicked { .. })
-        | AppEvent::QuickLaunch(_) => Ignore,
         // Opening settings closes the menus and goes on; the other header
         // buttons only close them.
         AppEvent::TitleBar(TitleBarIntent::OpenSettings) => DismissAndRun,
@@ -644,11 +640,12 @@ mod tests {
     use crate::testing::keyboard::key_press;
     use crate::testing::running::RunningApp;
     use crate::testing::window::{
-        app, containers_app_with_lists, open_confirm, open_create_dialog,
-        open_files_delete_dialog, open_files_menu, open_launch_menu,
-        open_notification_list, open_palette, open_pane_menu, open_row_menu,
-        open_secret_prompt, open_settings, open_terminal_tab,
-        start_files_inline_edit, start_inline_edit,
+        app, app_with_scripted_terminals, containers_app_with_lists,
+        open_confirm, open_create_dialog, open_files_delete_dialog,
+        open_files_menu, open_launch_menu, open_notification_list,
+        open_palette, open_pane_menu, open_row_menu, open_secret_prompt,
+        open_settings, open_terminal_tab, start_files_inline_edit,
+        start_inline_edit,
     };
 
     /// Opens one overlay on an app.
@@ -1397,11 +1394,11 @@ mod tests {
         ));
     }
 
-    /// What the terminals report passes under a menu; a press on a pane
-    /// does nothing, a right press on a pane opens its menu there, and
-    /// another terminal press closes the menus.
+    /// What the terminals report passes under a menu; a right press on a
+    /// pane opens its menu there, and a press on a pane or another
+    /// terminal press closes the menus.
     #[test]
-    fn the_pane_menu_takes_its_items_and_ignores_a_pane_press() {
+    fn the_pane_menu_takes_its_items_and_a_pane_press_closes_it() {
         let (_, pane) = iced::widget::pane_grid::State::new(());
         let report = AppEvent::Terminal(TerminalIntent::Widget(
             otty_ui_term::Event::Redraw { id: 2 },
@@ -1425,7 +1422,7 @@ mod tests {
         };
 
         assert_eq!(under_pane_menu(&report), MenuGuard::Allow);
-        assert_eq!(under_pane_menu(&pane_press), MenuGuard::Ignore);
+        assert_eq!(under_pane_menu(&pane_press), MenuGuard::Dismiss);
         assert_eq!(under_pane_menu(&right_press), MenuGuard::Allow);
         assert_eq!(under_pane_menu(&resized), MenuGuard::Dismiss);
     }
@@ -1640,9 +1637,9 @@ mod tests {
 
     /// The name field and the pointer over the tree pass under a menu; a
     /// right press on a row opens the menu of the Launches tree there, and
-    /// other presses in the tree do nothing.
+    /// other presses in the tree close the menus.
     #[test]
-    fn the_launch_menu_takes_its_items_and_ignores_other_tree_presses() {
+    fn the_launch_menu_takes_its_items_and_other_tree_presses_close_it() {
         let passing = [
             QuickLaunchIntent::InlineEditChanged(String::from("notes")),
             QuickLaunchIntent::InlineEditSubmit,
@@ -1650,7 +1647,7 @@ mod tests {
                 position: iced::Point::ORIGIN,
             },
         ];
-        let ignored = [
+        let closing = [
             QuickLaunchIntent::BackgroundPressed,
             QuickLaunchIntent::NodePressed {
                 path: vec![String::from("Demo")],
@@ -1666,10 +1663,10 @@ mod tests {
             let guard = context_menu_guard(Overlay::LaunchContextMenu, &event);
             assert_eq!(guard, MenuGuard::Allow);
         }
-        for intent in ignored {
+        for intent in closing {
             let event = AppEvent::QuickLaunch(intent);
             let guard = context_menu_guard(Overlay::LaunchContextMenu, &event);
-            assert_eq!(guard, MenuGuard::Ignore);
+            assert_eq!(guard, MenuGuard::Dismiss);
         }
         assert_eq!(
             context_menu_guard(Overlay::LaunchContextMenu, &right_press),
@@ -2341,6 +2338,52 @@ mod tests {
             ),
             MenuGuard::Ignore
         );
+    }
+
+    /// The menus of Terminal mode, with the overlay each one opens.
+    const TERMINAL_MODE_MENUS: [(Opener, Overlay); 5] = [
+        (open_header_menu, Overlay::HeaderMenu),
+        (open_modes_menu, Overlay::ModesMenu),
+        (open_pane_menu, Overlay::TerminalContextMenu),
+        (open_launch_menu, Overlay::LaunchContextMenu),
+        (open_files_menu, Overlay::FilesContextMenu),
+    ];
+
+    /// Places of Terminal mode that take a left press, in the window of
+    /// [`RunningApp`], away from where the menus of the tests open: the
+    /// terminal of a pane, the header of a pane and the empty Launches
+    /// tree.
+    const TERMINAL_MODE_PRESSES: [(&str, iced::Point); 3] = [
+        ("the terminal", iced::Point::new(600.0, 400.0)),
+        ("the pane header", iced::Point::new(600.0, 60.0)),
+        ("the Launches tree", iced::Point::new(100.0, 700.0)),
+    ];
+
+    /// Owner, 2026-11-30: a press on a terminal pane or in the Launches
+    /// tree, outside the open menu, closes it, as a press anywhere else
+    /// outside it does. These places take the press, so no press away is
+    /// sent for it.
+    #[test]
+    fn a_press_on_a_pane_or_the_launches_tree_closes_every_menu() {
+        for (open, menu) in TERMINAL_MODE_MENUS {
+            for (place, point) in TERMINAL_MODE_PRESSES {
+                let (mut app, _terminals) = app_with_scripted_terminals();
+                open_terminal_tab(&mut app);
+                open(&mut app);
+                let opened = top_overlay(&app);
+                let mut window = RunningApp::new(app);
+
+                window.move_to(point);
+                window.click(iced::mouse::Button::Left);
+
+                assert_eq!(opened, Some(menu));
+                assert_eq!(
+                    top_overlay(window.app()),
+                    None,
+                    "{menu:?} stays open after a press on {place}"
+                );
+            }
+        }
     }
 
     /// The cross of a toast under a menu is a click outside the menu: it

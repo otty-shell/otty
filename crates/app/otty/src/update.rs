@@ -1378,9 +1378,10 @@ mod tests {
         assert_eq!(app.terminal.pane_count(), Some(2));
     }
 
-    /// A press on a pane under the pane menu does nothing: the menu stays.
+    /// A press on a pane under the pane menu is a press outside the menu:
+    /// it closes the menu.
     #[test]
-    fn a_pane_press_under_the_pane_menu_keeps_it() {
+    fn a_pane_press_under_the_pane_menu_closes_it() {
         let mut app = app_with_open_pane_menu();
         let (tab_id, pane) = app.terminal.focused_pane().expect("the pane");
 
@@ -1389,7 +1390,7 @@ mod tests {
             AppEvent::Terminal(TerminalIntent::PaneClicked { tab_id, pane }),
         );
 
-        assert!(app.terminal.has_context_menu());
+        assert!(!app.terminal.has_context_menu());
     }
 
     /// A shortcut under the pane menu closes it and runs.
