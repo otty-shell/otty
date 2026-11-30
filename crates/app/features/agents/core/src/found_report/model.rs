@@ -38,7 +38,7 @@ pub(crate) struct FoundReportViewModel {
 impl FoundReportViewModel {
     /// Build the report; `None` while it is closed.
     pub(crate) fn from_state(state: &AgentsState) -> Option<Self> {
-        if !state.is_found_report_open() {
+        if !state.dialogs().is_found_report_open() {
             return None;
         }
 
@@ -140,9 +140,10 @@ mod tests {
     use otty_agents::AccountKind;
 
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
+    use crate::found_report::FoundReportIntent;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         agents, chatgpt_login_in, claude, codex, codex_work, connected, env,
         organization, profiles_with_accounts_loaded, with_accounts,
@@ -185,7 +186,7 @@ mod tests {
                     vec![chatgpt_login_in("/home/user/.codex-work")],
                 ),
             ],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         let _ =
             reduce(&mut state, with_versions(loaded, &[Some("2.1.328"), None]));
@@ -237,7 +238,7 @@ mod tests {
                     vec![chatgpt_login_in("/home/user/.codex-work")],
                 ),
             ],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
 
         let vm = report(&state);
@@ -264,7 +265,7 @@ mod tests {
     fn a_key_is_shown_by_the_name_its_part_gives() {
         let state = with_accounts(
             &[(codex(), connected(), vec![key_account()])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
 
         let vm = report(&state);
@@ -311,9 +312,12 @@ mod tests {
     fn a_closed_report_has_no_view_model() {
         let mut state = with_accounts(
             &[(claude(), connected(), Vec::new())],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
-        let _ = reduce(&mut state, AgentsIntent::CloseFoundReport);
+        let _ = reduce(
+            &mut state,
+            AgentsIntent::FoundReport(FoundReportIntent::Closed),
+        );
 
         assert_eq!(FoundReportViewModel::from_state(&state), None);
     }

@@ -45,7 +45,7 @@ pub(crate) struct AddAccountDialogViewModel {
 impl AddAccountDialogViewModel {
     /// The open dialog; `None` while it is closed.
     pub(crate) fn from_state(state: &AgentsState) -> Option<Self> {
-        let dialog = state.add_account()?;
+        let dialog = state.dialogs().add_account()?;
 
         let registry = state.registry();
         let providers: Vec<ProviderOptionViewModel> = registry
@@ -158,26 +158,26 @@ pub(crate) struct PasteKeyChoiceViewModel {
 mod tests {
     use std::sync::Arc;
 
-    use otty_agents::{AgentCommand, OwnLogin, ProviderId, Registry};
+    use otty_agents::{AgentCommand, Registry};
     use otty_app_i18n::{self as i18n, Key};
 
     use super::*;
     use crate::accounts::add_account_dialog::AddAccountIntent;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::state::AgentsState;
     use crate::testing::{
-        claude, claude_id, connected, provider_icon,
-        with_registry_and_profiles, with_saved_profiles,
+        claude, claude_own_login, connected, provider_icon, with_agents_setup,
+        with_registry_and_profiles,
     };
     use crate::types::PreparedOwnLogin;
 
     /// Agents mode with the Add account dialog open.
     fn with_dialog() -> AgentsState {
-        let mut state = with_saved_profiles(
+        let mut state = with_agents_setup(
             &[(claude(), connected())],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         let _ = reduce(&mut state, AgentsIntent::OpenAddAccount);
 
@@ -232,12 +232,7 @@ mod tests {
     fn log_in_with_names_the_agent_and_the_parts_command() {
         let mut state = with_dialog();
         let waiting = vm(&state);
-        let login = OwnLogin::new(
-            "6f0c1e2a",
-            "anthropic",
-            ProviderId::new("anthropic"),
-            claude_id(),
-        );
+        let login = claude_own_login();
         let command = AgentCommand::new("claude")
             .with_arg("auth")
             .with_arg("login")

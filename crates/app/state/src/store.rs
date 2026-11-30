@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use otty_agents::FetchedPrices;
-use otty_app_agents::SavedProfiles;
+use otty_app_agents::AgentsSetup;
 use otty_app_domain::mode::Mode;
 use otty_app_quick_launch::QuickLaunchFile;
 use otty_app_settings::SettingsData;
@@ -19,8 +19,8 @@ use crate::migrations::MIGRATIONS;
 use crate::opening::{self, OpenNotice};
 use crate::transfer::{self, Imported};
 use crate::{
-    app_values, backup, pinned_modes, plugins, prices, quick_launches,
-    saved_profiles, settings,
+    agents_setup, app_values, backup, pinned_modes, plugins, prices,
+    quick_launches, settings,
 };
 
 /// The name of the database file in the app's data folder.
@@ -213,18 +213,18 @@ impl Store {
 
     /// What Agents mode keeps: the profiles, the accounts and the choices
     /// of the mode.
-    pub fn read_saved_profiles(&self) -> Result<SavedProfiles, StateError> {
-        self.read(saved_profiles::read)
+    pub fn read_agents_setup(&self) -> Result<AgentsSetup, StateError> {
+        self.read(agents_setup::read)
     }
 
     /// Save `saved` in place of what Agents mode kept. The rows of a
     /// plugin that is not installed are skipped, so a removal that lands
     /// between a read and this write does not fail it.
-    pub fn write_saved_profiles(
+    pub fn write_agents_setup(
         &self,
-        saved: &SavedProfiles,
+        saved: &AgentsSetup,
     ) -> Result<(), StateError> {
-        self.write(|transaction| saved_profiles::write(transaction, saved))
+        self.write(|transaction| agents_setup::write(transaction, saved))
     }
 
     /// The kept list prices with the time they were fetched, or `None`

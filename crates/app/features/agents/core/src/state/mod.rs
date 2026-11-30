@@ -1,3 +1,4 @@
+mod dialogs;
 mod entry_icons;
 mod read_data;
 
@@ -13,32 +14,24 @@ use otty_app_domain::place::AppPlace;
 use otty_app_domain::plugins::PluginNotes;
 use otty_ui_kit::components::context_menu::MenuPlace;
 use otty_ui_kit::components::tag_search::TagSchema;
-pub(crate) use read_data::{save_answered, saved_profiles_unread};
 
+pub(crate) use self::dialogs::Dialogs;
 pub(crate) use self::entry_icons::EntryIcons;
 use crate::accounts::Accounts;
-use crate::accounts::add_account_dialog::AddAccountDialog;
-use crate::accounts::key_dialog::KeyDialog;
+use crate::agents_setup::AgentsSetup;
 use crate::menus::{AgentsMenu, OpenMenu};
 use crate::prices::ListPrices;
 use crate::profiles::Profiles;
-use crate::profiles::profile_dialog::ProfileDialog;
 use crate::profiles::profile_state::ProfileState;
 use crate::real_failures::ToldProblems;
-use crate::remove_dialog::Removal;
-use crate::rename_dialog::RenameDialog;
-use crate::save_status::SaveStatus;
-use crate::saved_profiles::SavedProfiles;
-use crate::sessions::new_session_dialog::NewSessionDialog;
 use crate::sessions::project_search::ProjectSearch;
 use crate::sessions::sessions_table::{self, SessionsTable, TableSession};
-use crate::sessions::stats_dialog::StatsDialog;
 use crate::types::{AgentList, AgentReaders};
 use crate::usage::UsageChoice;
 
 /// The state of Agents mode: what was read (the profiles, the accounts,
-/// the saved profiles, the list prices and the time zone, in `read_data.rs`),
-/// what is selected, the open dialogs, the menus and sections of the
+/// the agents setup, the list prices and the time zone, in `read_data.rs`),
+/// what is selected, the open dialogs (in `dialogs.rs`), the menus and sections of the
 /// screen, whether the hidden accounts and profiles are listed, what the
 /// start of OTTY waits for, and the real failures already told.
 pub(crate) struct AgentsState {
@@ -53,25 +46,16 @@ pub(crate) struct AgentsState {
     are_plugins_loading: bool,
     profiles: Profiles,
     accounts: Accounts,
-    saved: Option<SavedProfiles>,
+    saved: Option<AgentsSetup>,
     prices: ListPrices,
     api_prices: Arc<ApiPrices>,
     time_zone: Option<TimeZone>,
     selection: Option<Selection>,
     table: SessionsTable,
-    dialog: Option<ProfileDialog>,
-    removal: Option<Removal>,
+    dialogs: Dialogs,
     fix_tabs: Vec<u64>,
     login_tabs: Vec<(u64, OwnLogin)>,
-    is_keyring_dialog_open: bool,
     keyring_given: Vec<String>,
-    rename: Option<RenameDialog>,
-    key_dialog: Option<KeyDialog>,
-    add_account: Option<AddAccountDialog>,
-    stats: Option<StatsDialog>,
-    new_session: Option<NewSessionDialog>,
-    is_found_report_open: bool,
-    was_found_report_opened: bool,
     kept_new_session_profile: Option<Profile>,
     is_accounts_open: bool,
     is_profiles_open: bool,
@@ -97,11 +81,6 @@ impl AgentsState {
     /// agent yet means nothing.
     pub(crate) fn are_plugins_loading(&self) -> bool {
         self.are_plugins_loading
-    }
-
-    /// The installed plugins load in the background from now on.
-    pub(crate) fn plugins_loading(&mut self) {
-        self.are_plugins_loading = true;
     }
 
     /// The agents and providers OTTY knows right now: the names, icons,
@@ -135,51 +114,15 @@ impl AgentsState {
         self.plugins_folder.as_deref()
     }
 
-    /// The open profile dialog.
-    pub(crate) fn dialog(&self) -> Option<&ProfileDialog> {
-        self.dialog.as_ref()
-    }
-
-    /// The profile the user is asked to confirm the removal of.
-    pub(crate) fn removal(&self) -> Option<&Removal> {
-        self.removal.as_ref()
-    }
-
-    /// Whether the keyring dialog asks the user to allow the read of the
-    /// system keyring.
-    pub(crate) fn is_keyring_dialog_open(&self) -> bool {
-        self.is_keyring_dialog_open
+    /// The open dialogs and the order they lie in.
+    pub(crate) fn dialogs(&self) -> &Dialogs {
+        &self.dialogs
     }
 
     /// The ids of the plugins let read the system keyring now, in this
     /// run; empty before the first.
     pub(crate) fn keyring_given(&self) -> &[String] {
         &self.keyring_given
-    }
-
-    /// The open Rename dialog of an account or a profile.
-    pub(crate) fn rename(&self) -> Option<&RenameDialog> {
-        self.rename.as_ref()
-    }
-
-    /// The open dialog of a key a plugin part asks for.
-    pub(crate) fn key_dialog(&self) -> Option<&KeyDialog> {
-        self.key_dialog.as_ref()
-    }
-
-    /// The open statistics dialog.
-    pub(crate) fn stats(&self) -> Option<&StatsDialog> {
-        self.stats.as_ref()
-    }
-
-    /// The open New session dialog.
-    pub(crate) fn new_session(&self) -> Option<&NewSessionDialog> {
-        self.new_session.as_ref()
-    }
-
-    /// Whether the Found by OTTY report is open.
-    pub(crate) fn is_found_report_open(&self) -> bool {
-        self.is_found_report_open
     }
 
     /// Whether the feature watches the tab `tab_id`: it fixes what a
@@ -190,11 +133,6 @@ impl AgentsState {
                 .login_tabs
                 .iter()
                 .any(|(watched, _)| *watched == tab_id)
-    }
-
-    /// The open Add account dialog.
-    pub(crate) fn add_account(&self) -> Option<&AddAccountDialog> {
-        self.add_account.as_ref()
     }
 
     /// Whether Agents mode is the active mode.
@@ -277,119 +215,6 @@ impl AgentsState {
     /// The menu that is open, with where it opened.
     pub(crate) fn menu(&self) -> Option<&OpenMenu> {
         self.menu.as_ref()
-    }
-
-    /// The state of Agents mode before anything was read, with the agents
-    /// OTTY knows, the registry that names them and their providers, and
-    /// the environment they look at.
-    pub(crate) fn new(
-        agents: AgentList,
-        registry: Arc<Registry>,
-        env: AgentEnv,
-    ) -> Self {
-        let api_prices =
-            Arc::new(ApiPrices::new(Default::default(), Arc::clone(&registry)));
-
-        Self {
-            agents,
-            entry_icons: EntryIcons::of_registry(&registry),
-            registry,
-            plugin_notes: PluginNotes::default(),
-            env,
-            plugins_folder: None,
-            is_active: false,
-            told: ToldProblems::default(),
-            are_plugins_loading: false,
-            profiles: Profiles::default(),
-            accounts: Accounts::default(),
-            saved: None,
-            prices: ListPrices::default(),
-            api_prices,
-            time_zone: None,
-            selection: None,
-            table: SessionsTable::default(),
-            dialog: None,
-            removal: None,
-            fix_tabs: Vec::new(),
-            login_tabs: Vec::new(),
-            is_keyring_dialog_open: false,
-            keyring_given: Vec::new(),
-            rename: None,
-            key_dialog: None,
-            add_account: None,
-            stats: None,
-            new_session: None,
-            is_found_report_open: false,
-            was_found_report_opened: false,
-            kept_new_session_profile: None,
-            is_accounts_open: true,
-            is_profiles_open: true,
-            is_projects_open: true,
-            is_showing_hidden_accounts: false,
-            is_showing_hidden_profiles: false,
-            usage: UsageChoice::default(),
-            search: ProjectSearch::default(),
-            pointer: MenuPlace::default(),
-            has_local_pane: false,
-            local_folder: None,
-            shell: String::new(),
-            menu: None,
-        }
-    }
-
-    /// The same state, with the folder of the installed plugins
-    /// `plugins_folder`, which holds OTTY's own login folders.
-    pub(crate) fn with_plugins_folder(
-        mut self,
-        plugins_folder: PathBuf,
-    ) -> Self {
-        self.plugins_folder = Some(plugins_folder);
-        self
-    }
-
-    /// Read with `readers` from now on, as when the installed plugins
-    /// change. What was read stays until it is read again.
-    pub(crate) fn replace_readers(&mut self, readers: AgentReaders) {
-        self.are_plugins_loading = false;
-        self.agents = readers.agents;
-        self.registry = readers.registry;
-        self.entry_icons = EntryIcons::of_registry(&self.registry);
-        self.env = readers.env;
-        self.renew_api_prices();
-    }
-
-    /// Open the page of `place` a notification leads to: the profile or
-    /// the account, while it is listed. One no longer listed, or a place
-    /// of another mode, changes nothing.
-    pub(crate) fn open_place(&mut self, place: &AppPlace) {
-        match place {
-            AppPlace::AgentsProfile { agent, folder } => {
-                let agent = AgentId::new(agent.as_str());
-                let profile = self
-                    .profiles
-                    .shown()
-                    .iter()
-                    .map(ProfileState::profile)
-                    .find(|profile| profile.is_at(&agent, folder))
-                    .cloned();
-                if let Some(profile) = profile {
-                    self.select_profile(&profile);
-                }
-            },
-            AppPlace::AgentsAccount { plugin, account } => {
-                let found = self.accounts.all().iter().find(|listed| {
-                    listed.plugin() == plugin && listed.key().id() == account
-                });
-                if let Some(found) = found.cloned() {
-                    self.select_account(found);
-                }
-            },
-            _ => {},
-        }
-    }
-
-    pub(crate) fn set_plugin_notes(&mut self, notes: PluginNotes) {
-        self.plugin_notes = notes;
     }
 
     /// The selected project, while it is in the list.
@@ -549,6 +374,122 @@ impl AgentsState {
         self.agent(id).is_some()
     }
 
+    /// The state of Agents mode before anything was read, with the agents
+    /// OTTY knows, the registry that names them and their providers, and
+    /// the environment they look at.
+    pub(crate) fn new(
+        agents: AgentList,
+        registry: Arc<Registry>,
+        env: AgentEnv,
+    ) -> Self {
+        let api_prices =
+            Arc::new(ApiPrices::new(Default::default(), Arc::clone(&registry)));
+
+        Self {
+            agents,
+            entry_icons: EntryIcons::of_registry(&registry),
+            registry,
+            plugin_notes: PluginNotes::default(),
+            env,
+            plugins_folder: None,
+            is_active: false,
+            told: ToldProblems::default(),
+            are_plugins_loading: false,
+            profiles: Profiles::default(),
+            accounts: Accounts::default(),
+            saved: None,
+            prices: ListPrices::default(),
+            api_prices,
+            time_zone: None,
+            selection: None,
+            table: SessionsTable::default(),
+            dialogs: Dialogs::default(),
+            fix_tabs: Vec::new(),
+            login_tabs: Vec::new(),
+            keyring_given: Vec::new(),
+            kept_new_session_profile: None,
+            is_accounts_open: true,
+            is_profiles_open: true,
+            is_projects_open: true,
+            is_showing_hidden_accounts: false,
+            is_showing_hidden_profiles: false,
+            usage: UsageChoice::default(),
+            search: ProjectSearch::default(),
+            pointer: MenuPlace::default(),
+            has_local_pane: false,
+            local_folder: None,
+            shell: String::new(),
+            menu: None,
+        }
+    }
+
+    /// The same state, with the folder of the installed plugins
+    /// `plugins_folder`, which holds OTTY's own login folders.
+    pub(crate) fn with_plugins_folder(
+        mut self,
+        plugins_folder: PathBuf,
+    ) -> Self {
+        self.plugins_folder = Some(plugins_folder);
+        self
+    }
+
+    /// The open dialogs, to open, change or close them.
+    pub(crate) fn dialogs_mut(&mut self) -> &mut Dialogs {
+        &mut self.dialogs
+    }
+
+    /// The installed plugins load in the background from now on.
+    pub(crate) fn plugins_loading(&mut self) {
+        self.are_plugins_loading = true;
+    }
+
+    /// Read with `readers` from now on, as when the installed plugins
+    /// change. What was read stays until it is read again.
+    pub(crate) fn replace_readers(&mut self, readers: AgentReaders) {
+        self.are_plugins_loading = false;
+        self.agents = readers.agents;
+        self.registry = readers.registry;
+        self.entry_icons = EntryIcons::of_registry(&self.registry);
+        self.env = readers.env;
+        self.renew_api_prices();
+    }
+
+    /// Open the page of `place` a notification leads to: the profile or
+    /// the account, while it is listed. One no longer listed, or a place
+    /// of another mode, changes nothing.
+    pub(crate) fn open_place(&mut self, place: &AppPlace) {
+        match place {
+            AppPlace::AgentsProfile { agent, folder } => {
+                let agent = AgentId::new(agent.as_str());
+                let profile = self
+                    .profiles
+                    .shown()
+                    .iter()
+                    .map(ProfileState::profile)
+                    .find(|profile| profile.is_at(&agent, folder))
+                    .cloned();
+                if let Some(profile) = profile {
+                    self.select_profile(&profile);
+                }
+            },
+            AppPlace::AgentsAccount { plugin, account } => {
+                let found = self.accounts.all().iter().find(|listed| {
+                    listed.plugin() == plugin && listed.key().id() == account
+                });
+                if let Some(found) = found.cloned() {
+                    self.select_account(found);
+                }
+            },
+            _ => {},
+        }
+    }
+
+    /// Take what the mode knows of the installed plugins besides the
+    /// registry: the parts that are off and the updates that wait.
+    pub(crate) fn set_plugin_notes(&mut self, notes: PluginNotes) {
+        self.plugin_notes = notes;
+    }
+
     /// Make Agents mode active or not. Leaving it closes the open menu.
     pub(crate) fn set_active(&mut self, is_active: bool) {
         self.is_active = is_active;
@@ -560,29 +501,6 @@ impl AgentsState {
     /// The sessions table, to change it.
     pub(crate) fn table_mut(&mut self) -> &mut SessionsTable {
         &mut self.table
-    }
-
-    /// Open the Found by OTTY report, unless it was opened before in this
-    /// run.
-    pub(crate) fn open_found_report(&mut self) {
-        if self.was_found_report_opened {
-            return;
-        }
-
-        self.is_found_report_open = true;
-        self.was_found_report_opened = true;
-    }
-
-    /// Open the Found by OTTY report again, at the user's wish, however
-    /// often it was opened before.
-    pub(crate) fn reopen_found_report(&mut self) {
-        self.is_found_report_open = true;
-        self.was_found_report_opened = true;
-    }
-
-    /// Close the Found by OTTY report; `false` when it was not open.
-    pub(crate) fn close_found_report(&mut self) -> bool {
-        std::mem::take(&mut self.is_found_report_open)
     }
 
     /// Open the Accounts section, or close it.
@@ -604,7 +522,7 @@ impl AgentsState {
     /// the statistics popup while it is open, else those of the profile
     /// pages.
     pub(crate) fn shown_usage_mut(&mut self) -> &mut UsageChoice {
-        match self.stats.as_mut() {
+        match self.dialogs.stats_mut() {
             Some(dialog) => dialog.usage_mut(),
             None => &mut self.usage,
         }
@@ -738,77 +656,6 @@ impl AgentsState {
         });
     }
 
-    /// Open the profile dialog in place of the one that was open.
-    pub(crate) fn open_dialog(&mut self, dialog: ProfileDialog) {
-        self.dialog = Some(dialog);
-    }
-
-    /// The open profile dialog, to change it.
-    pub(crate) fn dialog_mut(&mut self) -> Option<&mut ProfileDialog> {
-        self.dialog.as_mut()
-    }
-
-    /// Close the profile dialog and return it.
-    pub(crate) fn take_dialog(&mut self) -> Option<ProfileDialog> {
-        self.dialog.take()
-    }
-
-    /// Open the Rename dialog in place of the one that was open.
-    pub(crate) fn open_rename(&mut self, dialog: RenameDialog) {
-        self.rename = Some(dialog);
-    }
-
-    /// The open Rename dialog, to change it.
-    pub(crate) fn rename_mut(&mut self) -> Option<&mut RenameDialog> {
-        self.rename.as_mut()
-    }
-
-    /// Close the Rename dialog and return it.
-    pub(crate) fn take_rename(&mut self) -> Option<RenameDialog> {
-        self.rename.take()
-    }
-
-    /// Open the dialog of a key a plugin part asks for.
-    pub(crate) fn open_key_dialog(&mut self, dialog: KeyDialog) {
-        self.key_dialog = Some(dialog);
-    }
-
-    /// The open dialog of a key a plugin part asks for, to change it.
-    pub(crate) fn key_dialog_mut(&mut self) -> Option<&mut KeyDialog> {
-        self.key_dialog.as_mut()
-    }
-
-    /// Close the dialog of a key a plugin part asks for and return it.
-    pub(crate) fn take_key_dialog(&mut self) -> Option<KeyDialog> {
-        self.key_dialog.take()
-    }
-
-    /// How the save goes of the open dialog that waits for one: the
-    /// profile dialog, else the Rename dialog, else the key dialog, in the
-    /// order they lie on top of each other. `None` while no dialog waits.
-    pub(crate) fn waiting_save_mut(&mut self) -> Option<&mut SaveStatus> {
-        let statuses = [
-            self.dialog.as_mut().map(ProfileDialog::save_status_mut),
-            self.rename.as_mut().map(RenameDialog::save_status_mut),
-            self.key_dialog.as_mut().map(KeyDialog::save_status_mut),
-        ];
-
-        statuses
-            .into_iter()
-            .flatten()
-            .find(|status| status.is_saving())
-    }
-
-    /// Ask to confirm the removal of `profile`.
-    pub(crate) fn ask_removal(&mut self, removal: Removal) {
-        self.removal = Some(removal);
-    }
-
-    /// Stop asking about a removal and return the profile it was about.
-    pub(crate) fn take_removal(&mut self) -> Option<Removal> {
-        self.removal.take()
-    }
-
     /// The tab `tab_id` fixes what a profile needs: once it closes, the
     /// profiles are read again.
     pub(crate) fn watch_fix_tab(&mut self, tab_id: u64) {
@@ -841,60 +688,10 @@ impl AgentsState {
         Some(self.login_tabs.remove(position).1)
     }
 
-    /// Open the Add account dialog.
-    pub(crate) fn open_add_account(&mut self, dialog: AddAccountDialog) {
-        self.add_account = Some(dialog);
-    }
-
-    /// The open Add account dialog, to change it.
-    pub(crate) fn add_account_mut(&mut self) -> Option<&mut AddAccountDialog> {
-        self.add_account.as_mut()
-    }
-
-    /// Close the Add account dialog and return it.
-    pub(crate) fn take_add_account(&mut self) -> Option<AddAccountDialog> {
-        self.add_account.take()
-    }
-
-    /// Open or close the keyring dialog.
-    pub(crate) fn set_keyring_dialog_open(&mut self, is_open: bool) {
-        self.is_keyring_dialog_open = is_open;
-    }
-
     /// Remember that the plugins `plugins`, by their ids, are let read the
     /// system keyring, in place of the plugins let before.
     pub(crate) fn give_keyring(&mut self, plugins: Vec<String>) {
         self.keyring_given = plugins;
-    }
-
-    /// Open the statistics dialog in place of the one that was open.
-    pub(crate) fn open_stats(&mut self, dialog: StatsDialog) {
-        self.stats = Some(dialog);
-    }
-
-    /// The open statistics dialog, to fill it.
-    pub(crate) fn stats_mut(&mut self) -> Option<&mut StatsDialog> {
-        self.stats.as_mut()
-    }
-
-    /// Close the statistics dialog; `false` when none was open.
-    pub(crate) fn close_stats(&mut self) -> bool {
-        self.stats.take().is_some()
-    }
-
-    /// Open the New session dialog in place of the one that was open.
-    pub(crate) fn open_new_session(&mut self, dialog: NewSessionDialog) {
-        self.new_session = Some(dialog);
-    }
-
-    /// The open New session dialog, to change it.
-    pub(crate) fn new_session_mut(&mut self) -> Option<&mut NewSessionDialog> {
-        self.new_session.as_mut()
-    }
-
-    /// Close the New session dialog; `false` when none was open.
-    pub(crate) fn close_new_session(&mut self) -> bool {
-        self.new_session.take().is_some()
     }
 
     /// Keep `profile` as the one the New session dialog proposes next.

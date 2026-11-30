@@ -1,5 +1,6 @@
-//! The dialog that asks before an added profile is removed: its config
-//! folder and its sessions stay on disk.
+//! The dialog that asks before an added profile is removed, its config
+//! folder and its sessions staying on disk, or before OTTY's own login of
+//! an account is removed with its private folder.
 
 use iced::Element;
 use otty_app_i18n::{self as i18n, Key};
@@ -8,6 +9,7 @@ use otty_ui_kit::components::confirm_dialog::ConfirmDialog;
 
 use super::model::RemoveDialogViewModel;
 use crate::event::AgentsIntent;
+use crate::remove_dialog::RemoveDialogIntent;
 
 /// Props for the remove dialog.
 pub(crate) struct RemoveDialogProps<'a> {
@@ -22,12 +24,12 @@ pub(crate) fn view(props: RemoveDialogProps<'_>) -> Element<'_, AgentsIntent> {
 
     ConfirmDialog::new(vm.title, vm.text, palette)
         .on_cancel(
-            AgentsIntent::RemoveCancelled,
+            AgentsIntent::RemoveDialog(RemoveDialogIntent::Cancelled),
             i18n::t(Key::ButtonCancel),
             i18n::t(Key::ButtonClose),
         )
-        .confirm(vm.confirm_label)
-        .on_confirm(AgentsIntent::RemoveConfirmed)
+        .confirm(i18n::t(Key::ButtonRemove))
+        .on_confirm(AgentsIntent::RemoveDialog(RemoveDialogIntent::Confirmed))
         .into()
 }
 
@@ -43,7 +45,6 @@ mod tests {
         let vm = RemoveDialogViewModel {
             title: String::from("Remove Claude Code (Work)?"),
             text: String::from("The folder stays on disk."),
-            confirm_label: i18n::t(Key::ButtonRemove),
         };
         let themes = ThemeManager::new();
         let mut ui = simulator(view(RemoveDialogProps {
@@ -63,7 +64,10 @@ mod tests {
         let intents: Vec<AgentsIntent> = ui.into_messages().collect();
         assert_eq!(
             intents,
-            vec![AgentsIntent::RemoveCancelled, AgentsIntent::RemoveConfirmed]
+            vec![
+                AgentsIntent::RemoveDialog(RemoveDialogIntent::Cancelled),
+                AgentsIntent::RemoveDialog(RemoveDialogIntent::Confirmed)
+            ]
         );
     }
 
@@ -75,7 +79,6 @@ mod tests {
         let vm = RemoveDialogViewModel {
             title: String::from("Remove Claude Code (Work)?"),
             text: String::from("The folder stays on disk."),
-            confirm_label: i18n::t(Key::ButtonRemove),
         };
         let themes = ThemeManager::new();
         let dialog = view(RemoveDialogProps {
@@ -92,6 +95,9 @@ mod tests {
             .expect("Remove should be in reach");
 
         let intents: Vec<AgentsIntent> = ui.into_messages().collect();
-        assert_eq!(intents, vec![AgentsIntent::RemoveConfirmed]);
+        assert_eq!(
+            intents,
+            vec![AgentsIntent::RemoveDialog(RemoveDialogIntent::Confirmed)]
+        );
     }
 }

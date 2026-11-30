@@ -27,7 +27,7 @@ pub(crate) fn open(
     let dialog = NewSessionDialog::new(tilde_path(&folder, &home));
     let mut outcomes = dialog.folder().look_up(&home);
     let _ = state.close_menu();
-    state.open_new_session(dialog);
+    state.dialogs_mut().open_new_session(dialog);
 
     outcomes.push(AgentsOutcome::FocusNewSessionFolder);
     outcomes
@@ -42,25 +42,26 @@ pub(crate) fn reduce(
 
     match intent {
         NewSessionDialogIntent::Folder(intent) => state
+            .dialogs_mut()
             .new_session_mut()
             .map(|dialog| dialog.change_folder(intent, &home))
             .unwrap_or_default(),
         NewSessionDialogIntent::ProfilePicked(profile) => {
-            if let Some(dialog) = state.new_session_mut() {
+            if let Some(dialog) = state.dialogs_mut().new_session_mut() {
                 dialog.close_profile_list();
             }
             state.keep_new_session_profile(profile);
             Vec::new()
         },
         NewSessionDialogIntent::ProfileListToggled => {
-            if let Some(dialog) = state.new_session_mut() {
+            if let Some(dialog) = state.dialogs_mut().new_session_mut() {
                 dialog.toggle_profile_list();
             }
             Vec::new()
         },
         NewSessionDialogIntent::Submitted => start(state, &home),
         NewSessionDialogIntent::Cancelled => {
-            let _ = state.close_new_session();
+            let _ = state.dialogs_mut().close_new_session();
             Vec::new()
         },
     }
@@ -72,8 +73,10 @@ pub(crate) fn reduce(
 /// sessions of the profile are read again the next time the mode opens, so
 /// the folder shows as a project once the agent wrote its first session.
 fn start(state: &mut AgentsState, home: &Path) -> Vec<AgentsOutcome> {
-    let folder_state =
-        state.new_session().map(|dialog| dialog.folder_state(home));
+    let folder_state = state
+        .dialogs()
+        .new_session()
+        .map(|dialog| dialog.folder_state(home));
     let Some(FolderState::Found(folder)) = folder_state else {
         return Vec::new();
     };
@@ -86,7 +89,7 @@ fn start(state: &mut AgentsState, home: &Path) -> Vec<AgentsOutcome> {
         return outcomes;
     }
 
-    let _ = state.close_new_session();
+    let _ = state.dialogs_mut().close_new_session();
     state.keep_new_session_profile(profile.clone());
     state.profiles_mut().read_sessions_later(profile);
     outcomes
@@ -167,7 +170,7 @@ mod tests {
             ))),
         );
 
-        let dialog = state.new_session().expect("the dialog is open");
+        let dialog = state.dialogs().new_session().expect("the dialog is open");
         assert_eq!(dialog.text(), "~/projects/otty");
         assert_eq!(
             outcomes,
@@ -188,7 +191,10 @@ mod tests {
     fn with_no_folder_the_dialog_opens_on_the_terminal_folder_else_home() {
         let mut state = two_profiles();
         let _ = reduce(&mut state, AgentsIntent::OpenNewSessionDialog(None));
-        let home = state.new_session().map(|dialog| dialog.text().to_string());
+        let home = state
+            .dialogs()
+            .new_session()
+            .map(|dialog| dialog.text().to_string());
         let _ = reduce(&mut state, dialog(NewSessionDialogIntent::Cancelled));
         state.set_local_folder(Some(PathBuf::from("/srv/app")));
 
@@ -196,7 +202,7 @@ mod tests {
 
         assert_eq!(home.as_deref(), Some("~"));
         assert_eq!(
-            state.new_session().map(|dialog| dialog.text()),
+            state.dialogs().new_session().map(|dialog| dialog.text()),
             Some("/srv/app")
         );
     }
@@ -240,7 +246,7 @@ mod tests {
                     .with_env("CLAUDE_CONFIG_DIR", "/home/user/.claude-work"),
             )]
         );
-        assert!(state.new_session().is_none(), "the dialog closes");
+        assert!(state.dialogs().new_session().is_none(), "the dialog closes");
     }
 
     #[test]
@@ -269,6 +275,7 @@ mod tests {
         open_on_a_new_folder(&mut state);
         let is_open = |state: &AgentsState| {
             state
+                .dialogs()
                 .new_session()
                 .is_some_and(NewSessionDialog::is_profile_list_open)
         };
@@ -326,7 +333,10 @@ mod tests {
 
         assert!(unchecked.is_empty());
         assert!(missing.is_empty());
-        assert!(state.new_session().is_some(), "the dialog stays open");
+        assert!(
+            state.dialogs().new_session().is_some(),
+            "the dialog stays open"
+        );
     }
 
     #[test]
@@ -351,7 +361,7 @@ mod tests {
             reduce(&mut state, dialog(NewSessionDialogIntent::Cancelled));
 
         assert!(outcomes.is_empty());
-        assert!(state.new_session().is_none());
+        assert!(state.dialogs().new_session().is_none());
     }
 
     /// A picked suggestion goes in the field and its folders are looked up,
@@ -374,7 +384,7 @@ mod tests {
             reduce(&mut state, folder(FolderFieldIntent::SuggestionPicked(0)));
 
         assert_eq!(
-            state.new_session().map(|dialog| dialog.text()),
+            state.dialogs().new_session().map(|dialog| dialog.text()),
             Some("/work/otty/")
         );
         assert_eq!(

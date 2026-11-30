@@ -14,8 +14,8 @@ use otty_agents::{
 };
 use otty_agents_plugins::PluginProvider;
 use otty_app_agents::{
-    AgentList, AgentsIntent, LoadedProfile, LoadedProfiles, LoadedSessions,
-    SavedProfiles, SavedProfilesError, SessionsRead,
+    AgentList, AgentsIntent, AgentsSetup, AgentsSetupError, LoadedProfile,
+    LoadedProfiles, LoadedSessions, SessionsRead,
 };
 use otty_app_background::on_own_thread;
 use otty_app_login_shell::LoginEnvironment;
@@ -131,8 +131,8 @@ pub fn load_sessions(
 fn read_profiles(
     agents: &[Box<dyn Agent>],
     providers: &[PluginProvider],
-    saved: SavedProfiles,
-    problem: Option<SavedProfilesError>,
+    saved: AgentsSetup,
+    problem: Option<AgentsSetupError>,
     plugins_folder: &Path,
     login_env: &LoginEnvironment,
 ) -> LoadedProfiles {
@@ -329,10 +329,10 @@ mod tests {
     }
 
     /// What Agents mode kept: the profiles `added`.
-    fn with_added(added: Vec<Profile>) -> SavedProfiles {
+    fn with_added(added: Vec<Profile>) -> AgentsSetup {
         added
             .into_iter()
-            .fold(SavedProfiles::default(), SavedProfiles::with_added)
+            .fold(AgentsSetup::default(), AgentsSetup::with_added)
     }
 
     fn statuses(loaded: &LoadedProfiles) -> Vec<(&str, &ProfileStatus)> {
@@ -359,7 +359,7 @@ mod tests {
         let loaded = read_profiles(
             &agents_with_example(home.path()),
             &[],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
             None,
             home.path(),
             &login_env(&home, true),
@@ -397,7 +397,7 @@ mod tests {
         let found = read_profiles(
             &agents_with_example(home.path()),
             &[],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
             None,
             home.path(),
             &finds,
@@ -405,7 +405,7 @@ mod tests {
         let not_found = read_profiles(
             &agents_with_example(home.path()),
             &[],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
             None,
             home.path(),
             &finds_nothing,
@@ -413,7 +413,7 @@ mod tests {
         let no_folder = read_profiles(
             &agents_with_example(empty_home.path()),
             &[],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
             None,
             empty_home.path(),
             &finds,
@@ -456,7 +456,7 @@ mod tests {
         let before = read_profiles(
             &agents,
             &[],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
             None,
             home.path(),
             &prints_a_version,
@@ -652,7 +652,7 @@ mod tests {
             .collect();
         assert_eq!(in_work.len(), 1, "{:?}", loaded.accounts);
         assert_eq!(in_work[0].plugin(), "example");
-        assert!(loaded.saved.is_some(), "the saved profiles were read");
+        assert!(loaded.saved.is_some(), "the agents setup was read");
     }
 
     /// Spec 2026-11-23-accounts-apart-from-profiles, Decision 6 and issue
@@ -672,7 +672,7 @@ mod tests {
             r#"{"api_key": "ex-made-up-key-0003", "email": "own@example.com"}"#,
         );
         write_session(&own, "a", Path::new("/work"));
-        let saved = SavedProfiles::default().with_own_login(OwnLogin::new(
+        let saved = AgentsSetup::default().with_own_login(OwnLogin::new(
             "6f0c1e2a",
             "example",
             ProviderId::new("example-cloud"),
@@ -711,7 +711,7 @@ mod tests {
     }
 
     #[test]
-    fn saved_profiles_that_can_not_be_read_are_told_and_the_defaults_are_used()
+    fn an_agents_setup_that_can_not_be_read_is_told_and_the_defaults_are_used()
     {
         let home = TempDir::new("agents-read-broken");
         std::fs::create_dir_all(home.path().join(".example-agent"))
@@ -721,8 +721,8 @@ mod tests {
         let loaded = read_profiles(
             &agents_with_example(home.path()),
             &[],
-            SavedProfiles::default(),
-            Some(SavedProfilesError::new(String::from("database is locked"))),
+            AgentsSetup::default(),
+            Some(AgentsSetupError::new(String::from("database is locked"))),
             home.path(),
             &finds_nothing,
         );
@@ -734,7 +734,7 @@ mod tests {
     #[test]
     fn the_saved_content_comes_with_the_profiles_unless_it_was_broken() {
         let home = TempDir::new("agents-read-content");
-        let saved = SavedProfiles::default().with_default_changes(
+        let saved = AgentsSetup::default().with_default_changes(
             DefaultProfileChanges::new(AgentId::new(EXAMPLE_AGENT))
                 .with_name("Example (Home)"),
         );
@@ -751,13 +751,13 @@ mod tests {
         let unread = read_profiles(
             &agents_with_example(home.path()),
             &[],
-            SavedProfiles::default(),
-            Some(SavedProfilesError::new(String::from("database is locked"))),
+            AgentsSetup::default(),
+            Some(AgentsSetupError::new(String::from("database is locked"))),
             home.path(),
             &finds,
         );
 
-        let saved = loaded.saved.expect("the saved profiles were read");
+        let saved = loaded.saved.expect("the agents setup was read");
         assert!(
             saved
                 .default_changes_of(&AgentId::new(EXAMPLE_AGENT))

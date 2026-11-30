@@ -223,11 +223,11 @@ mod tests {
     };
 
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::model::NeedFixViewModel;
     use crate::need::NeedAction;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         SESSION_VERSION, at_list_prices, chatgpt_login, claude, codex,
         connected, month_spend, not_logged_in, now, price_table, read, session,
@@ -266,7 +266,7 @@ mod tests {
     ) -> AgentsState {
         let mut state = with_accounts(
             &[(codex(), status, accounts)],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         read(
             &mut state,
@@ -338,7 +338,7 @@ mod tests {
     ) -> AgentsState {
         let mut state = with_accounts(
             &[(codex(), status, accounts.clone())],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         read(&mut state, &codex(), Vec::new());
         for account in &accounts {
@@ -380,7 +380,7 @@ mod tests {
         let stale = page(&state).usage.expect("the last good usage stays");
         let mut never = with_accounts(
             &[(codex(), connected(), vec![chatgpt_login()])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         let _ = reduce(&mut never, spend_loaded(&codex(), down(), now()));
         let _ = reduce(&mut never, AgentsIntent::SelectProfile(codex()));
@@ -526,7 +526,7 @@ mod tests {
                 (codex(), connected(), Vec::new()),
                 (claude(), connected(), Vec::new()),
             ],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         for profile in [codex(), claude()] {
             let _ = reduce(
@@ -560,13 +560,13 @@ mod tests {
     fn a_profile_with_no_sessions_says_so_in_its_info_line() {
         let mut used = with_accounts(
             &[(codex(), connected(), vec![chatgpt_login()])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         read(&mut used, &codex(), Vec::new());
         let _ = reduce(&mut used, AgentsIntent::SelectProfile(codex()));
         let mut unused = with_accounts(
             &[(codex(), crate::testing::not_logged_in(&codex()), Vec::new())],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         read(&mut unused, &codex(), Vec::new());
         let _ = reduce(&mut unused, AgentsIntent::SelectProfile(codex()));
@@ -615,7 +615,7 @@ mod tests {
         let work = crate::testing::codex_work();
         let mut state = with_accounts(
             &[(work.clone(), connected(), Vec::new())],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         read(&mut state, &work, Vec::new());
         let _ = reduce(&mut state, AgentsIntent::SelectProfile(work));
@@ -638,7 +638,7 @@ mod tests {
     fn before_the_sessions_are_read_the_counts_are_dashes() {
         let mut state = with_accounts(
             &[(codex(), connected(), Vec::new())],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         let _ = reduce(&mut state, AgentsIntent::SelectProfile(codex()));
 
@@ -654,7 +654,7 @@ mod tests {
     fn a_failed_read_of_the_sessions_says_why() {
         let mut state = with_accounts(
             &[(codex(), connected(), Vec::new())],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         let _ = reduce(
             &mut state,

@@ -40,7 +40,7 @@ fn reduce(
 }
 
 /// The reducer as [`reduce`], with OTTY's own logins `own_logins` in
-/// the saved profiles, each as its plugin and how many it made.
+/// the agents setup, each as its plugin and how many it made.
 fn reduce_with_own_logins(
     state: &mut PluginsState,
     intent: PluginsIntent,
@@ -1088,7 +1088,7 @@ fn the_remove_dialog_names_no_own_logins_when_there_are_none() {
 }
 
 /// Issue 13: once the plugin is removed, the binary is told, so the own
-/// login entries of the plugin leave the saved profiles. A failed removal
+/// login entries of the plugin leave the agents setup. A failed removal
 /// tells nothing.
 #[test]
 fn a_removed_plugin_is_told_once_it_is_gone() {
@@ -1157,9 +1157,8 @@ fn a_repository_that_is_no_https_page_is_told_and_not_opened() {
 
     assert_eq!(
         outcomes,
-        [PluginsOutcome::Failed(i18n::with_error(
-            Key::TplLinkOpenFailed,
-            &WebPageError::NotHttps.to_string()
+        [PluginsOutcome::Failed(i18n::link_open_failed(
+            WebPageError::NotHttps
         ))]
     );
 }
@@ -1177,8 +1176,7 @@ fn a_page_that_could_not_open_is_told() {
 
     assert_eq!(
         failed,
-        [PluginsOutcome::Failed(i18n::with_error(
-            Key::TplLinkOpenFailed,
+        [PluginsOutcome::Failed(i18n::link_open_failed(
             "cannot run xdg-open: not found"
         ))]
     );

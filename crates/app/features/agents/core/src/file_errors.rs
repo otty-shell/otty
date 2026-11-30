@@ -1,5 +1,5 @@
 //! Why what Agents mode keeps could not be read or written, as data: the
-//! saved profiles in OTTY's state database, the config folder of a new
+//! agents setup in OTTY's state database, the config folder of a new
 //! profile and the folder of OTTY's own login. `otty-app-agents-io` gives
 //! them back with its answers; the feature writes them in the user's
 //! language (`failure_text.rs`). The reason the system or the store gave,
@@ -9,25 +9,25 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
-/// Why the saved profiles could not be read from or written to OTTY's
+/// Why the agents setup could not be read from or written to OTTY's
 /// state database, with the store's reason.
 ///
 /// # Example
 ///
 /// ```
-/// use otty_app_agents::SavedProfilesError;
+/// use otty_app_agents::AgentsSetupError;
 ///
-/// let error = SavedProfilesError::new(String::from("database is locked"));
+/// let error = AgentsSetupError::new(String::from("database is locked"));
 ///
 /// assert_eq!(error.reason(), "database is locked");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error("the saved profiles could not be read or written: {reason}")]
-pub struct SavedProfilesError {
+#[error("the agents setup could not be read or written: {reason}")]
+pub struct AgentsSetupError {
     reason: String,
 }
 
-impl SavedProfilesError {
+impl AgentsSetupError {
     /// The store's reason, such as "database is locked".
     pub fn reason(&self) -> &str {
         &self.reason
@@ -69,9 +69,9 @@ pub enum SaveError {
         /// The system's reason.
         reason: String,
     },
-    /// The saved profiles could not be written.
+    /// The agents setup could not be written.
     #[error(transparent)]
-    NotWritten(#[from] SavedProfilesError),
+    NotWritten(#[from] AgentsSetupError),
     /// The save stopped before it answered.
     #[error("the save stopped")]
     Stopped,

@@ -1,7 +1,7 @@
 use otty_agents::{Account, KeyAsk};
 
 use super::key_place_field::{KeyPlaceChoice, KeyPlaceField};
-use crate::save_status::SaveStatus;
+use crate::wait_status::WaitStatus;
 
 /// The open dialog of a key a plugin part asks for, given for an account.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -10,7 +10,7 @@ pub(crate) struct KeyDialog {
     plugin: String,
     ask: KeyAsk,
     key: KeyPlaceField,
-    save: SaveStatus,
+    save: WaitStatus,
 }
 
 impl KeyDialog {
@@ -35,7 +35,7 @@ impl KeyDialog {
     }
 
     /// How the save the dialog waits for goes.
-    pub(crate) fn save_status(&self) -> &SaveStatus {
+    pub(crate) fn save_status(&self) -> &WaitStatus {
         &self.save
     }
 
@@ -52,7 +52,7 @@ impl KeyDialog {
             plugin,
             ask,
             key,
-            save: SaveStatus::default(),
+            save: WaitStatus::default(),
         }
     }
 
@@ -71,7 +71,7 @@ impl KeyDialog {
     }
 
     /// How the save the dialog waits for goes, to change it.
-    pub(crate) fn save_status_mut(&mut self) -> &mut SaveStatus {
+    pub(crate) fn save_status_mut(&mut self) -> &mut WaitStatus {
         &mut self.save
     }
 }

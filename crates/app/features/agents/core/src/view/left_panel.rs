@@ -385,11 +385,11 @@ mod tests {
 
     use iced_test::simulator;
     use otty_agents::{Account, AgentId, Profile};
+    use otty_app_testing::mouse::right_click;
     use otty_app_theme::theme::ThemeManager;
 
     use super::*;
     use crate::model::{ProjectsSectionViewModel, ShortNumber};
-    use crate::testing::right_click;
 
     /// The profile and the account of the rows, which the rows borrow.
     static CODEX: LazyLock<Profile> = LazyLock::new(codex);

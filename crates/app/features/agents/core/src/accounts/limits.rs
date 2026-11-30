@@ -12,10 +12,9 @@ use crate::types::LimitsRead;
 
 /// The limits of one subscription: the last good answer and when it was
 /// read, why the latest read failed, and whether anything reads them.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct AccountLimits {
     answers: LastGood<Limits, Vec<SourceFailure>>,
-    has_sources: bool,
 }
 
 impl AccountLimits {
@@ -35,7 +34,7 @@ impl AccountLimits {
     /// Whether anything reads the limits. `false` once a read found that
     /// no provider part reads them: the mode then draws no limits.
     pub(crate) fn has_sources(&self) -> bool {
-        self.has_sources
+        self.answers.has_reader()
     }
 
     /// What the provider part asks the user to do when it gave no limits
@@ -58,27 +57,9 @@ impl AccountLimits {
         match limits {
             LimitsRead::Answered(answer) => {
                 self.answers.answered(answer, read_at);
-                self.has_sources = true;
             },
-            LimitsRead::Failed(failures) => {
-                self.answers.failed(failures);
-                self.has_sources = true;
-            },
-            LimitsRead::NoSources => {
-                self.answers.forget_failure();
-                self.has_sources = false;
-            },
-        }
-    }
-}
-
-impl Default for AccountLimits {
-    /// Nothing read yet, of a subscription whose limits something may
-    /// read.
-    fn default() -> Self {
-        Self {
-            answers: LastGood::default(),
-            has_sources: true,
+            LimitsRead::Failed(failures) => self.answers.failed(failures),
+            LimitsRead::NoSources => self.answers.found_no_reader(),
         }
     }
 }

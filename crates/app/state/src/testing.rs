@@ -8,7 +8,7 @@ use otty_agents::{
     Account, AccountKind, AgentId, DefaultProfileChanges, KeyRef, OwnLogin,
     Profile, ProviderId,
 };
-use otty_app_agents::SavedProfiles;
+use otty_app_agents::AgentsSetup;
 use otty_app_domain::exit_behavior::ExitBehavior;
 use otty_app_domain::quick_launch::{
     CommandSpec, CustomCommand, EnvVar, QuickLaunch, SshCommand,
@@ -97,8 +97,8 @@ pub(crate) fn own_login(plugin: &str, id: &str) -> OwnLogin {
 /// Saved profiles with a row in every table of the agents group, for the
 /// plugin `plugin`. The lists are in the order the store reads them back:
 /// the own logins in the order they were made, not by id.
-pub(crate) fn saved_profiles_of(plugin: &str) -> SavedProfiles {
-    SavedProfiles::default()
+pub(crate) fn agents_setup_of(plugin: &str) -> AgentsSetup {
+    AgentsSetup::default()
         .with_default_changes(
             DefaultProfileChanges::new(AgentId::new("claude-code"))
                 .with_name("Claude Code (Home)")

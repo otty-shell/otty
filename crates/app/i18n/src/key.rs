@@ -1237,8 +1237,8 @@ pub enum Key {
     AgentsErrorFolderTaken,
     /// The profiles could not be saved. Placeholder: `{error}`.
     TplAgentsSaveFailed,
-    /// Why a change of the profiles is not saved: the saved profiles could not be read.
-    AgentsSavedProfilesUnread,
+    /// Why a change of the profiles is not saved: the agents setup could not be read.
+    AgentsSetupUnread,
     /// Title of the dialog that asks before a profile is removed. Placeholder: `{name}`.
     TplAgentsRemoveTitle,
     /// Text of the dialog that asks before a profile is removed. Placeholder: `{path}`.
@@ -1273,6 +1273,11 @@ pub enum Key {
     AgentsChooseAgent,
     /// Placeholder of the search field of the projects.
     AgentsSearchPlaceholder,
+    /// Placeholder of the empty name field of the profile dialog.
+    AgentsNamePlaceholder,
+    /// Placeholder of the empty folder field of the profile and New
+    /// session dialogs.
+    AgentsFolderPlaceholder,
     /// Tooltip of the cross that clears the search field of the projects.
     AgentsSearchClear,
     /// Note under the empty search field of the projects.
@@ -2103,7 +2108,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 966] = [
+    pub(super) const ALL: [Self; 968] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2663,7 +2668,7 @@ impl Key {
         Self::AgentsErrorFolderNotFull,
         Self::AgentsErrorFolderTaken,
         Self::TplAgentsSaveFailed,
-        Self::AgentsSavedProfilesUnread,
+        Self::AgentsSetupUnread,
         Self::TplAgentsRemoveTitle,
         Self::TplAgentsRemoveText,
         Self::AgentsFieldCredits,
@@ -2681,6 +2686,8 @@ impl Key {
         Self::AgentsSearchProjects,
         Self::AgentsChooseAgent,
         Self::AgentsSearchPlaceholder,
+        Self::AgentsNamePlaceholder,
+        Self::AgentsFolderPlaceholder,
         Self::AgentsSearchClear,
         Self::AgentsSearchHint,
         Self::TplAgentsProjectsMatch,

@@ -19,7 +19,7 @@ rust-version = { workspace = true }
 # Its own clippy.toml has no I/O bans: it reads and writes the database file.
 [dependencies]
 log = { workspace = true }
-# The saved profiles and the list prices of Agents mode.
+# The agents setup and the list prices of Agents mode.
 otty-agents = { path = "../../agents/core", version = "0.1.0" }
 otty-app-agents = { path = "../features/agents/core", version = "0.1.0" }
 # The modes and the launches the domain names.

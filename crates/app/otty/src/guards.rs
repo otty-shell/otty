@@ -977,8 +977,12 @@ mod tests {
             (
                 Overlay::Agents(AgentsOverlay::RemoveDialog),
                 vec![
-                    AppEvent::Agents(AgentsIntent::RemoveConfirmed),
-                    AppEvent::Agents(AgentsIntent::RemoveCancelled),
+                    AppEvent::Agents(AgentsIntent::RemoveDialog(
+                        otty_app_agents::RemoveDialogIntent::Confirmed,
+                    )),
+                    AppEvent::Agents(AgentsIntent::RemoveDialog(
+                        otty_app_agents::RemoveDialogIntent::Cancelled,
+                    )),
                 ],
             ),
         ]
@@ -2024,7 +2028,7 @@ mod tests {
         let edits = app.agents.top_overlay()
             == Some(otty_app_agents::AgentsOverlay::ProfileDialog);
         let _ = app.agents.reduce(
-            AgentsIntent::Dialog(ProfileDialogIntent::Cancelled),
+            AgentsIntent::ProfileDialog(ProfileDialogIntent::Cancelled),
             agents_menu_ctx(),
         );
         let _ = app.agents.reduce(open_menu, agents_menu_ctx());

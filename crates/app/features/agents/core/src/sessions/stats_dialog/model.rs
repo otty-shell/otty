@@ -38,7 +38,7 @@ impl StatsDialogViewModel {
         state: &AgentsState,
         now: SystemTime,
     ) -> Option<Self> {
-        let dialog = state.stats()?;
+        let dialog = state.dialogs().stats()?;
         let choice = dialog.usage();
 
         let title = match dialog.subject() {
@@ -268,10 +268,10 @@ mod tests {
     use otty_app_testing::alone::is_alone;
 
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::{AgentsIntent, SessionAction};
     use crate::model::{PeriodPicker, UsageTableRowViewModel};
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         at, chatgpt_login, claude, codex, connected, input_money, month_spend,
         now, organization, read, session, set_prices, spend_loaded,
@@ -382,7 +382,7 @@ mod tests {
                 (claude(), connected(), vec![organization()]),
                 (codex(), connected(), vec![chatgpt_login()]),
             ],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         read(
             &mut state,

@@ -226,9 +226,9 @@ mod tests {
     use otty_agents::{Account, ProfileStatus};
 
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::{AgentsIntent, SessionAction};
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::sessions::project_filter::ProjectFilterChange;
     use crate::testing::{
         agents, chatgpt_login, claude, claude_id, claude_work, codex, codex_id,
@@ -520,7 +520,7 @@ mod tests {
                 (claude(), connected(), vec![organization()]),
                 (codex(), connected(), vec![chatgpt_login()]),
             ],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
 
         let login = account_menu(&mut state, chatgpt_login());
@@ -586,7 +586,7 @@ mod tests {
 
     #[test]
     fn the_menu_of_a_hidden_account_or_profile_shows_it_again() {
-        let saved = SavedProfiles::default()
+        let saved = AgentsSetup::default()
             .with_account_hidden(&chatgpt_login(), true)
             .with_profile_hidden(&codex_work(), true);
         let mut state =
@@ -632,8 +632,8 @@ mod tests {
     /// Found by OTTY; Show hidden is off while none is hidden.
     #[test]
     fn the_overview_menus_count_what_is_hidden() {
-        let saved = SavedProfiles::default()
-            .with_account_hidden(&chatgpt_login(), true);
+        let saved =
+            AgentsSetup::default().with_account_hidden(&chatgpt_login(), true);
         let mut state = with_accounts(
             &[(codex(), connected(), vec![chatgpt_login()])],
             saved,

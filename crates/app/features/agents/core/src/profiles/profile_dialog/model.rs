@@ -50,7 +50,7 @@ pub(crate) struct ProfileDialogViewModel<'a> {
 impl<'a> ProfileDialogViewModel<'a> {
     /// Build the open profile dialog; `None` when none is open.
     pub(crate) fn from_state(state: &'a AgentsState) -> Option<Self> {
-        let dialog = state.dialog()?;
+        let dialog = state.dialogs().profile()?;
         let home = state.env().home();
         let checks = dialog.checks(
             home,
@@ -152,54 +152,27 @@ impl fmt::Display for AgentOption {
     }
 }
 
-/// A way to give the folder, shown by its word.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct FolderChoiceOption(FolderChoice);
-
-impl FolderChoiceOption {
-    /// The way `choice`.
-    pub(crate) fn choice(self) -> FolderChoice {
-        self.0
-    }
-
-    /// The option of the way `choice`.
-    pub(crate) const fn new(choice: FolderChoice) -> Self {
-        Self(choice)
-    }
-}
-
-impl fmt::Display for FolderChoiceOption {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let key = match self.0 {
-            FolderChoice::Typed => Key::AgentsFolderTyped,
-            FolderChoice::Create => Key::AgentsFolderCreate,
-        };
-
-        f.write_str(i18n::t(key))
-    }
-}
-
 #[cfg(test)]
 mod tests {
 
     use std::path::PathBuf;
 
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::folder_field::FolderFieldIntent;
     use crate::profiles::profile_dialog::ProfileDialogIntent;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         PLUGINS_FOLDER, claude, claude_id, codex, connected, folder_looked_up,
-        folder_query, with_saved_profiles,
+        folder_query, with_agents_setup,
     };
     use crate::types::FolderAsker;
 
     fn open_add() -> AgentsState {
-        let mut state = with_saved_profiles(
+        let mut state = with_agents_setup(
             &[(claude(), connected()), (codex(), connected())],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         )
         .with_plugins_folder(PathBuf::from(PLUGINS_FOLDER));
         let _ = reduce(&mut state, AgentsIntent::OpenAddProfile);
@@ -207,7 +180,7 @@ mod tests {
     }
 
     fn send(state: &mut AgentsState, intent: ProfileDialogIntent) {
-        let _ = reduce(state, AgentsIntent::Dialog(intent));
+        let _ = reduce(state, AgentsIntent::ProfileDialog(intent));
     }
 
     #[test]
@@ -307,7 +280,7 @@ mod tests {
 
         let pressed = reduce(
             &mut adding,
-            AgentsIntent::Dialog(ProfileDialogIntent::Submitted),
+            AgentsIntent::ProfileDialog(ProfileDialogIntent::Submitted),
         );
 
         for state in [&adding, &editing] {
@@ -340,7 +313,7 @@ mod tests {
         assert_eq!(vm.submit_label, i18n::t(Key::ButtonSave));
         assert!(vm.can_submit);
         assert_eq!(
-            FolderChoiceOption::new(FolderChoice::Typed).to_string(),
+            FolderChoice::Typed.to_string(),
             i18n::t(Key::AgentsFolderTyped)
         );
     }

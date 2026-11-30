@@ -39,9 +39,9 @@ mod tests {
     use otty_agents::ProfileStatus;
 
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         agents, claude, claude_work, codex, connected, env,
         profiles_loaded_from, with_versions,
@@ -52,7 +52,7 @@ mod tests {
         with_versions(
             profiles_loaded_from(
                 &[(claude(), connected()), (claude_work(), connected())],
-                SavedProfiles::default().with_found_report_shown(),
+                AgentsSetup::default().with_found_report_shown(),
             ),
             versions,
         )
@@ -119,7 +119,7 @@ mod tests {
             &mut state,
             profiles_loaded_from(
                 &[(codex(), ProfileStatus::ProgramNotFound)],
-                SavedProfiles::default().with_found_report_shown(),
+                AgentsSetup::default().with_found_report_shown(),
             ),
         );
 

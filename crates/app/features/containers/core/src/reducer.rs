@@ -3,7 +3,7 @@ use std::time::Instant;
 use iced::Point;
 use otty_app_domain::mode::Mode;
 use otty_app_domain::web_page::{PageOpenError, WebPage};
-use otty_app_i18n::{self as i18n, Key};
+use otty_app_i18n as i18n;
 use otty_containers::{Discovery, EngineAddress, EngineInfo};
 
 use super::actions::event::{ActionsIntent, ActionsOutcome};
@@ -263,7 +263,7 @@ fn link_opened(result: Result<(), PageOpenError>) -> Vec<ContainersOutcome> {
         return Vec::new();
     };
 
-    vec![link_not_opened(&error.to_string())]
+    vec![ContainersOutcome::Failed(i18n::link_open_failed(error))]
 }
 
 /// Open `url`, such as the `http` page of a published port or the `https`
@@ -272,13 +272,10 @@ fn link_opened(result: Result<(), PageOpenError>) -> Vec<ContainersOutcome> {
 fn open_link(url: &str) -> Vec<ContainersOutcome> {
     match WebPage::parse(url) {
         Ok(page) => vec![ContainersOutcome::OpenUrl(page)],
-        Err(error) => vec![link_not_opened(&error.to_string())],
+        Err(error) => {
+            vec![ContainersOutcome::Failed(i18n::link_open_failed(error))]
+        },
     }
-}
-
-/// The message of a link that could not open, for `error`.
-fn link_not_opened(error: &str) -> ContainersOutcome {
-    ContainersOutcome::Failed(i18n::with_error(Key::TplLinkOpenFailed, error))
 }
 
 /// An engine event changed `resource`: reload it while Containers mode is
@@ -3398,10 +3395,7 @@ mod tests {
             })),
         );
 
-        let expected = i18n::with_error(
-            Key::TplLinkOpenFailed,
-            "cannot run xdg-open: not found",
-        );
+        let expected = i18n::link_open_failed("cannot run xdg-open: not found");
         assert_eq!(outcomes, vec![ContainersOutcome::Failed(expected)]);
     }
 
@@ -3414,10 +3408,9 @@ mod tests {
 
         let outcomes = reduce(&mut state, ContainersIntent::OpenLink(file));
 
-        let expected = i18n::with_error(
-            Key::TplLinkOpenFailed,
-            &WebPageError::NotAWebPage(String::from("file")).to_string(),
-        );
+        let expected = i18n::link_open_failed(WebPageError::NotAWebPage(
+            String::from("file"),
+        ));
         assert_eq!(outcomes, vec![ContainersOutcome::Failed(expected)]);
     }
 

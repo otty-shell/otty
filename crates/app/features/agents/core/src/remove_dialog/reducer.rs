@@ -1,10 +1,11 @@
 use otty_agents::{Account, OwnLogin, Profile};
 
+use super::event::RemoveDialogIntent;
 use super::state::Removal;
 use crate::accounts::own_login_actions::remove_own_login_folder;
 use crate::event::AgentsOutcome;
-use crate::profiles::profile_changes;
-use crate::state::{AgentsState, saved_profiles_unread};
+use crate::saving::agents_setup_unread;
+use crate::state::AgentsState;
 
 /// Ask to confirm the removal of an added `profile`; a default profile can
 /// not be removed.
@@ -13,7 +14,7 @@ pub(crate) fn open_for_profile(state: &mut AgentsState, profile: Profile) {
         return;
     }
 
-    state.ask_removal(Removal::Profile(profile));
+    state.dialogs_mut().ask_removal(Removal::Profile(profile));
 }
 
 /// Ask to confirm the removal of the own login of `account`; an account
@@ -23,13 +24,27 @@ pub(crate) fn open_for_own_login(state: &mut AgentsState, account: Account) {
         return;
     }
 
-    state.ask_removal(Removal::OwnLogin(account));
+    state.dialogs_mut().ask_removal(Removal::OwnLogin(account));
 }
 
-/// Remove what the user confirmed; the change of the saved profiles shows at
+/// Reduce what the user did in the remove dialog.
+pub(crate) fn reduce(
+    state: &mut AgentsState,
+    intent: RemoveDialogIntent,
+) -> Vec<AgentsOutcome> {
+    match intent {
+        RemoveDialogIntent::Confirmed => confirm(state),
+        RemoveDialogIntent::Cancelled => {
+            cancel(state);
+            Vec::new()
+        },
+    }
+}
+
+/// Remove what the user confirmed; the change of the agents setup shows at
 /// once. Nothing happens while no removal is asked about.
-pub(crate) fn confirm(state: &mut AgentsState) -> Vec<AgentsOutcome> {
-    match state.take_removal() {
+fn confirm(state: &mut AgentsState) -> Vec<AgentsOutcome> {
+    match state.dialogs_mut().take_removal() {
         Some(Removal::Profile(profile)) => remove_profile(state, &profile),
         Some(Removal::OwnLogin(account)) => remove_own_login(state, &account),
         None => Vec::new(),
@@ -37,23 +52,22 @@ pub(crate) fn confirm(state: &mut AgentsState) -> Vec<AgentsOutcome> {
 }
 
 /// Cancel: stop asking, and remove nothing.
-pub(crate) fn cancel(state: &mut AgentsState) {
-    let _ = state.take_removal();
+fn cancel(state: &mut AgentsState) {
+    let _ = state.dialogs_mut().take_removal();
 }
 
-/// Remove `profile` from the saved profiles. Its config folder and its sessions
+/// Remove `profile` from the agents setup. Its config folder and its sessions
 /// stay on disk.
 fn remove_profile(
     state: &mut AgentsState,
     profile: &Profile,
 ) -> Vec<AgentsOutcome> {
-    let save =
-        state.change_saved(|_, saved| profile_changes::removed(saved, profile));
+    let save = state.change_saved(|_, saved| saved.without_profile(profile));
 
-    vec![save.unwrap_or_else(saved_profiles_unread)]
+    vec![save.unwrap_or_else(agents_setup_unread)]
 }
 
-/// Remove the own logins of `account`: their entries leave the saved profiles
+/// Remove the own logins of `account`: their entries leave the agents setup
 /// and their folders are deleted. Nothing else goes, and the save reads
 /// the accounts again.
 fn remove_own_login(
@@ -67,7 +81,7 @@ fn remove_own_login(
             .iter()
             .fold(saved, |saved, login| saved.without_own_login(login.id()))
     }) else {
-        return vec![saved_profiles_unread()];
+        return vec![agents_setup_unread()];
     };
     let mut outcomes = vec![save];
     outcomes.extend(
@@ -81,81 +95,97 @@ fn remove_own_login(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
+    use crate::remove_dialog::RemoveDialogIntent;
     use crate::testing::{
-        claude, claude_work, codex_work, connected, with_saved_profiles,
+        claude, claude_work, codex_work, connected, with_agents_setup,
     };
 
-    fn save(saved: SavedProfiles) -> Vec<AgentsOutcome> {
+    fn save(saved: AgentsSetup) -> Vec<AgentsOutcome> {
         vec![crate::testing::save(saved)]
     }
 
     #[test]
     fn removing_asks_first_and_only_drops_the_entry() {
-        let saved = SavedProfiles::default()
+        let saved = AgentsSetup::default()
             .with_added(claude_work())
             .with_added(codex_work());
-        let mut state = with_saved_profiles(
+        let mut state = with_agents_setup(
             &[(claude_work(), connected()), (codex_work(), connected())],
             saved,
         );
 
         let asked =
             reduce(&mut state, AgentsIntent::RemoveProfile(codex_work()));
-        let asking = state.removal().cloned();
-        let removed = reduce(&mut state, AgentsIntent::RemoveConfirmed);
+        let asking = state.dialogs().removal().cloned();
+        let removed = reduce(
+            &mut state,
+            AgentsIntent::RemoveDialog(RemoveDialogIntent::Confirmed),
+        );
 
         assert!(asked.is_empty());
         assert_eq!(asking, Some(Removal::Profile(codex_work())));
         assert_eq!(
             removed,
-            save(SavedProfiles::default().with_added(claude_work()))
+            save(AgentsSetup::default().with_added(claude_work()))
         );
-        assert_eq!(state.removal(), None);
+        assert_eq!(state.dialogs().removal(), None);
     }
 
     /// Issue 07 of spec 2026-11-27-agents-review-followups: a removal
     /// shows in the state at once, before its save answers, as every other
-    /// change of the saved profiles does, so a second removal right after it
+    /// change of the agents setup does, so a second removal right after it
     /// does not bring the first profile back.
     #[test]
     fn a_removal_shows_at_once_so_the_next_one_keeps_it() {
-        let saved = SavedProfiles::default()
+        let saved = AgentsSetup::default()
             .with_added(claude_work())
             .with_added(codex_work());
-        let mut state = with_saved_profiles(
+        let mut state = with_agents_setup(
             &[(claude_work(), connected()), (codex_work(), connected())],
             saved,
         );
 
         let _ = reduce(&mut state, AgentsIntent::RemoveProfile(claude_work()));
-        let _ = reduce(&mut state, AgentsIntent::RemoveConfirmed);
+        let _ = reduce(
+            &mut state,
+            AgentsIntent::RemoveDialog(RemoveDialogIntent::Confirmed),
+        );
         let at_once = state.saved().cloned();
         let _ = reduce(&mut state, AgentsIntent::RemoveProfile(codex_work()));
-        let next = reduce(&mut state, AgentsIntent::RemoveConfirmed);
+        let next = reduce(
+            &mut state,
+            AgentsIntent::RemoveDialog(RemoveDialogIntent::Confirmed),
+        );
 
         assert_eq!(
             at_once,
-            Some(SavedProfiles::default().with_added(codex_work()))
+            Some(AgentsSetup::default().with_added(codex_work()))
         );
-        assert_eq!(next, save(SavedProfiles::default()));
+        assert_eq!(next, save(AgentsSetup::default()));
     }
 
     #[test]
     fn a_removal_can_be_cancelled_and_a_default_profile_is_never_removed() {
-        let mut state = with_saved_profiles(
+        let mut state = with_agents_setup(
             &[(claude(), connected()), (claude_work(), connected())],
-            SavedProfiles::default().with_added(claude_work()),
+            AgentsSetup::default().with_added(claude_work()),
         );
 
         let _ = reduce(&mut state, AgentsIntent::RemoveProfile(claude_work()));
-        let _ = reduce(&mut state, AgentsIntent::RemoveCancelled);
-        let after_cancel = reduce(&mut state, AgentsIntent::RemoveConfirmed);
+        let _ = reduce(
+            &mut state,
+            AgentsIntent::RemoveDialog(RemoveDialogIntent::Cancelled),
+        );
+        let after_cancel = reduce(
+            &mut state,
+            AgentsIntent::RemoveDialog(RemoveDialogIntent::Confirmed),
+        );
         let _ = reduce(&mut state, AgentsIntent::RemoveProfile(claude()));
 
         assert!(after_cancel.is_empty());
-        assert_eq!(state.removal(), None);
+        assert_eq!(state.dialogs().removal(), None);
     }
 }

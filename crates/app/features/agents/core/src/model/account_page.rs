@@ -146,9 +146,9 @@ mod tests {
     use otty_agents::{AccountKind, ProviderId};
 
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::need::NeedAction;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         at, chatgpt_login, chatgpt_login_in, claude, codex, codex_work,
         connected, five_hour_limits, limits_usage, now, organization,
@@ -184,7 +184,7 @@ mod tests {
                     vec![plus("/home/user/.codex-work")],
                 ),
             ],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         let _ = reduce(
             &mut state,
@@ -286,7 +286,7 @@ mod tests {
         );
         let state = with_accounts(
             &[(claude(), connected(), vec![key.clone()])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
 
         let page = page_of(&state, key);

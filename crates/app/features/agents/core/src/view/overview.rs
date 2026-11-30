@@ -432,7 +432,7 @@ mod tests {
             let mut ui = simulator(page);
             let row = ui.find(label).expect("the row should show");
             ui.point_at(row.bounds().center());
-            let _ = ui.simulate(crate::testing::right_click());
+            let _ = ui.simulate(otty_app_testing::mouse::right_click());
             ui.into_messages().collect::<Vec<_>>()
         };
 

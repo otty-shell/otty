@@ -38,6 +38,7 @@ mod numbers;
 mod plugin_failure;
 
 use std::collections::HashMap;
+use std::fmt;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -466,6 +467,12 @@ pub fn block_lines_above(count: usize) -> String {
     block_lines_above_in(current_locale(), count)
 }
 
+/// Build the message of a link or page the browser could not open, e.g.
+/// "Could not open the link: cannot run xdg-open".
+pub fn link_open_failed(error: impl fmt::Display) -> String {
+    link_open_failed_in(current_locale(), &format!("{error}"))
+}
+
 /// Return the translation of `key` in `locale`.
 ///
 /// Falls back to English when a key is absent, so a partial catalog degrades
@@ -513,6 +520,10 @@ fn process_exited_in(locale: Locale, exit_code: Option<i32>) -> String {
         Key::TplProcessExited,
         &[("code", &format!("{code}"))],
     )
+}
+
+fn link_open_failed_in(locale: Locale, error: &str) -> String {
+    fill_in(locale, Key::TplLinkOpenFailed, &[("error", error)])
 }
 
 fn block_exit_code_in(locale: Locale, code: i32) -> String {
@@ -630,10 +641,11 @@ mod tests {
 
     use super::{
         Catalog, Key, Locale, MONTH_KEYS, after_comma_in, block_exit_code_in,
-        block_lines_above_in, block_lines_hidden_in, catalog, fill_in, list_in,
-        locale_from_system_preference, modes_pinned_note_in, month_short_name,
-        one_or_many_in, process_exited_in, status_block_place_in,
-        system_locale, text_in, text_locale_tag,
+        block_lines_above_in, block_lines_hidden_in, catalog, fill_in,
+        link_open_failed_in, list_in, locale_from_system_preference,
+        modes_pinned_note_in, month_short_name, one_or_many_in,
+        process_exited_in, status_block_place_in, system_locale, text_in,
+        text_locale_tag,
     };
 
     #[test]
@@ -1114,6 +1126,14 @@ mod tests {
         assert_eq!(
             process_exited_in(Locale::Ru, Some(0)),
             "Процесс завершился с кодом 0. Нажмите любую клавишу, чтобы закрыть."
+        );
+    }
+
+    #[test]
+    fn a_link_that_could_not_open_tells_the_error() {
+        assert_eq!(
+            link_open_failed_in(Locale::En, "cannot run xdg-open"),
+            "Could not open the link: cannot run xdg-open"
         );
     }
 

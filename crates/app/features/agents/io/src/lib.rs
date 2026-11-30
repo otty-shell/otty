@@ -3,7 +3,7 @@
 //!
 //! The agents feature says what to read; this crate reads it on a thread of
 //! its own and answers with an [`AgentsIntent`](otty_app_agents::AgentsIntent).
-//! [`load_profiles`] reads the saved profiles from the store, finds the
+//! [`load_profiles`] reads the agents setup from the store, finds the
 //! default profile of each agent and checks each profile: its program is
 //! looked up on the `PATH` of the user's login shell, the way the agent tab
 //! starts it. With the profiles it asks each provider part for the accounts it
@@ -31,7 +31,7 @@
 //! [`load_version`] asks an agent's program for its version with
 //! `--version`, which the feature asks for only while the mode is on
 //! screen. [`save_profiles`] creates the folder of a new profile and writes
-//! the saved profiles; it never deletes a folder. [`copy_command`] and [`copy_text`] put the command that
+//! the agents setup; it never deletes a folder. [`copy_command`] and [`copy_text`] put the command that
 //! continues a session or its id on the clipboard. [`look_up_folder`]
 //! tells the folder field of the New session and profile dialogs whether
 //! its typed folder is there and which folders it may stand for.

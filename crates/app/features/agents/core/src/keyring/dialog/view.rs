@@ -8,12 +8,11 @@ use otty_app_theme::theme::ThemeProps;
 use otty_ui_kit::components::button::{Button, ButtonKind};
 use otty_ui_kit::components::dialog::Dialog;
 use otty_ui_kit::components::small_text::small_text;
+use otty_ui_kit::spacing;
 
 use super::model::KeyringDialogViewModel;
 use crate::event::AgentsIntent;
-
-/// The space between the text of the dialog and the services it reads.
-const LINE_GAP: f32 = 8.0;
+use crate::keyring::KeyringDialogIntent;
 
 /// Props for the keyring dialog.
 pub(crate) struct KeyringDialogProps<'a> {
@@ -29,16 +28,19 @@ pub(crate) fn view(props: KeyringDialogProps<'_>) -> Element<'_, AgentsIntent> {
         small_text(vm.text, palette.text_muted()),
         small_text(vm.services, palette.text_muted()),
     ]
-    .spacing(LINE_GAP);
+    .spacing(spacing::SPACE_3);
     let not_now = Button::new(i18n::t(Key::AgentsNotNow), palette)
         .kind(ButtonKind::Ghost)
-        .on_press(AgentsIntent::KeyringNotNow);
+        .on_press(AgentsIntent::KeyringDialog(KeyringDialogIntent::NotNow));
     let allow = Button::new(i18n::t(Key::AgentsAllow), palette)
         .kind(ButtonKind::Primary)
-        .on_press(AgentsIntent::AllowKeyring);
+        .on_press(AgentsIntent::KeyringDialog(KeyringDialogIntent::Allowed));
 
     Dialog::new(vm.title, palette)
-        .on_close(AgentsIntent::KeyringNotNow, i18n::t(Key::ButtonClose))
+        .on_close(
+            AgentsIntent::KeyringDialog(KeyringDialogIntent::NotNow),
+            i18n::t(Key::ButtonClose),
+        )
         .body(body)
         .action(not_now)
         .action(allow)
@@ -77,7 +79,10 @@ mod tests {
         let intents: Vec<AgentsIntent> = ui.into_messages().collect();
         assert_eq!(
             intents,
-            vec![AgentsIntent::KeyringNotNow, AgentsIntent::AllowKeyring]
+            vec![
+                AgentsIntent::KeyringDialog(KeyringDialogIntent::NotNow),
+                AgentsIntent::KeyringDialog(KeyringDialogIntent::Allowed)
+            ]
         );
     }
 }

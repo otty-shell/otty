@@ -17,18 +17,19 @@ use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::spacing;
 
 use super::event::{FolderChoice, ProfileDialogIntent};
-use super::model::{FolderChoiceOption, ProfileDialogViewModel};
+use super::model::ProfileDialogViewModel;
 use crate::event::AgentsIntent;
 use crate::folder_field::{FolderFieldIntent, folder_field};
+
+/// The id of the name field.
+pub(crate) const NAME_FIELD_ID: Id = Id::new("agents_profile_name");
 
 /// The id of the config folder field.
 pub(crate) const CONFIG_FOLDER_ID: Id = Id::new("agents_profile_path");
 
 /// The ways to give the folder of a new profile, in their order.
-const FOLDER_CHOICES: [FolderChoiceOption; 2] = [
-    FolderChoiceOption::new(FolderChoice::Typed),
-    FolderChoiceOption::new(FolderChoice::Create),
-];
+const FOLDER_CHOICES: [FolderChoice; 2] =
+    [FolderChoice::Typed, FolderChoice::Create];
 
 /// Props for the profile dialog.
 pub(crate) struct ProfileDialogProps<'a> {
@@ -36,19 +37,12 @@ pub(crate) struct ProfileDialogProps<'a> {
     pub(crate) theme: ThemeProps<'a>,
 }
 
-/// A text field of the dialog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Field {
-    Name,
-    Path,
-}
-
 /// Render the modal profile dialog. In the config folder field Esc closes
 /// its suggestions while they show, else cancels the dialog.
 pub(crate) fn view(props: ProfileDialogProps<'_>) -> Element<'_, AgentsIntent> {
     let palette = props.theme.theme.ui();
     let vm = props.vm;
-    let send = |intent| AgentsIntent::Dialog(intent);
+    let send = |intent| AgentsIntent::ProfileDialog(intent);
 
     let mut body = column![].spacing(spacing::SPACE_4);
     if !vm.agents.is_empty() {
@@ -82,8 +76,8 @@ pub(crate) fn view(props: ProfileDialogProps<'_>) -> Element<'_, AgentsIntent> {
     }
 
     let mut name = TextField::new(i18n::t(Key::FieldName), vm.name, palette)
-        .id(field_id(Field::Name))
-        .placeholder(i18n::t(Key::AgentsErrorEmptyName))
+        .id(NAME_FIELD_ID)
+        .placeholder(i18n::t(Key::AgentsNamePlaceholder))
         .on_input(move |value| send(ProfileDialogIntent::NameChanged(value)))
         .on_submit(send(ProfileDialogIntent::Submitted))
         .on_escape(send(ProfileDialogIntent::Cancelled));
@@ -95,16 +89,14 @@ pub(crate) fn view(props: ProfileDialogProps<'_>) -> Element<'_, AgentsIntent> {
     if let Some(choice) = vm.folder_choice {
         body = body.push(segmented(
             &FOLDER_CHOICES,
-            &FolderChoiceOption::new(choice),
-            move |option| {
-                send(ProfileDialogIntent::FolderChoicePicked(option.choice()))
-            },
+            &choice,
+            move |choice| send(ProfileDialogIntent::FolderChoicePicked(choice)),
             palette,
         ));
     }
 
     let mut path = folder_field(
-        field_id(Field::Path),
+        CONFIG_FOLDER_ID,
         i18n::t(Key::AgentsFieldConfigDir),
         vm.path,
         vm.suggestions,
@@ -146,17 +138,9 @@ pub(crate) fn view(props: ProfileDialogProps<'_>) -> Element<'_, AgentsIntent> {
         .into()
 }
 
-/// Widget id of the text field `field`.
-pub(crate) fn field_id(field: Field) -> Id {
-    match field {
-        Field::Name => Id::new("agents_profile_name"),
-        Field::Path => CONFIG_FOLDER_ID,
-    }
-}
-
 /// What the config folder field sends, as an intent of the dialog.
 fn folder_intent(intent: FolderFieldIntent) -> AgentsIntent {
-    AgentsIntent::Dialog(ProfileDialogIntent::Folder(intent))
+    AgentsIntent::ProfileDialog(ProfileDialogIntent::Folder(intent))
 }
 
 /// The label above a row of choices.
@@ -223,13 +207,13 @@ mod tests {
     }
 
     fn dialog(intent: ProfileDialogIntent) -> AgentsIntent {
-        AgentsIntent::Dialog(intent)
+        AgentsIntent::ProfileDialog(intent)
     }
 
     #[test]
     fn typing_a_name_sends_it() {
         let intents = sent(add_dialog(false), |ui| {
-            ui.click(field_id(Field::Name)).expect("name should show");
+            ui.click(NAME_FIELD_ID).expect("name should show");
             let _ = ui.typewrite("W");
         });
 
@@ -242,7 +226,7 @@ mod tests {
     #[test]
     fn esc_in_a_field_cancels_the_dialog() {
         let intents = sent(add_dialog(false), |ui| {
-            ui.click(field_id(Field::Path)).expect("path should show");
+            ui.click(CONFIG_FOLDER_ID).expect("path should show");
             ui.tap_key(iced::keyboard::key::Named::Escape);
         });
 
@@ -285,7 +269,7 @@ mod tests {
     #[test]
     fn esc_in_the_folder_field_closes_its_suggestions_first() {
         let intents = sent(with_suggestions(), |ui| {
-            ui.click(field_id(Field::Path)).expect("path should show");
+            ui.click(CONFIG_FOLDER_ID).expect("path should show");
             ui.tap_key(iced::keyboard::key::Named::Escape);
         });
 
@@ -358,7 +342,7 @@ mod tests {
             .expect("the field label should show")
             .bounds();
         let field = ui
-            .find(field_id(Field::Path))
+            .find(CONFIG_FOLDER_ID)
             .expect("the path should show")
             .bounds();
 
@@ -430,7 +414,7 @@ mod tests {
             content,
         );
         let name = ui
-            .find(field_id(Field::Name))
+            .find(NAME_FIELD_ID)
             .expect("the name field should show")
             .bounds();
 

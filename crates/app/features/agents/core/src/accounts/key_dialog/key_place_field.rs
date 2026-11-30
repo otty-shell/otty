@@ -22,27 +22,11 @@ pub enum KeyPlaceChoice {
     Variable,
 }
 
-/// A place of a key, shown by its word.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct KeyPlaceChoiceOption(KeyPlaceChoice);
-
-impl KeyPlaceChoiceOption {
-    /// The place `choice`.
-    pub(crate) fn choice(self) -> KeyPlaceChoice {
-        self.0
-    }
-
-    /// The option of the place `choice`.
-    pub(crate) const fn new(choice: KeyPlaceChoice) -> Self {
-        Self(choice)
-    }
-}
-
-impl fmt::Display for KeyPlaceChoiceOption {
+impl fmt::Display for KeyPlaceChoice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let key = match self.0 {
-            KeyPlaceChoice::File => Key::AgentsKeyPlaceFile,
-            KeyPlaceChoice::Variable => Key::AgentsKeyPlaceVariable,
+        let key = match self {
+            Self::File => Key::AgentsKeyPlaceFile,
+            Self::Variable => Key::AgentsKeyPlaceVariable,
         };
 
         f.write_str(i18n::t(key))

@@ -193,8 +193,8 @@ mod tests {
     };
 
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         at, bill_loaded, bill_of, chatgpt_login, chatgpt_login_in,
         chatgpt_with_limits, claude, codex, connected, five_hour_limits,
@@ -322,7 +322,7 @@ mod tests {
     fn a_key_account_with_no_money_read_has_no_number() {
         let mut state = with_accounts(
             &[(claude(), connected(), vec![organization()])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         set_prices(&mut state, price_table());
         let priced = ModelTokens::new(
@@ -381,7 +381,7 @@ mod tests {
                 connected(),
                 vec![chatgpt_login_in("/home/user/.codex")],
             )],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
 
         assert_eq!(chatgpt_number(&state), None);

@@ -1,19 +1,19 @@
-//! The user's own choices for the accounts in the saved profiles (spec
+//! The user's own choices for the accounts in the agents setup (spec
 //! 2026-11-19, Decision 7): a name, whether the account is hidden, and
 //! where the keys the user gave for it are kept. They are kept by the
 //! account's plugin and id (spec 2026-11-23-accounts-apart-from-profiles,
 //! "What OTTY stores").
 
-use otty_agents::{Account, AccountKey, GivenKey};
+use otty_agents::{Account, AccountKey, GivenKey, KeyRef};
 
 /// The choices for one account, kept by its plugin and the part's id of
 /// it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SavedAccount {
-    pub(super) key: AccountKey,
-    pub(super) name: Option<String>,
-    pub(super) is_hidden: bool,
-    pub(super) given_keys: Vec<GivenKey>,
+    key: AccountKey,
+    name: Option<String>,
+    is_hidden: bool,
+    given_keys: Vec<GivenKey>,
 }
 
 impl SavedAccount {
@@ -69,6 +69,26 @@ impl SavedAccount {
     pub fn is_empty(&self) -> bool {
         self.name.is_none() && !self.is_hidden && self.given_keys.is_empty()
     }
+
+    /// Show the account by `name`, or by the name its part gives when
+    /// `None`.
+    pub(super) fn rename(&mut self, name: Option<String>) {
+        self.name = name;
+    }
+
+    /// Hide the account, or show it again.
+    pub(super) fn hide(&mut self, is_hidden: bool) {
+        self.is_hidden = is_hidden;
+    }
+
+    /// Keep `key` as the place of the key the user gave under `slot`, in
+    /// place of the one given before, or keep no key under `slot`.
+    pub(super) fn give_key(&mut self, slot: &str, key: Option<KeyRef>) {
+        self.given_keys.retain(|given| given.slot() != slot);
+        if let Some(key) = key {
+            self.given_keys.push(GivenKey::new(slot, key));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -77,7 +97,7 @@ mod tests {
 
     use otty_agents::{Account, AccountKind, GivenKey, KeyRef, ProviderId};
 
-    use crate::saved_profiles::SavedProfiles;
+    use crate::agents_setup::AgentsSetup;
     use crate::testing::made_up_organization as organization;
 
     /// A made-up key of Tealcloud, known by its fingerprint.
@@ -101,7 +121,7 @@ mod tests {
     /// plugin and id.
     #[test]
     fn a_name_and_hide_survive_a_new_read_of_the_account() {
-        let saved = SavedProfiles::default()
+        let saved = AgentsSetup::default()
             .with_account_name(&key(), Some(String::from("Mine")))
             .with_account_hidden(&key(), true);
         let read_again = Account::new(
@@ -121,7 +141,7 @@ mod tests {
     #[test]
     fn showing_an_organization_again_keeps_its_name_and_its_given_key() {
         let organization = organization("made-up-org");
-        let saved = SavedProfiles::default()
+        let saved = AgentsSetup::default()
             .with_given_key_of(&organization, "admin", Some(by_file()))
             .with_account_name(&organization, Some(String::from("Acme")))
             .with_account_hidden(&organization, true);

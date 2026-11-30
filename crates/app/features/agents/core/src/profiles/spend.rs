@@ -15,10 +15,9 @@ use crate::types::SpendCount;
 /// The tokens of one profile: the last good count and when it was made,
 /// why the latest count failed, whether the agent can count, and the
 /// bookkeeping of the counts.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ProfileSpend {
     counts: LastGood<Spend, SourceError>,
-    has_counter: bool,
     reads: ReadState,
     waits_for_prices: bool,
 }
@@ -51,7 +50,7 @@ impl ProfileSpend {
     /// Whether the agent can count tokens. `false` once a count found it
     /// can not: the mode then draws no tokens.
     pub(crate) fn has_counter(&self) -> bool {
-        self.has_counter
+        self.counts.has_reader()
     }
 
     /// Whether a count is on its way and when the latest one ended.
@@ -92,28 +91,9 @@ impl ProfileSpend {
         match spend {
             SpendCount::Counted(spend) => {
                 self.counts.answered(spend, counted_at);
-                self.has_counter = true;
             },
-            SpendCount::Failed(error) => {
-                self.counts.failed(error);
-                self.has_counter = true;
-            },
-            SpendCount::NoCounter => {
-                self.counts.forget_failure();
-                self.has_counter = false;
-            },
-        }
-    }
-}
-
-impl Default for ProfileSpend {
-    /// Nothing counted yet, by an agent that may count tokens.
-    fn default() -> Self {
-        Self {
-            counts: LastGood::default(),
-            has_counter: true,
-            reads: ReadState::default(),
-            waits_for_prices: false,
+            SpendCount::Failed(error) => self.counts.failed(error),
+            SpendCount::NoCounter => self.counts.found_no_reader(),
         }
     }
 }

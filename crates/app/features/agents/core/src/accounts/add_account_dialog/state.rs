@@ -2,14 +2,15 @@ use otty_agents::{
     AgentCommand, OwnLogin, ProviderEntry, ProviderId, Registry,
 };
 
+use crate::wait_status::WaitStatus;
+
 /// The open Add account dialog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AddAccountDialog {
     picked: Option<PickedPart>,
     is_list_open: bool,
     ready: Option<ReadyLogin>,
-    error: Option<String>,
-    is_starting: bool,
+    start: WaitStatus,
 }
 
 impl AddAccountDialog {
@@ -46,12 +47,12 @@ impl AddAccountDialog {
 
     /// Why the login can not be started, ready to show.
     pub(crate) fn error(&self) -> Option<&str> {
-        self.error.as_deref()
+        self.start.error()
     }
 
     /// Whether the folder of the ready own login is being made.
     pub(crate) fn is_starting(&self) -> bool {
-        self.is_starting
+        self.start.is_waiting()
     }
 
     /// Whether `login` is an own login of the picked provider part.
@@ -67,8 +68,7 @@ impl AddAccountDialog {
             picked: entry.map(PickedPart::of),
             is_list_open: false,
             ready: None,
-            error: None,
-            is_starting: false,
+            start: WaitStatus::default(),
         }
     }
 
@@ -81,21 +81,19 @@ impl AddAccountDialog {
     /// an earlier failure no longer shows.
     pub(crate) fn make_ready(&mut self, ready: ReadyLogin) {
         self.ready = Some(ready);
-        self.error = None;
+        self.start.forget_failure();
     }
 
     /// Start making the folder of the ready own login; an earlier failure
     /// no longer shows.
     pub(crate) fn start(&mut self) {
-        self.is_starting = true;
-        self.error = None;
+        self.start.start();
     }
 
     /// Show `text` as why the login can not be started, and let Continue
     /// act again.
     pub(crate) fn fail(&mut self, text: String) {
-        self.error = Some(text);
-        self.is_starting = false;
+        self.start.fail(text);
     }
 
     /// The own login that was ready, as the dialog closes.

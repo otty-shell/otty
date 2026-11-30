@@ -10,7 +10,6 @@
 //! Decision 1).
 
 pub(crate) mod profile_actions;
-pub(crate) mod profile_changes;
 pub(crate) mod profile_dialog;
 pub(crate) mod profile_state;
 pub(crate) mod program_version;
@@ -22,8 +21,8 @@ use std::time::SystemTime;
 use otty_agents::{AgentId, Profile, Project};
 
 use self::profile_state::ProfileState;
+use crate::agents_setup::AgentsSetup;
 use crate::freshness::{ReadState, Which};
-use crate::saved_profiles::SavedProfiles;
 use crate::types::{LoadedProfile, LoadedSessions, LoadedSpend, LoadedVersion};
 
 /// The profiles and what was read of them.
@@ -179,7 +178,7 @@ impl Profiles {
         self.reads.start()
     }
 
-    /// Start a read of the profiles after the saved profiles changed; `false`
+    /// Start a read of the profiles after the agents setup changed; `false`
     /// when one is on its way: it may have read them before the change,
     /// so another read follows it.
     pub(crate) fn start_reload(&mut self) -> bool {
@@ -250,11 +249,11 @@ impl Profiles {
         to_read
     }
 
-    /// Hide each shown profile `saved`, the new content of the saved profiles,
+    /// Hide each shown profile `saved`, the new content of the agents setup,
     /// hides: it leaves the shown ones with what was read of it, and its
     /// sessions leave the projects. A profile it shows again is read with
     /// the next read of the profiles.
-    pub(crate) fn hide_as_saved(&mut self, saved: &SavedProfiles) {
+    pub(crate) fn hide_as_saved(&mut self, saved: &AgentsSetup) {
         let (hidden, shown): (Vec<_>, Vec<_>) = std::mem::take(&mut self.shown)
             .into_iter()
             .partition(|shown| saved.is_profile_hidden(shown.profile()));

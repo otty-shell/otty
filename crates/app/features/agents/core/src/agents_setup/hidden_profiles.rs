@@ -1,4 +1,4 @@
-//! The profiles the user hid, in the saved profiles (spec 2026-11-19,
+//! The profiles the user hid, in the agents setup (spec 2026-11-19,
 //! Decision 7): OTTY does not read them.
 
 use std::path::{Path, PathBuf};

@@ -24,7 +24,7 @@
 //! screen, Refresh reads everything again and the accounts are read every
 //! five minutes; opening the mode reads again only what is older than that
 //! (spec Decision 10). What was read stays on screen until a new answer
-//! takes its place, so a later read never brings the spinner back. A real failure, such as saved profiles that can
+//! takes its place, so a later read never brings the spinner back. A real failure, such as agents setup that can
 //! not be read, is reported once as [`AgentsOutcome::Failed`] until it goes
 //! away.
 //!
@@ -76,8 +76,8 @@
 //!     AgentEnv, AgentId, FoundAccounts, Profile, ProfileStatus,
 //! };
 //! use otty_app_agents::{
-//!     Agents, AgentsCtx, AgentsIntent, AgentsOutcome, LoadedPrices,
-//!     LoadedProfile, LoadedProfiles, SavedProfiles,
+//!     Agents, AgentsCtx, AgentsIntent, AgentsOutcome, AgentsSetup,
+//!     LoadedPrices, LoadedProfile, LoadedProfiles,
 //! };
 //! use otty_app_slots::Component;
 //!
@@ -105,7 +105,7 @@
 //!         }],
 //!         hidden_profiles: Vec::new(),
 //!         accounts: FoundAccounts::default(),
-//!         saved: Some(SavedProfiles::default()),
+//!         saved: Some(AgentsSetup::default()),
 //!         problem: None,
 //!         time_zone: None,
 //!         read_at: std::time::SystemTime::UNIX_EPOCH,
@@ -133,6 +133,7 @@
 //! ```
 
 mod accounts;
+mod agents_setup;
 mod command_line;
 mod ctx;
 mod event;
@@ -142,7 +143,7 @@ mod folder_field;
 mod found_report;
 mod freshness;
 mod hiding;
-mod keyring_dialog;
+mod keyring;
 mod last_good;
 mod menu_actions;
 mod menus;
@@ -157,8 +158,7 @@ mod reducer;
 mod remove_dialog;
 mod removed_plugin;
 mod rename_dialog;
-mod save_status;
-mod saved_profiles;
+mod saving;
 mod sessions;
 mod state;
 #[cfg(test)]
@@ -166,6 +166,7 @@ mod testing;
 mod types;
 mod usage;
 mod view;
+mod wait_status;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -177,15 +178,18 @@ pub use accounts::key_dialog::KeyDialogIntent;
 pub use accounts::key_dialog::key_place_field::KeyPlaceChoice;
 use accounts::naming::own_account_name;
 use accounts::{add_account_dialog, key_dialog};
+pub use agents_setup::{AgentsSetup, HiddenProfile, SavedAccount};
 pub use command_line::agent_command_line;
 pub use ctx::AgentsCtx;
 pub use event::{
     AccountAction, AgentsIntent, AgentsOutcome, ProfileAction, SessionAction,
 };
-pub use file_errors::{OwnFolderError, SaveError, SavedProfilesError};
+pub use file_errors::{AgentsSetupError, OwnFolderError, SaveError};
 pub use folder_field::FolderFieldIntent;
+pub use found_report::FoundReportIntent;
 use iced::widget::Id;
 use iced::{Element, Subscription};
+pub use keyring::KeyringDialogIntent;
 use model::{
     LeftPanelViewModel, MainAreaViewModel, MenuViewModel, StatusBarViewModel,
 };
@@ -200,8 +204,8 @@ use otty_ui_kit::components::status_bar::StatusItem;
 pub use overlay::AgentsOverlay;
 use profiles::profile_dialog;
 pub use profiles::profile_dialog::{FolderChoice, ProfileDialogIntent};
+pub use remove_dialog::RemoveDialogIntent;
 pub use rename_dialog::RenameIntent;
-pub use saved_profiles::{HiddenProfile, SavedAccount, SavedProfiles};
 pub use sessions::launch::{LaunchAsk, LaunchThen};
 pub use sessions::new_session_dialog::NewSessionDialogIntent;
 pub use sessions::project_filter::ProjectFilterChange;
@@ -247,6 +251,11 @@ pub const PROJECT_STATS_BUTTON_ID: &str =
 /// the binary type in it by it. Only with the `test-ids` feature.
 #[cfg(feature = "test-ids")]
 pub const PROFILE_CONFIG_FOLDER: Id = profile_dialog::CONFIG_FOLDER_ID;
+
+/// The id of the name field of the profile dialog; the tests of the
+/// binary press it by it. Only with the `test-ids` feature.
+#[cfg(feature = "test-ids")]
+pub const PROFILE_NAME_FIELD: Id = profile_dialog::NAME_FIELD_ID;
 
 /// The id of the box around the plus of the Projects section that opens
 /// the New session dialog; the tests of the binary press it by it. Only
@@ -318,44 +327,15 @@ impl Agents {
         self.state.env()
     }
 
-    /// Return the open overlay of Agents mode on top: the profile dialog
-    /// lies over the Add account dialog, that over the key dialog, that over the Rename dialog, that over the remove dialog, that over
-    /// the keyring dialog, that over the statistics dialog, that over the New session dialog, that over
-    /// the Found by OTTY report, and all over a menu. The overlay drawn is
-    /// this one, and the binary gives it the user's input first.
+    /// Return the open overlay of Agents mode on top: the open dialog on
+    /// top, in the order the dialogs lie, and all of them over a menu. The
+    /// overlay drawn is this one, and the binary gives it the user's input
+    /// first.
     pub fn top_overlay(&self) -> Option<AgentsOverlay> {
-        if self.state.dialog().is_some() {
-            return Some(AgentsOverlay::ProfileDialog);
-        }
-        if self.state.add_account().is_some() {
-            return Some(AgentsOverlay::AddAccountDialog);
-        }
-        if self.state.key_dialog().is_some() {
-            return Some(AgentsOverlay::KeyDialog);
-        }
-        if self.state.rename().is_some() {
-            return Some(AgentsOverlay::RenameDialog);
-        }
-        if self.state.removal().is_some() {
-            return Some(AgentsOverlay::RemoveDialog);
-        }
-        if self.state.is_keyring_dialog_open() {
-            return Some(AgentsOverlay::KeyringDialog);
-        }
-        if self.state.stats().is_some() {
-            return Some(AgentsOverlay::StatsDialog);
-        }
-        if self.state.new_session().is_some() {
-            return Some(AgentsOverlay::NewSessionDialog);
-        }
-        if self.state.is_found_report_open() {
-            return Some(AgentsOverlay::FoundReport);
-        }
-        if self.state.menu().is_some() {
-            return Some(AgentsOverlay::Menu);
-        }
+        let dialog = self.state.dialogs().top();
+        let menu = self.state.menu().map(|_| AgentsOverlay::Menu);
 
-        None
+        dialog.or(menu)
     }
 
     /// Create the feature with the agents OTTY knows, the registry that
@@ -384,9 +364,9 @@ impl Agents {
         }
     }
 
-    /// Return how many of OTTY's own logins the saved profiles keep for each
+    /// Return how many of OTTY's own logins the agents setup keeps for each
     /// plugin, by plugin id: the Remove dialog of Plugins mode says how
-    /// many go with a plugin. None before the saved profiles are read.
+    /// many go with a plugin. None before the agents setup is read.
     pub fn own_logins_by_plugin(&self) -> BTreeMap<String, usize> {
         let mut counts = BTreeMap::new();
         let Some(saved) = self.state.saved() else {
@@ -561,14 +541,10 @@ impl Overlays for Agents {
                 Some(Overlay::dialog(dialog))
             },
             AgentsOverlay::KeyringDialog => {
-                let vm = keyring_dialog::KeyringDialogViewModel::from_state(
-                    &self.state,
-                )?;
+                let vm =
+                    keyring::KeyringDialogViewModel::from_state(&self.state)?;
                 let dialog =
-                    keyring_dialog::view(keyring_dialog::KeyringDialogProps {
-                        vm,
-                        theme,
-                    });
+                    keyring::view(keyring::KeyringDialogProps { vm, theme });
 
                 Some(Overlay::dialog(dialog))
             },
@@ -660,7 +636,7 @@ mod tests {
     use otty_app_theme::theme::AppTheme;
 
     use super::*;
-    use crate::saved_profiles::SavedProfiles;
+    use crate::agents_setup::AgentsSetup;
     use crate::testing::{
         agents, claude, connected, env, profiles_loaded, profiles_loaded_from,
         session, sessions_loaded,
@@ -673,7 +649,7 @@ mod tests {
             AgentsIntent::Enter,
             profiles_loaded_from(
                 &[(claude(), connected())],
-                SavedProfiles::default().with_found_report_shown(),
+                AgentsSetup::default().with_found_report_shown(),
             ),
             sessions_loaded(&claude(), vec![session("c1", "/work/otty", 1)]),
             AgentsIntent::SelectProject(PathBuf::from("/work/otty")),
@@ -686,7 +662,7 @@ mod tests {
 
     /// Issue 13 of spec 2026-11-23-accounts-apart-from-profiles: Plugins
     /// mode is told how many own logins each plugin made, from
-    /// the saved profiles, none before it is read.
+    /// the agents setup, none before it is read.
     #[test]
     fn the_own_logins_are_counted_by_plugin() {
         let login = |id: &str, plugin: &str| {
@@ -697,7 +673,7 @@ mod tests {
                 otty_agents::AgentId::new("coder"),
             )
         };
-        let saved = SavedProfiles::default()
+        let saved = AgentsSetup::default()
             .with_own_login(login("a1", "openai"))
             .with_own_login(login("b2", "anthropic"))
             .with_own_login(login("c3", "openai"));
@@ -835,7 +811,7 @@ mod tests {
             .map(|open| open.kind());
         let on_top = feature.top_overlay();
         let _ = feature.reduce(
-            AgentsIntent::Dialog(ProfileDialogIntent::Cancelled),
+            AgentsIntent::ProfileDialog(ProfileDialogIntent::Cancelled),
             AgentsCtx::default(),
         );
         let _ = feature.reduce(
@@ -893,7 +869,11 @@ mod tests {
             Some(AgentsOverlay::NewSessionDialog)
         );
         assert_eq!(
-            feature.state.new_session().map(|dialog| dialog.text()),
+            feature
+                .state
+                .dialogs()
+                .new_session()
+                .map(|dialog| dialog.text()),
             Some("/work/otty")
         );
         assert!(outcomes.contains(&AgentsOutcome::FocusNewSessionFolder));

@@ -271,6 +271,7 @@ mod tests {
 
     use iced::Point;
     use iced_test::simulator;
+    use otty_app_testing::mouse::right_click;
     use otty_app_theme::theme::ThemeManager;
     use otty_ui_kit::components::data_table::TableCell;
     use otty_ui_kit::components::tag_search::{
@@ -282,7 +283,7 @@ mod tests {
     use crate::model::{FactViewModel, ProjectViewModel, session_columns};
     use crate::sessions::session_sort::newest_first;
     use crate::sessions::sessions_table;
-    use crate::testing::{codex, right_click};
+    use crate::testing::codex;
 
     /// Width of the main area in the tests.
     const WIDTH: f32 = 900.0;

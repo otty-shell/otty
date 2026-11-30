@@ -257,7 +257,7 @@ mod tests {
     use otty_app_testing::temp_dir::TempDir;
 
     use super::*;
-    use crate::testing::{plugin, saved_profiles_of, store_in};
+    use crate::testing::{agents_setup_of, plugin, store_in};
 
     /// The number of rows of `table` that belong to the plugin `id`.
     fn rows_of(store: &crate::store::Store, table: &str, id: &str) -> i64 {
@@ -325,8 +325,8 @@ mod tests {
         store
             .write_plugins(&[plugin("anthropic"), plugin("openai")])
             .expect("the plugins are saved");
-        let both = saved_profiles_of("anthropic");
-        let openai = saved_profiles_of("openai");
+        let both = agents_setup_of("anthropic");
+        let openai = agents_setup_of("openai");
         let mut saved = both;
         for account in openai.accounts() {
             saved = saved.with_saved_account(account.clone());
@@ -336,7 +336,7 @@ mod tests {
         }
         let saved = saved.with_keyring_allowed_for("openai");
         store
-            .write_saved_profiles(&saved)
+            .write_agents_setup(&saved)
             .expect("the profiles are saved");
 
         store
@@ -371,7 +371,7 @@ mod tests {
             .write_plugins(&[plugin("anthropic")])
             .expect("the plugin is saved");
         store
-            .write_saved_profiles(&saved_profiles_of("anthropic"))
+            .write_agents_setup(&agents_setup_of("anthropic"))
             .expect("the profiles are saved");
         let old = plugin("anthropic");
         let updated = InstalledPlugin::from_saved(
@@ -391,8 +391,8 @@ mod tests {
 
         assert_eq!(store.read_plugins().expect("read"), [updated]);
         assert_eq!(
-            store.read_saved_profiles().expect("read"),
-            saved_profiles_of("anthropic")
+            store.read_agents_setup().expect("read"),
+            agents_setup_of("anthropic")
         );
     }
 

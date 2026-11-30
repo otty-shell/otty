@@ -15,7 +15,7 @@
 //! their files, variables and the system keyring: they are the user's.
 
 use crate::event::AgentsOutcome;
-use crate::keyring_dialog;
+use crate::keyring;
 use crate::state::AgentsState;
 
 /// The plugin `plugin` was removed: take the keyring back from it and read
@@ -26,7 +26,7 @@ pub(crate) fn forget(
     state: &mut AgentsState,
     plugin: &str,
 ) -> Vec<AgentsOutcome> {
-    let mut outcomes = keyring_dialog::take_back(state, plugin);
+    let mut outcomes = keyring::take_back(state, plugin);
 
     if state.saved().is_some() && state.profiles_mut().start_reload() {
         outcomes.push(AgentsOutcome::LoadProfiles);
@@ -38,9 +38,9 @@ pub(crate) fn forget(
 mod tests {
     use otty_agents::{AgentId, OwnLogin, ProviderId};
 
+    use crate::agents_setup::AgentsSetup;
     use crate::event::{AgentsIntent, AgentsOutcome};
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::state::AgentsState;
     use crate::testing::{
         agents, chatgpt_own_login, claude, codex_work, connected, env,
@@ -63,7 +63,7 @@ mod tests {
             ProviderId::new("anthropic"),
             AgentId::new("claude-code"),
         );
-        let kept = SavedProfiles::default()
+        let kept = AgentsSetup::default()
             .with_added(codex_work())
             .with_own_login(claude);
         let mut state = with_own_login_in(vec![chatgpt_own_login()], kept);
@@ -108,7 +108,7 @@ mod tests {
             &mut state,
             profiles_with_accounts_loaded(
                 &[(claude(), connected(), vec![organization()])],
-                SavedProfiles::default(),
+                AgentsSetup::default(),
             ),
         );
 

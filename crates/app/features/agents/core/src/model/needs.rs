@@ -29,7 +29,7 @@ use super::user_need::UserNeed;
 use crate::accounts::naming::account_name;
 use crate::command_line::agent_command_line;
 use crate::failure_text::plugin_failed_text;
-use crate::keyring_dialog::parts_to_allow;
+use crate::keyring::parts_to_allow;
 use crate::need::NeedAction;
 use crate::profiles::profile_state::ProfileState;
 use crate::state::AgentsState;
@@ -374,7 +374,7 @@ fn plugin_failed_need(
 
 /// The need of the system keyring (spec 2026-11-19, Decision 8), while a
 /// plugin part that is on declares an entry of it, the user has not
-/// allowed its plugin to read it and the saved profiles can keep the answer:
+/// allowed its plugin to read it and the agents setup can keep the answer:
 /// Allow keyring. It names the parts of the plugins not allowed yet
 /// (issue 07 of spec 2026-11-25-agents-review).
 fn keyring_need(state: &AgentsState) -> Option<NeedViewModel> {
@@ -586,10 +586,10 @@ mod tests {
     use otty_plugin_types::{PluginFailureKind, PluginPart};
 
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::model::time_text::date_time_text;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         at, bill_loaded, chatgpt_login, claude, claude_work, codex, codex_work,
         connected, organization, registry_with_codex, saved_with_given_key,
@@ -907,7 +907,7 @@ mod tests {
     fn an_account_whose_login_expired_shows_the_need_of_its_part() {
         let mut state = with_accounts(
             &[(codex(), connected(), vec![chatgpt_login()])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         let _ = reduce(
             &mut state,
@@ -948,7 +948,7 @@ mod tests {
         let expired = chatgpt_login().with_needs(vec![expired_need()]);
         let mut state = with_accounts(
             &[(codex(), connected(), vec![expired])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         let _ = reduce(
             &mut state,
@@ -984,7 +984,7 @@ mod tests {
             crate::testing::chatgpt_login().with_needs(vec![expired_need()]);
         let state = with_accounts(
             &[(codex(), connected(), vec![expired.clone()])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
 
         let needs = needs_of_account(&state, &expired);
@@ -1013,7 +1013,7 @@ mod tests {
         let state = with_accounts_in(
             registry,
             &[(codex(), connected(), vec![chatgpt_login()])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
 
         assert!(account_needs(&state).is_empty());
@@ -1323,7 +1323,7 @@ mod tests {
     fn a_part_that_could_not_read_an_account_asks_on_the_account_only() {
         let mut state = with_accounts(
             &[(codex(), connected(), vec![chatgpt_login()])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         let part = PluginPart::new("openai", "OpenAI", "0.1.0", "", "openai");
         let failure =

@@ -57,7 +57,7 @@ impl Delivery for PluginsIntent {
             PluginsOutcome::Remove(plugin) => {
                 plugins_io::remove(installer, plugin).map(AppEvent::Plugins)
             },
-            // Agents mode forgets everything the saved profiles keep for the
+            // Agents mode forgets everything the agents setup keeps for the
             // plugin, its own logins, accounts, given keys and keyring
             // allowance, and takes the keyring back from it (issue 13 of
             // spec 2026-11-23-accounts-apart-from-profiles; issue 07 of
@@ -273,7 +273,7 @@ mod tests {
         use std::collections::BTreeMap;
 
         use otty_agents::{AgentId, OwnLogin, ProviderId};
-        use otty_app_agents::SavedProfiles;
+        use otty_app_agents::AgentsSetup;
         use otty_app_testing::task::task_outputs;
         use otty_plugin_types::Source;
         use otty_plugin_types::fixtures::{example_manifest, installed};
@@ -298,7 +298,7 @@ mod tests {
             1,
         );
         let other = installed(&other_manifest, source("other"));
-        let saved = SavedProfiles::default()
+        let saved = AgentsSetup::default()
             .with_found_report_shown()
             .with_own_login(login("a1", "example"))
             .with_own_login(login("b2", "other"));
@@ -307,7 +307,7 @@ mod tests {
             .write_plugins(&[example, other.clone()])
             .expect("the plugins are saved");
         app.store
-            .write_saved_profiles(&saved)
+            .write_agents_setup(&saved)
             .expect("the profiles are saved");
         let _ = deliver(&mut app, saved_loaded(saved));
         let (_, asked) = PluginsIntent::parts(&mut app);

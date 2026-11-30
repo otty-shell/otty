@@ -9,7 +9,7 @@ use otty_app_domain::web_page::WebPage;
 
 use crate::accounts::key_dialog;
 use crate::event::AgentsOutcome;
-use crate::keyring_dialog;
+use crate::keyring;
 use crate::state::AgentsState;
 
 /// What the button of a need does: the one thing the user can do about it
@@ -66,7 +66,7 @@ pub(crate) fn act(
         } => key_dialog::open(state, *account, plugin, ask),
         NeedAction::CopyReport(report) => vec![AgentsOutcome::CopyText(report)],
         NeedAction::AllowKeyring => {
-            keyring_dialog::open_dialog(state);
+            keyring::open_dialog(state);
             Vec::new()
         },
         NeedAction::OpenPage(page) => vec![AgentsOutcome::OpenPage(page)],
@@ -78,15 +78,15 @@ mod tests {
     use otty_agents::AgentCommand;
 
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::model::{account_needs, profile_needs};
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         asks_usage_of, at, chatgpt_login, claude, codex, connected,
         five_hour_limits, key_ask, limits_usage, open_fix_tab, organization,
         profiles_with_accounts_loaded, report_shown, usage_loaded,
-        with_accounts, with_saved_profiles,
+        with_accounts, with_agents_setup,
     };
 
     /// Issue 20: the command a part gave runs in a terminal tab in the
@@ -94,7 +94,7 @@ mod tests {
     /// it.
     #[test]
     fn run_of_a_need_runs_the_command_of_the_part_in_a_terminal_tab() {
-        let mut state = with_saved_profiles(
+        let mut state = with_agents_setup(
             &[(codex(), crate::testing::not_logged_in(&codex()))],
             report_shown(),
         );
@@ -122,7 +122,7 @@ mod tests {
     /// nothing.
     #[test]
     fn the_profiles_are_read_again_once_the_tab_of_a_need_closes() {
-        let mut state = with_saved_profiles(
+        let mut state = with_agents_setup(
             &[(codex(), otty_agents::ProfileStatus::ProgramNotFound)],
             report_shown(),
         );
@@ -248,7 +248,8 @@ mod tests {
         assert!(outcomes.is_empty());
         assert!(
             state
-                .key_dialog()
+                .dialogs()
+                .key()
                 .is_some_and(|dialog| dialog.ask().slot() == "admin")
         );
     }
@@ -257,7 +258,7 @@ mod tests {
     #[test]
     fn copy_report_of_a_need_puts_the_report_on_the_clipboard() {
         let mut state =
-            with_saved_profiles(&[(claude(), connected())], report_shown());
+            with_agents_setup(&[(claude(), connected())], report_shown());
         let report =
             String::from("OTTY could not read the files of Claude Code.");
 
@@ -270,12 +271,12 @@ mod tests {
     }
 
     /// The report never opens or closes from a page: closing it saves
-    /// the saved profiles, and a page has nothing to save.
+    /// the agents setup, and a page has nothing to save.
     #[test]
     fn a_need_on_a_page_leaves_the_found_report_as_it_is() {
-        let mut state = with_saved_profiles(
+        let mut state = with_agents_setup(
             &[(codex(), crate::testing::not_logged_in(&codex()))],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
 
         let _ = reduce(
@@ -286,6 +287,6 @@ mod tests {
             }),
         );
 
-        assert!(state.is_found_report_open());
+        assert!(state.dialogs().is_found_report_open());
     }
 }

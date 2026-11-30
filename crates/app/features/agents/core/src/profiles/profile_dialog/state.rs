@@ -6,8 +6,8 @@ use super::event::FolderChoice;
 use super::folder::{FolderProblem, check_folder};
 use crate::event::AgentsOutcome;
 use crate::folder_field::{FolderFieldIntent, FolderSuggestions, full_folder};
-use crate::save_status::SaveStatus;
 use crate::types::FolderAsker;
+use crate::wait_status::WaitStatus;
 
 /// The open profile dialog: what is typed and picked in it, and how its
 /// save went.
@@ -21,7 +21,7 @@ pub(crate) struct ProfileDialog {
     typed: FolderSuggestions,
     new_path: String,
     is_new_path_typed: bool,
-    save: SaveStatus,
+    save: WaitStatus,
 }
 
 impl ProfileDialog {
@@ -73,7 +73,7 @@ impl ProfileDialog {
     }
 
     /// How the save the dialog waits for goes.
-    pub(crate) fn save_status(&self) -> &SaveStatus {
+    pub(crate) fn save_status(&self) -> &WaitStatus {
         &self.save
     }
 
@@ -92,7 +92,7 @@ impl ProfileDialog {
             ),
             new_path: String::new(),
             is_new_path_typed: false,
-            save: SaveStatus::default(),
+            save: WaitStatus::default(),
         }
     }
 
@@ -187,7 +187,7 @@ impl ProfileDialog {
                 .err();
         let folder = self.folder(home, profiles, plugins_folder);
         let can_submit =
-            !self.save.is_saving() && name_problem.is_none() && folder.is_ok();
+            !self.save.is_waiting() && name_problem.is_none() && folder.is_ok();
 
         DialogChecks {
             name_problem,
@@ -197,7 +197,7 @@ impl ProfileDialog {
     }
 
     /// How the save the dialog waits for goes, to change it.
-    pub(crate) fn save_status_mut(&mut self) -> &mut SaveStatus {
+    pub(crate) fn save_status_mut(&mut self) -> &mut WaitStatus {
         &mut self.save
     }
 

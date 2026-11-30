@@ -16,15 +16,13 @@ use otty_ui_kit::components::text_field::TextField;
 use otty_ui_kit::spacing;
 
 use super::event::KeyDialogIntent;
-use super::key_place_field::{KeyPlaceChoice, KeyPlaceChoiceOption};
+use super::key_place_field::KeyPlaceChoice;
 use super::model::KeyDialogViewModel;
 use crate::event::AgentsIntent;
 
 /// The places of the key, in their order.
-const KEY_CHOICES: [KeyPlaceChoiceOption; 2] = [
-    KeyPlaceChoiceOption::new(KeyPlaceChoice::File),
-    KeyPlaceChoiceOption::new(KeyPlaceChoice::Variable),
-];
+const KEY_CHOICES: [KeyPlaceChoice; 2] =
+    [KeyPlaceChoice::File, KeyPlaceChoice::Variable];
 
 /// Props for the key dialog.
 pub(crate) struct KeyDialogProps<'a> {
@@ -69,21 +67,16 @@ pub(crate) fn view(props: KeyDialogProps<'_>) -> Element<'_, AgentsIntent> {
             small_text(i18n::t(Key::AgentsFieldKey), palette.text_muted()),
             segmented(
                 &KEY_CHOICES,
-                &KeyPlaceChoiceOption::new(vm.key_choice),
-                move |option| send(KeyDialogIntent::KeyChoicePicked(
-                    option.choice()
-                )),
+                &vm.key_choice,
+                move |choice| send(KeyDialogIntent::KeyChoicePicked(choice)),
                 palette,
             ),
         ]
         .spacing(spacing::SPACE_2),
     );
 
-    let label = match vm.key_choice {
-        KeyPlaceChoice::File => Key::AgentsKeyPlaceFile,
-        KeyPlaceChoice::Variable => Key::AgentsKeyPlaceVariable,
-    };
-    let mut key = TextField::new(i18n::t(label), vm.key, palette)
+    let label = vm.key_choice.to_string();
+    let mut key = TextField::new(label, vm.key, palette)
         .placeholder(vm.key_placeholder)
         .on_input(move |text| send(KeyDialogIntent::KeyChanged(text)))
         .on_escape(send(KeyDialogIntent::Cancelled));

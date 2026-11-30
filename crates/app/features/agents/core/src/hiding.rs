@@ -1,5 +1,5 @@
 //! Hidden accounts and profiles (spec 2026-11-19, Decision 7). Hide of a
-//! menu saves the account or the profile hidden in the saved profiles, Show
+//! menu saves the account or the profile hidden in the agents setup, Show
 //! again saves it shown, and the "⋯" of All accounts and All profiles
 //! lists the hidden ones, marked hidden, or not. OTTY does not read what
 //! is hidden (`profiles/` and `accounts/`), and it leaves the lists, the
@@ -8,7 +8,8 @@
 use otty_agents::{Account, Profile};
 
 use crate::event::AgentsOutcome;
-use crate::state::{AgentsState, saved_profiles_unread};
+use crate::saving::agents_setup_unread;
+use crate::state::AgentsState;
 
 /// Save `account` hidden, or shown again. The change shows at once; the
 /// page of the account gives way to All accounts when it is hidden. It is
@@ -25,7 +26,7 @@ pub(crate) fn set_account_hidden(
     let Some(save) = state
         .change_saved(|_, saved| saved.with_account_hidden(account, is_hidden))
     else {
-        return vec![saved_profiles_unread()];
+        return vec![agents_setup_unread()];
     };
     if is_hidden && is_on_screen {
         state.select_all_accounts();
@@ -48,7 +49,7 @@ pub(crate) fn set_profile_hidden(
     let Some(save) = state
         .change_saved(|_, saved| saved.with_profile_hidden(profile, is_hidden))
     else {
-        return vec![saved_profiles_unread()];
+        return vec![agents_setup_unread()];
     };
     if is_hidden && is_on_screen {
         state.select_all_profiles();
@@ -60,12 +61,12 @@ pub(crate) fn set_profile_hidden(
 mod tests {
     use otty_agents::{Account, Profile};
 
+    use crate::agents_setup::AgentsSetup;
     use crate::event::{
         AccountAction, AgentsIntent, AgentsOutcome, ProfileAction,
     };
     use crate::model::LeftPanelViewModel;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::state::AgentsState;
     use crate::testing::{
         agents, chatgpt_login, claude, codex, codex_work, connected, env, now,
@@ -77,7 +78,7 @@ mod tests {
 
     /// Claude Code paying through the [`organization`], whose admin key
     /// is not given, and Codex logged in to the [`chatgpt_login`].
-    fn two_accounts(saved: SavedProfiles) -> AgentsState {
+    fn two_accounts(saved: AgentsSetup) -> AgentsState {
         with_accounts(
             &[
                 (claude(), connected(), vec![organization()]),
@@ -151,7 +152,7 @@ mod tests {
     /// asked for a hidden account, while its profiles are read as usual.
     #[test]
     fn a_hidden_account_has_no_usage_and_no_bill_read() {
-        let first_read = |saved: SavedProfiles| {
+        let first_read = |saved: AgentsSetup| {
             let mut state =
                 AgentsState::new(agents(), crate::testing::registry(), env());
             let _ = reduce(&mut state, AgentsIntent::Enter);
@@ -261,7 +262,7 @@ mod tests {
     }
 
     /// The accounts read by themselves at the first read with `saved`.
-    fn own_reads_at_start(saved: SavedProfiles) -> Vec<Account> {
+    fn own_reads_at_start(saved: AgentsSetup) -> Vec<Account> {
         let mut state =
             AgentsState::new(agents(), with_tealcloud_fork(), env());
         let _ = reduce(&mut state, AgentsIntent::Enter);
@@ -347,7 +348,7 @@ mod tests {
         assert_eq!(
             outcomes,
             vec![save(
-                SavedProfiles::default().with_profile_hidden(&codex(), true)
+                AgentsSetup::default().with_profile_hidden(&codex(), true)
             )]
         );
         assert_eq!(listed_profiles(&state).len(), 1);

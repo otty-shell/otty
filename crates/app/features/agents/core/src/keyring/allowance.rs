@@ -1,16 +1,23 @@
+//! Which plugins may read the system keyring: the parts that still wait
+//! for the user's allowance, giving the keyring to the plugins allowed,
+//! the answers of the keyring dialog, and taking the keyring back from a
+//! removed plugin.
+
 use otty_agents::Registry;
 use otty_plugin_types::PluginPart;
 
+use crate::agents_setup::AgentsSetup;
 use crate::event::AgentsOutcome;
-use crate::saved_profiles::SavedProfiles;
-use crate::state::{AgentsState, saved_profiles_unread};
+use crate::keyring::KeyringDialogIntent;
+use crate::saving::agents_setup_unread;
+use crate::state::AgentsState;
 
 /// The names of the parts of `registry` that name a service of the system
 /// keyring and whose plugins `saved` does not allow yet, such as "Coder,
 /// Keeper".
 pub(crate) fn parts_to_allow<'a>(
     registry: &'a Registry,
-    saved: &SavedProfiles,
+    saved: &AgentsSetup,
 ) -> Vec<&'a str> {
     keyring_parts(registry)
         .filter(|(part, _, _)| !saved.is_keyring_allowed_for(part.plugin()))
@@ -22,7 +29,7 @@ pub(crate) fn parts_to_allow<'a>(
 /// order.
 pub(crate) fn services_to_allow<'a>(
     registry: &'a Registry,
-    saved: &SavedProfiles,
+    saved: &AgentsSetup,
 ) -> Vec<&'a str> {
     let mut services: Vec<&str> = Vec::new();
     let to_allow = keyring_parts(registry)
@@ -40,8 +47,9 @@ pub(crate) fn services_to_allow<'a>(
 
 /// Let the allowed plugins read the keyring when Agents mode is on screen
 /// and they are not the plugins let read it in this run: at the first
-/// Enter, and after the installed plugins changed.
-pub(crate) fn ask(state: &mut AgentsState) -> Vec<AgentsOutcome> {
+/// Enter, and after the installed plugins changed. The user is asked
+/// nothing here: the keyring dialog opens from its need.
+pub(crate) fn give_allowed(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     let Some(saved) = state.saved() else {
         return Vec::new();
     };
@@ -55,21 +63,35 @@ pub(crate) fn ask(state: &mut AgentsState) -> Vec<AgentsOutcome> {
 
 /// Open the keyring dialog, which asks the user to allow the read.
 pub(crate) fn open_dialog(state: &mut AgentsState) {
-    state.set_keyring_dialog_open(true);
+    state.dialogs_mut().set_keyring_open(true);
+}
+
+/// Reduce what the user did in the keyring dialog.
+pub(crate) fn reduce(
+    state: &mut AgentsState,
+    intent: KeyringDialogIntent,
+) -> Vec<AgentsOutcome> {
+    match intent {
+        KeyringDialogIntent::Allowed => allow(state),
+        KeyringDialogIntent::NotNow => {
+            not_now(state);
+            Vec::new()
+        },
+    }
 }
 
 /// Allow of the keyring dialog: save the allowance of the plugins whose
-/// parts the dialog named in the saved profiles and let the allowed plugins
+/// parts the dialog named in the agents setup and let the allowed plugins
 /// read the keyring at once.
-pub(crate) fn allow(state: &mut AgentsState) -> Vec<AgentsOutcome> {
-    state.set_keyring_dialog_open(false);
+fn allow(state: &mut AgentsState) -> Vec<AgentsOutcome> {
+    state.dialogs_mut().set_keyring_open(false);
 
     let Some(save) = state.change_saved(|state, saved| {
         keyring_parts(state.registry()).fold(saved, |saved, (part, _, _)| {
             saved.with_keyring_allowed_for(part.plugin())
         })
     }) else {
-        return vec![saved_profiles_unread()];
+        return vec![agents_setup_unread()];
     };
     let allowed = state
         .saved()
@@ -82,8 +104,8 @@ pub(crate) fn allow(state: &mut AgentsState) -> Vec<AgentsOutcome> {
 }
 
 /// Not now of the keyring dialog: close it; nothing is read or saved.
-pub(crate) fn not_now(state: &mut AgentsState) {
-    state.set_keyring_dialog_open(false);
+fn not_now(state: &mut AgentsState) {
+    state.dialogs_mut().set_keyring_open(false);
 }
 
 /// Take the keyring back from the removed plugin `plugin` at once, with
@@ -111,7 +133,7 @@ pub(crate) fn take_back(
 
 /// The ids of the plugins of `registry` whose parts declare an entry of
 /// the system keyring and that `saved` allows, each once, in their order.
-fn allowed_plugins(registry: &Registry, saved: &SavedProfiles) -> Vec<String> {
+fn allowed_plugins(registry: &Registry, saved: &AgentsSetup) -> Vec<String> {
     let mut plugins: Vec<String> = Vec::new();
     for (part, _, _) in keyring_parts(registry) {
         let plugin = part.plugin();
@@ -157,13 +179,13 @@ mod tests {
     use otty_agents::{AgentEntry, AgentId};
     use otty_plugin_types::PluginPart;
 
-    use super::super::model::KeyringDialogViewModel;
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
+    use crate::keyring::{KeyringDialogIntent, KeyringDialogViewModel};
     use crate::model::account_needs;
     use crate::need::NeedAction;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         agents, claude, connected, env, profiles_loaded_from, report_shown,
         save as saved,
@@ -171,7 +193,7 @@ mod tests {
     use crate::types::AgentReaders;
 
     /// The keyring allowed for the plugin `example` of the Keeper part.
-    fn allowed() -> SavedProfiles {
+    fn allowed() -> AgentsSetup {
         report_shown().with_keyring_allowed_for("example")
     }
 
@@ -216,7 +238,7 @@ mod tests {
     }
 
     /// Agents mode on screen with `registry` and `saved` read.
-    fn on_screen(registry: Arc<Registry>, saved: SavedProfiles) -> AgentsState {
+    fn on_screen(registry: Arc<Registry>, saved: AgentsSetup) -> AgentsState {
         let mut state = AgentsState::new(agents(), registry, env());
         let _ = reduce(&mut state, AgentsIntent::Enter);
         let _ = reduce(
@@ -299,8 +321,11 @@ mod tests {
 
         let opened =
             reduce(&mut state, AgentsIntent::FixNeed(NeedAction::AllowKeyring));
-        let is_open = state.is_keyring_dialog_open();
-        let allowed_now = reduce(&mut state, AgentsIntent::AllowKeyring);
+        let is_open = state.dialogs().is_keyring_open();
+        let allowed_now = reduce(
+            &mut state,
+            AgentsIntent::KeyringDialog(KeyringDialogIntent::Allowed),
+        );
 
         assert!(opened.is_empty(), "{opened:?}");
         assert!(is_open, "the button opens the dialog");
@@ -312,7 +337,7 @@ mod tests {
                 AgentsOutcome::LoadProfiles
             ]
         );
-        assert!(!state.is_keyring_dialog_open());
+        assert!(!state.dialogs().is_keyring_open());
         assert!(keyring_need_actions(&state).is_empty());
     }
 
@@ -322,10 +347,13 @@ mod tests {
         let _ =
             reduce(&mut state, AgentsIntent::FixNeed(NeedAction::AllowKeyring));
 
-        let outcomes = reduce(&mut state, AgentsIntent::KeyringNotNow);
+        let outcomes = reduce(
+            &mut state,
+            AgentsIntent::KeyringDialog(KeyringDialogIntent::NotNow),
+        );
 
         assert!(outcomes.is_empty(), "{outcomes:?}");
-        assert!(!state.is_keyring_dialog_open());
+        assert!(!state.dialogs().is_keyring_open());
         assert_eq!(
             keyring_need_actions(&state),
             [Some(NeedAction::AllowKeyring)]
@@ -412,7 +440,10 @@ mod tests {
         let is_asked_after = keyring_need_actions(&state);
         let _ =
             reduce(&mut state, AgentsIntent::FixNeed(NeedAction::AllowKeyring));
-        let allowed_now = reduce(&mut state, AgentsIntent::AllowKeyring);
+        let allowed_now = reduce(
+            &mut state,
+            AgentsIntent::KeyringDialog(KeyringDialogIntent::Allowed),
+        );
 
         assert!(!is_asked_before);
         assert!(keyring_given(&loaded).is_empty(), "{loaded:?}");
@@ -466,10 +497,10 @@ mod tests {
         );
     }
 
-    /// The saved profiles could not be read, so the allowance could not be
+    /// The agents setup could not be read, so the allowance could not be
     /// saved: the user is not asked.
     #[test]
-    fn with_unread_saved_profiles_the_keyring_is_not_asked_about() {
+    fn with_unread_agents_setup_the_keyring_is_not_asked_about() {
         let mut state =
             AgentsState::new(agents(), registry_with_keyring_part(), env());
         let _ = reduce(&mut state, AgentsIntent::Enter);
@@ -493,7 +524,7 @@ mod tests {
     fn the_parts_and_services_of_the_plugins_not_allowed_are_named() {
         let registry = registry_with(vec![keeper(), vault()]);
 
-        let all = SavedProfiles::default();
+        let all = AgentsSetup::default();
         let example_allowed = allowed();
 
         assert_eq!(parts_to_allow(&registry, &all), ["Keeper", "Vault"]);

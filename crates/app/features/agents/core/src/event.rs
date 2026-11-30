@@ -12,11 +12,14 @@ use otty_ui_kit::components::tag_search::TagSearchAction;
 
 use crate::accounts::add_account_dialog::AddAccountIntent;
 use crate::accounts::key_dialog::KeyDialogIntent;
+use crate::agents_setup::AgentsSetup;
 use crate::file_errors::{OwnFolderError, SaveError};
+use crate::found_report::FoundReportIntent;
+use crate::keyring::KeyringDialogIntent;
 use crate::need::NeedAction;
 use crate::profiles::profile_dialog::ProfileDialogIntent;
+use crate::remove_dialog::RemoveDialogIntent;
 use crate::rename_dialog::RenameIntent;
-use crate::saved_profiles::SavedProfiles;
 use crate::sessions::launch::LaunchAsk;
 use crate::sessions::new_session_dialog::NewSessionDialogIntent;
 use crate::sessions::project_filter::ProjectFilterChange;
@@ -79,11 +82,8 @@ pub enum AgentsIntent {
     SessionsLoaded(LoadedSessions),
     /// The program of an agent told its version.
     VersionLoaded(LoadedVersion),
-    /// Allow of the keyring dialog was pressed: the plugin parts may read
-    /// the entries of the system keyring they declare from now on.
-    AllowKeyring,
-    /// Not now of the keyring dialog, or Esc, was pressed: nothing is read.
-    KeyringNotNow,
+    /// The keyring dialog was used.
+    KeyringDialog(KeyringDialogIntent),
     /// The tokens one profile spent were counted.
     SpendLoaded(LoadedSpend),
     /// The bill of one organization was read.
@@ -205,10 +205,8 @@ pub enum AgentsIntent {
     PageOpened(Result<(), PageOpenError>),
     /// Remove of an added profile was pressed: ask first.
     RemoveProfile(Profile),
-    /// The removal was confirmed.
-    RemoveConfirmed,
-    /// The removal was cancelled.
-    RemoveCancelled,
+    /// The remove dialog was used.
+    RemoveDialog(RemoveDialogIntent),
     /// The `+` of the Profiles section was pressed: open the profile
     /// dialog to add one.
     OpenAddProfile,
@@ -251,7 +249,7 @@ pub enum AgentsIntent {
     /// for its folder for Log in again, or why it could not.
     LogInAgainPrepared(PreparedOwnLogin),
     /// The plugin with this id was removed in Plugins mode, and its own
-    /// login folders with it: everything the saved profiles keep for it
+    /// login folders with it: everything the agents setup keeps for it
     /// leaves, its accounts with the keys the user gave them, its own
     /// logins and its keyring allowance, and it may not read the keyring
     /// any more (issue 13 of spec 2026-11-23-accounts-apart-from-profiles;
@@ -261,15 +259,11 @@ pub enum AgentsIntent {
     /// it.
     EditProfile(Profile),
     /// The profile dialog was used.
-    Dialog(ProfileDialogIntent),
-    /// The saved profiles were written, or why it was not.
+    ProfileDialog(ProfileDialogIntent),
+    /// The agents setup was written, or why it was not.
     ProfilesSaved(Result<(), SaveError>),
-    /// Done, the cross or Esc of the Found by OTTY report: close it and
-    /// remember in the saved profiles that it was shown.
-    CloseFoundReport,
-    /// The button of a need in the Found by OTTY report was pressed: close
-    /// the report and do what the need asks.
-    FoundReportNeed(NeedAction),
+    /// The Found by OTTY report was used.
+    FoundReport(FoundReportIntent),
     /// The button of a need on the All accounts or All profiles page was
     /// pressed: do what the need asks.
     FixNeed(NeedAction),
@@ -359,7 +353,7 @@ impl AgentsIntent {
 /// What the agents feature reports to the binary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentsOutcome {
-    /// Read the saved profiles, find the profiles and check each one; answer
+    /// Read the agents setup, find the profiles and check each one; answer
     /// [`AgentsIntent::ProfilesLoaded`], or
     /// [`AgentsIntent::ProfilesReadStopped`] when the read stops before it
     /// answers.
@@ -538,11 +532,11 @@ pub enum AgentsOutcome {
     /// as the config folder of a profile. Nothing is started in it.
     ShowInFiles(PathBuf),
     /// Create the folder `create_dir` when there is one, then write `saved`
-    /// to the saved profiles; answer [`AgentsIntent::ProfilesSaved`]. A config
+    /// to the agents setup; answer [`AgentsIntent::ProfilesSaved`]. A config
     /// folder is never deleted.
     SaveProfiles {
-        /// The whole new content of the saved profiles.
-        saved: SavedProfiles,
+        /// The whole new content of the agents setup.
+        saved: AgentsSetup,
         /// The config folder of a new profile to create first.
         create_dir: Option<PathBuf>,
     },
@@ -604,7 +598,7 @@ pub enum AccountAction {
     /// folder.
     LogInAgain,
     /// Ask, then remove OTTY's own login of the account: its folder and
-    /// its entry in the saved profiles.
+    /// its entry in the agents setup.
     Remove,
     /// Open the usage page of the account at its provider in the browser.
     OpenUsagePage,

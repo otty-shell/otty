@@ -15,7 +15,7 @@ use crate::sessions::{new_session_dialog, session_actions, stats_dialog};
 use crate::state::AgentsState;
 use crate::types::{FolderAsker, LoadedFolder};
 use crate::{
-    found_report, keyring_dialog, menu_actions, need, reads, real_failures,
+    found_report, keyring, menu_actions, need, reads, real_failures,
     remove_dialog, removed_plugin, rename_dialog,
 };
 
@@ -41,7 +41,7 @@ pub(super) fn reduce(
             state.set_active(true);
             let mut outcomes = reads::on_open(state, SystemTime::now());
             outcomes.extend(program_version::ask(state));
-            outcomes.extend(keyring_dialog::ask(state));
+            outcomes.extend(keyring::give_allowed(state));
             outcomes
         },
         AgentsIntent::Leave => {
@@ -72,7 +72,7 @@ pub(super) fn reduce(
             let mut outcomes = state.told_mut().tell(check);
 
             let to_read = state.apply_profiles(loaded);
-            // A read must follow when the saved profiles changed during this
+            // A read must follow when the agents setup changed during this
             // one, which may have read it before: a profile just saved and
             // selected may be missing from it, so the selection waits.
             let is_reload_wanted = state.profiles_mut().take_reload_wanted();
@@ -86,7 +86,7 @@ pub(super) fn reduce(
                 .extend(to_read.into_iter().map(AgentsOutcome::LoadSessions));
             outcomes.extend(reads::after_profiles(state, SystemTime::now()));
             outcomes.extend(program_version::ask(state));
-            outcomes.extend(keyring_dialog::ask(state));
+            outcomes.extend(keyring::give_allowed(state));
             if is_reload_wanted {
                 outcomes.extend(reads::load_profiles(state));
             }
@@ -198,7 +198,7 @@ pub(super) fn reduce(
             Vec::new()
         },
         AgentsIntent::CloseStats => {
-            let _ = state.close_stats();
+            let _ = state.dialogs_mut().close_stats();
             Vec::new()
         },
         AgentsIntent::NewSession => session_actions::new_session(state),
@@ -279,10 +279,8 @@ pub(super) fn reduce(
             remove_dialog::open_for_profile(state, profile);
             Vec::new()
         },
-        AgentsIntent::RemoveConfirmed => remove_dialog::confirm(state),
-        AgentsIntent::RemoveCancelled => {
-            remove_dialog::cancel(state);
-            Vec::new()
+        AgentsIntent::RemoveDialog(intent) => {
+            remove_dialog::reduce(state, intent)
         },
         AgentsIntent::OpenAddProfile => profile_dialog::open_add(state),
         AgentsIntent::KeyDialog(intent) => key_dialog::reduce(state, intent),
@@ -290,22 +288,19 @@ pub(super) fn reduce(
             let _ = state.close_menu();
             profile_dialog::open_edit(state, &profile)
         },
-        AgentsIntent::Dialog(intent) => profile_dialog::reduce(state, intent),
+        AgentsIntent::ProfileDialog(intent) => {
+            profile_dialog::reduce(state, intent)
+        },
         AgentsIntent::ProfilesSaved(result) => {
-            crate::state::save_answered(state, result)
+            crate::saving::save_answered(state, result)
         },
         AgentsIntent::VersionLoaded(loaded) => {
             state.profiles_mut().apply_program_version(loaded);
             Vec::new()
         },
-        AgentsIntent::AllowKeyring => keyring_dialog::allow(state),
-        AgentsIntent::KeyringNotNow => {
-            keyring_dialog::not_now(state);
-            Vec::new()
-        },
-        AgentsIntent::CloseFoundReport => found_report::close(state),
-        AgentsIntent::FoundReportNeed(action) => {
-            found_report::act(state, action)
+        AgentsIntent::KeyringDialog(intent) => keyring::reduce(state, intent),
+        AgentsIntent::FoundReport(intent) => {
+            found_report::reduce(state, intent)
         },
         AgentsIntent::FixNeed(action) => need::act(state, action),
         AgentsIntent::FixTabOpened(tab_id) => {
@@ -423,7 +418,7 @@ pub(super) fn reduce(
 /// statistics popup its list under it, since no menu shows over a dialog,
 /// else the period menu at the pointer.
 fn open_period_menu(state: &mut AgentsState) -> Vec<AgentsOutcome> {
-    if let Some(dialog) = state.stats_mut() {
+    if let Some(dialog) = state.dialogs_mut().stats_mut() {
         dialog.usage_mut().toggle_period_list();
         return Vec::new();
     }
@@ -439,12 +434,14 @@ fn open_period_menu(state: &mut AgentsState) -> Vec<AgentsOutcome> {
 fn apply_folder_lookup(state: &mut AgentsState, loaded: LoadedFolder) {
     let home = state.env().home().to_path_buf();
     let field = match loaded.query.asker {
-        FolderAsker::NewSessionDialog => {
-            state.new_session_mut().map(|dialog| dialog.folder_mut())
-        },
-        FolderAsker::ProfileDialog => {
-            state.dialog_mut().map(|dialog| dialog.typed_folder_mut())
-        },
+        FolderAsker::NewSessionDialog => state
+            .dialogs_mut()
+            .new_session_mut()
+            .map(|dialog| dialog.folder_mut()),
+        FolderAsker::ProfileDialog => state
+            .dialogs_mut()
+            .profile_mut()
+            .map(|dialog| dialog.typed_folder_mut()),
     };
     let Some(field) = field else {
         return;
@@ -474,20 +471,21 @@ mod tests {
     use iced::{Point, Size};
     use jiff::tz::TimeZone;
     use otty_agents::{AgentCommand, KeyRef, ProfileStatus};
-    use otty_app_i18n::{self as i18n, Key};
+    use otty_app_i18n::Key;
     use otty_ui_kit::components::context_menu::MenuPlace;
 
     use super::*;
-    use crate::saved_profiles::SavedProfiles;
+    use crate::agents_setup::AgentsSetup;
     use crate::sessions::project_filter::ProjectFilterChange;
     use crate::testing::{
         agents, at, bill_loaded, bill_of, chatgpt_login, claude, claude_login,
         claude_work, codex, codex_work, connected, env, five_hour_limits,
-        folders, limits_usage, load_bill, no_files, now, open_menu, open_tab,
-        organization, profiles_loaded, profiles_with_accounts_loaded, read,
-        select_project, session, sessions_loaded, spend_loaded, spend_of,
-        two_agents_with_sessions, usage_loaded, with_accounts,
-        with_billed_claude, with_profiles,
+        folders, io_failed_text, limits_usage, load_bill, no_files, now,
+        open_menu, open_tab, organization, profiles_loaded,
+        profiles_with_accounts_loaded, read, select_project, session,
+        sessions_loaded, spend_loaded, spend_of, two_agents_with_sessions,
+        usage_loaded, with_accounts, with_agents_setup, with_billed_claude,
+        with_profiles,
     };
     use crate::types::{LoadedProfile, LoadedProfiles, LoadedSessions};
 
@@ -578,7 +576,7 @@ mod tests {
     }
 
     #[test]
-    fn a_problem_with_the_saved_profiles_is_told() {
+    fn a_problem_with_the_agents_setup_is_told() {
         let mut state =
             AgentsState::new(agents(), crate::testing::registry(), env());
         let _ = reduce(&mut state, AgentsIntent::Enter);
@@ -590,7 +588,7 @@ mod tests {
                 profiles: Vec::new(),
                 hidden_profiles: Vec::new(),
                 saved: None,
-                problem: Some(crate::SavedProfilesError::new(String::from(
+                problem: Some(crate::AgentsSetupError::new(String::from(
                     "Permission denied",
                 ))),
                 time_zone: None,
@@ -598,12 +596,11 @@ mod tests {
             }),
         );
 
-        let io_error = i18n::t(Key::ErrIoPrefix);
         assert_eq!(
             outcomes,
-            vec![AgentsOutcome::Failed(i18n::with_error(
+            vec![AgentsOutcome::Failed(io_failed_text(
                 Key::TplAgentsProfilesReadFailed,
-                &format!("{io_error}Permission denied")
+                "Permission denied"
             ))]
         );
     }
@@ -640,6 +637,27 @@ mod tests {
             state.selected_profile().map(|shown| shown.profile()),
             Some(&claude())
         );
+    }
+
+    #[test]
+    fn a_selected_profile_shows_until_a_project_is_selected() {
+        let mut state = with_agents_setup(
+            &[(claude(), connected()), (codex(), connected())],
+            AgentsSetup::default(),
+        );
+
+        let _ = reduce(&mut state, AgentsIntent::SelectProfile(codex()));
+        let selected = state
+            .selected_profile()
+            .map(|shown| shown.profile().clone());
+        let _ = reduce(
+            &mut state,
+            AgentsIntent::SelectProject(PathBuf::from("/work/otty")),
+        );
+
+        assert_eq!(selected, Some(codex()));
+        assert!(state.selected_profile().is_none());
+        assert_eq!(state.selected_folder(), Some(Path::new("/work/otty")));
     }
 
     #[test]
@@ -853,7 +871,7 @@ mod tests {
                     Vec::new(),
                 ),
             ],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         )
     }
 
@@ -903,7 +921,7 @@ mod tests {
                     (claude(), connected(), vec![claude_login()]),
                     (codex(), connected(), vec![chatgpt_login()]),
                 ],
-                SavedProfiles::default(),
+                AgentsSetup::default(),
             ),
         );
 
@@ -1090,7 +1108,7 @@ mod tests {
             &mut state,
             profiles_with_accounts_loaded(
                 &[(claude(), connected(), vec![organization()])],
-                SavedProfiles::default().with_given_key_of(
+                AgentsSetup::default().with_given_key_of(
                     &organization(),
                     "admin",
                     Some(other_key.clone()),
@@ -1268,7 +1286,7 @@ mod tests {
                     )),
                 }],
                 hidden_profiles: Vec::new(),
-                saved: Some(crate::SavedProfiles::default()),
+                saved: Some(crate::AgentsSetup::default()),
                 problem: None,
                 time_zone: None,
                 read_at: at(0),
@@ -1301,10 +1319,10 @@ mod tests {
         let menu = open_menu(&state);
         let _ = reduce(&mut state, AgentsIntent::EditProfile(claude_work()));
         let after_edit = open_menu(&state);
-        let is_editing = state.dialog().is_some();
+        let is_editing = state.dialogs().profile().is_some();
         let _ = reduce(
             &mut state,
-            AgentsIntent::Dialog(
+            AgentsIntent::ProfileDialog(
                 crate::profiles::profile_dialog::ProfileDialogIntent::Cancelled,
             ),
         );
@@ -1325,7 +1343,7 @@ mod tests {
         assert_eq!(after_log_in, None);
         assert_eq!(open_menu(&state), None);
         assert_eq!(
-            state.removal(),
+            state.dialogs().removal(),
             Some(&crate::remove_dialog::Removal::Profile(claude_work()))
         );
     }
@@ -1366,7 +1384,7 @@ mod tests {
     fn each_selection_takes_the_place_of_the_one_before() {
         let mut state = with_accounts(
             &[(claude(), connected(), vec![organization()])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
 
         let _ = reduce(&mut state, AgentsIntent::SelectAllAccounts);
@@ -1398,7 +1416,7 @@ mod tests {
     fn an_account_no_longer_found_gives_its_place_to_the_first_profile() {
         let mut state = with_accounts(
             &[(claude(), connected(), vec![organization()])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         let _ = reduce(&mut state, AgentsIntent::SelectAccount(organization()));
 
@@ -1667,7 +1685,7 @@ mod tests {
                 (codex(), connected(), vec![chatgpt_login()]),
                 (codex_work(), connected(), Vec::new()),
             ],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         let work = AppPlace::AgentsProfile {
             agent: String::from("codex"),

@@ -152,7 +152,7 @@ mod tests {
     #[test]
     fn a_refresh_keeps_the_usage_on_screen_until_new_ones_come() {
         let shown = [(codex(), connected(), vec![chatgpt_login()])];
-        let mut state = with_accounts(&shown, crate::SavedProfiles::default());
+        let mut state = with_accounts(&shown, crate::AgentsSetup::default());
         let _ = reduce(&mut state, limits_at(42.0, at(10)));
         let _ =
             reduce(&mut state, AgentsIntent::SelectAccount(chatgpt_login()));
@@ -164,7 +164,7 @@ mod tests {
             &mut state,
             profiles_with_accounts_loaded(
                 &shown,
-                crate::SavedProfiles::default(),
+                crate::AgentsSetup::default(),
             ),
         );
         let profiles_read = account_page(&state);
@@ -198,8 +198,8 @@ mod tests {
     }
 
     /// Issue 28: OTTY ships no plugin, so on first start no agent part is
-    /// on. The mode says so at once and after a read, even of saved
-    /// profiles, since nothing can read them.
+    /// on. The mode says so at once and after a read, even of an agents
+    /// setup, since nothing can read it.
     #[test]
     fn with_no_agent_part_the_card_says_so() {
         let mut state =
@@ -288,7 +288,7 @@ mod tests {
                 (claude(), connected(), Vec::new()),
                 (codex(), connected(), vec![chatgpt_login()]),
             ],
-            crate::SavedProfiles::default(),
+            crate::AgentsSetup::default(),
         );
         let _ =
             reduce(&mut state, AgentsIntent::SelectAccount(chatgpt_login()));
@@ -329,7 +329,7 @@ mod tests {
             crate::testing::profiles_with_hidden_loaded(
                 &[(codex(), connected(), Vec::new())],
                 &[crate::testing::codex_work()],
-                crate::SavedProfiles::default()
+                crate::AgentsSetup::default()
                     .with_profile_hidden(&crate::testing::codex_work(), true),
             ),
         );
@@ -357,7 +357,7 @@ mod tests {
     fn a_hidden_account_page_has_no_usage_no_needs_and_says_so() {
         use otty_app_i18n::{self as i18n, Key};
 
-        let saved = crate::SavedProfiles::default()
+        let saved = crate::AgentsSetup::default()
             .with_account_hidden(&crate::testing::organization(), true);
         let mut state = with_accounts(
             &[(

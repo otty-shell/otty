@@ -583,7 +583,9 @@ fn repository_of(state: &PluginsState, plugin: &str) -> Option<String> {
 fn open_repository(repository: &str) -> Vec<PluginsOutcome> {
     match WebPage::parse_plugin_page(repository) {
         Ok(page) => vec![PluginsOutcome::OpenPage(page)],
-        Err(error) => vec![page_not_opened(&error.to_string())],
+        Err(error) => {
+            vec![PluginsOutcome::Failed(i18n::link_open_failed(error))]
+        },
     }
 }
 
@@ -593,12 +595,7 @@ fn page_opened(result: Result<(), PageOpenError>) -> Vec<PluginsOutcome> {
         return Vec::new();
     };
 
-    vec![page_not_opened(&error.to_string())]
-}
-
-/// The message of a page that could not open, for `error`.
-fn page_not_opened(error: &str) -> PluginsOutcome {
-    PluginsOutcome::Failed(i18n::with_error(Key::TplLinkOpenFailed, error))
+    vec![PluginsOutcome::Failed(i18n::link_open_failed(error))]
 }
 
 #[cfg(test)]

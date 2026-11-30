@@ -412,10 +412,8 @@ mod tests {
             })),
         );
 
-        let text = otty_app_i18n::with_error(
-            otty_app_i18n::Key::TplLinkOpenFailed,
-            "cannot run xdg-open: not found",
-        );
+        let text =
+            otty_app_i18n::link_open_failed("cannot run xdg-open: not found");
         assert_eq!(app.notifications.unseen_count(), 1);
         let mut ui = simulator(crate::view::view(&app));
         assert!(ui.find(text.as_str()).is_ok());

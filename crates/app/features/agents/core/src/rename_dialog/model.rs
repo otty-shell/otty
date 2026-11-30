@@ -24,7 +24,7 @@ pub(crate) struct RenameDialogViewModel<'a> {
 impl<'a> RenameDialogViewModel<'a> {
     /// The open dialog; `None` while it is closed.
     pub(crate) fn from_state(state: &'a AgentsState) -> Option<Self> {
-        let dialog = state.rename()?;
+        let dialog = state.dialogs().rename()?;
 
         let (title, text) = match dialog.target() {
             RenameTarget::Account(_) => {
@@ -48,10 +48,10 @@ impl<'a> RenameDialogViewModel<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::{AccountAction, AgentsIntent, ProfileAction};
     use crate::reducer::reduce;
     use crate::rename_dialog::RenameIntent;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         chatgpt_login, codex, connected, open_account_menu, open_profile_menu,
         with_accounts,
@@ -60,7 +60,7 @@ mod tests {
     fn with_chatgpt() -> AgentsState {
         with_accounts(
             &[(codex(), connected(), vec![chatgpt_login()])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         )
     }
 

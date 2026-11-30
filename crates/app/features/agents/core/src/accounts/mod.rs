@@ -28,8 +28,8 @@ use otty_agents::{
 
 use self::account_reads::AccountReads;
 use self::limits::AccountLimits;
+use crate::agents_setup::AgentsSetup;
 use crate::freshness::Which;
-use crate::saved_profiles::SavedProfiles;
 use crate::types::{LoadedAccountUsage, LoadedBill};
 
 /// The accounts the provider parts found and what was read of them.
@@ -48,9 +48,9 @@ impl Accounts {
     }
 
     /// The accounts the provider parts found that the user did not hide in
-    /// `saved`, the content of the saved profiles, in the order the parts gave
+    /// `saved`, the content of the agents setup, in the order the parts gave
     /// them.
-    pub(crate) fn shown(&self, saved: Option<&SavedProfiles>) -> Vec<&Account> {
+    pub(crate) fn shown(&self, saved: Option<&AgentsSetup>) -> Vec<&Account> {
         self.all()
             .iter()
             .filter(|account| !is_hidden(saved, account))
@@ -81,26 +81,26 @@ impl Accounts {
 
     /// Take `found`, the accounts a read of the profiles found. An account
     /// keeps what was read of it while the keys given for it are the same
-    /// in `earlier`, the content of the saved profiles before the read, and in
+    /// in `earlier`, the content of the agents setup before the read, and in
     /// `saved`, its content now.
     pub(crate) fn apply_found(
         &mut self,
         found: FoundAccounts,
-        earlier: Option<&SavedProfiles>,
-        saved: Option<&SavedProfiles>,
+        earlier: Option<&AgentsSetup>,
+        saved: Option<&AgentsSetup>,
     ) {
         self.found = found;
         self.forget_reads_with_other_keys(earlier, saved);
     }
 
     /// Forget what was read of each account whose given keys in `saved`,
-    /// the content of the saved profiles now, are not the ones `earlier`, its
+    /// the content of the agents setup now, are not the ones `earlier`, its
     /// content before, held: another key reads other usage, or the bill of
     /// another organization.
     pub(crate) fn forget_reads_with_other_keys(
         &mut self,
-        earlier: Option<&SavedProfiles>,
-        saved: Option<&SavedProfiles>,
+        earlier: Option<&AgentsSetup>,
+        saved: Option<&AgentsSetup>,
     ) {
         let changed: Vec<Account> = self
             .found
@@ -124,7 +124,7 @@ impl Accounts {
     /// `may_start_programs`, while the mode is on screen.
     pub(crate) fn start_reads(
         &mut self,
-        saved: Option<&SavedProfiles>,
+        saved: Option<&AgentsSetup>,
         registry: &Registry,
         which: Which,
         may_start_programs: bool,
@@ -141,7 +141,7 @@ impl Accounts {
     /// may start the agent's program when `may_start_programs`.
     pub(crate) fn start_reads_at_new_prices(
         &mut self,
-        saved: Option<&SavedProfiles>,
+        saved: Option<&AgentsSetup>,
         may_start_programs: bool,
     ) -> Vec<(Account, Vec<GivenKey>)> {
         let started = self.reads.start_at_new_prices(may_start_programs);
@@ -156,7 +156,7 @@ impl Accounts {
     /// is an organization with a bill is its provider part's call.
     pub(crate) fn start_bill_reads(
         &mut self,
-        saved: Option<&SavedProfiles>,
+        saved: Option<&AgentsSetup>,
         registry: &Registry,
         which: Which,
     ) -> Vec<(Account, Vec<GivenKey>)> {
@@ -195,7 +195,7 @@ impl Accounts {
     /// a part in `registry` found.
     fn read_accounts(
         &self,
-        saved: Option<&SavedProfiles>,
+        saved: Option<&AgentsSetup>,
         registry: &Registry,
     ) -> Vec<Account> {
         self.shown(saved)
@@ -207,18 +207,15 @@ impl Accounts {
 }
 
 /// Whether the user hid `account` in `saved`, the content of
-/// the saved profiles.
-pub(crate) fn is_hidden(
-    saved: Option<&SavedProfiles>,
-    account: &Account,
-) -> bool {
+/// the agents setup.
+fn is_hidden(saved: Option<&AgentsSetup>, account: &Account) -> bool {
     saved.is_some_and(|saved| saved.is_account_hidden(account))
 }
 
 /// The keys the user gave in `saved` for `account` after needs of plugin
-/// parts asked for them; none while the saved profiles are not read.
-pub(crate) fn given_keys_of<'a>(
-    saved: Option<&'a SavedProfiles>,
+/// parts asked for them; none while the agents setup is not read.
+fn given_keys_of<'a>(
+    saved: Option<&'a AgentsSetup>,
     account: &Account,
 ) -> &'a [GivenKey] {
     saved.map_or(&[], |saved| saved.given_keys_of(account))
@@ -227,7 +224,7 @@ pub(crate) fn given_keys_of<'a>(
 /// Each account of `accounts` with the keys the user gave for it in
 /// `saved`.
 fn with_given_keys(
-    saved: Option<&SavedProfiles>,
+    saved: Option<&AgentsSetup>,
     accounts: Vec<Account>,
 ) -> Vec<(Account, Vec<GivenKey>)> {
     accounts
@@ -241,7 +238,7 @@ fn with_given_keys(
 
 #[cfg(test)]
 mod tests {
-    use crate::saved_profiles::SavedProfiles;
+    use crate::agents_setup::AgentsSetup;
     use crate::testing::{
         chatgpt_login, chatgpt_login_in, claude, codex, codex_work, connected,
         organization, with_accounts,
@@ -265,7 +262,7 @@ mod tests {
                     vec![chatgpt_login_in("/home/user/.codex-work")],
                 ),
             ],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
 
         let accounts = state.accounts().shown(state.saved());

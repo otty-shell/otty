@@ -35,7 +35,7 @@ pub(crate) struct NewSessionDialogViewModel<'a> {
 impl<'a> NewSessionDialogViewModel<'a> {
     /// Build the open dialog; `None` while none is open.
     pub(crate) fn from_state(state: &'a AgentsState) -> Option<Self> {
-        let dialog = state.new_session()?;
+        let dialog = state.dialogs().new_session()?;
         let home = state.env().home();
 
         let folder_state = dialog.folder_state(home);

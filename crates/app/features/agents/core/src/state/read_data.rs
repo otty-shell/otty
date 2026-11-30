@@ -1,16 +1,14 @@
 //! What Agents mode read, as the state keeps it: the profiles, the
-//! accounts apart from them, what the saved profiles held, the list prices of
+//! accounts apart from them, what the agents setup held, the list prices of
 //! the money at API prices and the user's time zone (spec Decisions 5, 9,
 //! 10 and 16). A read of the profiles brings the profiles, the accounts
-//! and the saved profiles at once, and new list prices or keys change what the
+//! and the agents setup at once, and new list prices or keys change what the
 //! profiles and the accounts want read, so the changes that touch more
 //! than one of them live here.
 //!
-//! A change of the saved profiles the user makes shows at once and is then
-//! written ([`AgentsState::change_saved`]); nothing is written over a file
-//! that could not be read. Once the save answers, the dialog that waited
-//! for it closes, or shows why it failed, and the profiles are read again
-//! ([`save_answered`]).
+//! A change of the agents setup the user makes shows at once and is then
+//! written ([`AgentsState::change_saved`]); nothing is written over an
+//! agents setup that could not be read.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -18,18 +16,14 @@ use std::time::SystemTime;
 
 use jiff::tz::TimeZone;
 use otty_agents::{Account, ApiPrices, GivenKey, OwnLogin, Profile};
-use otty_app_i18n::{self as i18n, Key};
 
 use super::AgentsState;
-use crate::accounts::{self, Accounts, key_dialog};
+use crate::accounts::Accounts;
+use crate::agents_setup::AgentsSetup;
 use crate::event::AgentsOutcome;
-use crate::failure_text::save_error_text;
-use crate::file_errors::SaveError;
 use crate::freshness::Which;
 use crate::prices::ListPrices;
-use crate::profiles::{Profiles, profile_dialog};
-use crate::rename_dialog;
-use crate::saved_profiles::SavedProfiles;
+use crate::profiles::Profiles;
 use crate::types::{LoadedPrices, LoadedProfiles};
 
 impl AgentsState {
@@ -43,9 +37,9 @@ impl AgentsState {
         &self.accounts
     }
 
-    /// What the saved profiles held at the last read; `None` when it could not
+    /// What the agents setup held at the last read; `None` when it could not
     /// be read.
-    pub(crate) fn saved(&self) -> Option<&SavedProfiles> {
+    pub(crate) fn saved(&self) -> Option<&AgentsSetup> {
         self.saved.as_ref()
     }
 
@@ -70,31 +64,33 @@ impl AgentsState {
         self.time_zone.as_ref()
     }
 
-    /// Whether the user hid `account`, as the saved profiles hold it.
+    /// Whether the user hid `account`, as the agents setup holds it.
     pub(crate) fn is_account_hidden(&self, account: &Account) -> bool {
-        accounts::is_hidden(self.saved(), account)
+        self.saved()
+            .is_some_and(|saved| saved.is_account_hidden(account))
     }
 
-    /// Whether the user hid `profile`, as the saved profiles hold it.
+    /// Whether the user hid `profile`, as the agents setup holds it.
     pub(crate) fn is_profile_hidden(&self, profile: &Profile) -> bool {
         self.saved()
             .is_some_and(|saved| saved.is_profile_hidden(profile))
     }
 
     /// The keys the user gave for `account` after needs of plugin parts
-    /// asked for them; none while the saved profiles are not read.
+    /// asked for them; none while the agents setup is not read.
     pub(crate) fn given_keys_of(&self, account: &Account) -> &[GivenKey] {
-        accounts::given_keys_of(self.saved(), account)
+        self.saved()
+            .map_or(&[], |saved| saved.given_keys_of(account))
     }
 
-    /// OTTY's own logins `account` was found in, as the saved profiles keep
+    /// OTTY's own logins `account` was found in, as the agents setup keeps
     /// them: made by the part that found the account. None before
-    /// the saved profiles are read.
+    /// the agents setup is read.
     pub(crate) fn own_logins_of<'a>(
         &'a self,
         account: &'a Account,
     ) -> impl Iterator<Item = &'a OwnLogin> {
-        let logins = self.saved().map_or(&[][..], SavedProfiles::own_logins);
+        let logins = self.saved().map_or(&[][..], AgentsSetup::own_logins);
 
         logins
             .iter()
@@ -120,7 +116,7 @@ impl AgentsState {
         &mut self.accounts
     }
 
-    /// Take the profiles, the accounts and the content of the saved profiles
+    /// Take the profiles, the accounts and the content of the agents setup
     /// that were read and return the profiles whose sessions to read. A
     /// profile that was shown before keeps its sessions and its tokens
     /// until they are read again; an account keeps what was read of it
@@ -149,14 +145,14 @@ impl AgentsState {
         to_read
     }
 
-    /// Change the saved profiles as the user chose: `change` gets the state and
+    /// Change the agents setup as the user chose: `change` gets the state and
     /// the content read, and gives the new content, which shows at once
-    /// and is written by the outcome returned. `None` when the saved
-    /// profiles could not be read: nothing changes, and nothing is written
+    /// and is written by the outcome returned. `None` when the agents
+    /// setup could not be read: nothing changes, and nothing is written
     /// over them.
     pub(crate) fn change_saved(
         &mut self,
-        change: impl FnOnce(&Self, SavedProfiles) -> SavedProfiles,
+        change: impl FnOnce(&Self, AgentsSetup) -> AgentsSetup,
     ) -> Option<AgentsOutcome> {
         self.change_saved_creating(None, change)
     }
@@ -167,7 +163,7 @@ impl AgentsState {
     pub(crate) fn change_saved_creating(
         &mut self,
         create_dir: Option<PathBuf>,
-        change: impl FnOnce(&Self, SavedProfiles) -> SavedProfiles,
+        change: impl FnOnce(&Self, AgentsSetup) -> AgentsSetup,
     ) -> Option<AgentsOutcome> {
         let saved = self.saved.clone()?;
 
@@ -281,13 +277,13 @@ impl AgentsState {
         )
     }
 
-    /// Take `saved`, the new content of the saved profiles, before it is
+    /// Take `saved`, the new content of the agents setup, before it is
     /// written, so the choice shows at once. A shown profile it hides
     /// leaves the shown ones with what was read of it, and its sessions
     /// leave the projects; a profile it shows again is read with the next
     /// read of the profiles. An account whose given keys it changes is
     /// read again.
-    fn apply_saved(&mut self, saved: SavedProfiles) {
+    fn apply_saved(&mut self, saved: AgentsSetup) {
         self.profiles.hide_as_saved(&saved);
 
         let earlier_saved = self.saved.replace(saved);
@@ -312,88 +308,5 @@ impl AgentsState {
         self.api_prices = Arc::new(renewed);
         self.profiles.wait_for_prices();
         self.accounts.wait_for_prices();
-    }
-}
-
-/// Take the answer of a save of the saved profiles. The dialog that waited for
-/// it closes, and the profile it named is selected; a failure stays in
-/// the dialog that waits, or is told when none waits. After a save the
-/// profiles are read again.
-pub(crate) fn save_answered(
-    state: &mut AgentsState,
-    result: Result<(), SaveError>,
-) -> Vec<AgentsOutcome> {
-    if let Err(error) = result {
-        let reason = save_error_text(&error);
-        let text = i18n::with_error(Key::TplAgentsSaveFailed, &reason);
-        let Some(status) = state.waiting_save_mut() else {
-            return vec![AgentsOutcome::Failed(text)];
-        };
-
-        status.fail(text);
-        return Vec::new();
-    }
-
-    profile_dialog::close_after_save(state);
-    rename_dialog::close_after_save(state);
-    key_dialog::close_after_save(state);
-
-    if !state.profiles_mut().start_reload() {
-        return Vec::new();
-    }
-    vec![AgentsOutcome::LoadProfiles]
-}
-
-/// The notice that a change is not saved: the saved profiles could not be read.
-pub(crate) fn saved_profiles_unread() -> AgentsOutcome {
-    AgentsOutcome::Failed(i18n::t(Key::AgentsSavedProfilesUnread).to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::event::{AgentsIntent, AgentsOutcome};
-    use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
-    use crate::testing::{
-        claude, claude_work, connected, profiles_loaded_from,
-        with_saved_profiles,
-    };
-
-    #[test]
-    fn a_saved_change_reads_the_profiles_again_after_the_read_on_its_way() {
-        let mut state = with_saved_profiles(
-            &[(claude_work(), connected())],
-            SavedProfiles::default().with_added(claude_work()),
-        );
-        let _ = reduce(&mut state, AgentsIntent::RemoveProfile(claude_work()));
-        let _ = reduce(&mut state, AgentsIntent::RemoveConfirmed);
-        let _ = reduce(&mut state, AgentsIntent::Refresh);
-
-        let saved = reduce(&mut state, AgentsIntent::ProfilesSaved(Ok(())));
-        let loaded = reduce(
-            &mut state,
-            profiles_loaded_from(&[], SavedProfiles::default()),
-        );
-
-        assert!(saved.is_empty(), "a read is on its way");
-        assert_eq!(loaded, vec![AgentsOutcome::LoadProfiles]);
-    }
-
-    #[test]
-    fn a_failed_save_without_the_dialog_is_told() {
-        let mut state = with_saved_profiles(
-            &[(claude(), connected())],
-            SavedProfiles::default(),
-        );
-
-        let outcomes = reduce(
-            &mut state,
-            AgentsIntent::ProfilesSaved(Err(crate::testing::disk_full())),
-        );
-
-        assert_eq!(
-            outcomes,
-            vec![AgentsOutcome::Failed(crate::testing::disk_full_text())]
-        );
     }
 }

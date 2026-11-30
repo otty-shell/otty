@@ -4,7 +4,7 @@
 //! the agent's login command pointed at its folder and runs it in a
 //! terminal tab the feature watches, so the accounts and their usage
 //! are read again once it closes. Remove asks first, then forgets the own
-//! login in the saved profiles and deletes its folder, never a profile folder.
+//! login in the agents setup and deletes its folder, never a profile folder.
 //! The account's name and Hide stay, and the next read shows the account
 //! again when the plugin still finds it in a profile. What a removed
 //! plugin leaves behind is forgotten in `removed_plugin.rs`.
@@ -14,9 +14,9 @@ use std::path::PathBuf;
 use otty_agents::{Account, OwnLogin};
 
 use crate::accounts::add_account_dialog::log_in_label;
+use crate::agents_setup::AgentsSetup;
 use crate::event::AgentsOutcome;
 use crate::failure_text::source_error_text;
-use crate::saved_profiles::SavedProfiles;
 use crate::state::AgentsState;
 use crate::types::PreparedOwnLogin;
 
@@ -51,7 +51,7 @@ pub(crate) fn log_in_again_prepared(
 }
 
 /// The removal of the folder of `login`, with the config folders of the
-/// profiles OTTY shows and of those the saved profiles add: the io crate keeps
+/// profiles OTTY shows and of those the agents setup add: the io crate keeps
 /// the folder when one of them really leads into it, through a link (issue
 /// 09 of spec 2026-11-25-agents-review).
 pub(crate) fn remove_own_login_folder(
@@ -60,7 +60,7 @@ pub(crate) fn remove_own_login_folder(
 ) -> AgentsOutcome {
     let profiles = state.profiles();
     let shown = profiles.shown().iter().map(|shown| shown.profile());
-    let added = state.saved().into_iter().flat_map(SavedProfiles::added);
+    let added = state.saved().into_iter().flat_map(AgentsSetup::added);
 
     let mut profile_folders: Vec<PathBuf> = shown
         .chain(added)
@@ -84,6 +84,7 @@ mod tests {
     };
     use otty_app_i18n::{self as i18n, Key};
 
+    use crate::agents_setup::AgentsSetup;
     use crate::event::{AccountAction, AgentsIntent, AgentsOutcome};
     use crate::failure_text::source_error_text;
     use crate::model::{
@@ -91,8 +92,7 @@ mod tests {
         FactViewModel,
     };
     use crate::reducer::reduce;
-    use crate::remove_dialog::RemoveDialogViewModel;
-    use crate::saved_profiles::SavedProfiles;
+    use crate::remove_dialog::{RemoveDialogIntent, RemoveDialogViewModel};
     use crate::testing::{
         OWN_LOGIN_FOLDER, chatgpt_login, chatgpt_login_in_both,
         chatgpt_own_login, codex, codex_own_login, codex_work, connected,
@@ -229,7 +229,6 @@ mod tests {
                         "~/.local/share/otty/plugins/openai/accounts/6f0c1e2a"
                     )]
                 ),
-                confirm_label: i18n::t(Key::ButtonRemove),
             })
         );
     }
@@ -244,8 +243,14 @@ mod tests {
             AgentsIntent::AccountMenu(AccountAction::Remove),
         );
 
-        let cancelled = reduce(&mut state, AgentsIntent::RemoveCancelled);
-        let confirmed = reduce(&mut state, AgentsIntent::RemoveConfirmed);
+        let cancelled = reduce(
+            &mut state,
+            AgentsIntent::RemoveDialog(RemoveDialogIntent::Cancelled),
+        );
+        let confirmed = reduce(
+            &mut state,
+            AgentsIntent::RemoveDialog(RemoveDialogIntent::Confirmed),
+        );
 
         assert!(cancelled.is_empty());
         assert!(confirmed.is_empty());
@@ -254,13 +259,13 @@ mod tests {
 
     /// Issue 09: a confirmed Remove deletes only the own login's folder and
     /// its `own_logins` entry. The added profile, the account's name and
-    /// its Hide stay in the saved profiles, as for a removed plugin. Issue 09 of
+    /// its Hide stay in the agents setup, as for a removed plugin. Issue 09 of
     /// spec 2026-11-25-agents-review: the removal names the folders of the
-    /// shown profiles and of those the saved profiles add, so the io crate
+    /// shown profiles and of those the agents setup add, so the io crate
     /// keeps a folder one of them leads into.
     #[test]
     fn a_confirmed_remove_deletes_the_own_folder_and_entry_only() {
-        let kept = SavedProfiles::default()
+        let kept = AgentsSetup::default()
             .with_added(codex_work())
             .with_account_name(&chatgpt_own_login(), Some("Personal".into()))
             .with_account_hidden(&chatgpt_own_login(), true);
@@ -272,7 +277,10 @@ mod tests {
             AgentsIntent::AccountMenu(AccountAction::Remove),
         );
 
-        let removed = reduce(&mut state, AgentsIntent::RemoveConfirmed);
+        let removed = reduce(
+            &mut state,
+            AgentsIntent::RemoveDialog(RemoveDialogIntent::Confirmed),
+        );
 
         assert_eq!(
             removed,
@@ -301,13 +309,14 @@ mod tests {
             &mut state,
             AgentsIntent::AccountMenu(AccountAction::Remove),
         );
-        let _ = reduce(&mut state, AgentsIntent::RemoveConfirmed);
+        let _ = reduce(
+            &mut state,
+            AgentsIntent::RemoveDialog(RemoveDialogIntent::Confirmed),
+        );
         let _ = reduce(&mut state, AgentsIntent::ProfilesSaved(Ok(())));
 
-        let mut loaded = loaded_profiles(
-            &[(codex(), connected())],
-            SavedProfiles::default(),
-        );
+        let mut loaded =
+            loaded_profiles(&[(codex(), connected())], AgentsSetup::default());
         loaded.accounts =
             otty_agents::FoundAccounts::new(vec![chatgpt_login()], Vec::new());
         let _ = reduce(&mut state, AgentsIntent::ProfilesLoaded(loaded));
@@ -374,7 +383,7 @@ mod tests {
             crate::testing::env(),
         );
         let _ = reduce(&mut state, AgentsIntent::Enter);
-        let saved = SavedProfiles::default().with_own_login(codex_own_login());
+        let saved = AgentsSetup::default().with_own_login(codex_own_login());
         let mut loaded = loaded_profiles(&[(codex(), connected())], saved);
         loaded.accounts = otty_agents::FoundAccounts::new(
             vec![chatgpt_own_login()],

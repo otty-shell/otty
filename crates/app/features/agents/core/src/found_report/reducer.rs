@@ -1,9 +1,10 @@
+use super::event::FoundReportIntent;
 use crate::event::AgentsOutcome;
 use crate::need::{self, NeedAction};
 use crate::state::AgentsState;
 
 /// Open the report after a read of the profiles when it was never shown:
-/// an agent part of a plugin is on, the saved profiles were read and do not
+/// an agent part of a plugin is on, the agents setup was read and does not
 /// say it was shown, the read found a profile, and the report did not open
 /// before in this run.
 pub(crate) fn open_on_first_start(state: &mut AgentsState) {
@@ -15,15 +16,26 @@ pub(crate) fn open_on_first_start(state: &mut AgentsState) {
     let has_profiles = !profiles.shown().is_empty();
 
     if has_agent_part && is_never_shown && has_profiles {
-        state.open_found_report();
+        state.dialogs_mut().open_found_report();
     }
 }
 
-/// Close the report and save in the saved profiles that it was shown, unless
+/// Reduce what the user did in the report.
+pub(crate) fn reduce(
+    state: &mut AgentsState,
+    intent: FoundReportIntent,
+) -> Vec<AgentsOutcome> {
+    match intent {
+        FoundReportIntent::Closed => close(state),
+        FoundReportIntent::Need(action) => act(state, action),
+    }
+}
+
+/// Close the report and save in the agents setup that it was shown, unless
 /// they say so already: the user opened it again. Nothing happens
 /// while it is closed.
-pub(crate) fn close(state: &mut AgentsState) -> Vec<AgentsOutcome> {
-    if !state.close_found_report() {
+fn close(state: &mut AgentsState) -> Vec<AgentsOutcome> {
+    if !state.dialogs_mut().close_found_report() {
         return Vec::new();
     }
     let was_shown = state
@@ -40,10 +52,7 @@ pub(crate) fn close(state: &mut AgentsState) -> Vec<AgentsOutcome> {
 }
 
 /// Close the report, then do what the need's button asks.
-pub(crate) fn act(
-    state: &mut AgentsState,
-    action: NeedAction,
-) -> Vec<AgentsOutcome> {
+fn act(state: &mut AgentsState, action: NeedAction) -> Vec<AgentsOutcome> {
     let mut outcomes = close(state);
 
     outcomes.extend(need::act(state, action));
@@ -55,13 +64,14 @@ mod tests {
     use otty_agents::AgentCommand;
 
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
+    use crate::found_report::FoundReportIntent;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         claude, codex, connected, open_fix_tab, organization,
         profiles_loaded_from, profiles_loaded_with_problem, report_shown,
-        with_accounts, with_saved_profiles,
+        with_accounts, with_agents_setup,
     };
 
     fn save_shown() -> AgentsOutcome {
@@ -73,16 +83,16 @@ mod tests {
 
     #[test]
     fn the_report_opens_after_the_first_read_that_found_profiles() {
-        let state = with_saved_profiles(
+        let state = with_agents_setup(
             &[(claude(), connected())],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
 
-        assert!(state.is_found_report_open());
+        assert!(state.dialogs().is_found_report_open());
     }
 
     /// Issue 28: on a start with no agent part there is nothing to read,
-    /// so the report waits for a start that has one, and the saved profiles
+    /// so the report waits for a start that has one, and the agents setup
     /// does not say it was shown.
     #[test]
     fn the_report_waits_for_an_agent_part() {
@@ -97,30 +107,33 @@ mod tests {
             &mut state,
             profiles_loaded_from(
                 &[(claude(), connected())],
-                SavedProfiles::default(),
+                AgentsSetup::default(),
             ),
         );
-        let closed = reduce(&mut state, AgentsIntent::CloseFoundReport);
+        let closed = reduce(
+            &mut state,
+            AgentsIntent::FoundReport(FoundReportIntent::Closed),
+        );
 
-        assert!(!state.is_found_report_open());
+        assert!(!state.dialogs().is_found_report_open());
         assert!(closed.is_empty());
-        assert_eq!(state.saved(), Some(&SavedProfiles::default()));
+        assert_eq!(state.saved(), Some(&AgentsSetup::default()));
     }
 
     #[test]
-    fn the_report_does_not_open_when_the_saved_profiles_say_it_was_shown() {
+    fn the_report_does_not_open_when_the_agents_setup_says_it_was_shown() {
         let state =
-            with_saved_profiles(&[(claude(), connected())], report_shown());
+            with_agents_setup(&[(claude(), connected())], report_shown());
 
-        assert!(!state.is_found_report_open());
+        assert!(!state.dialogs().is_found_report_open());
     }
 
     #[test]
-    fn the_report_waits_for_a_profile_and_readable_saved_profiles() {
-        let mut state = with_saved_profiles(&[], SavedProfiles::default());
-        let none_found = state.is_found_report_open();
+    fn the_report_waits_for_a_profile_and_a_readable_agents_setup() {
+        let mut state = with_agents_setup(&[], AgentsSetup::default());
+        let none_found = state.dialogs().is_found_report_open();
 
-        // The read of saved profiles that could not be read hands on no content.
+        // The read of agents setup that could not be read hands on no content.
         let AgentsIntent::ProfilesLoaded(mut broken) =
             profiles_loaded_with_problem(
                 &[(claude(), connected())],
@@ -131,7 +144,7 @@ mod tests {
         };
         broken.saved = None;
         let _ = reduce(&mut state, AgentsIntent::ProfilesLoaded(broken));
-        let unreadable = state.is_found_report_open();
+        let unreadable = state.dialogs().is_found_report_open();
 
         assert!(!none_found);
         assert!(!unreadable);
@@ -139,17 +152,23 @@ mod tests {
 
     #[test]
     fn closing_the_report_saves_that_it_was_shown() {
-        let mut state = with_saved_profiles(
+        let mut state = with_agents_setup(
             &[(claude(), connected())],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
 
-        let closed = reduce(&mut state, AgentsIntent::CloseFoundReport);
-        let again = reduce(&mut state, AgentsIntent::CloseFoundReport);
+        let closed = reduce(
+            &mut state,
+            AgentsIntent::FoundReport(FoundReportIntent::Closed),
+        );
+        let again = reduce(
+            &mut state,
+            AgentsIntent::FoundReport(FoundReportIntent::Closed),
+        );
 
         assert_eq!(closed, vec![save_shown()]);
         assert!(again.is_empty());
-        assert!(!state.is_found_report_open());
+        assert!(!state.dialogs().is_found_report_open());
         assert_eq!(state.saved(), Some(&report_shown()));
     }
 
@@ -157,36 +176,41 @@ mod tests {
     /// the report does not open twice in one run.
     #[test]
     fn a_closed_report_does_not_open_again_in_the_same_run() {
-        let mut state = with_saved_profiles(
+        let mut state = with_agents_setup(
             &[(claude(), connected())],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
-        let _ = reduce(&mut state, AgentsIntent::CloseFoundReport);
+        let _ = reduce(
+            &mut state,
+            AgentsIntent::FoundReport(FoundReportIntent::Closed),
+        );
 
         let _ = reduce(
             &mut state,
             profiles_loaded_from(
                 &[(claude(), connected())],
-                SavedProfiles::default(),
+                AgentsSetup::default(),
             ),
         );
 
-        assert!(!state.is_found_report_open());
+        assert!(!state.dialogs().is_found_report_open());
     }
 
     #[test]
     fn run_of_a_need_closes_the_report_and_opens_the_login_tab() {
-        let mut state = with_saved_profiles(
+        let mut state = with_agents_setup(
             &[(codex(), crate::testing::not_logged_in(&codex()))],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
 
         let outcomes = reduce(
             &mut state,
-            AgentsIntent::FoundReportNeed(NeedAction::Run {
-                title: String::from("Codex"),
-                command: AgentCommand::new("codex").with_arg("login"),
-            }),
+            AgentsIntent::FoundReport(FoundReportIntent::Need(
+                NeedAction::Run {
+                    title: String::from("Codex"),
+                    command: AgentCommand::new("codex").with_arg("login"),
+                },
+            )),
         );
 
         assert_eq!(
@@ -200,27 +224,29 @@ mod tests {
                 ),
             ]
         );
-        assert!(!state.is_found_report_open());
+        assert!(!state.dialogs().is_found_report_open());
     }
 
     #[test]
     fn ask_key_of_a_need_closes_the_report_and_opens_the_key_dialog() {
         let mut state = with_accounts(
             &[(claude(), connected(), vec![organization()])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
 
         let outcomes = reduce(
             &mut state,
-            AgentsIntent::FoundReportNeed(NeedAction::AskKey {
-                account: Box::new(organization()),
-                plugin: String::from("Anthropic"),
-                ask: crate::testing::key_ask(),
-            }),
+            AgentsIntent::FoundReport(FoundReportIntent::Need(
+                NeedAction::AskKey {
+                    account: Box::new(organization()),
+                    plugin: String::from("Anthropic"),
+                    ask: crate::testing::key_ask(),
+                },
+            )),
         );
 
         assert_eq!(outcomes, vec![save_shown()]);
-        assert!(!state.is_found_report_open());
-        assert!(state.key_dialog().is_some());
+        assert!(!state.dialogs().is_found_report_open());
+        assert!(state.dialogs().key().is_some());
     }
 }

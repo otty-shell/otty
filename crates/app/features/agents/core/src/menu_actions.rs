@@ -5,7 +5,7 @@
 //! leaves what is shown as it is.
 
 use otty_app_domain::web_page::{PageOpenError, WebPage};
-use otty_app_i18n::{self as i18n, Key};
+use otty_app_i18n as i18n;
 
 use crate::accounts::own_login_actions;
 use crate::event::{AccountAction, AgentsOutcome, ProfileAction};
@@ -107,7 +107,7 @@ pub(crate) fn show_hidden_profiles(state: &mut AgentsState, is_showing: bool) {
 /// Open the Found by OTTY report again, from the "⋯" of All accounts.
 pub(crate) fn show_found_report(state: &mut AgentsState) {
     let _ = state.close_menu();
-    state.reopen_found_report();
+    state.dialogs_mut().reopen_found_report();
 }
 
 /// Tell why the browser could not be started for a page.
@@ -116,7 +116,9 @@ pub(crate) fn page_opened(
 ) -> Vec<AgentsOutcome> {
     match result {
         Ok(()) => Vec::new(),
-        Err(error) => vec![page_not_opened(&error.to_string())],
+        Err(error) => {
+            vec![AgentsOutcome::Failed(i18n::link_open_failed(error))]
+        },
     }
 }
 
@@ -126,13 +128,10 @@ pub(crate) fn page_opened(
 pub(crate) fn open_plugin_page(page: &str) -> Vec<AgentsOutcome> {
     match WebPage::parse_plugin_page(page) {
         Ok(page) => vec![AgentsOutcome::OpenPage(page)],
-        Err(error) => vec![page_not_opened(&error.to_string())],
+        Err(error) => {
+            vec![AgentsOutcome::Failed(i18n::link_open_failed(error))]
+        },
     }
-}
-
-/// The message of a page that could not open, for `error`.
-fn page_not_opened(error: &str) -> AgentsOutcome {
-    AgentsOutcome::Failed(i18n::with_error(Key::TplLinkOpenFailed, error))
 }
 
 #[cfg(test)]
@@ -145,6 +144,7 @@ mod tests {
     use crate::event::{
         AccountAction, AgentsIntent, AgentsOutcome, ProfileAction,
     };
+    use crate::found_report::FoundReportIntent;
     use crate::reducer::reduce;
     use crate::testing::{
         chatgpt_login, codex, connected, open_account_menu, open_profile_menu,
@@ -238,14 +238,17 @@ mod tests {
         let _ = reduce(&mut state, AgentsIntent::OpenAllAccountsMenu);
 
         let shown = reduce(&mut state, AgentsIntent::ShowFoundReport);
-        let is_open = state.is_found_report_open();
-        let closed = reduce(&mut state, AgentsIntent::CloseFoundReport);
+        let is_open = state.dialogs().is_found_report_open();
+        let closed = reduce(
+            &mut state,
+            AgentsIntent::FoundReport(FoundReportIntent::Closed),
+        );
 
         assert!(shown.is_empty());
         assert!(is_open);
         assert!(state.menu().is_none());
         assert!(closed.is_empty());
-        assert!(!state.is_found_report_open());
+        assert!(!state.dialogs().is_found_report_open());
     }
 
     #[test]
@@ -287,10 +290,7 @@ mod tests {
 
             assert_eq!(
                 outcomes,
-                vec![AgentsOutcome::Failed(i18n::with_error(
-                    Key::TplLinkOpenFailed,
-                    &error.to_string()
-                ))],
+                vec![AgentsOutcome::Failed(i18n::link_open_failed(&error))],
                 "{page}"
             );
         }

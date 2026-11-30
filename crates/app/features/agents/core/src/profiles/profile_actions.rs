@@ -34,25 +34,23 @@ pub(crate) fn log_in(
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
     use otty_agents::{AgentCommand, ProfileStatus};
 
+    use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
-        claude, codex, codex_work, connected, open_fix_tab, with_saved_profiles,
+        claude, codex, codex_work, open_fix_tab, with_agents_setup,
     };
 
     #[test]
     fn log_in_runs_the_login_of_a_default_and_an_added_profile() {
-        let mut state = with_saved_profiles(
+        let mut state = with_agents_setup(
             &[
                 (claude(), crate::testing::not_logged_in(&claude())),
                 (codex_work(), crate::testing::not_logged_in(&codex_work())),
             ],
-            SavedProfiles::default().with_added(codex_work()),
+            AgentsSetup::default().with_added(codex_work()),
         );
 
         let default = reduce(&mut state, AgentsIntent::LogIn(claude()));
@@ -80,9 +78,9 @@ mod tests {
 
     #[test]
     fn a_profile_whose_program_is_not_found_can_not_log_in() {
-        let mut state = with_saved_profiles(
+        let mut state = with_agents_setup(
             &[(claude(), ProfileStatus::ProgramNotFound)],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
 
         let outcomes = reduce(&mut state, AgentsIntent::LogIn(claude()));
@@ -90,29 +88,5 @@ mod tests {
 
         assert!(outcomes.is_empty());
         assert!(unknown.is_empty());
-    }
-
-    #[test]
-    fn a_selected_profile_shows_until_a_project_is_selected() {
-        let mut state = with_saved_profiles(
-            &[(claude(), connected()), (codex(), connected())],
-            SavedProfiles::default(),
-        );
-
-        let _ = reduce(&mut state, AgentsIntent::SelectProfile(codex()));
-        let selected = state
-            .selected_profile()
-            .map(|shown| shown.profile().clone());
-        let _ = reduce(
-            &mut state,
-            AgentsIntent::SelectProject(PathBuf::from("/work/otty")),
-        );
-
-        assert_eq!(selected, Some(codex()));
-        assert!(state.selected_profile().is_none());
-        assert_eq!(
-            state.selected_folder(),
-            Some(std::path::Path::new("/work/otty"))
-        );
     }
 }

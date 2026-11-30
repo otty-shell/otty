@@ -1,6 +1,6 @@
 # otty-app-agents-io
 
-The I/O of Agents mode: it reads and writes the saved profiles in OTTY's
+The I/O of Agents mode: it reads and writes the agents setup in OTTY's
 state database, finds whether each agent's program can be started, checks
 each profile's login, reads its sessions, asks each provider part for the
 accounts it finds and reads their usage and bills (which may ask the

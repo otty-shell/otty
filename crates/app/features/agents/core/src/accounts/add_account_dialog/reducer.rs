@@ -7,7 +7,8 @@ use super::state::{AddAccountDialog, ReadyLogin};
 use crate::event::AgentsOutcome;
 use crate::failure_text::{own_folder_error_text, source_error_text};
 use crate::file_errors::OwnFolderError;
-use crate::state::{AgentsState, saved_profiles_unread};
+use crate::saving::agents_setup_unread;
+use crate::state::AgentsState;
 use crate::types::PreparedOwnLogin;
 
 /// Open the Add account dialog on the first provider part that is on,
@@ -17,7 +18,7 @@ pub(crate) fn open(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     let first = state.registry().providers().first();
 
     let dialog = AddAccountDialog::new(first);
-    state.open_add_account(dialog);
+    state.dialogs_mut().open_add_account(dialog);
     prepare(state)
 }
 
@@ -29,7 +30,7 @@ pub(crate) fn reduce(
 ) -> Vec<AgentsOutcome> {
     match intent {
         AddAccountIntent::ProviderListToggled => {
-            if let Some(dialog) = state.add_account_mut() {
+            if let Some(dialog) = state.dialogs_mut().add_account_mut() {
                 dialog.toggle_list();
             }
             Vec::new()
@@ -37,11 +38,11 @@ pub(crate) fn reduce(
         AddAccountIntent::ProviderPicked(index) => pick(state, index),
         AddAccountIntent::Continued => start(state),
         AddAccountIntent::Cancelled => {
-            let _ = state.take_add_account();
+            let _ = state.dialogs_mut().take_add_account();
             Vec::new()
         },
         AddAccountIntent::PluginsOpened => {
-            let _ = state.take_add_account();
+            let _ = state.dialogs_mut().take_add_account();
             vec![AgentsOutcome::OpenPlugins(PluginsPlace::List)]
         },
     }
@@ -56,7 +57,7 @@ pub(crate) fn prepared(
     state: &mut AgentsState,
     answer: PreparedOwnLogin,
 ) -> Vec<AgentsOutcome> {
-    let Some(dialog) = state.add_account_mut() else {
+    let Some(dialog) = state.dialogs_mut().add_account_mut() else {
         return Vec::new();
     };
     if !dialog.is_picked_part_of(&answer.login) || dialog.is_starting() {
@@ -76,7 +77,7 @@ pub(crate) fn prepared(
 }
 
 /// Once the folder of the own login is made: close the dialog, save the
-/// own login in the saved profiles and run its login command in a tab the
+/// own login in the agents setup and run its login command in a tab the
 /// feature watches. A folder that could not be made stays in the dialog
 /// with why.
 pub(crate) fn folder_made(
@@ -84,7 +85,7 @@ pub(crate) fn folder_made(
     login: OwnLogin,
     made: Result<(), OwnFolderError>,
 ) -> Vec<AgentsOutcome> {
-    let Some(dialog) = state.add_account_mut() else {
+    let Some(dialog) = state.dialogs_mut().add_account_mut() else {
         return Vec::new();
     };
     let is_this_login =
@@ -99,6 +100,7 @@ pub(crate) fn folder_made(
     }
 
     let Some((login, command)) = state
+        .dialogs_mut()
         .take_add_account()
         .and_then(AddAccountDialog::into_ready)
         .map(ReadyLogin::into_parts)
@@ -111,7 +113,7 @@ pub(crate) fn folder_made(
     let Some(save) =
         state.change_saved(|_, saved| saved.with_own_login(login.clone()))
     else {
-        return vec![saved_profiles_unread()];
+        return vec![agents_setup_unread()];
     };
     vec![
         save,
@@ -125,10 +127,10 @@ pub(crate) fn folder_made(
 }
 
 /// Whether Continue acts: the picked part gave its login command, no
-/// folder is being made, and the saved profiles were read, so the own login can
+/// folder is being made, and the agents setup was read, so the own login can
 /// be saved.
 pub(crate) fn can_continue(state: &AgentsState) -> bool {
-    let Some(dialog) = state.add_account() else {
+    let Some(dialog) = state.dialogs().add_account() else {
         return false;
     };
 
@@ -155,7 +157,7 @@ pub(crate) fn log_in_with(agent: &str) -> String {
 /// list and ask the new part for its login.
 fn pick(state: &mut AgentsState, index: usize) -> Vec<AgentsOutcome> {
     let entry = state.registry().providers().get(index).cloned();
-    let Some(dialog) = state.add_account_mut() else {
+    let Some(dialog) = state.dialogs_mut().add_account_mut() else {
         return Vec::new();
     };
     if dialog.is_starting() {
@@ -170,6 +172,7 @@ fn pick(state: &mut AgentsState, index: usize) -> Vec<AgentsOutcome> {
 /// with"; none for a part that does not.
 fn prepare(state: &AgentsState) -> Vec<AgentsOutcome> {
     let entry = state
+        .dialogs()
         .add_account()
         .and_then(|dialog| dialog.picked_entry(state.registry()));
     let Some((entry, log_in)) =
@@ -190,7 +193,7 @@ fn start(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     if !can_continue(state) {
         return Vec::new();
     }
-    let Some(dialog) = state.add_account_mut() else {
+    let Some(dialog) = state.dialogs_mut().add_account_mut() else {
         return Vec::new();
     };
     let Some(ready) = dialog.ready() else {
@@ -214,12 +217,12 @@ mod tests {
     use otty_app_i18n::{self as i18n, Key};
 
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::{AgentsIntent, AgentsOutcome};
     use crate::reducer::reduce as reduce_all;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
-        claude, claude_id, codex_id, connected, with_registry_and_profiles,
-        with_saved_profiles,
+        claude, claude_id, claude_own_login, codex_id, connected,
+        second_codex_own_login, with_agents_setup, with_registry_and_profiles,
     };
     use crate::types::PreparedOwnLogin;
 
@@ -230,35 +233,12 @@ mod tests {
         reduce_all(state, AgentsIntent::AddAccount(intent))
     }
 
-    /// Agents mode with Claude Code read and the saved profiles read.
+    /// Agents mode with Claude Code read and the agents setup read.
     fn agents_mode() -> AgentsState {
-        with_saved_profiles(
-            &[(claude(), connected())],
-            SavedProfiles::default(),
-        )
+        with_agents_setup(&[(claude(), connected())], AgentsSetup::default())
     }
 
-    /// The own login OTTY would make with the Anthropic part.
-    fn anthropic_login() -> OwnLogin {
-        OwnLogin::new(
-            "6f0c1e2a",
-            "anthropic",
-            ProviderId::new("anthropic"),
-            claude_id(),
-        )
-    }
-
-    /// The own login OTTY would make with the OpenAI part.
-    fn openai_login() -> OwnLogin {
-        OwnLogin::new(
-            "7a1d2b3c",
-            "openai",
-            ProviderId::new("openai"),
-            codex_id(),
-        )
-    }
-
-    /// `claude auth login --claudeai` in the folder of [`anthropic_login`].
+    /// `claude auth login --claudeai` in the folder of [`claude_own_login`].
     fn claude_login_command() -> AgentCommand {
         AgentCommand::new("claude")
             .with_arg("auth")
@@ -284,7 +264,7 @@ mod tests {
         let _ = reduce_all(&mut state, AgentsIntent::OpenAddAccount);
         let _ = reduce_all(
             &mut state,
-            prepared(anthropic_login(), claude_login_command()),
+            prepared(claude_own_login(), claude_login_command()),
         );
 
         state
@@ -299,7 +279,7 @@ mod tests {
 
         let opened = reduce_all(&mut state, AgentsIntent::OpenAddAccount);
 
-        let dialog = state.add_account().expect("the dialog is open");
+        let dialog = state.dialogs().add_account().expect("the dialog is open");
         assert_eq!(dialog.picked_index(state.registry()), Some(0));
         assert_eq!(
             opened,
@@ -337,10 +317,10 @@ mod tests {
         let picked = send(&mut state, AddAccountIntent::ProviderPicked(1));
         let _ = reduce_all(
             &mut state,
-            prepared(anthropic_login(), claude_login_command()),
+            prepared(claude_own_login(), claude_login_command()),
         );
 
-        let dialog = state.add_account().expect("the dialog is open");
+        let dialog = state.dialogs().add_account().expect("the dialog is open");
         assert!(!dialog.is_list_open());
         assert_eq!(dialog.ready(), None);
         assert_eq!(
@@ -365,13 +345,13 @@ mod tests {
 
         assert_eq!(
             continued,
-            [AgentsOutcome::MakeOwnLoginFolder(anthropic_login())]
+            [AgentsOutcome::MakeOwnLoginFolder(claude_own_login())]
         );
         assert!(again.is_empty(), "one folder at a time");
     }
 
     /// Decision 6: once the folder is there, the own login is saved in
-    /// the saved profiles and its login command runs in a tab the feature
+    /// the agents setup and its login command runs in a tab the feature
     /// watches, with the folder variable of the part.
     #[test]
     fn a_made_folder_saves_the_own_login_and_opens_its_login_tab() {
@@ -381,7 +361,7 @@ mod tests {
         let made = reduce_all(
             &mut state,
             AgentsIntent::OwnLoginFolderMade {
-                login: anthropic_login(),
+                login: claude_own_login(),
                 made: Ok(()),
             },
         );
@@ -389,11 +369,11 @@ mod tests {
             &mut state,
             AgentsIntent::LoginTabOpened {
                 tab_id: 7,
-                login: anthropic_login(),
+                login: claude_own_login(),
             },
         );
 
-        let saved = SavedProfiles::default().with_own_login(anthropic_login());
+        let saved = AgentsSetup::default().with_own_login(claude_own_login());
         let title =
             i18n::filled(Key::TplAgentsLogInWith, &[("agent", "Claude Code")]);
         assert_eq!(
@@ -404,14 +384,14 @@ mod tests {
                     create_dir: None,
                 },
                 AgentsOutcome::OpenLoginTab {
-                    login: anthropic_login(),
+                    login: claude_own_login(),
                     title,
                     folder: PathBuf::from("/home/user"),
                     command: claude_login_command(),
                 },
             ]
         );
-        assert_eq!(state.add_account(), None);
+        assert_eq!(state.dialogs().add_account(), None);
         assert_eq!(state.saved(), Some(&saved));
         assert!(state.is_fix_tab(7));
     }
@@ -430,12 +410,12 @@ mod tests {
         let made = reduce_all(
             &mut state,
             AgentsIntent::OwnLoginFolderMade {
-                login: anthropic_login(),
+                login: claude_own_login(),
                 made: Err(not_made.clone()),
             },
         );
 
-        let dialog = state.add_account().expect("the dialog stays");
+        let dialog = state.dialogs().add_account().expect("the dialog stays");
         let told = crate::failure_text::own_folder_error_text(&not_made);
         assert!(made.is_empty(), "{made:?}");
         assert_eq!(dialog.error(), Some(told.as_str()));
@@ -452,12 +432,12 @@ mod tests {
         let _ = reduce_all(
             &mut state,
             AgentsIntent::OwnLoginPrepared(PreparedOwnLogin {
-                login: anthropic_login(),
+                login: claude_own_login(),
                 command: Err(SourceError::NotAvailable(Unavailable::NoLogIn)),
             }),
         );
 
-        let dialog = state.add_account().expect("the dialog is open");
+        let dialog = state.dialogs().add_account().expect("the dialog is open");
         let why =
             source_error_text(&SourceError::NotAvailable(Unavailable::NoLogIn));
         assert_eq!(dialog.error(), Some(why.as_str()));
@@ -481,7 +461,7 @@ mod tests {
 
         assert!(opened.is_empty(), "{opened:?}");
         assert_eq!(plugins, [AgentsOutcome::OpenPlugins(PluginsPlace::List)]);
-        assert_eq!(state.add_account(), None);
+        assert_eq!(state.dialogs().add_account(), None);
     }
 
     #[test]
@@ -491,8 +471,8 @@ mod tests {
         let cancelled = send(&mut state, AddAccountIntent::Cancelled);
 
         assert!(cancelled.is_empty());
-        assert_eq!(state.add_account(), None);
-        assert_eq!(state.saved(), Some(&SavedProfiles::default()));
+        assert_eq!(state.dialogs().add_account(), None);
+        assert_eq!(state.saved(), Some(&AgentsSetup::default()));
     }
 
     /// The answer of another dialog's part, such as one opened before, is
@@ -504,9 +484,15 @@ mod tests {
 
         let _ = reduce_all(
             &mut state,
-            prepared(openai_login(), AgentCommand::new("codex")),
+            prepared(second_codex_own_login(), AgentCommand::new("codex")),
         );
 
-        assert_eq!(state.add_account().and_then(AddAccountDialog::ready), None);
+        assert_eq!(
+            state
+                .dialogs()
+                .add_account()
+                .and_then(AddAccountDialog::ready),
+            None
+        );
     }
 }

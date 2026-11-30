@@ -1,7 +1,7 @@
 //! The real failures of Agents mode and telling each of them once (spec
 //! Decision 10).
 //!
-//! A real failure is one that is not an expected state: the saved profiles that
+//! A real failure is one that is not an expected state: the agents setup that
 //! can not be read, a config or session folder that is there but can not
 //! be read, a provider part that could not read the usage of an account
 //! from an answer OTTY does not expect (the agent probably changed), and a
@@ -12,14 +12,14 @@
 //! Each answer of a read is checked: a problem that is there and was not
 //! told yet is told, as [`AgentsOutcome::Failed`]; a problem that is gone is
 //! forgotten, so it is told again when it comes back. A failed save of
-//! the saved profiles are not here: it answers the user's own press every time.
+//! the agents setup is not here: it answers the user's own press every time.
 
 use otty_agents::{AccountKey, Profile, SourceError, SourceFailure, SourceId};
 use otty_app_i18n::{self as i18n, Key};
 
 use crate::event::AgentsOutcome;
-use crate::failure_text::{failure_reasons, saved_profiles_error_text};
-use crate::file_errors::SavedProfilesError;
+use crate::failure_text::{agents_setup_error_text, failure_reasons};
+use crate::file_errors::AgentsSetupError;
 use crate::types::{
     LoadedAccountUsage, LoadedPrices, LoadedSessions, SessionsRead,
 };
@@ -63,8 +63,8 @@ pub(crate) struct Check {
 /// A real failure, by what failed and for which profile or account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Problem {
-    /// The saved profiles could not be read.
-    SavedProfilesUnreadable,
+    /// The agents setup could not be read.
+    AgentsSetupUnreadable,
     /// A config or session folder of the profile is there but could not
     /// be read.
     FolderUnreadable(Profile),
@@ -76,18 +76,18 @@ enum Problem {
     PricesUnreadable,
 }
 
-/// The check of a read of the profiles that could not read the saved profiles
+/// The check of a read of the profiles that could not read the agents setup
 /// because of `problem`; `None` when it could.
-pub(crate) fn profiles(problem: Option<&SavedProfilesError>) -> Check {
+pub(crate) fn profiles(problem: Option<&AgentsSetupError>) -> Check {
     let text = problem.map(|problem| {
         i18n::with_error(
             Key::TplAgentsProfilesReadFailed,
-            &saved_profiles_error_text(problem),
+            &agents_setup_error_text(problem),
         )
     });
 
     Check {
-        problem: Problem::SavedProfilesUnreadable,
+        problem: Problem::AgentsSetupUnreadable,
         text,
     }
 }
@@ -102,7 +102,7 @@ pub(crate) fn profiles_read_stopped() -> Check {
     );
 
     Check {
-        problem: Problem::SavedProfilesUnreadable,
+        problem: Problem::AgentsSetupUnreadable,
         text: Some(text),
     }
 }
@@ -210,14 +210,15 @@ mod tests {
     use otty_agents::{Unavailable, Unexpected};
 
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::state::AgentsState;
     use crate::testing::{
         agents, at, chatgpt_login, claude, codex, connected, env,
-        prices_answer, prices_loaded, profiles_loaded_with_problem,
-        sessions_loaded, usage_loaded, with_accounts, with_profiles,
+        io_failed_text, prices_answer, prices_loaded,
+        profiles_loaded_with_problem, sessions_loaded, usage_loaded,
+        with_accounts, with_profiles,
     };
     use crate::types::LoadedSessions;
 
@@ -265,7 +266,7 @@ mod tests {
     }
 
     #[test]
-    fn unreadable_saved_profiles_are_told_once_until_they_are_read() {
+    fn an_unreadable_agents_setup_is_told_once_until_it_is_read() {
         let mut state =
             AgentsState::new(agents(), crate::testing::registry(), env());
         let profiles = [(claude(), connected())];
@@ -282,10 +283,9 @@ mod tests {
         let mended = read(None);
         let broken_again = read(Some("database is locked"));
 
-        let io_error = i18n::t(Key::ErrIoPrefix);
-        let expected = i18n::with_error(
+        let expected = io_failed_text(
             Key::TplAgentsProfilesReadFailed,
-            &format!("{io_error}database is locked"),
+            "database is locked",
         );
         assert_eq!(first, std::slice::from_ref(&expected));
         assert!(again.is_empty(), "the same problem is told once");
@@ -333,7 +333,7 @@ mod tests {
     fn with_chatgpt() -> AgentsState {
         with_accounts(
             &[(codex(), connected(), vec![chatgpt_login()])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         )
     }
 

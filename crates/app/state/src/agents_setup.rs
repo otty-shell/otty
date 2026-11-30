@@ -16,17 +16,15 @@ use otty_agents::{
     AccountKey, AgentId, DefaultProfileChanges, GivenKey, KeyRef, OwnLogin,
     Profile, ProviderId,
 };
-use otty_app_agents::{HiddenProfile, SavedAccount, SavedProfiles};
+use otty_app_agents::{AgentsSetup, HiddenProfile, SavedAccount};
 use rusqlite::Connection;
 
 use crate::app_values::{self, FOUND_REPORT_SHOWN};
 use crate::error::{StateError, path_text};
 
 /// What Agents mode kept.
-pub(crate) fn read(
-    connection: &Connection,
-) -> Result<SavedProfiles, StateError> {
-    let mut saved = SavedProfiles::default();
+pub(crate) fn read(connection: &Connection) -> Result<AgentsSetup, StateError> {
+    let mut saved = AgentsSetup::default();
 
     for changes in read_default_changes(connection)? {
         saved = saved.with_default_changes(changes);
@@ -60,7 +58,7 @@ pub(crate) fn read(
 /// plugin that is not installed.
 pub(crate) fn write(
     connection: &Connection,
-    saved: &SavedProfiles,
+    saved: &AgentsSetup,
 ) -> Result<(), StateError> {
     // The given keys go with their accounts.
     for table in [
@@ -90,7 +88,7 @@ pub(crate) fn write(
 /// their order and the hidden profiles.
 fn write_profiles(
     connection: &Connection,
-    saved: &SavedProfiles,
+    saved: &AgentsSetup,
 ) -> Result<(), StateError> {
     let mut insert_change = connection.prepare(
         "INSERT INTO profile_default_change (agent, name, config_dir)
@@ -139,7 +137,7 @@ fn write_profiles(
 /// keys the user gave them.
 fn write_accounts(
     connection: &Connection,
-    saved: &SavedProfiles,
+    saved: &AgentsSetup,
 ) -> Result<(), StateError> {
     let mut insert_account = connection.prepare(
         "INSERT INTO account (plugin, id, name, hidden)
@@ -188,7 +186,7 @@ fn write_accounts(
 /// Insert the own logins and the keyring consent of the installed plugins.
 fn write_plugin_choices(
     connection: &Connection,
-    saved: &SavedProfiles,
+    saved: &AgentsSetup,
 ) -> Result<(), StateError> {
     let mut insert_login = connection.prepare(
         "INSERT INTO own_login (id, plugin, provider, agent, position)
@@ -396,22 +394,22 @@ mod tests {
 
     use super::*;
     use crate::testing::{
-        account, own_login, plugin, saved_profiles_of, store_in,
+        account, agents_setup_of, own_login, plugin, store_in,
     };
 
     #[test]
-    fn saved_profiles_are_read_back_the_same() {
+    fn the_agents_setup_is_read_back_the_same() {
         let folder = TempDir::new("state-profiles");
         let store = store_in(&folder);
         store
             .write_plugins(&[plugin("anthropic")])
             .expect("the plugin is saved");
-        let saved = saved_profiles_of("anthropic");
+        let saved = agents_setup_of("anthropic");
 
         store
-            .write_saved_profiles(&saved)
+            .write_agents_setup(&saved)
             .expect("the profiles are saved");
-        let read = store.read_saved_profiles().expect("the profiles are read");
+        let read = store.read_agents_setup().expect("the profiles are read");
 
         assert_eq!(read, saved);
     }
@@ -421,9 +419,9 @@ mod tests {
         let folder = TempDir::new("state-profiles-empty");
         let store = store_in(&folder);
 
-        let read = store.read_saved_profiles().expect("the profiles are read");
+        let read = store.read_agents_setup().expect("the profiles are read");
 
-        assert_eq!(read, SavedProfiles::default());
+        assert_eq!(read, AgentsSetup::default());
     }
 
     #[test]
@@ -434,19 +432,19 @@ mod tests {
             .write_plugins(&[plugin("anthropic")])
             .expect("the plugin is saved");
         store
-            .write_saved_profiles(&saved_profiles_of("anthropic"))
+            .write_agents_setup(&agents_setup_of("anthropic"))
             .expect("the first profiles are saved");
-        let second = SavedProfiles::default().with_added(Profile::added(
+        let second = AgentsSetup::default().with_added(Profile::added(
             AgentId::new("codex"),
             "Codex (New)",
             PathBuf::from("/data/codex"),
         ));
 
         store
-            .write_saved_profiles(&second)
+            .write_agents_setup(&second)
             .expect("the second profiles are saved");
 
-        assert_eq!(store.read_saved_profiles().expect("read"), second);
+        assert_eq!(store.read_agents_setup().expect("read"), second);
     }
 
     /// A plugin removed between a read and this write: its rows are
@@ -458,7 +456,7 @@ mod tests {
         store
             .write_plugins(&[plugin("openai")])
             .expect("the plugin is saved");
-        let kept = SavedProfiles::default()
+        let kept = AgentsSetup::default()
             .with_added(Profile::added(
                 AgentId::new("codex"),
                 "Codex (Work)",
@@ -480,10 +478,10 @@ mod tests {
             .with_own_login(own_login("anthropic", "b2"))
             .with_keyring_allowed_for("anthropic");
 
-        let written = store.write_saved_profiles(&with_gone);
+        let written = store.write_agents_setup(&with_gone);
 
         assert!(written.is_ok(), "{written:?}");
-        assert_eq!(store.read_saved_profiles().expect("read"), kept);
+        assert_eq!(store.read_agents_setup().expect("read"), kept);
     }
 
     #[test]
@@ -507,17 +505,17 @@ mod tests {
     fn a_default_profile_with_nothing_changed_is_not_kept() {
         let folder = TempDir::new("state-profiles-unchanged");
         let store = store_in(&folder);
-        let unchanged = SavedProfiles::default().with_default_changes(
+        let unchanged = AgentsSetup::default().with_default_changes(
             DefaultProfileChanges::new(AgentId::new("codex")),
         );
 
         store
-            .write_saved_profiles(&unchanged)
+            .write_agents_setup(&unchanged)
             .expect("the profiles are saved");
 
         assert_eq!(
-            store.read_saved_profiles().expect("read"),
-            SavedProfiles::default()
+            store.read_agents_setup().expect("read"),
+            AgentsSetup::default()
         );
     }
 }

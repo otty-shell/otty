@@ -1,4 +1,7 @@
+use std::fmt;
+
 use otty_agents::AgentId;
+use otty_app_i18n::{self as i18n, Key};
 
 use crate::folder_field::FolderFieldIntent;
 
@@ -31,4 +34,15 @@ pub enum FolderChoice {
     /// A new folder OTTY creates, at the proposed path or one the user
     /// types.
     Create,
+}
+
+impl fmt::Display for FolderChoice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let key = match self {
+            Self::Typed => Key::AgentsFolderTyped,
+            Self::Create => Key::AgentsFolderCreate,
+        };
+
+        f.write_str(i18n::t(key))
+    }
 }

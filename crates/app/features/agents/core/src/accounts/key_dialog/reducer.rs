@@ -5,7 +5,8 @@ use super::key_place_field::KeyPlaceField;
 use super::state::KeyDialog;
 use crate::event::AgentsOutcome;
 use crate::menu_actions;
-use crate::state::{AgentsState, saved_profiles_unread};
+use crate::saving::agents_setup_unread;
+use crate::state::AgentsState;
 
 /// Open the dialog of the key `ask` the plugin named `plugin` asks for,
 /// given for `account`, with the place given before under its slot.
@@ -23,7 +24,7 @@ pub(crate) fn open(
 
     let dialog =
         KeyDialog::new(account, plugin, ask, KeyPlaceField::new(saved));
-    state.open_key_dialog(dialog);
+    state.dialogs_mut().open_key(dialog);
     Vec::new()
 }
 
@@ -36,22 +37,23 @@ pub(crate) fn reduce(
     match intent {
         KeyDialogIntent::Submitted => submit(state),
         KeyDialogIntent::Cancelled => {
-            let _ = state.take_key_dialog();
+            let _ = state.dialogs_mut().take_key();
             Vec::new()
         },
         KeyDialogIntent::PageOpened => state
-            .key_dialog()
+            .dialogs()
+            .key()
             .and_then(|dialog| dialog.ask().page())
             .map(menu_actions::open_plugin_page)
             .unwrap_or_default(),
         KeyDialogIntent::KeyChoicePicked(choice) => {
-            if let Some(dialog) = state.key_dialog_mut() {
+            if let Some(dialog) = state.dialogs_mut().key_mut() {
                 dialog.pick_key_choice(choice);
             }
             Vec::new()
         },
         KeyDialogIntent::KeyChanged(text) => {
-            if let Some(dialog) = state.key_dialog_mut() {
+            if let Some(dialog) = state.dialogs_mut().key_mut() {
                 dialog.type_key(text);
             }
             Vec::new()
@@ -63,34 +65,35 @@ pub(crate) fn reduce(
 /// waits for a save.
 pub(crate) fn close_after_save(state: &mut AgentsState) {
     if state
-        .key_dialog()
-        .is_some_and(|dialog| dialog.save_status().is_saving())
+        .dialogs()
+        .key()
+        .is_some_and(|dialog| dialog.save_status().is_waiting())
     {
-        let _ = state.take_key_dialog();
+        let _ = state.dialogs_mut().take_key();
     }
 }
 
 /// Whether the dialog of `state` can save: no save is on its way and the
 /// place of the key is typed and well formed.
 pub(crate) fn can_submit(state: &AgentsState) -> bool {
-    let Some(dialog) = state.key_dialog() else {
+    let Some(dialog) = state.dialogs().key() else {
         return false;
     };
 
     let home = state.env().home();
-    !dialog.save_status().is_saving()
+    !dialog.save_status().is_waiting()
         && matches!(dialog.key().key_place(home), Ok(Some(_)))
 }
 
 /// Save the typed place as the key given for the account under the
-/// part's slot: the new content of the saved profiles shows at once and is
+/// part's slot: the new content of the agents setup shows at once and is
 /// written, and the account is read again with it, so its earlier read
 /// and its need go.
 fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     if !can_submit(state) {
         return Vec::new();
     }
-    let Some(dialog) = state.key_dialog() else {
+    let Some(dialog) = state.dialogs().key() else {
         return Vec::new();
     };
     let Ok(Some(key)) = dialog.key().key_place(state.env().home()) else {
@@ -102,9 +105,9 @@ fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     let Some(save) = state.change_saved(|_, saved| {
         saved.with_given_key_of(&account, &slot, Some(key))
     }) else {
-        return vec![saved_profiles_unread()];
+        return vec![agents_setup_unread()];
     };
-    if let Some(dialog) = state.key_dialog_mut() {
+    if let Some(dialog) = state.dialogs_mut().key_mut() {
         dialog.save_status_mut().start();
     }
     state.accounts_mut().forget_read(&account);
@@ -117,10 +120,10 @@ mod tests {
 
     use super::*;
     use crate::accounts::key_dialog::key_place_field::KeyPlaceChoice;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::need::NeedAction;
     use crate::reducer::reduce as reduce_all;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         bill_key_needed, claude, connected, key_ask, now, organization,
         profiles_with_accounts_loaded, with_accounts,
@@ -134,7 +137,7 @@ mod tests {
         reduce_all(state, AgentsIntent::KeyDialog(intent))
     }
 
-    fn saved_of(outcomes: &[AgentsOutcome]) -> Option<&SavedProfiles> {
+    fn saved_of(outcomes: &[AgentsOutcome]) -> Option<&AgentsSetup> {
         outcomes.iter().find_map(|outcome| match outcome {
             AgentsOutcome::SaveProfiles { saved, .. } => Some(saved),
             _ => None,
@@ -145,7 +148,7 @@ mod tests {
     /// the key dialog of its need open.
     fn asking_for_the_admin_key() -> AgentsState {
         let profiles = [(claude(), connected(), vec![organization()])];
-        let mut state = with_accounts(&profiles, SavedProfiles::default());
+        let mut state = with_accounts(&profiles, AgentsSetup::default());
         let _ = reduce_all(
             &mut state,
             AgentsIntent::BillLoaded(LoadedBill {
@@ -195,7 +198,7 @@ mod tests {
 
         let given = vec![GivenKey::new("admin", variable)];
         assert_eq!(saved.given_keys_of(&organization()), given.as_slice());
-        assert_eq!(state.key_dialog(), None);
+        assert_eq!(state.dialogs().key(), None);
         assert_eq!(reload, [AgentsOutcome::LoadProfiles]);
         assert!(reloaded.contains(&AgentsOutcome::LoadBill {
             organization: organization(),
@@ -207,7 +210,7 @@ mod tests {
     #[test]
     fn the_dialog_shows_the_place_given_before_under_the_slot() {
         let variable = KeyRef::EnvVar(String::from("ANTHROPIC_ORG_KEY"));
-        let saved = SavedProfiles::default().with_given_key_of(
+        let saved = AgentsSetup::default().with_given_key_of(
             &organization(),
             "admin",
             Some(variable),
@@ -226,7 +229,7 @@ mod tests {
             }),
         );
 
-        let dialog = state.key_dialog().expect("the dialog is open");
+        let dialog = state.dialogs().key().expect("the dialog is open");
         assert_eq!(dialog.key().choice(), KeyPlaceChoice::Variable);
         assert_eq!(dialog.key().text(), "ANTHROPIC_ORG_KEY");
     }
@@ -259,8 +262,8 @@ mod tests {
             AgentsIntent::ProfilesSaved(Err(crate::testing::disk_full())),
         );
 
-        let dialog = state.key_dialog().expect("the dialog stays");
-        assert!(!dialog.save_status().is_saving());
+        let dialog = state.dialogs().key().expect("the dialog stays");
+        assert!(!dialog.save_status().is_waiting());
         assert!(
             dialog
                 .save_status()
@@ -285,6 +288,6 @@ mod tests {
             ))]
         );
         assert!(cancelled.is_empty());
-        assert_eq!(state.key_dialog(), None);
+        assert_eq!(state.dialogs().key(), None);
     }
 }

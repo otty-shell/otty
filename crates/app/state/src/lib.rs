@@ -30,6 +30,7 @@
 //! # Ok::<(), otty_app_state::StateError>(())
 //! ```
 
+mod agents_setup;
 mod app_values;
 mod backup;
 mod error;
@@ -41,7 +42,6 @@ mod plugin_records;
 mod plugins;
 mod prices;
 mod quick_launches;
-mod saved_profiles;
 mod settings;
 mod store;
 #[cfg(test)]

@@ -5,7 +5,7 @@
 //! `otty-agents` gives the reasons as data; this module writes them. Text
 //! that came from outside, such as the system's reason a file could not be
 //! read, is put in as it came. The errors of what Agents mode keeps, the
-//! saved profiles and the folders of new profiles and own logins, are
+//! agents setup and the folders of new profiles and own logins, are
 //! written here too.
 
 use std::path::Path;
@@ -16,7 +16,7 @@ use otty_agents::{
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_types::PluginFailure;
 
-use crate::file_errors::{OwnFolderError, SaveError, SavedProfilesError};
+use crate::file_errors::{AgentsSetupError, OwnFolderError, SaveError};
 
 /// `error` in the user's language, such as "not available: no session
 /// files" or "network error: connection refused".
@@ -151,9 +151,9 @@ pub(crate) fn named_failure(name: &str, reason: &str) -> String {
     )
 }
 
-/// Why the saved profiles could not be read or written, such as "I/O error:
+/// Why the agents setup could not be read or written, such as "I/O error:
 /// Permission denied".
-pub(crate) fn saved_profiles_error_text(error: &SavedProfilesError) -> String {
+pub(crate) fn agents_setup_error_text(error: &AgentsSetupError) -> String {
     let prefix = i18n::t(Key::ErrIoPrefix);
     let reason = error.reason();
 
@@ -175,7 +175,7 @@ pub(crate) fn save_error_text(error: &SaveError) -> String {
             Key::TplAgentsFolderNotCreated,
             &[("path", &shown(path)), ("error", reason)],
         ),
-        SaveError::NotWritten(error) => saved_profiles_error_text(error),
+        SaveError::NotWritten(error) => agents_setup_error_text(error),
         SaveError::Stopped => i18n::t(Key::AgentsSaveStopped).to_string(),
     }
 }
@@ -371,7 +371,7 @@ mod tests {
             path: folder.clone(),
             reason: String::from("Permission denied"),
         };
-        let disk_full = SaveError::NotWritten(SavedProfilesError::new(
+        let disk_full = SaveError::NotWritten(AgentsSetupError::new(
             String::from("disk full"),
         ));
         let not_removed = OwnFolderError::NotRemoved {
@@ -391,7 +391,7 @@ mod tests {
         assert_eq!(save_error_text(&disk_full), "I/O error: disk full");
         assert_eq!(save_error_text(&SaveError::Stopped), "the save stopped");
         assert_eq!(
-            saved_profiles_error_text(&SavedProfilesError::new(String::from(
+            agents_setup_error_text(&AgentsSetupError::new(String::from(
                 "database is locked"
             ))),
             "I/O error: database is locked"

@@ -10,8 +10,8 @@ use otty_agents::{
     SessionStats, SourceError, SourceFailure, Spend,
 };
 
-use crate::file_errors::SavedProfilesError;
-use crate::saved_profiles::SavedProfiles;
+use crate::agents_setup::AgentsSetup;
+use crate::file_errors::AgentsSetupError;
 
 /// The agents OTTY knows, shared by the feature and the reads that run on
 /// a background thread.
@@ -66,12 +66,12 @@ pub struct LoadedProfiles {
     /// their own plugins, and their needs that belong to no account (spec
     /// 2026-11-23-accounts-apart-from-profiles, Decision 5).
     pub accounts: FoundAccounts,
-    /// What the saved profiles hold; `None` when it could not be read, so the
+    /// What the agents setup holds; `None` when it could not be read, so the
     /// feature does not write over it.
-    pub saved: Option<SavedProfiles>,
-    /// Why the saved profiles could not be read; the profiles are then the
+    pub saved: Option<AgentsSetup>,
+    /// Why the agents setup could not be read; the profiles are then the
     /// defaults.
-    pub problem: Option<SavedProfilesError>,
+    pub problem: Option<AgentsSetupError>,
     /// The user's time zone, read with the profiles, before any limits;
     /// `None` when it could not be read. The dashboard writes its times in
     /// it.

@@ -56,7 +56,7 @@ pub(crate) struct AccountsSectionViewModel<'a> {
     pub(crate) all: Option<AllRowViewModel>,
     /// The accounts, in the order of the profiles they were found in.
     pub(crate) accounts: Vec<AccountRowViewModel<'a>>,
-    /// Whether `+` (Add account) acts: the saved profiles were read, so OTTY's
+    /// Whether `+` (Add account) acts: the agents setup was read, so OTTY's
     /// own login can be saved.
     pub(crate) can_add: bool,
     /// The text in place of the rows while the profiles are read for the
@@ -245,9 +245,9 @@ mod tests {
     use otty_ui_kit::components::session_row::SessionTone;
 
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         agents, at, chatgpt_login, chatgpt_login_in, claude, codex, connected,
         env, five_hour_limits, limits_usage, now, organization, spend_loaded,
@@ -267,7 +267,7 @@ mod tests {
                     vec![chatgpt_login_in("/home/user/.codex")],
                 ),
             ],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         let _ = reduce(
             &mut state,
@@ -330,7 +330,7 @@ mod tests {
     /// already says the provider; a name the user gave is shown as given.
     #[test]
     fn an_account_row_is_its_login_or_the_name_the_user_gave() {
-        let saved = SavedProfiles::default()
+        let saved = AgentsSetup::default()
             .with_account_name(&organization(), Some(String::from("Work")));
         let state = with_accounts(
             &[
@@ -356,7 +356,7 @@ mod tests {
     /// it, if any.
     #[test]
     fn the_whole_name_of_an_account_row_has_its_provider() {
-        let saved = SavedProfiles::default()
+        let saved = AgentsSetup::default()
             .with_account_name(&organization(), Some(String::from("Work")));
         let state = with_accounts(
             &[
@@ -410,7 +410,7 @@ mod tests {
         let state = crate::testing::with_accounts_in(
             crate::testing::registry_with(fork),
             &[(codex(), connected(), vec![chatgpt_login(), of_fork])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
 
         let vm = LeftPanelViewModel::from_state(&state, now());

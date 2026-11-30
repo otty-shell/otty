@@ -1,6 +1,6 @@
 use otty_app_i18n::{self as i18n, Key};
 
-use super::reducer::{parts_to_allow, services_to_allow};
+use crate::keyring::allowance::{parts_to_allow, services_to_allow};
 use crate::state::AgentsState;
 
 /// The dialog that asks the user to allow the plugin parts to read the
@@ -17,9 +17,9 @@ pub(crate) struct KeyringDialogViewModel {
 
 impl KeyringDialogViewModel {
     /// Build the dialog; `None` while it is closed, or before
-    /// the saved profiles are read.
+    /// the agents setup is read.
     pub(crate) fn from_state(state: &AgentsState) -> Option<Self> {
-        if !state.is_keyring_dialog_open() {
+        if !state.dialogs().is_keyring_open() {
             return None;
         }
         let saved = state.saved()?;
@@ -49,10 +49,10 @@ mod tests {
     use otty_plugin_types::PluginPart;
 
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::need::NeedAction;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         agents, claude, connected, env, profiles_loaded_from,
     };
@@ -74,7 +74,7 @@ mod tests {
             &mut state,
             profiles_loaded_from(
                 &[(claude(), connected())],
-                SavedProfiles::default().with_found_report_shown(),
+                AgentsSetup::default().with_found_report_shown(),
             ),
         );
         let closed = KeyringDialogViewModel::from_state(&state);

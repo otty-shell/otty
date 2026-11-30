@@ -10,7 +10,7 @@
 //! id or plugin is not a plain name, as a hand edit of the database could
 //! make, is not read: its folder would be another place.
 
-use otty_app_agents::{SavedProfiles, SavedProfilesError};
+use otty_app_agents::{AgentsSetup, AgentsSetupError};
 use otty_app_state::{StateError, Store};
 
 /// Read what Agents mode keeps from `store`, with why it could not be
@@ -18,32 +18,32 @@ use otty_app_state::{StateError, Store};
 /// A read that fails gives no changes and why.
 pub(crate) fn read_saved(
     store: &Store,
-) -> (SavedProfiles, Option<SavedProfilesError>) {
-    saved_of(store.read_saved_profiles())
+) -> (AgentsSetup, Option<AgentsSetupError>) {
+    saved_of(store.read_agents_setup())
 }
 
 /// Save `saved` in `store` in place of what Agents mode kept.
 pub(crate) fn write_saved(
     store: &Store,
-    saved: &SavedProfiles,
-) -> Result<(), SavedProfilesError> {
-    store.write_saved_profiles(saved).map_err(|error| {
+    saved: &AgentsSetup,
+) -> Result<(), AgentsSetupError> {
+    store.write_agents_setup(saved).map_err(|error| {
         log::warn!("saving the agent profiles failed: {error}");
-        SavedProfilesError::new(format!("{error}"))
+        AgentsSetupError::new(format!("{error}"))
     })
 }
 
 /// What a read of the store gives Agents mode: what it kept, without the
 /// own logins that are no plain names, or no changes and why.
 fn saved_of(
-    read: Result<SavedProfiles, StateError>,
-) -> (SavedProfiles, Option<SavedProfilesError>) {
+    read: Result<AgentsSetup, StateError>,
+) -> (AgentsSetup, Option<AgentsSetupError>) {
     let mut saved = match read {
         Ok(saved) => saved,
         Err(error) => {
             log::warn!("{error}; using the default agent profiles");
-            let problem = SavedProfilesError::new(format!("{error}"));
-            return (SavedProfiles::default(), Some(problem));
+            let problem = AgentsSetupError::new(format!("{error}"));
+            return (AgentsSetup::default(), Some(problem));
         },
     };
 
@@ -112,7 +112,7 @@ mod tests {
 
     /// What Agents mode keeps for the plugin `plugin`: a named account
     /// with a given key, an own login and the keyring consent.
-    fn kept_for(saved: SavedProfiles, plugin: &str) -> SavedProfiles {
+    fn kept_for(saved: AgentsSetup, plugin: &str) -> AgentsSetup {
         saved
             .with_account_name(
                 &organization(plugin),
@@ -127,8 +127,8 @@ mod tests {
             .with_keyring_allowed_for(plugin)
     }
 
-    fn work_profile() -> SavedProfiles {
-        SavedProfiles::default().with_added(Profile::added(
+    fn work_profile() -> AgentsSetup {
+        AgentsSetup::default().with_added(Profile::added(
             AgentId::new("codex"),
             "Codex (Work)",
             PathBuf::from("/home/user/.codex-work"),
@@ -139,7 +139,7 @@ mod tests {
     fn nothing_kept_is_no_change_and_nothing_to_tell() {
         let (saved, problem) = read_saved(&Store::in_memory());
 
-        assert_eq!(saved, SavedProfiles::default());
+        assert_eq!(saved, AgentsSetup::default());
         assert_eq!(problem, None);
     }
 
@@ -195,8 +195,8 @@ mod tests {
         let (saved, problem) = saved_of(failed);
 
         let reason = format!("{}", StateError::Damaged(String::from("page 3")));
-        assert_eq!(saved, SavedProfiles::default());
-        assert_eq!(problem, Some(SavedProfilesError::new(reason)));
+        assert_eq!(saved, AgentsSetup::default());
+        assert_eq!(problem, Some(AgentsSetupError::new(reason)));
     }
 
     #[test]

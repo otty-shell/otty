@@ -9,14 +9,14 @@
 use otty_agents::{Account, Registry};
 use otty_app_i18n::{self as i18n, Key};
 
-use crate::saved_profiles::SavedProfiles;
+use crate::agents_setup::AgentsSetup;
 
 /// The name of `account`: the one the user gave it in `saved`, the
-/// content of the saved profiles, else its own ([`own_account_name`]), with
+/// content of the agents setup, else its own ([`own_account_name`]), with
 /// the name of its provider from `registry`.
 pub(crate) fn account_name(
     registry: &Registry,
-    saved: Option<&SavedProfiles>,
+    saved: Option<&AgentsSetup>,
     account: &Account,
 ) -> String {
     match saved.and_then(|saved| saved.account_name(account)) {
@@ -29,7 +29,7 @@ pub(crate) fn account_name(
 /// provider: the one the user gave it in `saved`, else the name its part
 /// gives, such as "you@example.com" or "key ••••a1f3".
 pub(crate) fn short_account_name(
-    saved: Option<&SavedProfiles>,
+    saved: Option<&AgentsSetup>,
     account: &Account,
 ) -> String {
     match saved.and_then(|saved| saved.account_name(account)) {
@@ -114,7 +114,7 @@ mod tests {
     /// The user's name wins, kept by the plugin and the id.
     #[test]
     fn the_users_name_wins() {
-        let saved = SavedProfiles::default()
+        let saved = AgentsSetup::default()
             .with_account_name(&login("openai"), Some(String::from("Home")));
 
         assert_eq!(short_account_name(Some(&saved), &login("openai")), "Home");

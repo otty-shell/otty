@@ -22,6 +22,8 @@ use super::model::{
     FoundAccountRowViewModel, FoundProfileRowViewModel, FoundReportViewModel,
 };
 use crate::event::AgentsIntent;
+use crate::found_report::FoundReportIntent;
+use crate::need::NeedAction;
 use crate::view::{blocks, needs};
 
 /// Width of the report (`width={760}` of the prototype).
@@ -53,7 +55,7 @@ pub(crate) fn view(props: FoundReportProps<'_>) -> Element<'_, AgentsIntent> {
         body = body.push(needs::card(
             i18n::t(Key::AgentsAccountsNeedYou),
             vm.account_needs,
-            AgentsIntent::FoundReportNeed,
+            need_intent,
             palette,
         ));
     }
@@ -61,18 +63,21 @@ pub(crate) fn view(props: FoundReportProps<'_>) -> Element<'_, AgentsIntent> {
         body = body.push(needs::card(
             i18n::t(Key::AgentsProfilesNeedYou),
             vm.profile_needs,
-            AgentsIntent::FoundReportNeed,
+            need_intent,
             palette,
         ));
     }
 
     let done = Button::new(i18n::t(Key::AgentsFoundDone), palette)
         .kind(ButtonKind::Primary)
-        .on_press(AgentsIntent::CloseFoundReport);
+        .on_press(AgentsIntent::FoundReport(FoundReportIntent::Closed));
 
     Dialog::new(vm.title, palette)
         .width(REPORT_WIDTH)
-        .on_close(AgentsIntent::CloseFoundReport, i18n::t(Key::ButtonClose))
+        .on_close(
+            AgentsIntent::FoundReport(FoundReportIntent::Closed),
+            i18n::t(Key::ButtonClose),
+        )
         .body(body)
         .action(done)
         .into()
@@ -128,6 +133,11 @@ fn accounts_table<'a>(
     }
 
     blocks::rows_tall(table, count)
+}
+
+/// What the button of a need in the report sends.
+fn need_intent(action: NeedAction) -> AgentsIntent {
+    AgentsIntent::FoundReport(FoundReportIntent::Need(action))
 }
 
 #[cfg(test)]
@@ -203,10 +213,12 @@ mod tests {
         assert_eq!(
             intents,
             vec![
-                AgentsIntent::FoundReportNeed(NeedAction::OpenPage(
-                    crate::testing::web_page("https://example.com/login")
+                AgentsIntent::FoundReport(FoundReportIntent::Need(
+                    NeedAction::OpenPage(crate::testing::web_page(
+                        "https://example.com/login"
+                    ))
                 )),
-                AgentsIntent::CloseFoundReport,
+                AgentsIntent::FoundReport(FoundReportIntent::Closed),
             ]
         );
     }

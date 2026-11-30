@@ -14,13 +14,12 @@ use crate::state::AgentsState;
 pub(crate) struct RemoveDialogViewModel {
     pub(crate) title: String,
     pub(crate) text: String,
-    pub(crate) confirm_label: &'static str,
 }
 
 impl RemoveDialogViewModel {
     /// Build the dialog; `None` while no removal is asked about.
     pub(crate) fn from_state(state: &AgentsState) -> Option<Self> {
-        let profile = match state.removal()? {
+        let profile = match state.dialogs().removal()? {
             Removal::Profile(profile) => profile,
             Removal::OwnLogin(account) => {
                 return Some(Self::of_own_login(state, account));
@@ -34,7 +33,6 @@ impl RemoveDialogViewModel {
                 &[("name", profile.name())],
             ),
             text: i18n::filled(Key::TplAgentsRemoveText, &[("path", &folder)]),
-            confirm_label: i18n::t(Key::ButtonRemove),
         })
     }
 
@@ -55,7 +53,6 @@ impl RemoveDialogViewModel {
                 Key::TplAgentsRemoveAccountText,
                 &[("path", &i18n::list(&folders))],
             ),
-            confirm_label: i18n::t(Key::ButtonRemove),
         }
     }
 }
@@ -87,7 +84,6 @@ mod tests {
                     Key::TplAgentsRemoveText,
                     &[("path", "/home/user/.claude-work")]
                 ),
-                confirm_label: i18n::t(Key::ButtonRemove),
             })
         );
     }

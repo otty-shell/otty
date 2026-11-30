@@ -358,7 +358,7 @@ mod tests {
         let events: Vec<AppEvent> = ui.into_messages().collect();
         assert!(events.iter().any(|event| matches!(
             event,
-            AppEvent::Agents(AgentsIntent::Dialog(
+            AppEvent::Agents(AgentsIntent::ProfileDialog(
                 otty_app_agents::ProfileDialogIntent::Cancelled
             ))
         )));
@@ -581,7 +581,7 @@ mod tests {
         let home = app.agents.env().home().to_path_buf();
         for intent in [
             AgentsIntent::OpenAddProfile,
-            AgentsIntent::Dialog(
+            AgentsIntent::ProfileDialog(
                 otty_app_agents::ProfileDialogIntent::FolderChoicePicked(
                     otty_app_agents::FolderChoice::Typed,
                 ),
@@ -729,14 +729,16 @@ mod tests {
         let mut app = agents_app();
         for intent in [
             AgentsIntent::OpenAddProfile,
-            AgentsIntent::Dialog(ProfileDialogIntent::FolderChoicePicked(
-                otty_app_agents::FolderChoice::Typed,
-            )),
+            AgentsIntent::ProfileDialog(
+                ProfileDialogIntent::FolderChoicePicked(
+                    otty_app_agents::FolderChoice::Typed,
+                ),
+            ),
         ] {
             let _ = app.agents.reduce(intent, AgentsCtx::default());
         }
         let mut ui = window_of(&app, 1280.0, 800.0);
-        ui.click(iced::widget::Id::new("agents_profile_name"))
+        ui.click(otty_app_agents::PROFILE_NAME_FIELD)
             .expect("the name field should show");
         let none = iced::keyboard::Modifiers::empty();
         tab_and_type(&mut ui, none, "a");
@@ -747,10 +749,10 @@ mod tests {
         let typed: Vec<&str> = events
             .iter()
             .filter_map(|event| match event {
-                AppEvent::Agents(AgentsIntent::Dialog(
+                AppEvent::Agents(AgentsIntent::ProfileDialog(
                     ProfileDialogIntent::NameChanged(_),
                 )) => Some("name"),
-                AppEvent::Agents(AgentsIntent::Dialog(
+                AppEvent::Agents(AgentsIntent::ProfileDialog(
                     ProfileDialogIntent::Folder(
                         otty_app_agents::FolderFieldIntent::Changed(_),
                     ),

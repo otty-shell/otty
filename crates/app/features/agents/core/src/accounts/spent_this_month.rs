@@ -79,9 +79,9 @@ mod tests {
     use otty_agents::{Account, AccountUsage, Balance};
 
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::state::AgentsState;
     use crate::testing::{
         at, bill_loaded, bill_of, claude, connected, found_key, input_money,
@@ -182,7 +182,7 @@ mod tests {
         );
         let unread = with_accounts(
             &[(claude(), connected(), vec![account.clone()])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
 
         assert_eq!(spent_of(&state, &account), None);

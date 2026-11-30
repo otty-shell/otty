@@ -283,8 +283,8 @@ mod tests {
     };
 
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         at, bill_loaded, bill_of, chatgpt_login, chatgpt_with_limits, claude,
         codex, connected, five_hour_limits, kind_line, now, organization,
@@ -504,7 +504,7 @@ mod tests {
      {
         let mut state = with_accounts(
             &[(claude(), connected(), vec![organization()])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         let usage = otty_agents::AccountUsage::Balance(spent_at_api_prices());
         let _ = reduce(
@@ -532,7 +532,7 @@ mod tests {
     fn with_no_bill_the_tokens_of_its_profiles_make_no_money() {
         let mut state = with_accounts(
             &[(claude(), connected(), vec![organization()])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         set_prices(&mut state, price_table());
         let _ = reduce(
@@ -581,11 +581,11 @@ mod tests {
     fn an_account_with_nothing_read_has_no_usage() {
         let state = with_accounts(
             &[(codex(), connected(), vec![chatgpt_login()])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         let organization_state = with_accounts(
             &[(claude(), connected(), vec![organization()])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
 
         assert_eq!(

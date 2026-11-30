@@ -43,7 +43,7 @@ pub(crate) struct KeyDialogViewModel<'a> {
 impl<'a> KeyDialogViewModel<'a> {
     /// The open dialog; `None` while it is closed.
     pub(crate) fn from_state(state: &'a AgentsState) -> Option<Self> {
-        let dialog = state.key_dialog()?;
+        let dialog = state.dialogs().key()?;
 
         let ask = dialog.ask();
         let provider = provider_name(state.registry(), dialog.account());
@@ -106,9 +106,9 @@ fn placeholder(provider: &str, slot: &str, choice: KeyPlaceChoice) -> String {
 mod tests {
     use super::*;
     use crate::accounts::key_dialog::KeyDialogIntent;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
 
     /// The state with the key dialog of the admin key of the organization
     /// open.
@@ -120,7 +120,7 @@ mod tests {
                 crate::testing::connected(),
                 vec![organization.clone()],
             )],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         let _ = reduce(
             &mut state,

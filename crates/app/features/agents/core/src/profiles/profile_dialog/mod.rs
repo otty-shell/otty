@@ -17,5 +17,5 @@ pub(crate) use model::ProfileDialogViewModel;
 pub(crate) use reducer::{close_after_save, open_add, open_edit, reduce};
 pub(crate) use state::ProfileDialog;
 #[cfg(feature = "test-ids")]
-pub(crate) use view::CONFIG_FOLDER_ID;
+pub(crate) use view::{CONFIG_FOLDER_ID, NAME_FIELD_ID};
 pub(crate) use view::{ProfileDialogProps, view};

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use iced::Task;
 use otty_agents::CreateConfigDirError;
-use otty_app_agents::{AgentsIntent, SaveError, SavedProfiles};
+use otty_app_agents::{AgentsIntent, AgentsSetup, SaveError};
 use otty_app_background::on_own_thread;
 use otty_app_state::Store;
 
@@ -22,12 +22,12 @@ use crate::saved::write_saved;
 /// ```
 /// use std::sync::Arc;
 ///
-/// use otty_app_agents::SavedProfiles;
+/// use otty_app_agents::AgentsSetup;
 /// use otty_app_state::Store;
 ///
 /// let save = otty_app_agents_io::save_profiles(
 ///     &Arc::new(Store::in_memory()),
-///     SavedProfiles::default(),
+///     AgentsSetup::default(),
 ///     None,
 /// );
 ///
@@ -35,7 +35,7 @@ use crate::saved::write_saved;
 /// ```
 pub fn save_profiles(
     store: &Arc<Store>,
-    saved: SavedProfiles,
+    saved: AgentsSetup,
     create_dir: Option<PathBuf>,
 ) -> Task<AgentsIntent> {
     let store = Arc::clone(store);
@@ -52,7 +52,7 @@ pub fn save_profiles(
 /// When the folder can not be created, nothing is saved.
 fn save(
     store: &Store,
-    saved: &SavedProfiles,
+    saved: &AgentsSetup,
     create_dir: Option<&Path>,
 ) -> Result<(), SaveError> {
     if let Some(folder) = create_dir {
@@ -89,8 +89,8 @@ mod tests {
     use super::*;
     use crate::saved::read_saved;
 
-    fn semrush(folder: &Path) -> SavedProfiles {
-        SavedProfiles::default().with_added(Profile::added(
+    fn semrush(folder: &Path) -> AgentsSetup {
+        AgentsSetup::default().with_added(Profile::added(
             AgentId::new("claude-code"),
             "Semrush",
             folder.to_path_buf(),
@@ -124,7 +124,7 @@ mod tests {
 
         let error = result.expect_err("the folder has files");
         assert_eq!(error, SaveError::FolderNotEmpty(folder.clone()));
-        assert_eq!(read_saved(&store).0, SavedProfiles::default());
+        assert_eq!(read_saved(&store).0, AgentsSetup::default());
         assert!(folder.join("settings.json").exists());
     }
 
@@ -145,7 +145,7 @@ mod tests {
     fn the_save_runs_in_the_background_and_answers_with_an_intent() {
         let answers = task_outputs(save_profiles(
             &Arc::new(Store::in_memory()),
-            SavedProfiles::default(),
+            AgentsSetup::default(),
             None,
         ));
 

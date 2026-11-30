@@ -236,11 +236,11 @@ mod tests {
     use otty_ui_kit::components::tag_search::TagSearchAction;
 
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::model::MainAreaViewModel;
     use crate::model::time_text::date_time_text;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         at, chatgpt_login, claude, claude_work, codex, connected, now,
         organization, read, session, with_accounts, with_profiles,
@@ -348,7 +348,7 @@ mod tests {
                 (codex(), connected(), vec![chatgpt_login()]),
                 (claude_work(), connected(), vec![organization()]),
             ],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         read(
             &mut state,

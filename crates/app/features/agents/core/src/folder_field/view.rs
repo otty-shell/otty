@@ -26,7 +26,7 @@ pub(crate) fn folder_field<'a>(
 ) -> TextField<'a, AgentsIntent> {
     TextField::new(label, text, palette)
         .id(id)
-        .placeholder(i18n::t(Key::AgentsErrorFolderEmpty))
+        .placeholder(i18n::t(Key::AgentsFolderPlaceholder))
         .on_input(move |value| send(FolderFieldIntent::Changed(value)))
         .suggestions(suggestions, move |index| {
             send(FolderFieldIntent::SuggestionPicked(index))

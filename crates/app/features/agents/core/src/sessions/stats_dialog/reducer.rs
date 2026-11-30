@@ -19,11 +19,13 @@ pub(crate) fn show_session(
     }
 
     let session = entry.session().id().clone();
-    state.open_stats(StatsDialog::reading(StatsSubject::Session {
-        profile: profile.clone(),
-        session: session.clone(),
-        title: entry.session().title().to_string(),
-    }));
+    state.dialogs_mut().open_stats(StatsDialog::reading(
+        StatsSubject::Session {
+            profile: profile.clone(),
+            session: session.clone(),
+            title: entry.session().title().to_string(),
+        },
+    ));
 
     vec![AgentsOutcome::LoadSessionStats {
         profile: profile.clone(),
@@ -44,9 +46,9 @@ pub(crate) fn show_project(state: &mut AgentsState) -> Vec<AgentsOutcome> {
         return Vec::new();
     }
 
-    state.open_stats(StatsDialog::reading(StatsSubject::Project(
-        folder.clone(),
-    )));
+    state.dialogs_mut().open_stats(StatsDialog::reading(
+        StatsSubject::Project(folder.clone()),
+    ));
 
     vec![AgentsOutcome::LoadProjectStats { folder, profiles }]
 }
@@ -70,7 +72,7 @@ pub(crate) fn apply_session(
     state: &mut AgentsState,
     loaded: LoadedSessionStats,
 ) {
-    let Some(dialog) = state.stats_mut() else {
+    let Some(dialog) = state.dialogs_mut().stats_mut() else {
         return;
     };
     let is_about_it = matches!(
@@ -100,7 +102,7 @@ pub(crate) fn apply_project(
     state: &mut AgentsState,
     loaded: LoadedProjectStats,
 ) {
-    let Some(dialog) = state.stats_mut() else {
+    let Some(dialog) = state.dialogs_mut().stats_mut() else {
         return;
     };
     let is_about_it = matches!(
@@ -221,7 +223,7 @@ mod tests {
             }]
         );
         assert!(state.menu().is_none());
-        let dialog = state.stats().expect("the dialog opens");
+        let dialog = state.dialogs().stats().expect("the dialog opens");
         assert_eq!(dialog.read(), &StatsRead::Reading);
         assert_eq!(
             dialog.subject(),
@@ -251,7 +253,7 @@ mod tests {
         );
 
         assert_eq!(outcomes, Vec::new());
-        assert!(state.stats().is_none());
+        assert!(state.dialogs().stats().is_none());
     }
 
     #[test]
@@ -270,12 +272,14 @@ mod tests {
         };
 
         let _ = reduce(&mut state, loaded(Ok(some_stats())));
-        let read_ok = state.stats().map(|dialog| dialog.read().clone());
+        let read_ok =
+            state.dialogs().stats().map(|dialog| dialog.read().clone());
         let no_file = SourceError::NotAvailable(Unavailable::NoSessionFile(
             SessionId::new("x1"),
         ));
         let _ = reduce(&mut state, loaded(Err(no_file)));
-        let failed = state.stats().map(|dialog| dialog.read().clone());
+        let failed =
+            state.dialogs().stats().map(|dialog| dialog.read().clone());
 
         assert_eq!(read_ok, Some(StatsRead::Session(some_stats())));
         assert_eq!(
@@ -300,12 +304,13 @@ mod tests {
         });
 
         let _ = reduce(&mut state, other.clone());
-        let still_reading = state.stats().map(|dialog| dialog.read().clone());
+        let still_reading =
+            state.dialogs().stats().map(|dialog| dialog.read().clone());
         let _ = reduce(&mut state, AgentsIntent::CloseStats);
         let _ = reduce(&mut state, other);
 
         assert_eq!(still_reading, Some(StatsRead::Reading));
-        assert!(state.stats().is_none());
+        assert!(state.dialogs().stats().is_none());
     }
 
     /// The day `day` of November 2026 with 10 tokens of gpt-5.
@@ -358,7 +363,12 @@ mod tests {
             }),
         );
 
-        state.stats().expect("the popup is open").usage().period()
+        state
+            .dialogs()
+            .stats()
+            .expect("the popup is open")
+            .usage()
+            .period()
     }
 
     /// The prototype opens the session popup on the shortest period that
@@ -385,7 +395,12 @@ mod tests {
         ] {
             let _ = reduce(&mut state, intent);
         }
-        let popup = state.stats().expect("the popup is open").usage().clone();
+        let popup = state
+            .dialogs()
+            .stats()
+            .expect("the popup is open")
+            .usage()
+            .clone();
         let _ = reduce(&mut state, AgentsIntent::CloseStats);
         let _ = reduce(&mut state, AgentsIntent::ShowProjectStats);
 
@@ -395,7 +410,7 @@ mod tests {
         assert_eq!(popup.hovered(), Some("Claude Code"));
         assert_eq!(state.usage(), &crate::usage::UsageChoice::default());
         assert_eq!(
-            state.stats().map(|dialog| dialog.usage().clone()),
+            state.dialogs().stats().map(|dialog| dialog.usage().clone()),
             Some(crate::usage::UsageChoice::default()),
             "a popup opened again starts afresh"
         );
@@ -410,6 +425,7 @@ mod tests {
         let _ = reduce(&mut state, AgentsIntent::ShowProjectStats);
         let is_open = |state: &AgentsState| {
             state
+                .dialogs()
                 .stats()
                 .is_some_and(|dialog| dialog.usage().is_period_list_open())
         };
@@ -440,7 +456,10 @@ mod tests {
             }]
         );
         assert_eq!(
-            state.stats().map(|dialog| dialog.subject().clone()),
+            state
+                .dialogs()
+                .stats()
+                .map(|dialog| dialog.subject().clone()),
             Some(StatsSubject::Project(otty()))
         );
     }
@@ -490,7 +509,8 @@ mod tests {
                 parts: Ok(Vec::new()),
             }),
         );
-        let other_dropped = state.stats().map(|dialog| dialog.read().clone());
+        let other_dropped =
+            state.dialogs().stats().map(|dialog| dialog.read().clone());
         let _ = reduce(
             &mut state,
             AgentsIntent::ProjectStatsLoaded(LoadedProjectStats {
@@ -498,13 +518,13 @@ mod tests {
                 parts: Ok(parts.clone()),
             }),
         );
-        let read = state.stats().map(|dialog| dialog.read().clone());
+        let read = state.dialogs().stats().map(|dialog| dialog.read().clone());
         let closed = reduce(&mut state, AgentsIntent::CloseStats);
 
         assert_eq!(other_dropped, Some(StatsRead::Reading));
         assert_eq!(read, Some(StatsRead::Project(parts)));
         assert_eq!(closed, Vec::new());
-        assert!(state.stats().is_none());
+        assert!(state.dialogs().stats().is_none());
     }
 
     #[test]
@@ -526,7 +546,7 @@ mod tests {
         );
 
         assert_eq!(
-            state.stats().map(|dialog| dialog.read().clone()),
+            state.dialogs().stats().map(|dialog| dialog.read().clone()),
             Some(StatsRead::ProjectFailed(failure))
         );
     }

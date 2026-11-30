@@ -310,9 +310,9 @@ mod tests {
     };
 
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::model::time_text::{DAY, HOUR, MINUTE};
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::state::AgentsState;
     use crate::testing::{
         chatgpt_login, claude, claude_login, codex, connected,
@@ -326,7 +326,7 @@ mod tests {
     fn with_login(profile: Profile, login: Account) -> AgentsState {
         with_accounts(
             &[(profile, connected(), vec![login])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         )
     }
 

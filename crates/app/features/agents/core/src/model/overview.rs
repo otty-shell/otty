@@ -162,11 +162,11 @@ mod tests {
     use otty_ui_kit::components::session_row::SessionTone;
 
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::AgentsIntent;
     use crate::model::UNKNOWN;
     use crate::need::NeedAction;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
         agents, at, chatgpt_login, chatgpt_login_in, claude, codex, codex_work,
         connected, env, five_hour_limits, limits_usage, organization,
@@ -196,7 +196,7 @@ mod tests {
                     Vec::new(),
                 ),
             ],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         let _ = reduce(
             &mut state,
@@ -294,7 +294,7 @@ mod tests {
                 connected(),
                 vec![crate::testing::chatgpt_login(), of_fork],
             )],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
 
         let vm = AllAccountsViewModel::from_state(&state);
@@ -417,7 +417,7 @@ mod tests {
     fn a_profile_with_no_login_needs_it_only_where_profiles_are() {
         let state = crate::testing::with_accounts(
             &[(codex(), crate::testing::not_logged_in(&codex()), Vec::new())],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
         let shown = state.profiles().get(&codex()).expect("Codex is shown");
 
@@ -453,7 +453,7 @@ mod tests {
     fn an_expired_login_shows_on_the_profile_and_on_its_account() {
         let state = crate::testing::with_accounts(
             &[crate::testing::codex_with_expired_login()],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
 
         let all_profiles = AllProfilesViewModel::from_state(&state);

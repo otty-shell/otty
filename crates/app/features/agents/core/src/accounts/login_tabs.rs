@@ -59,7 +59,7 @@ pub(crate) fn folder_removed(
 }
 
 /// No account in the folder of `login`: its entry goes from
-/// the saved profiles, its folder is removed, and the user is told.
+/// the agents setup, its folder is removed, and the user is told.
 fn no_login(state: &mut AgentsState, login: OwnLogin) -> Vec<AgentsOutcome> {
     let mut outcomes: Vec<AgentsOutcome> = state
         .change_saved(|_, saved| saved.without_own_login(login.id()))
@@ -78,29 +78,20 @@ mod tests {
     use std::path::PathBuf;
 
     use otty_agents::{
-        Account, AccountKind, FoundAccounts, FoundIn, OwnLogin, ProviderId,
-        SourceError, Unavailable,
+        Account, AccountKind, FoundAccounts, FoundIn, ProviderId, SourceError,
+        Unavailable,
     };
     use otty_app_i18n::{self as i18n, Key};
 
+    use crate::agents_setup::AgentsSetup;
     use crate::event::{AgentsIntent, AgentsOutcome};
     use crate::file_errors::OwnFolderError;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::state::AgentsState;
     use crate::testing::{
-        claude, claude_id, connected, loaded_profiles, with_saved_profiles,
+        claude, claude_own_login, connected, loaded_profiles, with_agents_setup,
     };
     use crate::types::CheckedOwnLogin;
-
-    fn own_login() -> OwnLogin {
-        OwnLogin::new(
-            "6f0c1e2a",
-            "anthropic",
-            ProviderId::new("anthropic"),
-            claude_id(),
-        )
-    }
 
     fn own_folder() -> &'static str {
         "/home/user/.local/share/otty/accounts/6f0c1e2a"
@@ -120,13 +111,13 @@ mod tests {
 
     /// Agents mode with the own login saved and its login tab 7 open.
     fn logging_in() -> AgentsState {
-        let saved = SavedProfiles::default().with_own_login(own_login());
-        let mut state = with_saved_profiles(&[(claude(), connected())], saved);
+        let saved = AgentsSetup::default().with_own_login(claude_own_login());
+        let mut state = with_agents_setup(&[(claude(), connected())], saved);
         let _ = reduce(
             &mut state,
             AgentsIntent::LoginTabOpened {
                 tab_id: 7,
-                login: own_login(),
+                login: claude_own_login(),
             },
         );
 
@@ -135,7 +126,7 @@ mod tests {
 
     fn checked(found: Result<bool, SourceError>) -> AgentsIntent {
         AgentsIntent::OwnLoginChecked(CheckedOwnLogin {
-            login: own_login(),
+            login: claude_own_login(),
             found,
         })
     }
@@ -150,7 +141,7 @@ mod tests {
         let closed = reduce(&mut state, AgentsIntent::TabClosed(7));
         let again = reduce(&mut state, AgentsIntent::TabClosed(7));
 
-        assert_eq!(closed, [AgentsOutcome::CheckOwnLogin(own_login())]);
+        assert_eq!(closed, [AgentsOutcome::CheckOwnLogin(claude_own_login())]);
         assert!(again.is_empty());
         assert!(!state.is_fix_tab(7));
     }
@@ -164,7 +155,7 @@ mod tests {
         let _ = reduce(&mut state, AgentsIntent::TabClosed(7));
 
         let found = reduce(&mut state, checked(Ok(true)));
-        let saved = SavedProfiles::default().with_own_login(own_login());
+        let saved = AgentsSetup::default().with_own_login(claude_own_login());
         let mut loaded = loaded_profiles(&[(claude(), connected())], saved);
         loaded.accounts = FoundAccounts::new(vec![own_account()], Vec::new());
         let _ = reduce(&mut state, AgentsIntent::ProfilesLoaded(loaded));
@@ -194,11 +185,11 @@ mod tests {
             none,
             [
                 AgentsOutcome::SaveProfiles {
-                    saved: SavedProfiles::default(),
+                    saved: AgentsSetup::default(),
                     create_dir: None,
                 },
                 AgentsOutcome::RemoveOwnLoginFolder {
-                    login: own_login(),
+                    login: claude_own_login(),
                     profile_folders: vec![PathBuf::from("/home/user/.claude")],
                 },
                 AgentsOutcome::Failed(
@@ -206,7 +197,7 @@ mod tests {
                 ),
             ]
         );
-        assert_eq!(state.saved(), Some(&SavedProfiles::default()));
+        assert_eq!(state.saved(), Some(&AgentsSetup::default()));
     }
 
     /// A part that could not be asked keeps the folder and the entry: the
@@ -233,8 +224,8 @@ mod tests {
         );
         assert!(failed.contains(&AgentsOutcome::LoadProfiles), "{failed:?}");
         assert_eq!(
-            state.saved().map(SavedProfiles::own_logins),
-            Some([own_login()].as_slice())
+            state.saved().map(AgentsSetup::own_logins),
+            Some([claude_own_login()].as_slice())
         );
     }
 

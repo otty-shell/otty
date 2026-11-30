@@ -4,10 +4,10 @@ use otty_app_i18n::{self as i18n, Key};
 use super::event::RenameIntent;
 use super::state::{RenameDialog, RenameTarget};
 use crate::accounts::naming::{account_name, own_account_name};
+use crate::agents_setup::AgentsSetup;
 use crate::event::AgentsOutcome;
-use crate::profiles::profile_changes::{self, ProfileEdit};
-use crate::saved_profiles::SavedProfiles;
-use crate::state::{AgentsState, saved_profiles_unread};
+use crate::saving::agents_setup_unread;
+use crate::state::AgentsState;
 
 /// Open the dialog of `account` with the name it is shown by; its field
 /// takes the keyboard. The name is kept by the account's plugin and id.
@@ -17,7 +17,9 @@ pub(crate) fn open_for_account(
 ) -> Vec<AgentsOutcome> {
     let name = account_name(state.registry(), state.saved(), &account);
 
-    state.open_rename(RenameDialog::new(RenameTarget::Account(account), name));
+    state
+        .dialogs_mut()
+        .open_rename(RenameDialog::new(RenameTarget::Account(account), name));
     vec![AgentsOutcome::FocusRenameField]
 }
 
@@ -29,7 +31,9 @@ pub(crate) fn open_for_profile(
 ) -> Vec<AgentsOutcome> {
     let name = profile.name().to_string();
 
-    state.open_rename(RenameDialog::new(RenameTarget::Profile(profile), name));
+    state
+        .dialogs_mut()
+        .open_rename(RenameDialog::new(RenameTarget::Profile(profile), name));
     vec![AgentsOutcome::FocusRenameField]
 }
 
@@ -41,14 +45,14 @@ pub(crate) fn reduce(
 ) -> Vec<AgentsOutcome> {
     match intent {
         RenameIntent::NameChanged(name) => {
-            if let Some(dialog) = state.rename_mut() {
+            if let Some(dialog) = state.dialogs_mut().rename_mut() {
                 dialog.type_name(name);
             }
             Vec::new()
         },
         RenameIntent::Submitted => submit(state),
         RenameIntent::Cancelled => {
-            let _ = state.take_rename();
+            let _ = state.dialogs_mut().take_rename();
             Vec::new()
         },
     }
@@ -59,12 +63,13 @@ pub(crate) fn reduce(
 /// waits for a save.
 pub(crate) fn close_after_save(state: &mut AgentsState) {
     if !state
+        .dialogs()
         .rename()
-        .is_some_and(|dialog| dialog.save_status().is_saving())
+        .is_some_and(|dialog| dialog.save_status().is_waiting())
     {
         return;
     }
-    let Some(dialog) = state.take_rename() else {
+    let Some(dialog) = state.dialogs_mut().take_rename() else {
         return;
     };
 
@@ -80,11 +85,11 @@ pub(crate) fn close_after_save(state: &mut AgentsState) {
     }
 }
 
-/// Save the name typed: the new content of the saved profiles shows at once
+/// Save the name typed: the new content of the agents setup shows at once
 /// and is written. A profile name another profile has stays in the dialog
 /// with why.
 fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
-    let Some(dialog) = state.rename() else {
+    let Some(dialog) = state.dialogs().rename() else {
         return Vec::new();
     };
     if !dialog.can_save() {
@@ -104,16 +109,16 @@ fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     };
     if is_name_taken && state.saved().is_some() {
         let text = i18n::t(Key::AgentsErrorNameTaken).to_string();
-        if let Some(dialog) = state.rename_mut() {
+        if let Some(dialog) = state.dialogs_mut().rename_mut() {
             dialog.save_status_mut().fail(text);
         }
         return Vec::new();
     }
 
     let Some(save) = state.change_saved(renamed) else {
-        return vec![saved_profiles_unread()];
+        return vec![agents_setup_unread()];
     };
-    if let Some(dialog) = state.rename_mut() {
+    if let Some(dialog) = state.dialogs_mut().rename_mut() {
         dialog.save_status_mut().start();
     }
     vec![save]
@@ -122,8 +127,8 @@ fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
 /// `saved` with the name typed in the open dialog of `state`: the user's
 /// own name of an account, none when it is empty or the account's own,
 /// or an edit of a profile.
-fn renamed(state: &AgentsState, saved: SavedProfiles) -> SavedProfiles {
-    let Some(dialog) = state.rename() else {
+fn renamed(state: &AgentsState, saved: AgentsSetup) -> AgentsSetup {
+    let Some(dialog) = state.dialogs().rename() else {
         return saved;
     };
 
@@ -136,12 +141,9 @@ fn renamed(state: &AgentsState, saved: SavedProfiles) -> SavedProfiles {
             saved.with_account_name(account, name)
         },
         RenameTarget::Profile(profile) => {
-            let edit = ProfileEdit {
-                name,
-                config_dir: profile.config_dir().to_path_buf(),
-            };
+            let config_dir = profile.config_dir().to_path_buf();
             let agent_name = state.agent_name(profile.agent());
-            profile_changes::edited(saved, agent_name, profile, edit)
+            saved.with_profile_edited(agent_name, profile, name, config_dir)
         },
     }
 }
@@ -150,16 +152,16 @@ fn renamed(state: &AgentsState, saved: SavedProfiles) -> SavedProfiles {
 mod tests {
     use std::path::PathBuf;
 
-    use otty_agents::Profile;
+    use otty_agents::{DefaultProfileChanges, Profile};
     use otty_app_i18n::{self as i18n, Key};
 
     use super::*;
+    use crate::agents_setup::AgentsSetup;
     use crate::event::{
         AccountAction, AgentsIntent, AgentsOutcome, ProfileAction,
     };
     use crate::model::LeftPanelViewModel;
     use crate::reducer::reduce;
-    use crate::saved_profiles::SavedProfiles;
     use crate::state::AgentsState;
     use crate::testing::{
         chatgpt_login, claude, codex, codex_id, connected, now,
@@ -167,7 +169,7 @@ mod tests {
         with_accounts, with_profiles,
     };
 
-    fn with_chatgpt(saved: SavedProfiles) -> AgentsState {
+    fn with_chatgpt(saved: AgentsSetup) -> AgentsState {
         with_accounts(&[(codex(), connected(), vec![chatgpt_login()])], saved)
     }
 
@@ -201,11 +203,11 @@ mod tests {
 
     #[test]
     fn rename_of_an_account_opens_the_dialog_with_its_name() {
-        let mut state = with_chatgpt(SavedProfiles::default());
+        let mut state = with_chatgpt(AgentsSetup::default());
 
         rename_account(&mut state, chatgpt_login());
 
-        let dialog = state.rename().expect("the dialog is open");
+        let dialog = state.dialogs().rename().expect("the dialog is open");
         assert_eq!(dialog.name(), "OpenAI (you@example.com)");
         assert!(state.menu().is_none());
     }
@@ -214,7 +216,7 @@ mod tests {
     /// place of the provider and the login.
     #[test]
     fn a_new_name_of_an_account_is_saved_and_shown() {
-        let mut state = with_chatgpt(SavedProfiles::default());
+        let mut state = with_chatgpt(AgentsSetup::default());
         rename_account(&mut state, chatgpt_login());
 
         let outcomes = type_name(&mut state, "  ChatGPT (Home) ");
@@ -222,26 +224,26 @@ mod tests {
 
         assert_eq!(
             outcomes,
-            vec![save(SavedProfiles::default().with_account_name(
+            vec![save(AgentsSetup::default().with_account_name(
                 &chatgpt_login(),
                 Some(String::from("ChatGPT (Home)"))
             ))]
         );
-        assert!(state.rename().is_none());
+        assert!(state.dialogs().rename().is_none());
         assert_eq!(saved, vec![AgentsOutcome::LoadProfiles]);
         assert_eq!(account_names(&state), ["ChatGPT (Home)"]);
     }
 
     #[test]
     fn an_empty_name_gives_the_account_its_own_name_back() {
-        let named = SavedProfiles::default()
+        let named = AgentsSetup::default()
             .with_account_name(&chatgpt_login(), Some(String::from("Home")));
         let mut state = with_chatgpt(named);
         rename_account(&mut state, chatgpt_login());
 
         let outcomes = type_name(&mut state, " ");
 
-        assert_eq!(outcomes, vec![save(SavedProfiles::default())]);
+        assert_eq!(outcomes, vec![save(AgentsSetup::default())]);
         assert_eq!(account_names(&state), ["you@example.com"]);
     }
 
@@ -249,14 +251,14 @@ mod tests {
     /// is no name of the user's own: the account keeps its own name.
     #[test]
     fn the_own_name_typed_back_saves_no_name_of_the_users_own() {
-        let named = SavedProfiles::default()
+        let named = AgentsSetup::default()
             .with_account_name(&chatgpt_login(), Some(String::from("Home")));
         let mut state = with_chatgpt(named);
         rename_account(&mut state, chatgpt_login());
 
         let outcomes = type_name(&mut state, "OpenAI (you@example.com)");
 
-        assert_eq!(outcomes, vec![save(SavedProfiles::default())]);
+        assert_eq!(outcomes, vec![save(AgentsSetup::default())]);
     }
 
     /// Spec 2026-11-23-accounts-apart-from-profiles, Decision 8: a key
@@ -266,12 +268,12 @@ mod tests {
         let key = crate::testing::found_key("tealcloud");
         let mut state = with_accounts(
             &[(claude(), connected(), vec![key.clone()])],
-            SavedProfiles::default(),
+            AgentsSetup::default(),
         );
 
         rename_account(&mut state, key);
 
-        assert!(state.rename().is_some());
+        assert!(state.dialogs().rename().is_some());
     }
 
     #[test]
@@ -284,10 +286,8 @@ mod tests {
             "Codex (Home)",
             PathBuf::from("/home/user/.codex"),
         );
-        let expected = SavedProfiles::default().with_default_edited(
-            "Codex",
-            &codex(),
-            renamed.clone(),
+        let expected = AgentsSetup::default().with_default_changes(
+            DefaultProfileChanges::new(codex_id()).with_name("Codex (Home)"),
         );
 
         let outcomes = type_name(&mut state, "Codex (Home)");
@@ -301,7 +301,7 @@ mod tests {
         );
 
         assert_eq!(outcomes, vec![save(expected)]);
-        assert!(state.rename().is_none());
+        assert!(state.dialogs().rename().is_none());
         assert_eq!(
             state.selected_profile().map(|shown| shown.profile()),
             Some(&renamed)
@@ -317,7 +317,7 @@ mod tests {
         let outcomes = type_name(&mut state, "Claude Code");
 
         assert!(outcomes.is_empty());
-        let dialog = state.rename().expect("the dialog stays open");
+        let dialog = state.dialogs().rename().expect("the dialog stays open");
         assert_eq!(
             dialog.save_status().error(),
             Some(i18n::t(Key::AgentsErrorNameTaken))
@@ -326,7 +326,7 @@ mod tests {
 
     #[test]
     fn a_failed_save_stays_in_the_dialog() {
-        let mut state = with_chatgpt(SavedProfiles::default());
+        let mut state = with_chatgpt(AgentsSetup::default());
         rename_account(&mut state, chatgpt_login());
         let _ = type_name(&mut state, "Home");
 
@@ -336,23 +336,23 @@ mod tests {
         );
 
         assert!(outcomes.is_empty());
-        let dialog = state.rename().expect("the dialog stays open");
+        let dialog = state.dialogs().rename().expect("the dialog stays open");
         assert_eq!(
             dialog.save_status().error(),
             Some(crate::testing::disk_full_text().as_str())
         );
-        assert!(!dialog.save_status().is_saving());
+        assert!(!dialog.save_status().is_waiting());
     }
 
     #[test]
     fn cancel_closes_the_dialog_and_saves_nothing() {
-        let mut state = with_chatgpt(SavedProfiles::default());
+        let mut state = with_chatgpt(AgentsSetup::default());
         rename_account(&mut state, chatgpt_login());
 
         let outcomes =
             reduce(&mut state, AgentsIntent::Rename(RenameIntent::Cancelled));
 
         assert!(outcomes.is_empty());
-        assert!(state.rename().is_none());
+        assert!(state.dialogs().rename().is_none());
     }
 }

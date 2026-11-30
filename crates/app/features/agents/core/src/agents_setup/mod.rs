@@ -35,7 +35,7 @@
 mod hidden_profiles;
 mod saved_accounts;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use otty_agents::{
     Account, AgentId, DefaultProfileChanges, GivenKey, KeyRef, OwnLogin,
@@ -45,16 +45,18 @@ use otty_agents::{
 pub use self::hidden_profiles::HiddenProfile;
 pub use self::saved_accounts::SavedAccount;
 
-/// What Agents mode keeps: the profiles the user added, what they
-/// changed in the default profiles, the user's names and hidden accounts,
-/// the hidden profiles, where the keys the user gave for the accounts are
-/// kept, and OTTY's own logins.
+/// The agents setup: what the user set up in Agents mode and OTTY keeps in
+/// its state database. The profiles the user added, what they changed in
+/// the default profiles, the user's names and hidden accounts, the hidden
+/// profiles, where the keys the user gave for the accounts are kept, OTTY's
+/// own logins, the plugins allowed to read the system keyring, and that
+/// the Found by OTTY report was shown.
 ///
 /// ```
 /// use std::path::PathBuf;
 ///
 /// use otty_agents::{AgentId, Profile};
-/// use otty_app_agents::SavedProfiles;
+/// use otty_app_agents::AgentsSetup;
 ///
 /// let work = Profile::added(
 ///     AgentId::new("coder"),
@@ -62,12 +64,12 @@ pub use self::saved_accounts::SavedAccount;
 ///     PathBuf::from("/home/user/.coder-work"),
 /// );
 ///
-/// let saved = SavedProfiles::default().with_added(work.clone());
+/// let saved = AgentsSetup::default().with_added(work.clone());
 ///
 /// assert_eq!(saved.added(), [work]);
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SavedProfiles {
+pub struct AgentsSetup {
     default_changes: Vec<DefaultProfileChanges>,
     added: Vec<Profile>,
     accounts: Vec<SavedAccount>,
@@ -77,7 +79,7 @@ pub struct SavedProfiles {
     keyring_plugins: Vec<String>,
 }
 
-impl SavedProfiles {
+impl AgentsSetup {
     /// OTTY's own logins, in the order they were made, of every plugin,
     /// whether or not it is installed.
     pub fn own_logins(&self) -> &[OwnLogin] {
@@ -127,20 +129,20 @@ impl SavedProfiles {
     /// asked for them, each with its slot; empty when none.
     pub fn given_keys_of(&self, account: &Account) -> &[GivenKey] {
         self.saved_account(account)
-            .map_or(&[], |saved| saved.given_keys.as_slice())
+            .map_or(&[], SavedAccount::given_keys)
     }
 
     /// The name the user gave `account`, if any (spec 2026-11-19,
     /// Decision 7).
     pub fn account_name(&self, account: &Account) -> Option<&str> {
-        self.saved_account(account)?.name.as_deref()
+        self.saved_account(account)?.name()
     }
 
     /// Whether the user hid `account`: OTTY does not read it (spec
     /// 2026-11-19, Decision 7).
     pub fn is_account_hidden(&self, account: &Account) -> bool {
         self.saved_account(account)
-            .is_some_and(|saved| saved.is_hidden)
+            .is_some_and(SavedAccount::is_hidden)
     }
 
     /// Whether the user hid `profile`, by its agent and its config folder:
@@ -162,9 +164,9 @@ impl SavedProfiles {
     /// Decision 8; issue 07 of spec 2026-11-25-agents-review).
     ///
     /// ```
-    /// use otty_app_agents::SavedProfiles;
+    /// use otty_app_agents::AgentsSetup;
     ///
-    /// let saved = SavedProfiles::default().with_keyring_allowed_for("example");
+    /// let saved = AgentsSetup::default().with_keyring_allowed_for("example");
     ///
     /// assert!(saved.is_keyring_allowed_for("example"));
     /// assert!(!saved.is_keyring_allowed_for("other"));
@@ -185,66 +187,44 @@ impl SavedProfiles {
         self
     }
 
-    /// The same content with the default profile `editing`, of the agent
-    /// whose own name is `agent_name`, saved as the user left it,
-    /// `edited`: its name and config folder.
+    /// The same content with `editing`, a profile of the agent whose own
+    /// name is `agent_name`, as the user left it: named `name`, in
+    /// `config_dir`.
     ///
-    /// Only what differs from the agent's own is kept: a name other than
-    /// the agent's name, and the folder only when the user changed it, so
-    /// a profile that follows the agent's variable keeps following it; a
-    /// folder the user moved it to before stays.
-    ///
-    /// ```
-    /// use std::path::PathBuf;
-    ///
-    /// use otty_agents::{AgentId, Profile};
-    /// use otty_app_agents::SavedProfiles;
-    ///
-    /// let coder = Profile::default_for(
-    ///     AgentId::new("coder"),
-    ///     "Coder",
-    ///     PathBuf::from("/home/user/.coder"),
-    /// );
-    /// let renamed = Profile::default_for(
-    ///     AgentId::new("coder"),
-    ///     "Coder (Home)",
-    ///     PathBuf::from("/home/user/.coder"),
-    /// );
-    ///
-    /// let saved =
-    ///     SavedProfiles::default().with_default_edited("Coder", &coder, renamed);
-    /// let changes = saved.default_changes_of(&AgentId::new("coder"));
-    ///
-    /// assert_eq!(
-    ///     changes.and_then(|changes| changes.name()),
-    ///     Some("Coder (Home)")
-    /// );
-    /// assert_eq!(changes.and_then(|changes| changes.config_dir()), None);
-    /// ```
-    pub fn with_default_edited(
+    /// An added profile is replaced whole, in its place; one that is not
+    /// saved is added at the end. A default profile keeps only what
+    /// differs from the agent's own: a name other than the agent's name,
+    /// and the folder only when the user changed it, so a profile that
+    /// follows the agent's variable keeps following it; a folder the user
+    /// moved it to before stays.
+    pub(crate) fn with_profile_edited(
         self,
         agent_name: &str,
         editing: &Profile,
-        edited: Profile,
+        name: String,
+        config_dir: PathBuf,
     ) -> Self {
-        let agent = editing.agent();
-        let moved_before = self
-            .default_changes_of(agent)
-            .and_then(DefaultProfileChanges::config_dir)
-            .map(Path::to_path_buf);
+        let agent = editing.agent().clone();
 
-        let mut changes = DefaultProfileChanges::new(agent.clone());
-        if edited.name() != agent_name {
-            changes = changes.with_name(edited.name());
-        }
-        if edited.config_dir() != editing.config_dir() {
-            changes =
-                changes.with_config_dir(edited.config_dir().to_path_buf());
-        } else if let Some(moved) = moved_before {
-            changes = changes.with_config_dir(moved);
+        if editing.is_default() {
+            return self
+                .with_default_edited(agent_name, editing, &name, config_dir);
         }
 
-        self.with_default_changes(changes)
+        let profile = Profile::added(agent, name, config_dir);
+        self.with_added_replaced(editing, profile)
+    }
+
+    /// The same content without the added `profile`. Only the entry goes:
+    /// its config folder stays where it is. A default profile can not be
+    /// removed, so nothing changes for it.
+    pub(crate) fn without_profile(mut self, profile: &Profile) -> Self {
+        if profile.is_default() {
+            return self;
+        }
+
+        self.added.retain(|saved| !is_same_added(saved, profile));
+        self
     }
 
     /// The same content, remembering that the Found by OTTY report was
@@ -282,47 +262,13 @@ impl SavedProfiles {
         self
     }
 
-    /// The same content with the added profile of `agent` named `name`
-    /// replaced by `profile`, in its place. A profile that is not saved
-    /// is added at the end.
-    ///
-    /// Names are unique
-    /// ([`check_profile_name`](otty_agents::check_profile_name)),
-    /// so the agent and the name find one profile.
-    pub fn with_added_replaced(
-        mut self,
-        agent: &AgentId,
-        name: &str,
-        profile: Profile,
-    ) -> Self {
-        let position = self
-            .added
-            .iter()
-            .position(|saved| saved.agent() == agent && saved.name() == name);
-
-        match position {
-            Some(position) => self.added[position] = profile,
-            None => self.added.push(profile),
-        }
-
-        self
-    }
-
-    /// The same content without the added profile of `agent` named `name`.
-    /// Only the entry goes: its config folder stays where it is.
-    pub fn without_added(mut self, agent: &AgentId, name: &str) -> Self {
-        self.added
-            .retain(|saved| !(saved.agent() == agent && saved.name() == name));
-        self
-    }
-
     /// The same content with `key` as the place of the key the user gave
     /// for `account` under `slot`, in place of the one given before, or
     /// with no key under `slot`.
     ///
     /// ```
     /// use otty_agents::{Account, AccountKind, GivenKey, KeyRef, ProviderId};
-    /// use otty_app_agents::SavedProfiles;
+    /// use otty_app_agents::AgentsSetup;
     ///
     /// let organization = Account::new(
     ///     "example",
@@ -334,7 +280,7 @@ impl SavedProfiles {
     /// );
     /// let key = KeyRef::EnvVar("EXAMPLE_ORG_KEY".into());
     ///
-    /// let saved = SavedProfiles::default().with_given_key_of(
+    /// let saved = AgentsSetup::default().with_given_key_of(
     ///     &organization,
     ///     "admin",
     ///     Some(key.clone()),
@@ -351,12 +297,7 @@ impl SavedProfiles {
         slot: &str,
         key: Option<KeyRef>,
     ) -> Self {
-        self.with_account_changed(account, |saved| {
-            saved.given_keys.retain(|given| given.slot() != slot);
-            if let Some(key) = key {
-                saved.given_keys.push(GivenKey::new(slot, key));
-            }
-        })
+        self.with_account_changed(account, |saved| saved.give_key(slot, key))
     }
 
     /// The same content with `name` as the user's name of `account`, or
@@ -366,7 +307,7 @@ impl SavedProfiles {
     ///
     /// ```
     /// use otty_agents::{Account, AccountKind, ProviderId};
-    /// use otty_app_agents::SavedProfiles;
+    /// use otty_app_agents::AgentsSetup;
     ///
     /// let login = Account::new(
     ///     "example",
@@ -377,7 +318,7 @@ impl SavedProfiles {
     ///     Vec::new(),
     /// );
     ///
-    /// let saved = SavedProfiles::default()
+    /// let saved = AgentsSetup::default()
     ///     .with_account_name(&login, Some("Login (Home)".into()));
     ///
     /// assert_eq!(saved.account_name(&login), Some("Login (Home)"));
@@ -387,7 +328,7 @@ impl SavedProfiles {
         account: &Account,
         name: Option<String>,
     ) -> Self {
-        self.with_account_changed(account, |saved| saved.name = name)
+        self.with_account_changed(account, |saved| saved.rename(name))
     }
 
     /// The same content with `account` hidden or shown again, kept by its
@@ -397,7 +338,7 @@ impl SavedProfiles {
         account: &Account,
         is_hidden: bool,
     ) -> Self {
-        self.with_account_changed(account, |saved| saved.is_hidden = is_hidden)
+        self.with_account_changed(account, |saved| saved.hide(is_hidden))
     }
 
     /// The same content with the choices `saved` for one account at the
@@ -411,7 +352,7 @@ impl SavedProfiles {
     }
 
     /// The same content with the profile `hidden` hid at the end, as the
-    /// file lists it.
+    /// store keeps them.
     pub fn with_hidden_profile(mut self, hidden: HiddenProfile) -> Self {
         self.hidden_profiles.push(hidden);
         self
@@ -427,6 +368,56 @@ impl SavedProfiles {
         self.hidden_profiles.retain(|hidden| !hidden.is_of(profile));
         if is_hidden {
             self.hidden_profiles.push(HiddenProfile::of(profile));
+        }
+
+        self
+    }
+
+    /// The same content with the default profile `editing`, of the agent
+    /// whose own name is `agent_name`, renamed to `name` and in
+    /// `config_dir`; only what differs from the agent's own is kept.
+    fn with_default_edited(
+        self,
+        agent_name: &str,
+        editing: &Profile,
+        name: &str,
+        config_dir: PathBuf,
+    ) -> Self {
+        let agent = editing.agent();
+        let moved_before = self
+            .default_changes_of(agent)
+            .and_then(DefaultProfileChanges::config_dir)
+            .map(Path::to_path_buf);
+
+        let mut changes = DefaultProfileChanges::new(agent.clone());
+        if name != agent_name {
+            changes = changes.with_name(name);
+        }
+        if config_dir != editing.config_dir() {
+            changes = changes.with_config_dir(config_dir);
+        } else if let Some(moved) = moved_before {
+            changes = changes.with_config_dir(moved);
+        }
+
+        self.with_default_changes(changes)
+    }
+
+    /// The same content with the added profile `editing` replaced by
+    /// `profile`, in its place. A profile that is not saved is added at
+    /// the end.
+    fn with_added_replaced(
+        mut self,
+        editing: &Profile,
+        profile: Profile,
+    ) -> Self {
+        let position = self
+            .added
+            .iter()
+            .position(|saved| is_same_added(saved, editing));
+
+        match position {
+            Some(position) => self.added[position] = profile,
+            None => self.added.push(profile),
         }
 
         self
@@ -462,25 +453,26 @@ impl SavedProfiles {
     }
 }
 
+/// Whether `saved` and `profile` are one added profile: of one agent, with
+/// one name. Names are unique
+/// ([`check_profile_name`](otty_agents::check_profile_name)), so the agent
+/// and the name find one profile.
+fn is_same_added(saved: &Profile, profile: &Profile) -> bool {
+    saved.agent() == profile.agent() && saved.name() == profile.name()
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
 
-    use otty_agents::ProviderId;
-
     use super::*;
-    use crate::testing::made_up_organization as organization;
+    use crate::testing::{
+        claude_id, codex_id, codex_own_login,
+        made_up_organization as organization, second_codex_own_login,
+    };
 
-    fn claude_id() -> AgentId {
-        AgentId::new("claude-code")
-    }
-
-    fn codex_id() -> AgentId {
-        AgentId::new("codex")
-    }
-
-    fn content() -> SavedProfiles {
-        SavedProfiles::default()
+    fn content() -> AgentsSetup {
+        AgentsSetup::default()
             .with_default_changes(
                 DefaultProfileChanges::new(claude_id())
                     .with_name("Claude Code (Home)")
@@ -509,7 +501,7 @@ mod tests {
             )
     }
 
-    /// The default Writer profile in `/home/user/.writer`.
+    /// The default Claude Code profile in `/home/user/.claude`.
     fn default_claude() -> Profile {
         Profile::default_for(
             claude_id(),
@@ -518,33 +510,38 @@ mod tests {
         )
     }
 
+    /// The added Claude Code (Work) profile of [`content`].
+    fn claude_work() -> Profile {
+        Profile::added(
+            claude_id(),
+            "Claude Code (Work)",
+            PathBuf::from("/home/user/.claude-work"),
+        )
+    }
+
     #[test]
     fn an_edited_default_profile_keeps_only_what_differs_from_the_agent() {
-        let renamed_and_moved = Profile::default_for(
-            claude_id(),
-            "Claude Code (Home)",
+        let kept = AgentsSetup::default().with_profile_edited(
+            "Claude Code",
+            &default_claude(),
+            String::from("Claude Code"),
+            PathBuf::from("/home/user/.claude"),
+        );
+        let changed = AgentsSetup::default().with_profile_edited(
+            "Claude Code",
+            &default_claude(),
+            String::from("Claude Code (Home)"),
             PathBuf::from("/data/claude"),
-        );
-
-        let kept = SavedProfiles::default().with_default_edited(
-            "Claude Code",
-            &default_claude(),
-            default_claude(),
-        );
-        let changed = SavedProfiles::default().with_default_edited(
-            "Claude Code",
-            &default_claude(),
-            renamed_and_moved,
         );
 
         assert_eq!(
             kept,
-            SavedProfiles::default()
+            AgentsSetup::default()
                 .with_default_changes(DefaultProfileChanges::new(claude_id()))
         );
         assert_eq!(
             changed,
-            SavedProfiles::default().with_default_changes(
+            AgentsSetup::default().with_default_changes(
                 DefaultProfileChanges::new(claude_id())
                     .with_name("Claude Code (Home)")
                     .with_config_dir(PathBuf::from("/data/claude"))
@@ -562,21 +559,21 @@ mod tests {
             "Claude Code",
             PathBuf::from("/data/claude"),
         );
-        let saved = SavedProfiles::default().with_default_changes(
+        let saved = AgentsSetup::default().with_default_changes(
             DefaultProfileChanges::new(claude_id())
                 .with_config_dir(PathBuf::from("/data/claude")),
         );
-        let renamed = Profile::default_for(
-            claude_id(),
-            "Claude Code (Home)",
+
+        let edited = saved.with_profile_edited(
+            "Claude Code",
+            &moved,
+            String::from("Claude Code (Home)"),
             PathBuf::from("/data/claude"),
         );
 
-        let edited = saved.with_default_edited("Claude Code", &moved, renamed);
-
         assert_eq!(
             edited,
-            SavedProfiles::default().with_default_changes(
+            AgentsSetup::default().with_default_changes(
                 DefaultProfileChanges::new(claude_id())
                     .with_name("Claude Code (Home)")
                     .with_config_dir(PathBuf::from("/data/claude"))
@@ -591,7 +588,7 @@ mod tests {
         let organization = organization("made-up-org");
         let place = |name: &str| KeyRef::EnvVar(name.to_string());
 
-        let saved = SavedProfiles::default()
+        let saved = AgentsSetup::default()
             .with_given_key_of(&organization, "admin", Some(place("FIRST")))
             .with_given_key_of(&organization, "other", Some(place("OTHER")))
             .with_given_key_of(&organization, "admin", Some(place("SECOND")));
@@ -621,10 +618,11 @@ mod tests {
             PathBuf::from("/data/claude-office"),
         );
 
-        let saved = content().with_added_replaced(
-            &claude_id(),
-            "Claude Code (Work)",
-            edited.clone(),
+        let saved = content().with_profile_edited(
+            "Claude Code",
+            &claude_work(),
+            String::from("Claude Code (Office)"),
+            PathBuf::from("/data/claude-office"),
         );
 
         let names: Vec<_> = saved.added().iter().map(Profile::name).collect();
@@ -640,10 +638,17 @@ mod tests {
             PathBuf::from("/data/codex"),
         );
 
-        let saved = SavedProfiles::default().with_added_replaced(
-            &codex_id(),
+        let gone = Profile::added(
+            codex_id(),
             "Codex (Gone)",
-            profile.clone(),
+            PathBuf::from("/data/codex"),
+        );
+
+        let saved = AgentsSetup::default().with_profile_edited(
+            "Codex",
+            &gone,
+            String::from("Codex (New)"),
+            PathBuf::from("/data/codex"),
         );
 
         assert_eq!(saved.added(), [profile]);
@@ -651,9 +656,15 @@ mod tests {
 
     #[test]
     fn an_added_profile_is_removed_by_its_agent_and_name() {
+        let other_agent = Profile::added(
+            codex_id(),
+            "Claude Code (Work)",
+            PathBuf::from("/home/user/.claude-work"),
+        );
+
         let saved = content()
-            .without_added(&codex_id(), "Claude Code (Work)")
-            .without_added(&claude_id(), "Claude Code (Work)");
+            .without_profile(&other_agent)
+            .without_profile(&claude_work());
 
         let names: Vec<_> = saved.added().iter().map(Profile::name).collect();
         assert_eq!(names, ["Codex (Work)"]);
@@ -663,9 +674,18 @@ mod tests {
         );
     }
 
+    /// A default profile is the agent's own: it can not be removed, and
+    /// what the user changed in it stays.
+    #[test]
+    fn a_default_profile_is_not_removed() {
+        let saved = content().without_profile(&default_claude());
+
+        assert_eq!(saved, content());
+    }
+
     #[test]
     fn new_changes_of_an_agent_replace_its_earlier_ones() {
-        let saved = SavedProfiles::default()
+        let saved = AgentsSetup::default()
             .with_default_changes(
                 DefaultProfileChanges::new(codex_id()).with_name("Codex (Old)"),
             )
@@ -686,23 +706,14 @@ mod tests {
         assert_eq!(saved.default_changes_of(&claude_id()), None);
     }
 
-    fn codex_login(id: &str) -> OwnLogin {
-        OwnLogin::new(
-            id,
-            "openai",
-            ProviderId::new("openai"),
-            AgentId::new("codex"),
-        )
-    }
-
     #[test]
     fn removing_an_own_login_forgets_its_entry_only() {
-        let saved = SavedProfiles::default()
-            .with_own_login(codex_login("6f0c1e2a"))
-            .with_own_login(codex_login("7a1d2b3c"));
+        let saved = AgentsSetup::default()
+            .with_own_login(codex_own_login())
+            .with_own_login(second_codex_own_login());
 
-        let removed = saved.without_own_login("6f0c1e2a");
+        let removed = saved.without_own_login(codex_own_login().id());
 
-        assert_eq!(removed.own_logins(), [codex_login("7a1d2b3c")]);
+        assert_eq!(removed.own_logins(), [second_codex_own_login()]);
     }
 }

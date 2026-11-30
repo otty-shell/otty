@@ -2,16 +2,19 @@
 //! of spec Decision 5: an answer takes the place of the one before and of
 //! the failure before it; a failed read keeps the last good answer with
 //! its time and says why. The tokens of a profile, the usage of an account
-//! and the limits of a subscription keep their answers this way.
+//! and the limits of a subscription keep their answers this way. A read
+//! may also find that nothing reads it, such as an agent that can not
+//! count tokens: the mode then draws nothing of it.
 
 use std::time::SystemTime;
 
-/// The last good answer, with when it was read, and why the latest read
-/// failed when it did.
+/// The last good answer, with when it was read, why the latest read
+/// failed when it did, and whether anything reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LastGood<T, F> {
     answer: Option<(T, SystemTime)>,
     failure: Option<F>,
+    has_reader: bool,
 }
 
 impl<T, F> LastGood<T, F> {
@@ -26,6 +29,12 @@ impl<T, F> LastGood<T, F> {
     /// Why the latest read failed, when it did.
     pub(crate) fn failure(&self) -> Option<&F> {
         self.failure.as_ref()
+    }
+
+    /// Whether anything reads it. `false` once a read found that nothing
+    /// does: the mode then draws nothing of it.
+    pub(crate) fn has_reader(&self) -> bool {
+        self.has_reader
     }
 
     /// What a block of the dashboard draws of it: nothing before any read
@@ -48,27 +57,31 @@ impl<T, F> LastGood<T, F> {
     pub(crate) fn answered(&mut self, answer: T, read_at: SystemTime) {
         self.answer = Some((answer, read_at));
         self.failure = None;
+        self.has_reader = true;
     }
 
     /// Take `failure` as why the latest read failed; the last good answer
     /// stays.
     pub(crate) fn failed(&mut self, failure: F) {
         self.failure = Some(failure);
+        self.has_reader = true;
     }
 
     /// The latest read found that nothing reads it: the failure before
     /// no longer shows, and the last good answer stays.
-    pub(crate) fn forget_failure(&mut self) {
+    pub(crate) fn found_no_reader(&mut self) {
         self.failure = None;
+        self.has_reader = false;
     }
 }
 
 impl<T, F> Default for LastGood<T, F> {
-    /// Nothing read yet.
+    /// Nothing read yet, of something that may be read.
     fn default() -> Self {
         Self {
             answer: None,
             failure: None,
+            has_reader: true,
         }
     }
 }
@@ -136,12 +149,29 @@ mod tests {
     #[test]
     fn nothing_to_read_forgets_the_failure_and_keeps_the_answer() {
         let mut last_good = LastGood::<u32, &str>::default();
+        let had_reader = last_good.has_reader();
 
         last_good.answered(1, at(10));
         last_good.failed("down");
-        last_good.forget_failure();
+        last_good.found_no_reader();
 
+        assert!(had_reader, "something may read it before any read");
+        assert!(!last_good.has_reader());
         assert_eq!(last_good.answer(), Some((&1, at(10))));
         assert_eq!(last_good.failure(), None);
+    }
+
+    #[test]
+    fn an_answer_or_a_failure_after_no_reader_has_a_reader_again() {
+        let mut answered = LastGood::<u32, &str>::default();
+        let mut failed = LastGood::<u32, &str>::default();
+
+        answered.found_no_reader();
+        answered.answered(1, at(10));
+        failed.found_no_reader();
+        failed.failed("down");
+
+        assert!(answered.has_reader());
+        assert!(failed.has_reader());
     }
 }

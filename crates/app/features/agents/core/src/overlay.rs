@@ -9,7 +9,10 @@ use otty_app_slots::OverlayKind;
 use crate::accounts::add_account_dialog::AddAccountIntent;
 use crate::accounts::key_dialog::KeyDialogIntent;
 use crate::event::AgentsIntent;
+use crate::found_report::FoundReportIntent;
+use crate::keyring::KeyringDialogIntent;
 use crate::profiles::profile_dialog::ProfileDialogIntent;
+use crate::remove_dialog::RemoveDialogIntent;
 use crate::rename_dialog::RenameIntent;
 use crate::sessions::new_session_dialog::NewSessionDialogIntent;
 
@@ -19,14 +22,21 @@ use crate::sessions::new_session_dialog::NewSessionDialogIntent;
 /// # Examples
 ///
 /// ```
-/// use otty_app_agents::{AgentsIntent, AgentsOverlay};
+/// use otty_app_agents::{AgentsIntent, AgentsOverlay, RemoveDialogIntent};
 /// use otty_app_slots::OverlayKind;
 ///
 /// let dialog = AgentsOverlay::RemoveDialog;
 ///
 /// assert_eq!(dialog.kind(), OverlayKind::Dialog);
-/// assert_eq!(dialog.escape_intent(), AgentsIntent::RemoveCancelled);
-/// assert!(dialog.answers(&AgentsIntent::RemoveConfirmed));
+/// assert_eq!(
+///     dialog.escape_intent(),
+///     AgentsIntent::RemoveDialog(RemoveDialogIntent::Cancelled)
+/// );
+/// assert!(
+///     dialog.answers(&AgentsIntent::RemoveDialog(
+///         RemoveDialogIntent::Confirmed
+///     ))
+/// );
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentsOverlay {
@@ -69,7 +79,7 @@ impl AgentsOverlay {
     pub fn escape_intent(self) -> AgentsIntent {
         match self {
             AgentsOverlay::ProfileDialog => {
-                AgentsIntent::Dialog(ProfileDialogIntent::Cancelled)
+                AgentsIntent::ProfileDialog(ProfileDialogIntent::Cancelled)
             },
             AgentsOverlay::AddAccountDialog => {
                 AgentsIntent::AddAccount(AddAccountIntent::Cancelled)
@@ -80,13 +90,19 @@ impl AgentsOverlay {
             AgentsOverlay::RenameDialog => {
                 AgentsIntent::Rename(RenameIntent::Cancelled)
             },
-            AgentsOverlay::RemoveDialog => AgentsIntent::RemoveCancelled,
-            AgentsOverlay::KeyringDialog => AgentsIntent::KeyringNotNow,
+            AgentsOverlay::RemoveDialog => {
+                AgentsIntent::RemoveDialog(RemoveDialogIntent::Cancelled)
+            },
+            AgentsOverlay::KeyringDialog => {
+                AgentsIntent::KeyringDialog(KeyringDialogIntent::NotNow)
+            },
             AgentsOverlay::StatsDialog => AgentsIntent::CloseStats,
             AgentsOverlay::NewSessionDialog => AgentsIntent::NewSessionDialog(
                 NewSessionDialogIntent::Cancelled,
             ),
-            AgentsOverlay::FoundReport => AgentsIntent::CloseFoundReport,
+            AgentsOverlay::FoundReport => {
+                AgentsIntent::FoundReport(FoundReportIntent::Closed)
+            },
             AgentsOverlay::Menu => AgentsIntent::CloseMenu,
         }
     }
@@ -100,7 +116,7 @@ impl AgentsOverlay {
         match self {
             // Every field, choice and button of the profile dialog.
             AgentsOverlay::ProfileDialog => {
-                matches!(intent, AgentsIntent::Dialog(_))
+                matches!(intent, AgentsIntent::ProfileDialog(_))
             },
             // The select, Continue, Cancel and Manage plugins… of the Add
             // account dialog.
@@ -115,15 +131,14 @@ impl AgentsOverlay {
             AgentsOverlay::RenameDialog => {
                 matches!(intent, AgentsIntent::Rename(_))
             },
-            AgentsOverlay::RemoveDialog => matches!(
-                intent,
-                AgentsIntent::RemoveConfirmed | AgentsIntent::RemoveCancelled
-            ),
+            // Remove and Cancel.
+            AgentsOverlay::RemoveDialog => {
+                matches!(intent, AgentsIntent::RemoveDialog(_))
+            },
             // Allow and Not now.
-            AgentsOverlay::KeyringDialog => matches!(
-                intent,
-                AgentsIntent::AllowKeyring | AgentsIntent::KeyringNotNow
-            ),
+            AgentsOverlay::KeyringDialog => {
+                matches!(intent, AgentsIntent::KeyringDialog(_))
+            },
             // Close, the cross and everything of its usage block: the list
             // of its period drop-down, its tabs and its rows.
             AgentsOverlay::StatsDialog => matches!(
@@ -140,11 +155,9 @@ impl AgentsOverlay {
                 matches!(intent, AgentsIntent::NewSessionDialog(_))
             },
             // Done and the button of each need.
-            AgentsOverlay::FoundReport => matches!(
-                intent,
-                AgentsIntent::CloseFoundReport
-                    | AgentsIntent::FoundReportNeed(_)
-            ),
+            AgentsOverlay::FoundReport => {
+                matches!(intent, AgentsIntent::FoundReport(_))
+            },
             AgentsOverlay::Menu => false,
         }
     }
@@ -177,8 +190,9 @@ mod tests {
     /// Each dialog with what the user answers it: typing, its choices, its
     /// buttons, the close cross and Esc in a field.
     fn dialogs_with_answers() -> [(AgentsOverlay, Vec<AgentsIntent>); 9] {
-        let profile_folder =
-            |intent| AgentsIntent::Dialog(ProfileDialogIntent::Folder(intent));
+        let profile_folder = |intent| {
+            AgentsIntent::ProfileDialog(ProfileDialogIntent::Folder(intent))
+        };
         let new_session = AgentsIntent::NewSessionDialog;
         let new_session_folder =
             |intent| new_session(NewSessionDialogIntent::Folder(intent));
@@ -192,10 +206,12 @@ mod tests {
             (
                 AgentsOverlay::ProfileDialog,
                 vec![
-                    AgentsIntent::Dialog(ProfileDialogIntent::NameChanged(
-                        String::from("Semrush"),
-                    )),
-                    AgentsIntent::Dialog(
+                    AgentsIntent::ProfileDialog(
+                        ProfileDialogIntent::NameChanged(String::from(
+                            "Semrush",
+                        )),
+                    ),
+                    AgentsIntent::ProfileDialog(
                         ProfileDialogIntent::FolderChoicePicked(
                             FolderChoice::Typed,
                         ),
@@ -208,8 +224,8 @@ mod tests {
                         Some(0),
                     )),
                     profile_folder(FolderFieldIntent::SuggestionsClosed),
-                    AgentsIntent::Dialog(ProfileDialogIntent::Submitted),
-                    AgentsIntent::Dialog(ProfileDialogIntent::Cancelled),
+                    AgentsIntent::ProfileDialog(ProfileDialogIntent::Submitted),
+                    AgentsIntent::ProfileDialog(ProfileDialogIntent::Cancelled),
                 ],
             ),
             (
@@ -253,13 +269,16 @@ mod tests {
             (
                 AgentsOverlay::RemoveDialog,
                 vec![
-                    AgentsIntent::RemoveConfirmed,
-                    AgentsIntent::RemoveCancelled,
+                    AgentsIntent::RemoveDialog(RemoveDialogIntent::Confirmed),
+                    AgentsIntent::RemoveDialog(RemoveDialogIntent::Cancelled),
                 ],
             ),
             (
                 AgentsOverlay::KeyringDialog,
-                vec![AgentsIntent::AllowKeyring, AgentsIntent::KeyringNotNow],
+                vec![
+                    AgentsIntent::KeyringDialog(KeyringDialogIntent::Allowed),
+                    AgentsIntent::KeyringDialog(KeyringDialogIntent::NotNow),
+                ],
             ),
             (
                 AgentsOverlay::StatsDialog,
@@ -292,11 +311,14 @@ mod tests {
             (
                 AgentsOverlay::FoundReport,
                 vec![
-                    AgentsIntent::CloseFoundReport,
-                    AgentsIntent::FoundReportNeed(NeedAction::Run {
-                        title: String::from("Work"),
-                        command: AgentCommand::new("codex").with_arg("login"),
-                    }),
+                    AgentsIntent::FoundReport(FoundReportIntent::Closed),
+                    AgentsIntent::FoundReport(FoundReportIntent::Need(
+                        NeedAction::Run {
+                            title: String::from("Work"),
+                            command: AgentCommand::new("codex")
+                                .with_arg("login"),
+                        },
+                    )),
                 ],
             ),
         ]
@@ -379,11 +401,11 @@ mod tests {
         );
         assert_eq!(
             AgentsOverlay::ProfileDialog.escape_intent(),
-            AgentsIntent::Dialog(ProfileDialogIntent::Cancelled)
+            AgentsIntent::ProfileDialog(ProfileDialogIntent::Cancelled)
         );
         assert_eq!(
             AgentsOverlay::KeyringDialog.escape_intent(),
-            AgentsIntent::KeyringNotNow
+            AgentsIntent::KeyringDialog(KeyringDialogIntent::NotNow)
         );
     }
 }

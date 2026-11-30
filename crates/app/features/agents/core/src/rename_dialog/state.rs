@@ -1,6 +1,6 @@
 use otty_agents::{Account, Profile};
 
-use crate::save_status::SaveStatus;
+use crate::wait_status::WaitStatus;
 
 /// What the Rename dialog names.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,7 +17,7 @@ pub(crate) enum RenameTarget {
 pub(crate) struct RenameDialog {
     target: RenameTarget,
     name: String,
-    save: SaveStatus,
+    save: WaitStatus,
 }
 
 impl RenameDialog {
@@ -32,7 +32,7 @@ impl RenameDialog {
     }
 
     /// How the save the dialog waits for goes.
-    pub(crate) fn save_status(&self) -> &SaveStatus {
+    pub(crate) fn save_status(&self) -> &WaitStatus {
         &self.save
     }
 
@@ -44,7 +44,7 @@ impl RenameDialog {
             RenameTarget::Profile(_) => !self.name.trim().is_empty(),
         };
 
-        !self.save.is_saving() && has_name
+        !self.save.is_waiting() && has_name
     }
 
     /// The dialog of `target`, with `name` in the field.
@@ -52,7 +52,7 @@ impl RenameDialog {
         Self {
             target,
             name,
-            save: SaveStatus::default(),
+            save: WaitStatus::default(),
         }
     }
 
@@ -64,7 +64,7 @@ impl RenameDialog {
     }
 
     /// How the save the dialog waits for goes, to change it.
-    pub(crate) fn save_status_mut(&mut self) -> &mut SaveStatus {
+    pub(crate) fn save_status_mut(&mut self) -> &mut WaitStatus {
         &mut self.save
     }
 }
