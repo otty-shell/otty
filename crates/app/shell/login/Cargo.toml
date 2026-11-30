@@ -19,4 +19,4 @@ log = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
-otty-app-testing = { path = "../testing", version = "0.1.0" }
+otty-app-testing = { path = "../../testing", version = "0.1.0" }

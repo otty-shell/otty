@@ -23,14 +23,14 @@ rust-version = { workspace = true }
 [dependencies]
 iced = { workspace = true }
 log = { workspace = true }
-otty-app-domain = { path = "../domain", version = "0.1.0" }
+otty-app-domain = { path = "../../domain", version = "0.1.0" }
 # The environment of the user's login shell, which a command starts with.
-otty-app-login-shell = { path = "../login-shell", version = "0.1.0" }
-otty-ui-term = { path = "../../ui/terminal", version = "0.1.0" }
+otty-app-login-shell = { path = "../login", version = "0.1.0" }
+otty-ui-term = { path = "../../../ui/terminal", version = "0.1.0" }
 # The error of a command that can not be written as a line.
 thiserror = { workspace = true }
 
 # `iced_test` runs the task that builds the session of a command.
 [dev-dependencies]
 iced_test = "0.14"
-otty-app-testing = { path = "../testing", version = "0.1.0" }
+otty-app-testing = { path = "../../testing", version = "0.1.0" }

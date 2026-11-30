@@ -346,5 +346,5 @@ pub(crate) fn chatgpt_login(id: &str) -> Account {
 /// plugin folder holds it.
 fn example_copy() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../plugins/host/tests/fixtures/example")
+        .join("../../plugins/host/tests/fixtures/example")
 }

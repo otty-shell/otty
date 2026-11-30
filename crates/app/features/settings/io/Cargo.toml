@@ -22,7 +22,7 @@ log = { workspace = true }
 otty-app-i18n = { path = "../../../i18n", version = "0.1.0" }
 # Whether this computer has the shell of an imported file, looked up as the
 # terminals start it.
-otty-app-login-shell = { path = "../../../login-shell", version = "0.1.0" }
+otty-app-login-shell = { path = "../../../shell/login", version = "0.1.0" }
 otty-app-settings = { path = "../core", version = "0.1.0" }
 otty-app-state = { path = "../../../state", version = "0.1.0" }
 # The system's own save and open dialogs of Export and Import (approved by

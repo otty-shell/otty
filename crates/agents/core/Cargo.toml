@@ -22,9 +22,9 @@ jiff = { workspace = true }
 # counter does not count, so those requests are priced at the standard rate.
 log = { workspace = true }
 # The manifest of a plugin and its parts.
-otty-plugin-manifest = { path = "../plugins/manifest", version = "0.1.0" }
+otty-plugin-manifest = { path = "../../plugins/manifest", version = "0.1.0" }
 # The plain values of a plugin part and of why a call into it failed.
-otty-plugin-types = { path = "../plugins/types", version = "0.1.0" }
+otty-plugin-types = { path = "../../plugins/types", version = "0.1.0" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # The fingerprint of a key, SHA-256, so the same key found in two places

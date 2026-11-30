@@ -12,7 +12,7 @@ license = "Apache-2.0"
 
 [dependencies]
 iced = { workspace = true, features = ["canvas", "lazy", "advanced", "svg", "image", "tokio"] }
-otty-agents = { path = "../../agents", version = "0.1.0" }
+otty-agents = { path = "../../agents/core", version = "0.1.0" }
 otty-app-agents = { path = "../features/agents/core", version = "0.1.0" }
 otty-app-agents-io = { path = "../features/agents/io", version = "0.1.0" }
 otty-app-containers = { path = "../features/containers/core", version = "0.1.0" }
@@ -23,7 +23,7 @@ otty-app-explorer-io = { path = "../features/explorer/io", version = "0.1.0" }
 otty-app-i18n = { path = "../i18n", version = "0.1.0" }
 # `otty --print-env`, and the environment of the user's login shell kept
 # for the whole run, which the agents' commands start with.
-otty-app-login-shell = { path = "../login-shell", version = "0.1.0" }
+otty-app-login-shell = { path = "../shell/login", version = "0.1.0" }
 otty-app-modes = { path = "../features/modes/core", version = "0.1.0" }
 otty-app-modes-io = { path = "../features/modes/io", version = "0.1.0" }
 otty-app-notifications = { path = "../features/notifications", version = "0.1.0" }
@@ -34,7 +34,7 @@ otty-app-quick-launch = { path = "../features/quick-launch/core", version = "0.1
 otty-app-quick-launch-io = { path = "../features/quick-launch/io", version = "0.1.0" }
 otty-app-settings = { path = "../features/settings/core", version = "0.1.0" }
 otty-app-settings-io = { path = "../features/settings/io", version = "0.1.0" }
-otty-app-shell = { path = "../shell", version = "0.1.0" }
+otty-app-shell = { path = "../shell/integration", version = "0.1.0" }
 otty-app-slots = { path = "../slots", version = "0.1.0" }
 # OTTY's state in state.db: the settings, launches and pinned modes.
 otty-app-state = { path = "../state", version = "0.1.0" }
@@ -68,7 +68,7 @@ otty-libterm = { path = "../../libterm", version = "0.1.0" }
 otty-containers = { path = "../../containers", version = "0.1.0", features = ["fixtures"] }
 # `fixtures` gives a stand-in agent of an official plugin for the Agents
 # mode tests.
-otty-agents = { path = "../../agents", version = "0.1.0", features = ["fixtures"] }
+otty-agents = { path = "../../agents/core", version = "0.1.0", features = ["fixtures"] }
 # The plugin part a made-up need of the Agents mode tests names, and with
 # `fixtures` made-up installed plugins.
 otty-plugin-types = { path = "../../plugins/types", version = "0.1.0", features = ["fixtures"] }

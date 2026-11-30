@@ -24,13 +24,15 @@ use otty_ui_term::settings::LocalSessionOptions;
 use crate::session::{ShellSession, shell_session_options};
 
 const ZSH_HOOKS_SCRIPT: &str =
-    include_str!("../../../../assets/shell-integrations/zsh/zsh-hooks.zsh");
+    include_str!("../../../../../assets/shell-integrations/zsh/zsh-hooks.zsh");
 const ZSH_START_SCRIPT: &str =
-    include_str!("../../../../assets/shell-integrations/zsh/zsh-start.zsh");
-const BASH_HOOKS_SCRIPT: &str =
-    include_str!("../../../../assets/shell-integrations/bash/bash-hooks.bash");
-const BASH_START_SCRIPT: &str =
-    include_str!("../../../../assets/shell-integrations/bash/bash-start.bash");
+    include_str!("../../../../../assets/shell-integrations/zsh/zsh-start.zsh");
+const BASH_HOOKS_SCRIPT: &str = include_str!(
+    "../../../../../assets/shell-integrations/bash/bash-hooks.bash"
+);
+const BASH_START_SCRIPT: &str = include_str!(
+    "../../../../../assets/shell-integrations/bash/bash-start.bash"
+);
 
 /// The variable that tells the zsh `.zshenv` of OTTY the user's own
 /// `ZDOTDIR`; without it, the user had none.

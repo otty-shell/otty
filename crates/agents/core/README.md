@@ -7,6 +7,8 @@ by the parts of plugins, which `otty-agents-plugins` calls through the
 plugin process; this crate holds what those parts answer as the app shows
 it (walking files, adding up tokens and their money, "format changed", the
 registry), and the list prices the agent parts price the tokens at.
+Unlike the `core` crates of the app's features, this crate reads the
+agents' files.
 
 It is a separate crate so that this knowledge stays apart from the window
 and from the plugin engine: Agents core uses it and builds without
