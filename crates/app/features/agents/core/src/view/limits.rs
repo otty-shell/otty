@@ -5,14 +5,12 @@
 //! 2026-11-23-accounts-apart-from-profiles).
 
 use iced::Element;
-use iced::widget::Column;
 use otty_app_i18n::{self as i18n, Key};
 use otty_ui_kit::palette::UiPalette;
-use otty_ui_kit::spacing;
 
 use super::blocks;
 use crate::event::AgentsIntent;
-use crate::model::{CreditsViewModel, LimitsViewModel};
+use crate::model::{CreditsViewModel, LimitsUsage, LimitsViewModel};
 
 /// Render the card named `title`, "Limits" or "Credits" on the page of an
 /// account: a figure for each window and for the credits, split by thin
@@ -24,23 +22,24 @@ pub(crate) fn view<'a>(
 ) -> Element<'a, AgentsIntent> {
     let is_stale = vm.is_stale;
 
-    let mut figures: Vec<Element<'a, AgentsIntent>> = vm
-        .windows
-        .into_iter()
-        .map(|window| blocks::usage_figure(window, is_stale, palette))
-        .collect();
-    if let Some(credits) = vm.credits {
-        figures.push(credits_figure(credits, is_stale, palette));
-    }
+    let figures: Vec<Element<'a, AgentsIntent>> = match vm.usage {
+        LimitsUsage::Windows(windows) => windows
+            .into_iter()
+            .map(|window| blocks::usage_figure(window, is_stale, palette))
+            .collect(),
+        LimitsUsage::Credits(credits) => {
+            vec![credits_figure(credits, is_stale, palette)]
+        },
+    };
 
-    let mut body = Column::new()
-        .spacing(spacing::SPACE_4)
-        .push(blocks::figures(figures, palette));
-    if vm.recorded.is_some() || vm.failure.is_some() {
-        let muted = vm.recorded.into_iter();
-        body = body.push(blocks::notes(muted, vm.failure, palette));
-    }
-    blocks::card(title, vm.updated, body, palette)
+    blocks::figures_card(
+        title,
+        vm.updated,
+        figures,
+        vm.recorded,
+        vm.failure,
+        palette,
+    )
 }
 
 /// The credits: their value, the line of what is left and when the pool
@@ -73,7 +72,7 @@ mod tests {
     fn limits() -> LimitsViewModel {
         LimitsViewModel {
             updated: Some(String::from("Updated 2 min ago")),
-            windows: vec![
+            usage: LimitsUsage::Windows(vec![
                 UsageRowViewModel {
                     name: String::from("5 hours"),
                     used: String::from("42 % used"),
@@ -88,15 +87,7 @@ mod tests {
                     percent: None,
                     resets: None,
                 },
-            ],
-            credits: Some(CreditsViewModel {
-                value: String::from("1 240 of 5 000 used"),
-                percent: Some(25),
-                line: Some(String::from(
-                    "3 760 left, Resets on Thursday at 09:00",
-                )),
-                note: None,
-            }),
+            ]),
             is_stale: true,
             recorded: Some(String::from("Recorded in a session 1 h ago")),
             failure: Some(String::from("Could not read again: y")),
@@ -104,7 +95,7 @@ mod tests {
     }
 
     #[test]
-    fn the_block_shows_each_window_the_credits_and_what_failed() {
+    fn the_block_shows_each_window_and_what_failed() {
         let themes = ThemeManager::new();
         let mut ui = simulator(view(
             limits(),
@@ -120,9 +111,6 @@ mod tests {
             "Resets in 2 h 10 min, at 15:30",
             "Extra usage this month",
             "$4.20",
-            i18n::t(Key::AgentsFieldCredits),
-            "1 240 of 5 000 used",
-            "3 760 left, Resets on Thursday at 09:00",
             "Recorded in a session 1 h ago",
             "Could not read again: y",
         ] {
@@ -157,8 +145,7 @@ mod tests {
     #[test]
     fn credits_with_only_a_balance_show_what_is_left() {
         let vm = LimitsViewModel {
-            windows: Vec::new(),
-            credits: Some(CreditsViewModel {
+            usage: LimitsUsage::Credits(CreditsViewModel {
                 value: String::from("3 760 left"),
                 percent: None,
                 line: None,
@@ -181,8 +168,7 @@ mod tests {
     #[test]
     fn credits_with_no_number_say_available_and_why() {
         let vm = LimitsViewModel {
-            windows: Vec::new(),
-            credits: Some(CreditsViewModel {
+            usage: LimitsUsage::Credits(CreditsViewModel {
                 value: String::from("Available"),
                 percent: None,
                 line: None,

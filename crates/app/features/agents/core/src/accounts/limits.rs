@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 use otty_agents::{Limits, PartNeed, SourceFailure};
 
-use crate::last_good::LastGood;
+use crate::last_good::{KeptAnswer, LastGood};
 use crate::types::LimitsRead;
 
 /// The limits of one subscription: the last good answer and when it was
@@ -25,9 +25,11 @@ impl AccountLimits {
         self.answers.answer()
     }
 
-    /// Why the part failed at the latest read, when it gave no limits.
-    pub(crate) fn failures(&self) -> Option<&[SourceFailure]> {
-        self.answers.failure().map(Vec::as_slice)
+    /// What the Limits block draws: nothing, why the reads failed while
+    /// none gave limits, or the last good limits with why the latest read
+    /// failed when it did.
+    pub(crate) fn kept(&self) -> KeptAnswer<'_, Limits, Vec<SourceFailure>> {
+        self.answers.kept()
     }
 
     /// Whether anything reads the limits. `false` once a read found that
@@ -118,7 +120,7 @@ mod tests {
             panic!("the part answers");
         };
         assert_eq!(limits.last_good(), Some((&expected, at(10))));
-        assert_eq!(limits.failures(), None);
+        assert_eq!(limits.answers.failure(), None);
     }
 
     #[test]
@@ -132,7 +134,7 @@ mod tests {
         let kept = limits
             .last_good()
             .map(|(answer, read_at)| (answer.clone(), read_at));
-        let failures = limits.failures().map(<[SourceFailure]>::to_vec);
+        let failures = limits.answers.failure().cloned();
         let needs = limits.needs().len();
         limits.apply(from_provider(50.0), at(30));
 
@@ -145,7 +147,7 @@ mod tests {
         assert_eq!(kept, Some((good, at(10))));
         assert_eq!(failures, Some(expired));
         assert_eq!(needs, 1, "the expired login asks the user");
-        assert_eq!(limits.failures(), None);
+        assert_eq!(limits.answers.failure(), None);
         assert_eq!(
             limits.last_good().map(|(_, read_at)| read_at),
             Some(at(30))
@@ -172,7 +174,7 @@ mod tests {
         limits.apply(LimitsRead::NoSources, at(10));
 
         assert!(!limits.has_sources());
-        assert_eq!(limits.failures(), None);
+        assert_eq!(limits.answers.failure(), None);
         assert_eq!(limits.last_good(), None);
     }
 }

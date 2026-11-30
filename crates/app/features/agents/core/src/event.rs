@@ -283,7 +283,7 @@ pub enum AgentsIntent {
     ToggleAccountsSection,
     /// The title of the Profiles section of the left panel was pressed:
     /// open or close the section.
-    ToggleAgentsSection,
+    ToggleProfilesSection,
     /// The title of the Projects section of the left panel was pressed:
     /// open or close the section.
     ToggleProjectsSection,

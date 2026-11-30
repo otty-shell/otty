@@ -354,8 +354,8 @@ pub(super) fn reduce(
             state.toggle_accounts_section();
             Vec::new()
         },
-        AgentsIntent::ToggleAgentsSection => {
-            state.toggle_agents_section();
+        AgentsIntent::ToggleProfilesSection => {
+            state.toggle_profiles_section();
             Vec::new()
         },
         AgentsIntent::ToggleProjectsSection => {
@@ -1333,16 +1333,16 @@ mod tests {
     #[test]
     fn each_section_opens_and_closes_on_its_own() {
         let mut state = two_agents_with_sessions();
-        assert!(state.is_agents_open());
+        assert!(state.is_profiles_open());
         assert!(state.is_projects_open());
 
-        let _ = reduce(&mut state, AgentsIntent::ToggleAgentsSection);
-        assert!(!state.is_agents_open());
+        let _ = reduce(&mut state, AgentsIntent::ToggleProfilesSection);
+        assert!(!state.is_profiles_open());
         assert!(state.is_projects_open());
 
         let _ = reduce(&mut state, AgentsIntent::ToggleProjectsSection);
-        let _ = reduce(&mut state, AgentsIntent::ToggleAgentsSection);
-        assert!(state.is_agents_open());
+        let _ = reduce(&mut state, AgentsIntent::ToggleProfilesSection);
+        assert!(state.is_profiles_open());
         assert!(!state.is_projects_open());
     }
 
@@ -1353,7 +1353,7 @@ mod tests {
 
         let _ = reduce(&mut state, AgentsIntent::ToggleAccountsSection);
         assert!(!state.is_accounts_open());
-        assert!(state.is_agents_open());
+        assert!(state.is_profiles_open());
         assert!(state.is_projects_open());
 
         let _ = reduce(&mut state, AgentsIntent::ToggleAccountsSection);
@@ -1437,7 +1437,12 @@ mod tests {
         assert_eq!(state.search().query(), "SIT");
         let shown: Vec<&Path> = state
             .search()
-            .shown(state.profiles().projects(), |_| false, now())
+            .shown(
+                state.profiles().projects(),
+                state.env().home(),
+                |_| false,
+                now(),
+            )
             .iter()
             .map(|project| project.folder())
             .collect();
@@ -1497,10 +1502,12 @@ mod tests {
         );
 
         let _ = reduce(&mut state, AgentsIntent::ToggleProjectSearch);
-        let shown =
-            state
-                .search()
-                .shown(state.profiles().projects(), |_| false, now());
+        let shown = state.search().shown(
+            state.profiles().projects(),
+            state.env().home(),
+            |_| false,
+            now(),
+        );
         assert_eq!(shown.len(), 2);
 
         let _ = reduce(&mut state, AgentsIntent::ToggleProjectSearch);

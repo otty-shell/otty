@@ -50,7 +50,7 @@ pub(crate) fn card<'a>(
     on_fix: fn(NeedAction) -> AgentsIntent,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
-    Card::new(view(needs, on_fix, palette), palette)
+    Card::new(need_list(needs, on_fix, palette), palette)
         .title(title)
         .tone(CardTone::Warning)
         .into()
@@ -58,7 +58,7 @@ pub(crate) fn card<'a>(
 
 /// Render `needs` as a to-do list split by the rules of a warning card;
 /// the button of a need sends `on_fix` with what the need asks.
-pub(crate) fn view<'a>(
+fn need_list<'a>(
     needs: Vec<NeedViewModel>,
     on_fix: fn(NeedAction) -> AgentsIntent,
     palette: &UiPalette,
@@ -259,7 +259,8 @@ mod tests {
         needs: Vec<NeedViewModel>,
     ) -> Simulator<'static, AgentsIntent> {
         let themes = ThemeManager::new();
-        let list = view(needs, AgentsIntent::FixNeed, themes.current().ui());
+        let list =
+            need_list(needs, AgentsIntent::FixNeed, themes.current().ui());
 
         simulator(container(list).width(width))
     }

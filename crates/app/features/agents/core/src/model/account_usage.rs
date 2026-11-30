@@ -17,7 +17,8 @@ use otty_agents::{
 use otty_app_i18n::{self as i18n, Key};
 
 use super::limits::{
-    LimitsViewModel, UsageRowViewModel, credits_left, share_of, updated_text,
+    LimitsUsage, LimitsViewModel, UsageRowViewModel, credits_left, share_of,
+    updated_text,
 };
 use super::money::{
     MoneyViewModel, OrganizationBillViewModel, SpentAtApiPricesViewModel,
@@ -66,6 +67,19 @@ pub(crate) fn amount_text(amount: &Amount) -> String {
     i18n::money(amount.value(), Some(amount.currency()))
 }
 
+/// What `spent` this month is, in its currency, such as "$44.87": the
+/// bill of this month, or the amount counted; with no mark of an
+/// estimate, which each place adds its own way.
+pub(crate) fn spent_amount_text(spent: &SpentThisMonth<'_>) -> String {
+    match spent {
+        SpentThisMonth::Bill { bill, .. } => {
+            i18n::dollars(bill.this_month().cents())
+        },
+        SpentThisMonth::Counted { amount, .. }
+        | SpentThisMonth::AtApiPrices { amount, .. } => amount_text(amount),
+    }
+}
+
 /// The usage windows or the credits of a subscription, as the latest read
 /// through one of its profiles left them, or the read with its own login
 /// when no profile reads them. The login hint is left out: the need of the
@@ -79,7 +93,7 @@ fn limits(
     let limits =
         LimitsViewModel::from_limits(account_limits, now, state.time_zone())?;
 
-    if limits.credits.is_some() {
+    if matches!(limits.usage, LimitsUsage::Credits(_)) {
         return Some(AccountUsageViewModel::Credits(limits));
     }
     Some(AccountUsageViewModel::Limits(limits))
@@ -213,20 +227,16 @@ fn spent_money(
         return Some(vm);
     };
 
+    let amount = spent_amount_text(&spent);
     match spent {
-        SpentThisMonth::Bill { bill, .. } => {
-            let amount = i18n::dollars(bill.this_month().cents());
+        SpentThisMonth::Bill { .. } => {
             vm.organization_bill =
                 Some(OrganizationBillViewModel::Read(amount));
         },
-        SpentThisMonth::Counted { amount, .. } => {
-            vm.spent = Some(amount_text(amount));
-        },
-        SpentThisMonth::AtApiPrices {
-            amount, by_kind, ..
-        } => {
+        SpentThisMonth::Counted { .. } => vm.spent = Some(amount),
+        SpentThisMonth::AtApiPrices { by_kind, .. } => {
             vm.spent_at_api_prices =
-                Some(spent_at_api_prices(state, account, amount, by_kind)?);
+                Some(spent_at_api_prices(state, account, &amount, by_kind)?);
         },
     }
 
@@ -247,7 +257,7 @@ fn spent_money(
 fn spent_at_api_prices(
     state: &AgentsState,
     account: &Account,
-    spent: &Amount,
+    spent: &str,
     by_kind: &MoneyByKind,
 ) -> Option<SpentAtApiPricesViewModel> {
     let prices = state.prices().last_good()?;
@@ -257,7 +267,7 @@ fn spent_at_api_prices(
     });
 
     Some(SpentAtApiPricesViewModel::of(
-        &amount_text(spent),
+        spent,
         by_kind,
         agent,
         prices,
@@ -276,27 +286,12 @@ mod tests {
     use crate::reducer::reduce;
     use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
-        at, bill_loaded, bill_of, chatgpt_login, claude, codex, connected,
-        five_hour_limits, kind_line, limits_usage, now, organization,
+        at, bill_loaded, bill_of, chatgpt_login, chatgpt_with_limits, claude,
+        codex, connected, five_hour_limits, kind_line, now, organization,
         price_table, saved_with_given_key, set_prices, spend_loaded,
         usage_loaded, with_accounts,
     };
     use crate::types::SpendCount;
-
-    /// Codex logged in to the [`chatgpt_login`], with `limits` read at
-    /// `at(10)`.
-    fn chatgpt_with(limits: Limits) -> AgentsState {
-        let mut state = with_accounts(
-            &[(codex(), connected(), vec![chatgpt_login()])],
-            SavedProfiles::default(),
-        );
-        let _ = reduce(
-            &mut state,
-            usage_loaded(&chatgpt_login(), Ok(limits_usage(limits)), at(10)),
-        );
-
-        state
-    }
 
     /// Two million input tokens of Claude Sonnet sent to Anthropic today,
     /// 2026-11-16: $6.00 at the made-up prices.
@@ -321,16 +316,16 @@ mod tests {
 
     #[test]
     fn a_subscription_shows_its_windows_in_a_limits_block() {
-        let state = chatgpt_with(five_hour_limits(42.0));
+        let state = chatgpt_with_limits(five_hour_limits(42.0));
 
         let usage = AccountUsageViewModel::of(&state, &chatgpt_login(), now());
 
         let Some(AccountUsageViewModel::Limits(limits)) = usage else {
             panic!("a subscription has limits");
         };
-        assert_eq!(limits.windows.len(), 1);
+        assert_eq!(limits.windows().len(), 1);
         assert_eq!(
-            limits.windows[0].used,
+            limits.windows()[0].used,
             i18n::with_count(Key::TplAgentsPercentUsed, 42)
         );
         assert_eq!(limits.updated, Some(updated_text(now(), at(10))));
@@ -341,7 +336,7 @@ mod tests {
     /// and the need of the page says what to do, not the block.
     #[test]
     fn a_failed_read_keeps_the_last_limits_greyed() {
-        let mut state = chatgpt_with(five_hour_limits(42.0));
+        let mut state = chatgpt_with_limits(five_hour_limits(42.0));
         let _ = reduce(
             &mut state,
             usage_loaded(
@@ -357,12 +352,12 @@ mod tests {
             panic!("the last limits stay");
         };
         assert!(limits.is_stale);
-        assert_eq!(limits.windows.len(), 1);
+        assert_eq!(limits.windows().len(), 1);
     }
 
     #[test]
     fn credits_show_in_a_credits_block() {
-        let state = chatgpt_with(Limits::new(
+        let state = chatgpt_with_limits(Limits::new(
             Billing::Credits(Credits::new(
                 None,
                 Some(1240.0),
@@ -378,7 +373,7 @@ mod tests {
         let Some(AccountUsageViewModel::Credits(limits)) = usage else {
             panic!("the account is paid for by credits");
         };
-        let credits = limits.credits.expect("the credits show");
+        let credits = limits.credits().expect("the credits show");
         assert_eq!(
             credits.value,
             i18n::filled(

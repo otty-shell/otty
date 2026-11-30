@@ -1,26 +1,23 @@
 //! What the statistics popup of a session or of a project shows (spec
-//! 2026-11-19, Decision 6): the facts as a list, the usage windows of a
-//! session whose agent writes them, and the usage block of the session or
-//! of every profile in the project. The money of every profile is its
-//! tokens at API prices, and no account is named (spec
+//! 2026-11-19, Decision 6): the facts as a list and the usage block of
+//! the session or of every profile in the project. The money of every
+//! profile is its tokens at API prices, and no account is named (spec
 //! 2026-11-23-accounts-apart-from-profiles, Decisions 1 and 3).
 
 use std::time::{Duration, SystemTime};
 
-use jiff::tz::TimeZone;
-use otty_agents::{Profile, ProjectStats, SessionStats};
+use otty_agents::{MoneyTotal, Profile, ProjectStats, SessionStats};
 use otty_app_domain::folder_path::folder_name;
 use otty_app_i18n::{self as i18n, Key};
 
 use super::state::{StatsRead, StatsSubject};
 use crate::failure_text::{named_failure, source_error_text};
-use crate::model::money::ShownMoney;
-use crate::model::time_text::{date_time_text, duration_text};
+use crate::model::money::money_line_text;
+use crate::model::time_text::{date_time_or_unknown, duration_text};
 use crate::model::usage_block::{UsageBlockViewModel, UsageSubject};
 use crate::model::usage_groups::UsageSource;
 use crate::model::{FactViewModel, NOT_READ_YET, UNKNOWN};
 use crate::profiles::profile_state::ProfileState;
-use crate::sessions::project_summary::{ProjectSummary, StatsCost};
 use crate::state::AgentsState;
 use crate::types::ProjectStatsFailure;
 use crate::usage::{UsageChoice, UsageTab};
@@ -61,13 +58,13 @@ impl StatsDialogViewModel {
             (
                 StatsSubject::Session { profile, .. },
                 StatsRead::Session(stats),
-            ) => StatsBodyViewModel::Session(SessionStatsViewModel::new(
-                state, profile, stats, choice, now,
+            ) => StatsBodyViewModel::Stats(Box::new(
+                StatsViewModel::of_session(state, profile, stats, choice, now),
             )),
             (StatsSubject::Project(_), StatsRead::Project(parts)) => {
-                StatsBodyViewModel::Project(ProjectStatsViewModel::new(
+                StatsBodyViewModel::Stats(Box::new(StatsViewModel::of_project(
                     state, parts, choice, now,
-                ))
+                )))
             },
             _ => StatsBodyViewModel::Reading,
         };
@@ -83,25 +80,30 @@ pub(crate) enum StatsBodyViewModel {
     Reading,
     /// Why the statistics could not be read.
     Failed(String),
-    /// The statistics of a session.
-    Session(SessionStatsViewModel),
-    /// The statistics of a project.
-    Project(ProjectStatsViewModel),
+    /// The statistics of a session or of a project.
+    Stats(Box<StatsViewModel>),
 }
 
-/// The statistics of a session.
+/// The statistics of a session or of a project: its info card and its
+/// usage block.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SessionStatsViewModel {
-    /// Agent, profile, first and last answer, length, answers and tokens.
+pub(crate) struct StatsViewModel {
+    /// The title of the info card: "Session info" or "Project info".
+    pub(crate) info_title: &'static str,
+    /// The facts of the info card. A session: agent, profile, first and
+    /// last answer, length, answers and tokens. A project: sessions, first
+    /// and last activity, profiles, tokens, and the cost of their tokens
+    /// at API prices.
     pub(crate) facts: Vec<FactViewModel>,
-    /// The tokens of the session by model.
+    /// The tokens of the session by model, or those spent in the project
+    /// by profile or by model.
     pub(crate) usage: UsageBlockViewModel,
 }
 
-impl SessionStatsViewModel {
+impl StatsViewModel {
     /// The statistics `stats` of a session of `profile`, its usage block
     /// as `choice` picks it at `now`.
-    fn new(
+    fn of_session(
         state: &AgentsState,
         profile: &Profile,
         stats: &SessionStats,
@@ -119,11 +121,11 @@ impl SessionStatsViewModel {
             fact(Key::AgentsProfile, profile.name().to_string()),
             fact(
                 Key::AgentsStatsStarted,
-                time_text(stats.started_at(), time_zone),
+                date_time_or_unknown(stats.started_at(), time_zone),
             ),
             fact(
                 Key::AgentsStatsLastActivity,
-                time_text(stats.last_active_at(), time_zone),
+                date_time_or_unknown(stats.last_active_at(), time_zone),
             ),
             fact(Key::AgentsStatsLength, length),
             fact(Key::AgentsStatsAnswers, i18n::whole_number(stats.answers())),
@@ -133,36 +135,24 @@ impl SessionStatsViewModel {
             name: profile.name(),
             spend: stats.spend(),
         }];
-        let subject = UsageSubject {
-            sources: &sources,
-            project: None,
-            tabs: &UsageTab::SESSION_POPUP,
-            prices: state.prices().last_good(),
-            home: state.env().home(),
-            time_zone,
-        };
+        let subject =
+            UsageSubject::of(state, &sources, None, &UsageTab::SESSION_POPUP);
         let usage =
             UsageBlockViewModel::of(&subject, choice, now).in_popup(choice);
 
-        Self { facts, usage }
+        Self {
+            info_title: i18n::t(Key::AgentsSessionInfo),
+            facts,
+            usage,
+        }
     }
-}
 
-/// The statistics of a project.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ProjectStatsViewModel {
-    /// Sessions, first and last activity, profiles, tokens, and the cost
-    /// of their tokens at API prices.
-    pub(crate) facts: Vec<FactViewModel>,
-    /// The tokens spent in the project by profile or by model.
-    pub(crate) usage: UsageBlockViewModel,
-}
-
-impl ProjectStatsViewModel {
     /// The statistics of the selected project from what each profile's
-    /// files told, `parts`, its usage block as `choice` picks it at `now`.
-    /// The sessions are counted in the project list.
-    fn new(
+    /// files told, `parts`, every profile together, its usage block as
+    /// `choice` picks it at `now`. The sessions are counted in the project
+    /// list. The tokens of every profile cost the money their agent parts
+    /// gave, on a subscription too.
+    fn of_project(
         state: &AgentsState,
         parts: &[(Profile, ProjectStats)],
         choice: &UsageChoice,
@@ -170,9 +160,14 @@ impl ProjectStatsViewModel {
     ) -> Self {
         let profiles = state.profiles();
         let time_zone = state.time_zone();
-        let summary = ProjectSummary::new(state, parts);
-        let all = summary.all();
-        let sessions = summary.sessions();
+        let all = ProjectStats::merged(parts.iter().map(|(_, part)| part));
+        let sessions = state
+            .selected_project()
+            .map_or(0, |project| project.sessions().len());
+        let cost: MoneyTotal = parts
+            .iter()
+            .map(|(_, part)| MoneyTotal::of_models(part.models()))
+            .sum();
         let shown: Vec<&ProfileState> = parts
             .iter()
             .filter_map(|(profile, _)| profiles.get(profile))
@@ -184,15 +179,15 @@ impl ProjectStatsViewModel {
             fact(Key::AgentsSessions, format!("{sessions}")),
             fact(
                 Key::AgentsStatsFirstActivity,
-                time_text(all.first_at(), time_zone),
+                date_time_or_unknown(all.first_at(), time_zone),
             ),
             fact(
                 Key::AgentsStatsLastActivity,
-                time_text(all.last_at(), time_zone),
+                date_time_or_unknown(all.last_at(), time_zone),
             ),
             fact(Key::AgentsSectionProfiles, i18n::list(&names)),
             fact(Key::AgentsTokens, i18n::short_count(all.tokens().total())),
-            fact(Key::AgentsColumnCost, sum_text(state, summary.cost())),
+            fact(Key::AgentsColumnCost, cost_text(state, &cost)),
         ];
 
         let sources: Vec<UsageSource> = shown
@@ -206,18 +201,16 @@ impl ProjectStatsViewModel {
             })
             .collect();
         let folder = state.selected_project().map(|project| project.folder());
-        let subject = UsageSubject {
-            sources: &sources,
-            project: folder,
-            tabs: &UsageTab::PROJECT_POPUP,
-            prices: state.prices().last_good(),
-            home: state.env().home(),
-            time_zone,
-        };
+        let subject =
+            UsageSubject::of(state, &sources, folder, &UsageTab::PROJECT_POPUP);
         let usage =
             UsageBlockViewModel::of(&subject, choice, now).in_popup(choice);
 
-        Self { facts, usage }
+        Self {
+            info_title: i18n::t(Key::AgentsProjectInfo),
+            facts,
+            usage,
+        }
     }
 }
 
@@ -245,29 +238,16 @@ fn fact(key: Key, value: String) -> FactViewModel {
     FactViewModel::new(i18n::t(key), value)
 }
 
-/// What a sum of costs reads, in one line of the facts, where there is
+/// What the tokens cost, `cost`, in one line of the facts, where there is
 /// room for the mark: the dollars of the requests with a price, followed
 /// by the mark "at API prices" when some are at the list prices; "…"
-/// while the prices are not read.
-fn sum_text(state: &AgentsState, cost: StatsCost) -> String {
-    let prices = state.prices().last_good();
-
-    match (cost, prices) {
-        (StatsCost::Priced(total), Some(prices)) => {
-            ShownMoney::of_total(&total, prices, state.time_zone()).line_text()
-        },
-        _ => String::from(NOT_READ_YET),
+/// while the prices are not read, as the parts could not have priced
+/// them.
+fn cost_text(state: &AgentsState, cost: &MoneyTotal) -> String {
+    match state.prices().last_good() {
+        Some(prices) => money_line_text(cost, prices, state.time_zone()),
+        None => String::from(NOT_READ_YET),
     }
-}
-
-/// The date and the clock time of `time`, such as "Nov 16, 2026, 10:00",
-/// in the user's `time_zone`, or in UTC when it is not known; "—" for no
-/// time.
-fn time_text(time: Option<SystemTime>, time_zone: Option<&TimeZone>) -> String {
-    time.map_or_else(
-        || String::from(UNKNOWN),
-        |time| date_time_text(time, time_zone),
-    )
 }
 
 /// How long `length` is, in hours and minutes, such as "2 h 10 min".
@@ -479,18 +459,22 @@ mod tests {
             .body
     }
 
-    fn project_body(state: &AgentsState) -> ProjectStatsViewModel {
+    /// The statistics the dialog shows, under the info card `info`.
+    fn stats_body(state: &AgentsState, info: Key) -> StatsViewModel {
         match body(state) {
-            StatsBodyViewModel::Project(vm) => vm,
-            other => panic!("the project statistics show, not {other:?}"),
+            StatsBodyViewModel::Stats(vm) if vm.info_title == i18n::t(info) => {
+                *vm
+            },
+            other => panic!("the statistics under {info:?}, not {other:?}"),
         }
     }
 
-    fn session_body(state: &AgentsState) -> SessionStatsViewModel {
-        match body(state) {
-            StatsBodyViewModel::Session(vm) => vm,
-            other => panic!("the session statistics show, not {other:?}"),
-        }
+    fn project_body(state: &AgentsState) -> StatsViewModel {
+        stats_body(state, Key::AgentsProjectInfo)
+    }
+
+    fn session_body(state: &AgentsState) -> StatsViewModel {
+        stats_body(state, Key::AgentsSessionInfo)
     }
 
     fn names(rows: &[UsageTableRowViewModel]) -> Vec<&str> {
@@ -738,9 +722,10 @@ mod tests {
         let vm = StatsDialogViewModel::from_state(&state, now())
             .expect("the dialog is open");
         assert_eq!(vm.title, "otty");
-        let StatsBodyViewModel::Project(vm) = vm.body else {
+        let StatsBodyViewModel::Stats(vm) = vm.body else {
             panic!("the project statistics show");
         };
+        assert_eq!(vm.info_title, i18n::t(Key::AgentsProjectInfo));
         let date = i18n::filled(
             Key::TplAgentsMonthDay,
             &[("month", i18n::month_short_name(11)), ("day", "16")],

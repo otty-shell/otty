@@ -26,9 +26,11 @@ use otty_ui_kit::components::context_menu::MenuPlace;
 use crate::event::{AgentsIntent, AgentsOutcome};
 use crate::file_errors::{SaveError, SavedProfilesError};
 use crate::menus::AgentsMenu;
+use crate::model::usage_block::UsageSubject;
+use crate::model::usage_groups::UsageSource;
 use crate::model::{
     ApiPricesMarkViewModel, Breakdown, BreakdownLine, EntryIcon, MoneyKind,
-    PeriodPicker, ShownMoney, SpentAtApiPricesViewModel, UsageBarViewModel,
+    PeriodPicker, SpentAtApiPricesViewModel, UsageBarViewModel,
     UsageBlockViewModel, UsageTableRowViewModel,
 };
 use crate::reducer::reduce;
@@ -56,9 +58,6 @@ pub(crate) fn codex_id() -> AgentId {
 pub(crate) fn registry() -> Arc<Registry> {
     Arc::new(test_registry())
 }
-/// Position of the Title column of the sessions table, which production
-/// code reaches only as the fallback of the sort.
-pub(crate) const TITLE_COLUMN: usize = 0;
 
 /// The version of the agent the session files of the made-up profiles
 /// name, so no read asks a program for it.
@@ -533,6 +532,21 @@ pub(crate) fn asks_usage_of(
     })
 }
 
+/// Codex logged in to the [`chatgpt_login`], with `limits` read at
+/// `at(10)`.
+pub(crate) fn chatgpt_with_limits(limits: Limits) -> AgentsState {
+    let mut state = with_accounts(
+        &[(codex(), connected(), vec![chatgpt_login()])],
+        SavedProfiles::default(),
+    );
+    let _ = reduce(
+        &mut state,
+        usage_loaded(&chatgpt_login(), Ok(limits_usage(limits)), at(10)),
+    );
+
+    state
+}
+
 /// Tokens spent: `today` input tokens today, 2026-11-16, and `earlier`
 /// input tokens five days before.
 pub(crate) fn spend_of(today: u64, earlier: u64) -> Spend {
@@ -545,6 +559,55 @@ pub(crate) fn spend_of(today: u64, earlier: u64) -> Spend {
     };
 
     Spend::new(vec![day(11, earlier), day(16, today)], Vec::new())
+}
+
+/// 2026-11-01 to 2026-11-16: `day` tokens of opus in otty on each day,
+/// and 100 of sonnet in docs today, each made by `part` from its folder,
+/// model and input tokens; today by the hour, 16 of opus in otty at 09:00
+/// and `at_one_pm` at 13:00.
+pub(crate) fn sixteen_days_spend(
+    part: impl Fn(&str, &str, u64) -> ProjectModelTokens,
+    at_one_pm: ProjectModelTokens,
+) -> Spend {
+    let days = (1..=16)
+        .map(|day| {
+            let mut parts = vec![part("/home/user/otty", "opus", day)];
+            if day == 16 {
+                parts.push(part("/home/user/docs", "sonnet", 100));
+            }
+            DaySpend::new(jiff::civil::date(2026, 11, day as i8), Vec::new())
+                .with_parts(parts)
+        })
+        .collect();
+    let mut at_one_pm = Some(at_one_pm);
+    let hours = (0..24)
+        .map(|hour| {
+            let parts = match hour {
+                9 => vec![part("/home/user/otty", "opus", 16)],
+                13 => at_one_pm.take().into_iter().collect(),
+                _ => Vec::new(),
+            };
+            HourSpend::new(hour, parts)
+        })
+        .collect();
+
+    Spend::new(days, Vec::new()).with_hours(hours)
+}
+
+/// A usage block of `sources` in every project, in the home folder
+/// "/home/user", with the tabs of a profile page, at `prices`, in UTC.
+pub(crate) fn usage_subject<'a>(
+    sources: &'a [UsageSource<'a>],
+    prices: Option<&'a FetchedPrices>,
+) -> UsageSubject<'a> {
+    UsageSubject {
+        sources,
+        project: None,
+        tabs: &UsageTab::PROFILE_PAGE,
+        prices,
+        home: Path::new("/home/user"),
+        time_zone: None,
+    }
 }
 
 /// The tokens of a month as a count of the session files gives them:
@@ -1044,17 +1107,10 @@ pub(crate) fn fetched_prices(fetched_at: SystemTime) -> FetchedPrices {
     FetchedPrices::new(price_table(), fetched_at)
 }
 
-/// $1.25 at API prices: one million input tokens of `gpt-5` at the
-/// made-up list prices, fetched at `at(10)`.
-pub(crate) fn estimated_money() -> ShownMoney {
-    let listed = MoneyTotal::at_api_prices(input_money(1_250_000), 1);
-    let tokens =
-        ModelTokens::new(Some("gpt-5"), TokenCount::new(1_000_000, 0, 0), 1)
-            .with_money(listed);
-    let prices = fetched_prices(at(10));
-    let total = MoneyTotal::of_models(&[tokens]);
-
-    ShownMoney::of_total(&total, &prices, None)
+/// Money at API prices, with the mark of the made-up list prices fetched
+/// at `at(10)`.
+pub(crate) fn at_api_prices_kind() -> MoneyKind {
+    MoneyKind::at_prices(true, &fetched_prices(at(10)), None)
 }
 
 /// What a walk over the price sources gave: the sources of `failures`

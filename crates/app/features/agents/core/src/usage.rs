@@ -48,6 +48,16 @@ impl UsagePeriod {
             Self::ThirtyDays => Some(30),
         }
     }
+
+    /// The shortest period that holds a day `days_ago` days before today:
+    /// Today for today, else the shortest period of days long enough; the
+    /// longest for a day older than every period.
+    pub(crate) fn shortest_holding(days_ago: usize) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|period| period.days().unwrap_or(1) > days_ago)
+            .unwrap_or(Self::ThirtyDays)
+    }
 }
 
 /// What the table of the usage block lists, one row each.
@@ -217,6 +227,16 @@ mod tests {
         assert_eq!(UsagePeriod::Today.days(), None);
         assert_eq!(UsagePeriod::SevenDays.days(), Some(7));
         assert_eq!(UsagePeriod::ThirtyDays.days(), Some(30));
+    }
+
+    #[test]
+    fn a_day_is_held_by_the_shortest_period_that_reaches_it() {
+        assert_eq!(UsagePeriod::shortest_holding(0), UsagePeriod::Today);
+        assert_eq!(UsagePeriod::shortest_holding(1), UsagePeriod::SevenDays);
+        assert_eq!(UsagePeriod::shortest_holding(6), UsagePeriod::SevenDays);
+        assert_eq!(UsagePeriod::shortest_holding(7), UsagePeriod::ThirtyDays);
+        assert_eq!(UsagePeriod::shortest_holding(29), UsagePeriod::ThirtyDays);
+        assert_eq!(UsagePeriod::shortest_holding(45), UsagePeriod::ThirtyDays);
     }
 
     #[test]

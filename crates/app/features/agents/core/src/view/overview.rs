@@ -25,7 +25,7 @@ use super::{blocks, needs};
 use crate::event::AgentsIntent;
 use crate::model::{
     AccountTableRowViewModel, AllAccountsViewModel, AllProfilesViewModel,
-    EntryIcon, NeedViewModel, ProfileTableRowViewModel,
+    EntryIcon, NeedViewModel, ProfileTableRowViewModel, ShortNumber,
 };
 
 /// Render the All accounts page.
@@ -103,7 +103,7 @@ fn accounts_table<'a>(
     let mut table = DataTable::new(columns, palette);
     let mut accounts = Vec::with_capacity(count);
     for row in rows {
-        let now = number_cell(row.now.text(), row.now.tone(), row.is_hidden);
+        let now = number_cell(&row.now, row.is_hidden);
         table = table.row_without_menu(vec![
             TableCell::link(row.name),
             TableCell::plain(row.provider),
@@ -116,10 +116,17 @@ fn accounts_table<'a>(
     let accounts: Rc<[&Account]> = accounts.into();
     let linked = Rc::clone(&accounts);
     let with_menu = Rc::clone(&accounts);
+    let select = |rows: &[&Account], index| {
+        let none = AgentsIntent::SelectAllAccounts;
+        row_intent(rows, index, AgentsIntent::SelectAccount, none)
+    };
     let table = table
-        .on_row_press(move |index| select_account(&accounts, index))
-        .on_link_press(move |index, _, _| select_account(&linked, index))
-        .on_row_right_press(move |index, _| account_menu(&with_menu, index));
+        .on_row_press(move |index| select(&accounts, index))
+        .on_link_press(move |index, _, _| select(&linked, index))
+        .on_row_right_press(move |index, _| {
+            let none = AgentsIntent::CloseMenu;
+            row_intent(&with_menu, index, AgentsIntent::OpenAccountMenu, none)
+        });
 
     blocks::rows_tall(table, count)
 }
@@ -145,7 +152,7 @@ fn profiles_table<'a>(
             TableCell::link(row.name),
             TableCell::plain(row.agent),
             TableCell::muted_mono(row.version),
-            number_cell(row.today, row.tone, row.is_hidden),
+            number_cell(&row.today, row.is_hidden),
         ]);
         profiles.push(row.profile);
     }
@@ -154,65 +161,45 @@ fn profiles_table<'a>(
     let profiles: Rc<[&Profile]> = profiles.into();
     let linked = Rc::clone(&profiles);
     let with_menu = Rc::clone(&profiles);
+    let select = |rows: &[&Profile], index| {
+        let none = AgentsIntent::SelectAllProfiles;
+        row_intent(rows, index, AgentsIntent::SelectProfile, none)
+    };
     let table = table
-        .on_row_press(move |index| select_profile(&profiles, index))
-        .on_link_press(move |index, _, _| select_profile(&linked, index))
-        .on_row_right_press(move |index, _| profile_menu(&with_menu, index));
+        .on_row_press(move |index| select(&profiles, index))
+        .on_link_press(move |index, _, _| select(&linked, index))
+        .on_row_right_press(move |index, _| {
+            let none = AgentsIntent::CloseMenu;
+            row_intent(&with_menu, index, AgentsIntent::OpenProfileMenu, none)
+        });
 
     blocks::rows_tall(table, count)
 }
 
 /// A number with its word, a state that needs the user as a badge, or
 /// "hidden" as a plain badge.
-fn number_cell(
-    number: String,
-    tone: SessionTone,
-    is_hidden: bool,
-) -> TableCell {
+fn number_cell(number: &ShortNumber, is_hidden: bool) -> TableCell {
+    let text = number.text();
     if is_hidden {
-        return TableCell::badge(number, StatusTone::Neutral);
+        return TableCell::badge(text, StatusTone::Neutral);
     }
 
-    match tone {
-        SessionTone::Failed => TableCell::badge(number, StatusTone::Warn),
-        _ => TableCell::number(number),
+    match number.tone() {
+        SessionTone::Failed => TableCell::badge(text, StatusTone::Warn),
+        _ => TableCell::number(text),
     }
 }
 
-/// Open the account of the row at `index`; the page itself stays when
-/// there is no such row.
-fn select_account(accounts: &[&Account], index: usize) -> AgentsIntent {
-    accounts
-        .get(index)
-        .map(|&row| row.clone())
-        .map_or(AgentsIntent::SelectAllAccounts, AgentsIntent::SelectAccount)
-}
-
-/// Open the menu of the account of the row at `index`; nothing opens
-/// when there is no such row.
-fn account_menu(accounts: &[&Account], index: usize) -> AgentsIntent {
-    accounts
-        .get(index)
-        .map(|&row| row.clone())
-        .map_or(AgentsIntent::CloseMenu, AgentsIntent::OpenAccountMenu)
-}
-
-/// Open the menu of the profile of the row at `index`; nothing opens
-/// when there is no such row.
-fn profile_menu(profiles: &[&Profile], index: usize) -> AgentsIntent {
-    profiles
-        .get(index)
-        .map(|&row| row.clone())
-        .map_or(AgentsIntent::CloseMenu, AgentsIntent::OpenProfileMenu)
-}
-
-/// Open the profile of the row at `index`; the page itself stays when
-/// there is no such row.
-fn select_profile(profiles: &[&Profile], index: usize) -> AgentsIntent {
-    profiles
-        .get(index)
-        .map(|&row| row.clone())
-        .map_or(AgentsIntent::SelectAllProfiles, AgentsIntent::SelectProfile)
+/// What a press on the row at `index` sends: `intent` with a copy of the
+/// account or the profile of that row of `rows`, or `none` when there is
+/// no such row, such as the page itself staying or no menu opening.
+fn row_intent<T: Clone>(
+    rows: &[&T],
+    index: usize,
+    intent: fn(T) -> AgentsIntent,
+    none: AgentsIntent,
+) -> AgentsIntent {
+    rows.get(index).map(|&row| row.clone()).map_or(none, intent)
 }
 
 #[cfg(test)]
@@ -227,7 +214,7 @@ mod tests {
     use otty_ui_kit::{size, spacing};
 
     use super::*;
-    use crate::model::{AccountNumber, NeedFixViewModel};
+    use crate::model::NeedFixViewModel;
     use crate::need::NeedAction;
 
     /// The profile and the account of the rows, which the rows borrow.
@@ -265,7 +252,7 @@ mod tests {
                 account: &CHATGPT,
                 name: String::from("OpenAI (you@example.com)"),
                 provider: String::from("OpenAI"),
-                now: AccountNumber::word(
+                now: ShortNumber::word(
                     String::from("42 % used"),
                     SessionTone::Muted,
                 ),
@@ -282,8 +269,10 @@ mod tests {
                 name: String::from("Codex"),
                 agent: String::from("Codex"),
                 version: String::from("0.169.0"),
-                today: String::from("needs login"),
-                tone: SessionTone::Failed,
+                today: ShortNumber::word(
+                    String::from("needs login"),
+                    SessionTone::Failed,
+                ),
                 is_hidden: false,
             }],
             needs: vec![log_in_need()],
@@ -466,8 +455,7 @@ mod tests {
         let themes = ThemeManager::new();
         let palette = themes.current().ui();
         let mut page = accounts_page();
-        page.rows[0].now =
-            AccountNumber::word(String::from("hidden"), SessionTone::Muted);
+        page.rows[0].now = ShortNumber::muted(String::from("hidden"));
         page.rows[0].is_hidden = true;
 
         let mut ui = simulator(all_accounts(page, palette));

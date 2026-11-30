@@ -405,7 +405,7 @@ impl Agents {
     ///
     /// It is a method of its own and not [`otty_app_slots::LeftPanel`]: that
     /// trait draws one of the stacked sections of Terminal mode, whose open
-    /// state and header menus the frame keeps. Agents mode keeps both
+    /// state and header menus the frame keeps. Agents mode keeps its three
     /// sections, their open state and their menus itself, and fills the
     /// whole left panel, like the engine tree of Containers mode.
     pub fn left_panel<'a>(

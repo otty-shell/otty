@@ -28,7 +28,7 @@ use super::time_text::date_time_text;
 use super::user_need::UserNeed;
 use crate::accounts::naming::account_name;
 use crate::command_line::agent_command_line;
-use crate::failure_text::source_error_text;
+use crate::failure_text::plugin_failed_text;
 use crate::keyring_dialog::parts_to_allow;
 use crate::need::NeedAction;
 use crate::profiles::profile_state::ProfileState;
@@ -197,10 +197,9 @@ fn part_need_view(
             }),
         }),
         PartNeedAction::OpenPage(page) => page_button(page),
-        PartNeedAction::CopyReport(report) => Some(NeedFixViewModel {
-            label: i18n::t(Key::AgentsCopyReport).to_string(),
-            action: Some(NeedAction::CopyReport(report.clone())),
-        }),
+        PartNeedAction::CopyReport(report) => {
+            Some(copy_report_button(report.clone()))
+        },
     };
 
     NeedViewModel {
@@ -233,20 +232,40 @@ fn run_label(command: &AgentCommand) -> String {
     i18n::filled(Key::TplAgentsNeedRun, &[("command", &short)])
 }
 
-/// The line of a need whose button runs `command`: the part's `text`,
-/// then the whole command, every variable and every word quoted for the
-/// user's shell at `shell` (issue 01 of spec 2026-11-25-agents-review),
-/// since the button names only the program and its arguments. A command
-/// with a variable name a shell would read some other way is not written:
-/// the line is the part's text alone.
+/// The line of a need of a part whose button runs `command`: the part's
+/// `text`, then the whole command, as [`line_with_command`] writes it.
 fn run_line(text: &str, command: &AgentCommand, shell: &str) -> String {
+    line_with_command(text.to_string(), command, shell, |line| {
+        i18n::filled(Key::TplAgentsNeedRunsCommand, &[("command", line)])
+    })
+}
+
+/// The line of a need whose button runs `command`: `text`, then what
+/// `runs` says of the whole command, every variable and every word quoted
+/// for the user's shell at `shell` (issue 01 of spec
+/// 2026-11-25-agents-review), since the button names only the program and
+/// its arguments. A command with a variable name a shell would read some
+/// other way is not written: the line is `text` alone.
+fn line_with_command(
+    text: String,
+    command: &AgentCommand,
+    shell: &str,
+    runs: impl FnOnce(&str) -> String,
+) -> String {
     let Ok(line) = agent_command_line(shell, command) else {
-        return text.to_string();
+        return text;
     };
-    let runs =
-        i18n::filled(Key::TplAgentsNeedRunsCommand, &[("command", &line)]);
+    let runs = runs(&line);
 
     format!("{text} {runs}")
+}
+
+/// The button that copies `report`, for the makers of a plugin.
+fn copy_report_button(report: String) -> NeedFixViewModel {
+    NeedFixViewModel {
+        label: i18n::t(Key::AgentsCopyReport).to_string(),
+        action: Some(NeedAction::CopyReport(report)),
+    }
 }
 
 /// The button that opens `page`, a page a plugin named: "Open" and its
@@ -290,7 +309,7 @@ fn account_plugin_failed_need(
 
     let place = account_name(state.registry(), state.saved(), account);
     Some(plugin_failed_need(
-        place,
+        &place,
         failure,
         Key::AgentsPluginReadNumbers,
     ))
@@ -316,25 +335,25 @@ fn profile_plugin_failed_needs(shown: &ProfileState) -> Vec<NeedViewModel> {
         ),
     ];
 
-    let place = shown.profile().name().to_string();
+    let place = shown.profile().name();
     found
         .into_iter()
         .filter_map(|(failure, what)| {
-            Some(plugin_failed_need(place.clone(), failure?, what))
+            Some(plugin_failed_need(place, failure?, what))
         })
         .collect()
 }
 
 /// "<Plugin> <version> could not read <what> [Copy report]".
 fn plugin_failed_need(
-    place: String,
+    place: &str,
     failure: &PluginFailure,
     what: Key,
 ) -> NeedViewModel {
     let part = failure.part();
 
     NeedViewModel {
-        place,
+        place: place.to_string(),
         plugin: None,
         title: i18n::filled(
             Key::TplAgentsNeedPluginFailedTitle,
@@ -346,17 +365,9 @@ fn plugin_failed_need(
         ),
         line: i18n::filled(
             Key::TplAgentsNeedPluginFailedText,
-            &[(
-                "reason",
-                &source_error_text(&SourceError::PluginFailed(Box::new(
-                    failure.clone(),
-                ))),
-            )],
+            &[("reason", &plugin_failed_text(failure))],
         ),
-        fix: Some(NeedFixViewModel {
-            label: i18n::t(Key::AgentsCopyReport).to_string(),
-            action: Some(NeedAction::CopyReport(failure.report())),
-        }),
+        fix: Some(copy_report_button(failure.report())),
         extra: None,
     }
 }
@@ -447,15 +458,14 @@ fn program_not_found_need(
             &[("program", program), ("places", &i18n::list(&places))],
         ),
     };
-    let command_text = command
-        .and_then(|command| agent_command_line(state.shell(), command).ok());
-    let line = match command_text {
-        Some(command_text) => {
-            let runs = i18n::filled(
-                Key::TplAgentsNeedInstallRuns,
-                &[("agent", name), ("command", &command_text)],
-            );
-            format!("{not_found} {runs}")
+    let line = match command {
+        Some(command) => {
+            line_with_command(not_found, command, state.shell(), |line| {
+                i18n::filled(
+                    Key::TplAgentsNeedInstallRuns,
+                    &[("agent", name), ("command", line)],
+                )
+            })
         },
         None => not_found,
     };
@@ -535,10 +545,7 @@ fn format_changed_need(
         plugin: None,
         title: format_changed_title(agent, change),
         line,
-        fix: Some(NeedFixViewModel {
-            label: i18n::t(Key::AgentsCopyReport).to_string(),
-            action: Some(NeedAction::CopyReport(change.report(agent, &folder))),
-        }),
+        fix: Some(copy_report_button(change.report(agent, &folder))),
         extra: plugin_repository(change),
     })
 }

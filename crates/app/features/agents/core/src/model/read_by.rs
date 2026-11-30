@@ -46,11 +46,6 @@ pub(crate) fn profile_read_by(
     }
 }
 
-/// The plugin of `part`, as "Example 0.4.0".
-pub(crate) fn plugin_name(part: &PluginPart) -> String {
-    format!("{} {}", part.name(), part.version())
-}
-
 /// The part of an installed plugin that is off and would serve the
 /// provider `provider`.
 fn off_provider_part<'a>(
@@ -65,13 +60,13 @@ fn off_provider_part<'a>(
 fn read_by(part: &PluginPart) -> FactViewModel {
     FactViewModel::linked(
         i18n::t(Key::AgentsFieldReadBy),
-        plugin_name(part),
+        plugin_name(part.name(), part.version()),
         part.plugin().to_string(),
     )
 }
 
 fn off_read_by(off: &OffPart) -> FactViewModel {
-    let name = format!("{} {}", off.plugin_name, off.version);
+    let name = plugin_name(&off.plugin_name, &off.version);
 
     FactViewModel::linked(
         i18n::t(Key::AgentsFieldReadBy),
@@ -85,6 +80,11 @@ fn no_plugin() -> FactViewModel {
         i18n::t(Key::AgentsFieldReadBy),
         i18n::t(Key::AgentsReadByNoPlugin).to_string(),
     )
+}
+
+/// A plugin `name` with its `version`, as "Example 0.4.0".
+fn plugin_name(name: &str, version: &str) -> String {
+    format!("{name} {version}")
 }
 
 #[cfg(test)]

@@ -1,11 +1,11 @@
 //! Money as the pages show it. The Money block of an account page holds
 //! what its provider told, which is exact. The money of the tokens of a
-//! profile is a [`ShownMoney`], which knows what it is ([`MoneyKind`]):
-//! at API prices, the tokens priced at the LiteLLM list prices, on a
-//! subscription too, or exact, the cost the agent wrote (spec
-//! 2026-11-23-accounts-apart-from-profiles, Decision 3). The mark "at API
-//! prices" and its tooltip come out of it, so no place adds a mark, a "~"
-//! or a note itself.
+//! profile is of a [`MoneyKind`]: at API prices, the tokens priced at the
+//! LiteLLM list prices, on a subscription too, or exact, the cost the
+//! agent wrote (spec 2026-11-23-accounts-apart-from-profiles, Decision 3).
+//! The mark "at API prices" and its tooltip come out of it, and
+//! [`money_line_text`] writes a sum with its mark in one line, so no place
+//! adds a mark, a "~" or a note itself.
 
 use jiff::tz::TimeZone;
 use otty_agents::{FetchedPrices, MoneyByKind, MoneyTotal, TokenCount};
@@ -98,53 +98,6 @@ impl SpentAtApiPricesViewModel {
     }
 }
 
-/// A sum of money of tokens as it is shown: the sum written, such as
-/// "$42.10", and what it is.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ShownMoney {
-    amount: String,
-    kind: MoneyKind,
-}
-
-impl ShownMoney {
-    /// The money of `total`, as the agent parts priced it at `prices`: at
-    /// API prices when some of its requests were priced at them or had no
-    /// price, exact when it is all the cost the agent wrote.
-    pub(crate) fn of_total(
-        total: &MoneyTotal,
-        prices: &FetchedPrices,
-        time_zone: Option<&TimeZone>,
-    ) -> Self {
-        Self {
-            amount: i18n::dollars(total.cost().cents()),
-            kind: MoneyKind::at_prices(total.is_estimate(), prices, time_zone),
-        }
-    }
-
-    /// The sum in one line, where there is room for the mark but no place
-    /// for it under the sum, such as the Cost of a project: "$42.10", or
-    /// "$42.10, at API prices".
-    pub(crate) fn line_text(&self) -> String {
-        match &self.kind {
-            MoneyKind::AtApiPrices(mark) => mark.after(&self.amount),
-            _ => self.amount.clone(),
-        }
-    }
-}
-
-#[cfg(test)]
-impl ShownMoney {
-    /// The sum written, such as "$42.10", with no mark.
-    pub(crate) fn amount(&self) -> &str {
-        &self.amount
-    }
-
-    /// What the sum is: at API prices with its mark, or exact.
-    pub(crate) fn kind(&self) -> &MoneyKind {
-        &self.kind
-    }
-}
-
 /// What a shown sum of money of tokens is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum MoneyKind {
@@ -219,6 +172,24 @@ impl ApiPricesMarkViewModel {
     }
 }
 
+/// The money of `total` in one line, where there is room for the mark
+/// but no place for it under the sum, such as the Cost of a project:
+/// "$42.10" for the cost the agent wrote, or "$42.10, at API prices" when
+/// some of its requests were priced at the list prices `prices`, fetched
+/// at a time the mark tells in the user's `time_zone`.
+pub(crate) fn money_line_text(
+    total: &MoneyTotal,
+    prices: &FetchedPrices,
+    time_zone: Option<&TimeZone>,
+) -> String {
+    let amount = i18n::dollars(total.cost().cents());
+
+    match MoneyKind::at_prices(total.is_estimate(), prices, time_zone) {
+        MoneyKind::AtApiPrices(mark) => mark.after(&amount),
+        _ => amount,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use otty_agents::{Dollars, ModelTokens, TokenCount};
@@ -258,13 +229,13 @@ mod tests {
         let listed = MoneyTotal::at_api_prices(input_money(1_250_000), 1);
         let total = MoneyTotal::of_models(&[gpt_5(listed)]);
 
-        let money = ShownMoney::of_total(&total, &prices, None);
+        let kind = MoneyKind::at_prices(total.is_estimate(), &prices, None);
+        let line = money_line_text(&total, &prices, None);
 
-        assert_eq!(money.amount(), "$1.25", "no \"~\" in the sum");
-        let mark = money.kind().mark().expect("the money has its mark");
+        let mark = kind.mark().expect("the money has its mark");
         assert_eq!(mark.label, i18n::t(Key::AgentsApiPricesMark));
         assert_eq!(mark.tip, tip());
-        assert_eq!(money.line_text(), with_mark("$1.25"));
+        assert_eq!(line, with_mark("$1.25"), "no \"~\" in the sum");
     }
 
     /// Issue 01 of spec 2026-11-23 keeps it: the cost the agent wrote is
@@ -275,11 +246,10 @@ mod tests {
         let written = MoneyTotal::written(Dollars::from_micro_dollars(500_000));
         let total = MoneyTotal::of_models(&[gpt_5(written)]);
 
-        let money = ShownMoney::of_total(&total, &prices, None);
+        let kind = MoneyKind::at_prices(total.is_estimate(), &prices, None);
 
-        assert_eq!(money.amount(), "$0.50");
-        assert_eq!(money.kind(), &MoneyKind::Exact);
-        assert_eq!(money.line_text(), "$0.50");
+        assert_eq!(kind, MoneyKind::Exact);
+        assert_eq!(money_line_text(&total, &prices, None), "$0.50");
     }
 
     #[test]

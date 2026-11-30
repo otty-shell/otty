@@ -310,7 +310,6 @@ fn last_failure_line(
     now: SystemTime,
 ) -> LastFailureViewModel {
     let failure = last.failure();
-    let age = now.duration_since(last.at()).unwrap_or_default();
     let kind = match failure.kind() {
         PluginFailureKind::CouldNotRead(reason) => i18n::filled(
             Key::TplPluginsFailureReason,
@@ -326,7 +325,7 @@ fn last_failure_line(
         text: i18n::filled(
             Key::TplPluginsLastFailure,
             &[
-                ("time", &i18n::time_ago(age)),
+                ("time", &i18n::time_ago_since(now, last.at())),
                 ("call", failure.call()),
                 ("kind", &kind),
             ],

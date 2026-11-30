@@ -6,6 +6,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use otty_agents::{AgentId, Project};
+use otty_app_domain::folder_path::folder_name;
 
 /// How long ago a project's latest session may have changed to count as
 /// used lately.
@@ -86,13 +87,15 @@ pub enum ProjectFilterChange {
 /// filter sorts them by name.
 ///
 /// The query matches any part of the folder path, its name too, whatever
-/// the case of the letters; spaces around it do not count. `is_missing`
+/// the case of the letters; spaces around it do not count. The names are
+/// those the rows show, a folder in `home` named as in it. `is_missing`
 /// tells whether a project folder is gone, and `now` is the time the last
 /// 30 days count back from.
 pub(crate) fn filter_projects<'a>(
     projects: &'a [Project],
     query: &str,
     filter: &ProjectFilter,
+    home: &Path,
     is_missing: impl Fn(&Path) -> bool,
     now: SystemTime,
 ) -> Vec<&'a Project> {
@@ -114,7 +117,7 @@ pub(crate) fn filter_projects<'a>(
         .collect();
 
     if filter.is_sorted_by_name {
-        shown.sort_by_key(|project| name_key(project.folder()));
+        shown.sort_by_key(|project| name_key(project.folder(), home));
     }
     shown
 }
@@ -162,15 +165,13 @@ fn is_recent(project: &Project, now: SystemTime) -> bool {
     }
 }
 
-/// What a project sorts by: its folder name in lower case, then its whole
-/// path, so two folders of the same name keep one order.
-fn name_key(folder: &Path) -> (String, String) {
-    let name = folder.file_name().unwrap_or(folder.as_os_str());
+/// What a project sorts by: the name of its folder as its row shows it,
+/// "~" for the home folder `home`, in lower case, then its whole path, so
+/// two folders of the same name keep one order.
+fn name_key(folder: &Path, home: &Path) -> (String, String) {
+    let name = folder_name(folder, Some(home));
 
-    (
-        name.to_string_lossy().to_lowercase(),
-        folder.to_string_lossy().into_owned(),
-    )
+    (name.to_lowercase(), folder.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]
@@ -237,6 +238,7 @@ mod tests {
             &projects,
             query,
             filter,
+            Path::new("/home/user"),
             is_alpha,
             today(),
         ))
@@ -312,6 +314,43 @@ mod tests {
         assert_eq!(
             filtered("", &by_name),
             ["alpha", "data-lakehouse-docs", "GovLake", "otty"]
+        );
+    }
+
+    /// The row of a project in the home folder names it "~", so it sorts
+    /// as "~", after the names of letters, and not as the name of the home
+    /// folder (review 5).
+    #[test]
+    fn sort_by_name_sorts_by_the_name_the_row_shows() {
+        let sessions = [
+            session("c1", "/home/user", DAY),
+            session("c2", "/work/zeta", DAY),
+            session("c3", "/work/alpha", DAY),
+        ];
+        let read: [(Profile, &[AgentSession]); 1] = [(claude(), &sessions)];
+        let projects = otty_agents::projects(
+            read.iter().map(|(profile, sessions)| (profile, *sessions)),
+        );
+        let by_name = with(&[ProjectFilterChange::SortByName(true)]);
+
+        let sorted = filter_projects(
+            &projects,
+            "",
+            &by_name,
+            Path::new("/home/user"),
+            |_| false,
+            today(),
+        );
+
+        let folders: Vec<&Path> =
+            sorted.iter().map(|project| project.folder()).collect();
+        assert_eq!(
+            folders,
+            [
+                Path::new("/work/alpha"),
+                Path::new("/work/zeta"),
+                Path::new("/home/user")
+            ]
         );
     }
 

@@ -2,7 +2,7 @@
 //! by the same rule; a line of text writes it with "ago", such as "5 min
 //! ago", and the Age column of a table writes it short, such as "5 min".
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use crate::{Key, t, with_count};
 
@@ -73,6 +73,31 @@ pub fn time_ago(elapsed: Duration) -> String {
         Some((unit, count)) => with_count(unit.ago_key(), count),
         None => t(Key::JustNow).to_string(),
     }
+}
+
+/// How long before `now` the time `then` was, for a line of text, as
+/// [`time_ago`] writes it. A time after `now`, from a clock that was set
+/// back, is "just now".
+///
+/// # Examples
+///
+/// ```
+/// use std::time::{Duration, SystemTime};
+///
+/// use otty_app_i18n::{Locale, set_locale, time_ago_since};
+///
+/// set_locale(Locale::En);
+/// let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+///
+/// assert_eq!(
+///     time_ago_since(now, now - Duration::from_secs(5 * 60)),
+///     "5 min ago"
+/// );
+/// ```
+pub fn time_ago_since(now: SystemTime, then: SystemTime) -> String {
+    let elapsed = now.duration_since(then).unwrap_or_default();
+
+    time_ago(elapsed)
 }
 
 /// How old something is, `elapsed` since it was made, for the Age column
@@ -167,6 +192,24 @@ mod tests {
         assert_eq!(
             short_age(Duration::from_secs(2 * YEAR)),
             with_count(Key::TplYears, 2)
+        );
+    }
+
+    #[test]
+    fn an_age_since_is_counted_from_then_to_now() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let then = now - Duration::from_secs(3 * HOUR);
+
+        assert_eq!(time_ago_since(now, then), with_count(Key::TplHoursAgo, 3));
+    }
+
+    #[test]
+    fn a_time_after_now_is_just_now() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+
+        assert_eq!(
+            time_ago_since(now, now + Duration::from_secs(HOUR)),
+            t(Key::JustNow)
         );
     }
 

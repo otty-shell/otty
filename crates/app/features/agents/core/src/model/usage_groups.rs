@@ -16,6 +16,7 @@ use otty_agents::{
 use otty_app_domain::folder_path::distinct_folder_names;
 
 use super::UNKNOWN;
+use super::usage_block::UsageSubject;
 use crate::usage::{UsagePeriod, UsageTab};
 
 /// One row of the table of the usage block: a project, a profile or a
@@ -86,17 +87,6 @@ pub(crate) struct UsageSource<'a> {
     pub(crate) spend: &'a Spend,
 }
 
-/// What a usage block is counted from.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct UsageInput<'a> {
-    /// The tokens of each profile.
-    pub(crate) sources: &'a [UsageSource<'a>],
-    /// The project the tokens are counted in; every project with none.
-    pub(crate) project: Option<&'a Path>,
-    /// The home folder, which a project in it is named after.
-    pub(crate) home: &'a Path,
-}
-
 /// The tokens of each point of `period` in `spend`, oldest first: each
 /// hour of today, or each of the last 7 or 30 days.
 pub(crate) fn period_points(
@@ -107,46 +97,63 @@ pub(crate) fn period_points(
         return spend.today_by_hour().iter().map(HourSpend::parts).collect();
     };
 
-    let counted = spend.last_30_days_by_day();
-    let first = counted.len().saturating_sub(days);
-    counted[first..].iter().map(DaySpend::parts).collect()
+    period_days(spend, days)
+        .iter()
+        .map(DaySpend::parts)
+        .collect()
 }
 
-/// How many points `period` has over every source of `input`: as many as
+/// The last `days` days counted in `spend`, oldest first, today last;
+/// fewer when fewer were counted.
+pub(crate) fn period_days(spend: &Spend, days: usize) -> &[DaySpend] {
+    let counted = spend.last_30_days_by_day();
+    let first = counted.len().saturating_sub(days);
+
+    &counted[first..]
+}
+
+/// The one of `sources` with the most points of `period`: the source
+/// counted over the most days, which every other one lines up with.
+pub(crate) fn longest_source<'a>(
+    sources: &'a [UsageSource<'a>],
+    period: UsagePeriod,
+) -> Option<&'a UsageSource<'a>> {
+    sources
+        .iter()
+        .max_by_key(|source| period_points(source.spend, period).len())
+}
+
+/// How many points `period` has over every one of `sources`: as many as
 /// the source counted over the most days. Each source ends today, so a
 /// source with fewer points lines up at the end.
 pub(crate) fn point_count(
-    input: &UsageInput<'_>,
+    sources: &[UsageSource<'_>],
     period: UsagePeriod,
 ) -> usize {
-    input
-        .sources
-        .iter()
-        .map(|source| period_points(source.spend, period).len())
-        .max()
-        .unwrap_or(0)
+    longest_source(sources, period)
+        .map_or(0, |source| period_points(source.spend, period).len())
 }
 
 /// The rows of `tab` over the points of `period` of every source of
-/// `input`, in its project, each with its tokens and their money at each
-/// point, the most tokens first; rows with as many by their name. A row
-/// with nothing in the period is left out. By project has a row for each
-/// folder, two folders of the same name too.
+/// `subject`, in its project, each with its tokens and their money at
+/// each point, the most tokens first; rows with as many by their name. A
+/// row with nothing in the period is left out. By project has a row for
+/// each folder, two folders of the same name too.
 pub(crate) fn group_usage(
-    input: &UsageInput<'_>,
+    subject: &UsageSubject<'_>,
     period: UsagePeriod,
     tab: UsageTab,
 ) -> Vec<UsageGroup> {
-    let count = point_count(input, period);
+    let count = point_count(subject.sources, period);
     let mut groups: Vec<UsageGroup> = Vec::new();
 
-    for source in input.sources {
+    for source in subject.sources {
         let points = period_points(source.spend, period);
         let offset = count - points.len();
 
         for (index, point) in points.iter().enumerate() {
             for part in point.iter() {
-                if !is_in_project(part, input.project) || is_nothing(part) {
+                if !is_in_project(part, subject.project) || is_nothing(part) {
                     continue;
                 }
 
@@ -157,7 +164,7 @@ pub(crate) fn group_usage(
     }
 
     if tab == UsageTab::ByProject {
-        name_projects(&mut groups, input.home);
+        name_projects(&mut groups, subject.home);
     }
 
     groups.sort_by(|a, b| {
@@ -241,68 +248,32 @@ fn row_key(
 mod tests {
     use std::path::PathBuf;
 
-    use otty_agents::{
-        Dollars, ModelTokens, MoneyByKind, ProviderRef, TokenCount,
-    };
+    use otty_agents::{Dollars, ModelTokens, ProviderRef, TokenCount};
 
     use super::*;
+    use crate::testing::{
+        at_list_prices, input_money, sixteen_days_spend, usage_subject,
+    };
 
     /// `input` tokens of `model` in `project`, through Anthropic.
-    fn part(
-        project: Option<&str>,
-        model: &str,
-        input: u64,
-    ) -> ProjectModelTokens {
+    fn part(project: &str, model: &str, input: u64) -> ProjectModelTokens {
         let tokens =
             ModelTokens::new(Some(model), TokenCount::new(input, 0, 0), 1)
                 .with_provider(Some(ProviderRef::of_id("anthropic")));
 
-        ProjectModelTokens::new(project.map(PathBuf::from), tokens)
+        ProjectModelTokens::new(Some(PathBuf::from(project)), tokens)
     }
 
     /// The days 2026-11-01 to 2026-11-16, each with `day` tokens of opus in
-    /// otty, and today with sonnet in docs too; today split by the hour.
+    /// otty, and today with sonnet in docs too; today split by the hour,
+    /// 100 of sonnet in docs at 13:00.
     fn spend() -> Spend {
-        let days = (1..=16)
-            .map(|day| {
-                let mut parts =
-                    vec![part(Some("/home/user/otty"), "opus", day)];
-                if day == 16 {
-                    parts.push(part(Some("/home/user/docs"), "sonnet", 100));
-                }
-                DaySpend::new(
-                    jiff::civil::date(2026, 11, day as i8),
-                    Vec::new(),
-                )
-                .with_parts(parts)
-            })
-            .collect();
-        let hours = (0..24)
-            .map(|hour| {
-                let parts = match hour {
-                    9 => vec![part(Some("/home/user/otty"), "opus", 16)],
-                    13 => vec![part(Some("/home/user/docs"), "sonnet", 100)],
-                    _ => Vec::new(),
-                };
-                HourSpend::new(hour, parts)
-            })
-            .collect();
-
-        Spend::new(days, Vec::new()).with_hours(hours)
+        sixteen_days_spend(part, part("/home/user/docs", "sonnet", 100))
     }
 
     /// The tokens of the profile `name` in `spend`.
     fn source<'a>(name: &'a str, spend: &'a Spend) -> UsageSource<'a> {
         UsageSource { name, spend }
-    }
-
-    /// Every project of `sources`.
-    fn input<'a>(sources: &'a [UsageSource<'a>]) -> UsageInput<'a> {
-        UsageInput {
-            sources,
-            project: None,
-            home: Path::new("/home/user"),
-        }
     }
 
     /// The days 2026-11-10 to 2026-11-16 of Codex, each with 1 000 tokens
@@ -312,17 +283,13 @@ mod tests {
         let days = (10..=16)
             .map(|day| {
                 let gpt = |project: &str, input: u64| {
-                    let money = MoneyTotal::at_api_prices(
-                        input_money(input * 5 / 4),
-                        1,
-                    );
                     let tokens = ModelTokens::new(
                         Some("gpt-5"),
                         TokenCount::new(input, 0, 0),
                         1,
                     )
                     .with_provider(Some(ProviderRef::of_id("openai")))
-                    .with_money(money);
+                    .with_money(at_list_prices(input));
                     ProjectModelTokens::new(
                         Some(PathBuf::from(project)),
                         tokens,
@@ -337,16 +304,6 @@ mod tests {
             .collect();
 
         Spend::new(days, Vec::new())
-    }
-
-    /// `micro_dollars` at API prices, all of it for input tokens.
-    fn input_money(micro_dollars: u64) -> MoneyByKind {
-        MoneyByKind::new(
-            Dollars::from_micro_dollars(micro_dollars),
-            Dollars::default(),
-            Dollars::default(),
-            Dollars::default(),
-        )
     }
 
     /// A row of `input` tokens at each point with no money, keyed by its
@@ -381,9 +338,9 @@ mod tests {
         let month = period_points(&spend, UsagePeriod::ThirtyDays);
 
         assert_eq!(today.len(), 24);
-        assert_eq!(today[9], [part(Some("/home/user/otty"), "opus", 16)]);
+        assert_eq!(today[9], [part("/home/user/otty", "opus", 16)]);
         assert_eq!(week.len(), 7);
-        assert_eq!(week[0], [part(Some("/home/user/otty"), "opus", 10)]);
+        assert_eq!(week[0], [part("/home/user/otty", "opus", 10)]);
         assert_eq!(week[6].len(), 2, "today is the last point");
         assert_eq!(month.len(), 16, "only the days that were counted");
     }
@@ -394,7 +351,7 @@ mod tests {
         let sources = [source("Claude Code", &spend)];
 
         let groups = group_usage(
-            &input(&sources),
+            &usage_subject(&sources, None),
             UsagePeriod::SevenDays,
             UsageTab::ByModel,
         );
@@ -415,7 +372,7 @@ mod tests {
         let sources = [source("Claude Code", &spend)];
 
         let groups = group_usage(
-            &input(&sources),
+            &usage_subject(&sources, None),
             UsagePeriod::Today,
             UsageTab::ByProject,
         );
@@ -442,9 +399,9 @@ mod tests {
             vec![
                 DaySpend::new(jiff::civil::date(2026, 11, 16), Vec::new())
                     .with_parts(vec![
-                        part(Some("/home/user/a/otty"), "opus", 30),
-                        part(Some("/home/user/b/otty"), "opus", 20),
-                        part(Some("/home/user/docs"), "opus", 10),
+                        part("/home/user/a/otty", "opus", 30),
+                        part("/home/user/b/otty", "opus", 20),
+                        part("/home/user/docs", "opus", 10),
                     ]),
             ],
             Vec::new(),
@@ -452,7 +409,7 @@ mod tests {
         let sources = [source("Claude Code", &spend)];
 
         let groups = group_usage(
-            &input(&sources),
+            &usage_subject(&sources, None),
             UsagePeriod::SevenDays,
             UsageTab::ByProject,
         );
@@ -493,12 +450,12 @@ mod tests {
         let sources = [source("Claude Code", &spend)];
 
         let projects = group_usage(
-            &input(&sources),
+            &usage_subject(&sources, None),
             UsagePeriod::SevenDays,
             UsageTab::ByProject,
         );
         let models = group_usage(
-            &input(&sources),
+            &usage_subject(&sources, None),
             UsagePeriod::SevenDays,
             UsageTab::ByModel,
         );
@@ -515,9 +472,9 @@ mod tests {
         let claude = spend();
         let codex = codex_spend();
         let sources = [source("Claude Code", &claude), source("Codex", &codex)];
-        let otty = UsageInput {
+        let otty = UsageSubject {
             project: Some(Path::new("/home/user/otty")),
-            ..input(&sources)
+            ..usage_subject(&sources, None)
         };
 
         let groups =
@@ -545,7 +502,7 @@ mod tests {
         let sources = [source("Claude Code", &claude), source("Codex", &codex)];
 
         let groups = group_usage(
-            &input(&sources),
+            &usage_subject(&sources, None),
             UsagePeriod::ThirtyDays,
             UsageTab::ByProfile,
         );
@@ -570,7 +527,7 @@ mod tests {
         let sources = [source("Claude Code", &claude), source("Codex", &codex)];
 
         let week = group_usage(
-            &input(&sources),
+            &usage_subject(&sources, None),
             UsagePeriod::SevenDays,
             UsageTab::ByProfile,
         );
@@ -616,7 +573,7 @@ mod tests {
         let sources = [source("Codex", &spend)];
 
         let groups = group_usage(
-            &input(&sources),
+            &usage_subject(&sources, None),
             UsagePeriod::SevenDays,
             UsageTab::ByModel,
         );
@@ -664,7 +621,7 @@ mod tests {
         let sources = [source("Claude Code", &spend)];
 
         let groups = group_usage(
-            &input(&sources),
+            &usage_subject(&sources, None),
             UsagePeriod::SevenDays,
             UsageTab::ByModel,
         );
@@ -695,7 +652,7 @@ mod tests {
         let sources = [source("OpenCode", &spend)];
 
         let groups = group_usage(
-            &input(&sources),
+            &usage_subject(&sources, None),
             UsagePeriod::SevenDays,
             UsageTab::ByModel,
         );

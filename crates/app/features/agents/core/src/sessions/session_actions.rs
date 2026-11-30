@@ -333,10 +333,11 @@ mod tests {
 
     use super::*;
     use crate::event::AgentsIntent;
+    use crate::sessions::session_column::SessionColumn;
     use crate::testing::{
-        TITLE_COLUMN, claude, claude_work, codex, codex_work, connected,
-        open_menu, open_tab, read, reduce_launched as reduce, select_project,
-        session, two_agents_with_sessions, with_profiles,
+        claude, claude_work, codex, codex_work, connected, open_menu, open_tab,
+        read, reduce_launched as reduce, select_project, session,
+        two_agents_with_sessions, with_profiles,
     };
     use crate::types::LoadedSessions;
 
@@ -423,7 +424,10 @@ mod tests {
         let mut state = otty_selected();
         let newest_first = shown_ids(&state);
 
-        let _ = reduce(&mut state, AgentsIntent::SortSessions(TITLE_COLUMN));
+        let _ = reduce(
+            &mut state,
+            AgentsIntent::SortSessions(SessionColumn::Title.index()),
+        );
 
         assert_eq!(newest_first, ["x1", "c1"]);
         assert_eq!(shown_ids(&state), ["c1", "x1"]);

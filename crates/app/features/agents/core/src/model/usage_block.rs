@@ -18,20 +18,19 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use jiff::tz::TimeZone;
-use otty_agents::{
-    FetchedPrices, LocalNow, MoneyTotal, SourceError, Spend, TokenCount,
-};
+use otty_agents::{FetchedPrices, MoneyTotal, SourceError, Spend, TokenCount};
 use otty_app_i18n::{self as i18n, Key};
 
 use super::breakdown::Breakdown;
 use super::money::MoneyKind;
-use super::time_text::{date_text, date_time_text};
+use super::time_text::{date_text, date_time_text, local_now};
 use super::tokens::count_failed_text;
 use super::usage_groups::{
-    UsageGroup, UsageInput, UsageSource, group_usage, period_points,
+    UsageGroup, UsageSource, group_usage, longest_source, period_days,
     point_count,
 };
 use super::{NOT_READ_YET, UNKNOWN};
+use crate::state::AgentsState;
 use crate::usage::{UsageChoice, UsagePeriod, UsageTab};
 
 /// The usage block, as the choices of the user and what its subject can
@@ -85,16 +84,12 @@ impl UsageBlockViewModel {
             _ => UsageTab::ByModel,
         };
         let period = choice.period();
-        let input = UsageInput {
-            sources: subject.sources,
-            project: subject.project,
-            home: subject.home,
-        };
         let prices = subject.prices;
 
         let labels = point_labels(subject.sources, period);
-        let groups = group_usage(&input, period, tab);
-        let points = point_totals(&groups, point_count(&input, period));
+        let groups = group_usage(subject, period, tab);
+        let points =
+            point_totals(&groups, point_count(subject.sources, period));
         let total_count =
             points.iter().map(|point| point.0).sum::<TokenCount>();
         let total_tokens = total_count.total();
@@ -270,6 +265,27 @@ pub(crate) struct UsageSubject<'a> {
     pub(crate) time_zone: Option<&'a TimeZone>,
 }
 
+impl<'a> UsageSubject<'a> {
+    /// The tokens of `sources` in `project`, every project with none, in
+    /// a block of `tabs`, with the prices, the home folder and the time
+    /// zone `state` has.
+    pub(crate) fn of(
+        state: &'a AgentsState,
+        sources: &'a [UsageSource<'a>],
+        project: Option<&'a Path>,
+        tabs: &'a [UsageTab],
+    ) -> Self {
+        Self {
+            sources,
+            project,
+            tabs,
+            prices: state.prices().last_good(),
+            home: state.env().home(),
+            time_zone: state.time_zone(),
+        }
+    }
+}
+
 /// The tokens and the money of each of `count` points over every row of
 /// `groups`.
 fn point_totals(
@@ -350,32 +366,24 @@ fn point_labels(
     sources: &[UsageSource<'_>],
     period: UsagePeriod,
 ) -> Vec<String> {
-    let longest = sources
-        .iter()
-        .max_by_key(|source| period_points(source.spend, period).len());
-
-    longest.map_or_else(Vec::new, |source| labels_of(source.spend, period))
+    longest_source(sources, period)
+        .map_or_else(Vec::new, |source| labels_of(source.spend, period))
 }
 
 /// What each point of `period` in `spend` is called.
 fn labels_of(spend: &Spend, period: UsagePeriod) -> Vec<String> {
-    match period {
-        UsagePeriod::Today => spend
+    let Some(days) = period.days() else {
+        return spend
             .today_by_hour()
             .iter()
             .map(|hour| hour_text(hour.hour()))
-            .collect(),
-        _ => {
-            let days = period_points(spend, period).len();
-            let counted = spend.last_30_days_by_day();
-            let first = counted.len().saturating_sub(days);
+            .collect();
+    };
 
-            counted[first..]
-                .iter()
-                .map(|day| date_text(day.date()))
-                .collect()
-        },
-    }
+    period_days(spend, days)
+        .iter()
+        .map(|day| date_text(day.date()))
+        .collect()
 }
 
 /// The bar of now among `count` points of `period`: the current hour of
@@ -391,7 +399,7 @@ fn current_point(
         return Some(last);
     }
 
-    let local = LocalNow::new(now, time_zone.cloned().unwrap_or(TimeZone::UTC));
+    let local = local_now(now, time_zone);
     let hour = usize::from(local.time_of_day(now).hour().unsigned_abs());
     Some(hour.min(last))
 }
@@ -480,13 +488,16 @@ mod tests {
     use std::path::PathBuf;
 
     use otty_agents::{
-        DaySpend, Dollars, HourSpend, ModelTokens, MoneyByKind, MoneyTotal,
+        DaySpend, Dollars, ModelTokens, MoneyByKind, MoneyTotal,
         ProjectModelTokens, SourceError, Spend, TokenCount,
     };
 
     use super::*;
     use crate::model::Breakdown;
-    use crate::testing::{fetched_prices, now, tokens_and_money};
+    use crate::testing::{
+        fetched_prices, now, sixteen_days_spend, tokens_and_money,
+        usage_subject,
+    };
 
     /// `input` tokens of `model` in `project`, priced as an agent part
     /// prices them at the made-up list prices: gpt-5 at $1.25 a million
@@ -516,31 +527,7 @@ mod tests {
     /// and 100 of sonnet in docs today; today by the hour, 16 of opus at
     /// 09:00 and a million of gpt-5 in docs at 13:00.
     fn spend() -> Spend {
-        let days = (1..=16)
-            .map(|day| {
-                let mut parts = vec![part("/home/user/otty", "opus", day)];
-                if day == 16 {
-                    parts.push(part("/home/user/docs", "sonnet", 100));
-                }
-                DaySpend::new(
-                    jiff::civil::date(2026, 11, day as i8),
-                    Vec::new(),
-                )
-                .with_parts(parts)
-            })
-            .collect();
-        let hours = (0..24)
-            .map(|hour| {
-                let parts = match hour {
-                    9 => vec![part("/home/user/otty", "opus", 16)],
-                    13 => vec![part("/home/user/docs", "gpt-5", 1_000_000)],
-                    _ => Vec::new(),
-                };
-                HourSpend::new(hour, parts)
-            })
-            .collect();
-
-        Spend::new(days, Vec::new()).with_hours(hours)
+        sixteen_days_spend(part, part("/home/user/docs", "gpt-5", 1_000_000))
     }
 
     /// The tokens of `spend` as the one profile "Claude Code".
@@ -548,20 +535,6 @@ mod tests {
         UsageSource {
             name: "Claude Code",
             spend,
-        }
-    }
-
-    fn subject<'a>(
-        sources: &'a [UsageSource<'a>],
-        prices: Option<&'a FetchedPrices>,
-    ) -> UsageSubject<'a> {
-        UsageSubject {
-            sources,
-            project: None,
-            tabs: &UsageTab::PROFILE_PAGE,
-            prices,
-            home: Path::new("/home/user"),
-            time_zone: None,
         }
     }
 
@@ -613,7 +586,7 @@ mod tests {
         let spend = spend();
         let sources = [source(&spend)];
 
-        let vm = block(&subject(&sources, None), &UsageChoice::default());
+        let vm = block(&usage_subject(&sources, None), &UsageChoice::default());
 
         assert_eq!(vm.period, UsagePeriod::SevenDays);
         assert_eq!(vm.tab, UsageTab::ByModel);
@@ -651,9 +624,9 @@ mod tests {
         let mut choice = UsageChoice::default();
         choice.pick_row(String::from("opus"));
 
-        let picked = block(&subject(&sources, None), &choice);
+        let picked = block(&usage_subject(&sources, None), &choice);
         choice.hover_row(Some(String::from("sonnet")));
-        let hovered = block(&subject(&sources, None), &choice);
+        let hovered = block(&usage_subject(&sources, None), &choice);
 
         let lit = |vm: &UsageBlockViewModel| -> Vec<Option<u64>> {
             vm.bars.iter().map(|bar| bar.lit).collect()
@@ -700,9 +673,9 @@ mod tests {
         choice.show_tab(UsageTab::ByProject);
         choice.pick_row(String::from("/home/user/b/otty"));
 
-        let picked = block(&subject(&sources, None), &choice);
+        let picked = block(&usage_subject(&sources, None), &choice);
         choice.hover_row(Some(String::from("/home/user/a/otty")));
-        let hovered = block(&subject(&sources, None), &choice);
+        let hovered = block(&usage_subject(&sources, None), &choice);
 
         let rows: Vec<(&str, &str)> = picked
             .rows
@@ -741,7 +714,7 @@ mod tests {
         let mut choice = UsageChoice::default();
         choice.pick_row(String::from("gone"));
 
-        let vm = block(&subject(&sources, None), &choice);
+        let vm = block(&usage_subject(&sources, None), &choice);
 
         assert_eq!(vm.picked, None);
         assert!(vm.bars.iter().all(|bar| bar.lit.is_none()));
@@ -759,7 +732,7 @@ mod tests {
         choice.pick_period(UsagePeriod::Today);
         choice.show_tab(UsageTab::ByProject);
 
-        let vm = block(&subject(&sources, Some(&prices)), &choice);
+        let vm = block(&usage_subject(&sources, Some(&prices)), &choice);
 
         assert_eq!(vm.bars.len(), 24);
         // The tests look from 13:46 UTC.
@@ -808,7 +781,7 @@ mod tests {
         let mut choice = UsageChoice::default();
         choice.pick_period(UsagePeriod::Today);
 
-        let vm = block(&subject(&sources, Some(&prices)), &choice);
+        let vm = block(&usage_subject(&sources, Some(&prices)), &choice);
 
         assert_eq!(
             texts(&vm.rows),
@@ -851,8 +824,10 @@ mod tests {
         let sources = [source(&spend)];
         let prices = fetched_prices(now());
 
-        let vm =
-            block(&subject(&sources, Some(&prices)), &UsageChoice::default());
+        let vm = block(
+            &usage_subject(&sources, Some(&prices)),
+            &UsageChoice::default(),
+        );
 
         assert_eq!(texts(&vm.rows), [row("gpt-5", "10", "$0.50", "100 %")]);
         assert_eq!(vm.line, in_seven_days(&tokens_and_money("10", "$0.50")));
@@ -896,8 +871,10 @@ mod tests {
         let sources = [source(&spend)];
         let prices = fetched_prices(now());
 
-        let vm =
-            block(&subject(&sources, Some(&prices)), &UsageChoice::default());
+        let vm = block(
+            &usage_subject(&sources, Some(&prices)),
+            &UsageChoice::default(),
+        );
 
         let kinds = Breakdown::of(&count, &money, Some(&prices));
         assert_eq!(kinds.tokens.len(), 3, "in, cached and out");
@@ -917,7 +894,7 @@ mod tests {
         choice.pick_period(UsagePeriod::Today);
         let down = SourceError::Network(String::from("down"));
 
-        let vm = block(&subject(&sources, None), &choice);
+        let vm = block(&usage_subject(&sources, None), &choice);
         let stale = vm.clone().with_stale(now(), &down, None);
 
         assert_eq!(vm.bars[0].breakdown, Breakdown::default(), "00:00");
@@ -933,9 +910,11 @@ mod tests {
         let prices = fetched_prices(now());
         let down = SourceError::Network(String::from("down"));
 
-        let vm =
-            block(&subject(&sources, Some(&prices)), &UsageChoice::default())
-                .only_failure(&down);
+        let vm = block(
+            &usage_subject(&sources, Some(&prices)),
+            &UsageChoice::default(),
+        )
+        .only_failure(&down);
 
         assert_eq!(vm.money_kind, None);
     }
@@ -948,7 +927,7 @@ mod tests {
         let sources = [source(&spend)];
         let popup = UsageSubject {
             tabs: &UsageTab::SESSION_POPUP,
-            ..subject(&sources, None)
+            ..usage_subject(&sources, None)
         };
         let mut choice = UsageChoice::default();
         choice.show_tab(UsageTab::ByProject);
@@ -965,7 +944,7 @@ mod tests {
         let sources = [source(&spend)];
         let otty = UsageSubject {
             project: Some(Path::new("/home/user/otty")),
-            ..subject(&sources, None)
+            ..usage_subject(&sources, None)
         };
 
         let vm = block(&otty, &UsageChoice::default());
@@ -982,7 +961,8 @@ mod tests {
         let mut choice = UsageChoice::default();
         choice.toggle_period_list();
 
-        let vm = block(&subject(&sources, None), &choice).in_popup(&choice);
+        let vm =
+            block(&usage_subject(&sources, None), &choice).in_popup(&choice);
 
         assert_eq!(vm.period_picker, PeriodPicker::List { is_open: true });
     }
@@ -993,7 +973,7 @@ mod tests {
         let sources = [source(&spend)];
         let down = SourceError::Network(String::from("down"));
 
-        let vm = block(&subject(&sources, None), &UsageChoice::default())
+        let vm = block(&usage_subject(&sources, None), &UsageChoice::default())
             .with_stale(now(), &down, None);
 
         assert!(vm.is_stale);
@@ -1012,7 +992,7 @@ mod tests {
     fn a_failure_with_no_count_shows_alone() {
         let down = SourceError::Network(String::from("down"));
 
-        let vm = block(&subject(&[], None), &UsageChoice::default())
+        let vm = block(&usage_subject(&[], None), &UsageChoice::default())
             .only_failure(&down);
 
         assert!(vm.rows.is_empty());
@@ -1029,7 +1009,7 @@ mod tests {
         );
         let sources = [source(&spend)];
 
-        let vm = block(&subject(&sources, None), &UsageChoice::default());
+        let vm = block(&usage_subject(&sources, None), &UsageChoice::default());
 
         assert!(vm.rows.is_empty());
         assert_eq!(vm.bars.len(), 1);

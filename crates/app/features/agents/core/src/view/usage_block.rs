@@ -310,7 +310,9 @@ mod tests {
 
     use super::*;
     use crate::model::MoneyKind;
-    use crate::testing::{codex_kinds, estimated_money, text_at, usage_block};
+    use crate::testing::{
+        at_api_prices_kind, codex_kinds, text_at, usage_block,
+    };
 
     /// Width of the block in the tests.
     const WIDTH: f32 = 600.0;
@@ -382,7 +384,7 @@ mod tests {
     fn money_at_api_prices_is_marked_under_the_table() {
         let themes = ThemeManager::new();
         let vm = UsageBlockViewModel {
-            money_kind: Some(estimated_money().kind().clone()),
+            money_kind: Some(at_api_prices_kind()),
             ..usage_block()
         };
         let mut ui = ui(vm, &themes, WIDTH);

@@ -133,21 +133,27 @@ pub(crate) fn notes<'a>(
     lines
 }
 
-/// A data card (issue 24 of spec 2026-11-23-accounts-apart-from-profiles):
-/// the kit card titled `title`, with the muted `line` under the title,
-/// such as when its numbers were read, and `body`.
-pub(crate) fn card<'a>(
+/// A data card of figures (issue 24 of spec
+/// 2026-11-23-accounts-apart-from-profiles): the kit card titled `title`
+/// with the muted `updated` under the title, such as when its numbers were
+/// read, its `figures` split by thin rules, then the `muted` line, such as
+/// what is old, and the `failure`.
+pub(crate) fn figures_card<'a>(
     title: &'a str,
-    line: Option<String>,
-    body: impl Into<Element<'a, AgentsIntent>>,
+    updated: Option<String>,
+    figures: Vec<Element<'a, AgentsIntent>>,
+    muted: Option<String>,
+    failure: Option<String>,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
-    let mut card = Card::new(body, palette).title(title);
-    if let Some(line) = line {
-        card = card.line(small_text(line, palette.text_muted()));
+    let mut body = Column::new()
+        .spacing(spacing::SPACE_4)
+        .push(figure_rows(figures, palette));
+    if muted.is_some() || failure.is_some() {
+        body = body.push(notes(muted, failure, palette));
     }
 
-    card.into()
+    card(title, updated, body, palette)
 }
 
 /// One figure of a usage window or of money, the same for every billing:
@@ -223,8 +229,38 @@ pub(crate) fn figure_value<'a>(
         .into()
 }
 
+/// A bar `percent` full, as wide as the block; muted while the answer is
+/// old.
+pub(crate) fn bar<'a>(
+    percent: u8,
+    is_stale: bool,
+    palette: &UiPalette,
+) -> Element<'a, AgentsIntent> {
+    ProgressBar::new(f32::from(percent) / 100.0, palette)
+        .fill_width()
+        .muted(is_stale)
+        .into()
+}
+
+/// A data card (issue 24 of spec 2026-11-23-accounts-apart-from-profiles):
+/// the kit card titled `title`, with the muted `line` under the title,
+/// such as when its numbers were read, and `body`.
+fn card<'a>(
+    title: &'a str,
+    line: Option<String>,
+    body: impl Into<Element<'a, AgentsIntent>>,
+    palette: &UiPalette,
+) -> Element<'a, AgentsIntent> {
+    let mut card = Card::new(body, palette).title(title);
+    if let Some(line) = line {
+        card = card.line(small_text(line, palette.text_muted()));
+    }
+
+    card.into()
+}
+
 /// The figures of a data card, one under the other, split by thin rules.
-pub(crate) fn figures<'a>(
+fn figure_rows<'a>(
     figures: Vec<Element<'a, AgentsIntent>>,
     palette: &UiPalette,
 ) -> Column<'a, AgentsIntent> {
@@ -237,17 +273,4 @@ pub(crate) fn figures<'a>(
     }
 
     rows
-}
-
-/// A bar `percent` full, as wide as the block; muted while the answer is
-/// old.
-pub(crate) fn bar<'a>(
-    percent: u8,
-    is_stale: bool,
-    palette: &UiPalette,
-) -> Element<'a, AgentsIntent> {
-    ProgressBar::new(f32::from(percent) / 100.0, palette)
-        .fill_width()
-        .muted(is_stale)
-        .into()
 }

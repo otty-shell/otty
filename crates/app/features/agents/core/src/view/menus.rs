@@ -13,7 +13,7 @@ use otty_ui_kit::palette::UiPalette;
 use crate::event::{AccountAction, AgentsIntent, ProfileAction, SessionAction};
 use crate::model::{
     AccountMenuViewModel, FilterMenuViewModel, HiddenListMenuViewModel,
-    MenuViewModel, NewSessionMenuViewModel, ProfileMenuViewModel,
+    MenuKind, MenuViewModel, NewSessionMenuViewModel, ProfileMenuViewModel,
     SessionMenuViewModel, UsagePeriodMenuViewModel,
 };
 use crate::sessions::project_filter::ProjectFilterChange;
@@ -34,42 +34,18 @@ pub(crate) struct MenuProps<'a> {
 pub(crate) fn view(props: MenuProps<'_>) -> Element<'_, AgentsIntent> {
     let palette = props.theme.theme.ui();
 
-    let (menu, place) = match props.vm {
-        MenuViewModel::ProjectFilter(vm) => {
-            let place = vm.place;
-            (filter_menu(vm, palette), place)
-        },
-        MenuViewModel::NewSession(vm) => {
-            let place = vm.place;
-            (new_session_menu(vm, palette), place)
-        },
-        MenuViewModel::Session(vm) => {
-            let place = vm.place;
-            (session_menu(&vm, palette), place)
-        },
-        MenuViewModel::Profile(vm) => {
-            let place = vm.place;
-            (profile_menu(vm, palette), place)
-        },
-        MenuViewModel::Account(vm) => {
-            let place = vm.place;
-            (account_menu(&vm, palette), place)
-        },
-        MenuViewModel::AllAccounts(vm) => {
-            let place = vm.place;
-            (all_accounts_menu(&vm, palette), place)
-        },
-        MenuViewModel::AllProfiles(vm) => {
-            let place = vm.place;
-            (all_profiles_menu(&vm, palette), place)
-        },
-        MenuViewModel::UsagePeriod(vm) => {
-            let place = vm.place;
-            (period_menu(&vm, palette), place)
-        },
+    let menu = match props.vm.kind {
+        MenuKind::ProjectFilter(vm) => filter_menu(vm, palette),
+        MenuKind::NewSession(vm) => new_session_menu(vm, palette),
+        MenuKind::Session(vm) => session_menu(&vm, palette),
+        MenuKind::Profile(vm) => profile_menu(vm, palette),
+        MenuKind::Account(vm) => account_menu(&vm, palette),
+        MenuKind::AllAccounts(vm) => all_accounts_menu(&vm, palette),
+        MenuKind::AllProfiles(vm) => all_profiles_menu(&vm, palette),
+        MenuKind::UsagePeriod(vm) => period_menu(&vm, palette),
     };
 
-    context_menu(menu, place)
+    context_menu(menu, props.vm.place)
 }
 
 /// The funnel menu: all agents or one, the projects of the last 30 days,
@@ -385,14 +361,16 @@ mod tests {
     }
 
     fn filter_menu_with(filter: ProjectFilter) -> MenuViewModel {
-        MenuViewModel::ProjectFilter(FilterMenuViewModel {
+        MenuViewModel {
             place: place(),
-            agents: vec![
-                (AgentId::new("claude-code"), String::from("Claude Code")),
-                (codex_id(), String::from("Codex")),
-            ],
-            filter,
-        })
+            kind: MenuKind::ProjectFilter(FilterMenuViewModel {
+                agents: vec![
+                    (AgentId::new("claude-code"), String::from("Claude Code")),
+                    (codex_id(), String::from("Codex")),
+                ],
+                filter,
+            }),
+        }
     }
 
     fn pressed(vm: MenuViewModel, label: &str) -> Vec<AgentsIntent> {
@@ -490,12 +468,14 @@ mod tests {
     }
 
     fn session_menu_with(can_continue: bool) -> MenuViewModel {
-        MenuViewModel::Session(SessionMenuViewModel {
+        MenuViewModel {
             place: place(),
-            can_continue,
-            can_copy_command: true,
-            can_show_stats: true,
-        })
+            kind: MenuKind::Session(SessionMenuViewModel {
+                can_continue,
+                can_copy_command: true,
+                can_show_stats: true,
+            }),
+        }
     }
 
     #[test]
@@ -568,12 +548,14 @@ mod tests {
     /// Show statistics is off for a session whose agent reads none.
     #[test]
     fn show_statistics_of_an_agent_with_no_statistics_sends_nothing() {
-        let vm = MenuViewModel::Session(SessionMenuViewModel {
+        let vm = MenuViewModel {
             place: place(),
-            can_continue: true,
-            can_copy_command: true,
-            can_show_stats: false,
-        });
+            kind: MenuKind::Session(SessionMenuViewModel {
+                can_continue: true,
+                can_copy_command: true,
+                can_show_stats: false,
+            }),
+        };
 
         let sent = pressed(vm, i18n::t(Key::AgentsShowStatistics));
 
@@ -587,10 +569,12 @@ mod tests {
             "Codex",
             PathBuf::from("/home/user/.codex"),
         );
-        let vm = MenuViewModel::NewSession(NewSessionMenuViewModel {
+        let vm = MenuViewModel {
             place: place(),
-            profiles: vec![codex.clone()],
-        });
+            kind: MenuKind::NewSession(NewSessionMenuViewModel {
+                profiles: vec![codex.clone()],
+            }),
+        };
 
         let started = pressed(vm, "Codex");
 
@@ -604,14 +588,14 @@ mod tests {
             "Claude Code (Work)",
             PathBuf::from("/home/user/.claude-work"),
         );
-        let menu = |can_log_in, can_remove| {
-            MenuViewModel::Profile(ProfileMenuViewModel {
-                place: place(),
+        let menu = |can_log_in, can_remove| MenuViewModel {
+            place: place(),
+            kind: MenuKind::Profile(ProfileMenuViewModel {
                 profile: work.clone(),
                 can_log_in,
                 can_remove,
                 is_hidden: false,
-            })
+            }),
         };
 
         let edited = pressed(menu(true, true), i18n::t(Key::Edit));
@@ -640,14 +624,14 @@ mod tests {
             "Claude Code (Work)",
             PathBuf::from("/home/user/.claude-work"),
         );
-        let menu = |is_hidden| {
-            MenuViewModel::Profile(ProfileMenuViewModel {
-                place: place(),
+        let menu = |is_hidden| MenuViewModel {
+            place: place(),
+            kind: MenuKind::Profile(ProfileMenuViewModel {
                 profile: work.clone(),
                 can_log_in: false,
                 can_remove: false,
                 is_hidden,
-            })
+            }),
         };
         let items = [
             (Key::AgentsRename, ProfileAction::Rename),
@@ -668,23 +652,25 @@ mod tests {
     }
 
     fn account_menu(is_hidden: bool) -> MenuViewModel {
-        MenuViewModel::Account(AccountMenuViewModel {
+        MenuViewModel {
             place: place(),
-            is_hidden,
-            has_own_login: false,
-        })
+            kind: MenuKind::Account(AccountMenuViewModel {
+                is_hidden,
+                has_own_login: false,
+            }),
+        }
     }
 
     /// Issue 09 of spec 2026-11-23-accounts-apart-from-profiles: the menu
     /// of an account with OTTY's own login logs in again and removes it.
     #[test]
     fn the_menu_of_an_own_login_logs_in_again_and_removes() {
-        let own = || {
-            MenuViewModel::Account(AccountMenuViewModel {
-                place: place(),
+        let own = || MenuViewModel {
+            place: place(),
+            kind: MenuKind::Account(AccountMenuViewModel {
                 is_hidden: false,
                 has_own_login: true,
-            })
+            }),
         };
 
         let again = pressed(own(), i18n::t(Key::AgentsLogInAgain));
@@ -735,12 +721,12 @@ mod tests {
 
     #[test]
     fn the_all_accounts_menu_shows_the_hidden_and_the_found_report() {
-        let menu = |hidden, is_showing| {
-            MenuViewModel::AllAccounts(HiddenListMenuViewModel {
-                place: place(),
+        let menu = |hidden, is_showing| MenuViewModel {
+            place: place(),
+            kind: MenuKind::AllAccounts(HiddenListMenuViewModel {
                 hidden,
                 is_showing,
-            })
+            }),
         };
         let show =
             i18n::filled(Key::TplAgentsShowHiddenAccounts, &[("count", "2")]);
@@ -764,12 +750,12 @@ mod tests {
 
     #[test]
     fn the_all_profiles_menu_shows_the_hidden_profiles() {
-        let menu = |is_showing| {
-            MenuViewModel::AllProfiles(HiddenListMenuViewModel {
-                place: place(),
+        let menu = |is_showing| MenuViewModel {
+            place: place(),
+            kind: MenuKind::AllProfiles(HiddenListMenuViewModel {
                 hidden: 1,
                 is_showing,
-            })
+            }),
         };
         let show =
             i18n::filled(Key::TplAgentsShowHiddenProfiles, &[("count", "1")]);
@@ -789,12 +775,14 @@ mod tests {
     #[test]
     fn a_menu_opened_near_the_corner_stays_inside_the_main_area() {
         let area = Size::new(800.0, 600.0);
-        let vm = MenuViewModel::Session(SessionMenuViewModel {
+        let vm = MenuViewModel {
             place: MenuPlace::new(Point::new(795.0, 595.0), area),
-            can_continue: true,
-            can_copy_command: true,
-            can_show_stats: true,
-        });
+            kind: MenuKind::Session(SessionMenuViewModel {
+                can_continue: true,
+                can_copy_command: true,
+                can_show_stats: true,
+            }),
+        };
         let themes = ThemeManager::new();
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
@@ -820,10 +808,12 @@ mod tests {
 
     #[test]
     fn each_period_of_its_menu_is_picked() {
-        let vm = MenuViewModel::UsagePeriod(UsagePeriodMenuViewModel {
+        let vm = MenuViewModel {
             place: place(),
-            picked: UsagePeriod::SevenDays,
-        });
+            kind: MenuKind::UsagePeriod(UsagePeriodMenuViewModel {
+                picked: UsagePeriod::SevenDays,
+            }),
+        };
 
         for period in UsagePeriod::ALL {
             assert_eq!(

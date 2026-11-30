@@ -337,7 +337,7 @@ mod tests {
             panic!("the limits block stays");
         };
         assert!(limits.is_stale);
-        assert_eq!(limits.windows.len(), 1, "the last numbers stay");
+        assert_eq!(limits.windows().len(), 1, "the last numbers stay");
         assert!(limits.failure.is_some());
     }
 

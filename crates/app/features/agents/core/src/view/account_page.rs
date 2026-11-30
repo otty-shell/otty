@@ -8,7 +8,7 @@
 //! is a kit card, the needs a warning card (issue 24).
 
 use iced::Element;
-use iced::widget::{Column, column};
+use iced::widget::Column;
 use otty_app_i18n::{self as i18n, Key};
 use otty_ui_kit::components::button::{Button, ButtonKind, ButtonSize};
 use otty_ui_kit::components::card::Card;
@@ -17,9 +17,7 @@ use otty_ui_kit::palette::UiPalette;
 
 use super::{blocks, limits, money, needs, page_header};
 use crate::event::AgentsIntent;
-use crate::model::{
-    AccountPageViewModel, AccountUsageViewModel, LimitsViewModel,
-};
+use crate::model::{AccountPageViewModel, AccountUsageViewModel};
 
 /// Render the page of an account: one column as wide as the room, at most
 /// a form's width, centred across the main area and starting at its top.
@@ -93,8 +91,7 @@ fn page_blocks<'a>(
     body.push(Card::new(info, palette).title(i18n::t(Key::AgentsAccountInfo)))
 }
 
-/// The Limits, Credits or Money card, named after what it shows. A
-/// subscription with credits and windows has two: Limits, then Credits.
+/// The Limits, Credits or Money card, with the title the model gives it.
 fn usage_block<'a>(
     usage: AccountUsageViewModel,
     palette: &UiPalette,
@@ -103,45 +100,11 @@ fn usage_block<'a>(
 
     match usage {
         AccountUsageViewModel::Money(vm) => money::view(vm, title, palette),
-        AccountUsageViewModel::Credits(vm) if !vm.windows.is_empty() => {
-            limits_and_credits(vm, palette)
-        },
         AccountUsageViewModel::Limits(vm)
         | AccountUsageViewModel::Credits(vm) => {
             limits::view(vm, title, palette)
         },
     }
-}
-
-/// The windows of `vm` in the Limits card and its credits in the Credits
-/// card under it, with what is old and what failed.
-fn limits_and_credits<'a>(
-    vm: LimitsViewModel,
-    palette: &UiPalette,
-) -> Element<'a, AgentsIntent> {
-    let windows = LimitsViewModel {
-        updated: vm.updated.clone(),
-        windows: vm.windows,
-        credits: None,
-        is_stale: vm.is_stale,
-        recorded: None,
-        failure: None,
-    };
-    let credits = LimitsViewModel {
-        updated: vm.updated,
-        windows: Vec::new(),
-        credits: vm.credits,
-        is_stale: vm.is_stale,
-        recorded: vm.recorded,
-        failure: vm.failure,
-    };
-
-    column![
-        limits::view(windows, i18n::t(Key::AgentsNumberLimits), palette),
-        limits::view(credits, i18n::t(Key::AgentsFieldCredits), palette),
-    ]
-    .spacing(blocks::BLOCK_GAP)
-    .into()
 }
 
 #[cfg(test)]
@@ -173,13 +136,14 @@ mod tests {
             needs: Vec::new(),
             usage: Some(AccountUsageViewModel::Limits(LimitsViewModel {
                 updated: Some(String::from("Updated 2 min ago")),
-                windows: vec![UsageRowViewModel {
-                    name: String::from("5 hours"),
-                    used: String::from("42 % used"),
-                    percent: Some(42),
-                    resets: None,
-                }],
-                credits: None,
+                usage: crate::model::LimitsUsage::Windows(vec![
+                    UsageRowViewModel {
+                        name: String::from("5 hours"),
+                        used: String::from("42 % used"),
+                        percent: Some(42),
+                        resets: None,
+                    },
+                ]),
                 is_stale: false,
                 recorded: None,
                 failure: None,
@@ -542,26 +506,22 @@ mod tests {
         assert!(waits.y >= bill.y + bill.height);
     }
 
-    /// Issue 24: the windows of a subscription with credits are one card,
-    /// Limits, and its credits another, Credits; each figure a row with
-    /// its value at the right and its line under its name.
+    /// Issue 24: the credits of an account paid for by credits are the
+    /// Credits card, each figure a row with its value at the right and its
+    /// line under its name.
     #[test]
-    fn limits_and_credits_are_two_cards_with_a_row_per_figure() {
+    fn credits_are_a_card_with_a_row_per_figure() {
         let vm = AccountPageViewModel {
             usage: Some(AccountUsageViewModel::Credits(LimitsViewModel {
                 updated: Some(String::from("Updated just now")),
-                windows: vec![UsageRowViewModel {
-                    name: String::from("5 hours"),
-                    used: String::from("12 % used"),
-                    percent: Some(12),
-                    resets: Some(String::from("Resets at 15:30")),
-                }],
-                credits: Some(crate::model::CreditsViewModel {
-                    value: String::from("1 240 of 5 000 used"),
-                    percent: Some(25),
-                    line: Some(String::from("3 760 left")),
-                    note: None,
-                }),
+                usage: crate::model::LimitsUsage::Credits(
+                    crate::model::CreditsViewModel {
+                        value: String::from("1 240 of 5 000 used"),
+                        percent: Some(25),
+                        line: Some(String::from("3 760 left")),
+                        note: None,
+                    },
+                ),
                 is_stale: false,
                 recorded: None,
                 failure: None,
@@ -573,26 +533,17 @@ mod tests {
             simulator(container(view(vm, themes.current().ui())).width(WIDTH));
         let (left, right) = page_edges();
 
-        let limits = text_at(&mut ui, i18n::t(Key::AgentsNumberLimits));
         let credits = text_at(&mut ui, i18n::t(Key::AgentsFieldCredits));
         let info = text_at(&mut ui, i18n::t(Key::AgentsAccountInfo));
-        let window = text_at(&mut ui, "5 hours");
-        let used = text_at(&mut ui, "12 % used");
-        let resets = text_at(&mut ui, "Resets at 15:30");
         let pool = text_at(&mut ui, "1 240 of 5 000 used");
         let left_line = text_at(&mut ui, "3 760 left");
 
-        for part in [window, used, resets] {
-            assert!(inside_card(part, limits, credits), "{part:?} in Limits");
-        }
+        assert!(ui.find(i18n::t(Key::AgentsNumberLimits)).is_err());
         for part in [pool, left_line] {
             assert!(inside_card(part, credits, info), "{part:?} in Credits");
         }
-        assert!((window.x - (left + spacing::SPACE_5)).abs() < 0.5);
-        assert!((used.x + used.width - (right - spacing::SPACE_5)).abs() < 0.5);
-        assert!((window.center_y() - used.center_y()).abs() < 1.0);
-        assert_eq!(resets.x, window.x, "the line under the name");
-        assert!(resets.y >= window.y + window.height);
+        assert!((left_line.x - (left + spacing::SPACE_5)).abs() < 0.5);
         assert!((pool.x + pool.width - (right - spacing::SPACE_5)).abs() < 0.5);
+        assert!(left_line.y > pool.y, "the line under the name");
     }
 }

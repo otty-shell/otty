@@ -4,12 +4,11 @@ use jiff::tz::TimeZone;
 use otty_agents::{Billing, Credits, ExtraUsage, LimitWindow, Percent};
 use otty_app_i18n::{self as i18n, Key};
 
-use super::age::age_text;
-use super::kept_answer::KeptAnswer;
 use super::reset_time::resets_text;
 use super::window_name::window_name;
 use crate::accounts::limits::AccountLimits;
 use crate::failure_text::failure_reasons;
+use crate::last_good::KeptAnswer;
 
 /// The Usage block of a subscription or credits profile on its page
 /// (spec Decisions 5, 9 and 10): each usage window with its bar, the extra
@@ -19,11 +18,9 @@ use crate::failure_text::failure_reasons;
 pub(crate) struct LimitsViewModel {
     /// When the usage was read, such as "Updated 2 min ago".
     pub(crate) updated: Option<String>,
-    /// One bar for each usage window, then the extra usage, in the order
-    /// of the answer.
-    pub(crate) windows: Vec<UsageRowViewModel>,
-    /// The credits of an account paid for by credits.
-    pub(crate) credits: Option<CreditsViewModel>,
+    /// The usage windows of a subscription, or the credits of an account
+    /// paid for by credits: its billing is one or the other.
+    pub(crate) usage: LimitsUsage,
     /// Whether the usage is an older answer, drawn greyed, because the
     /// latest read failed.
     pub(crate) is_stale: bool,
@@ -49,32 +46,28 @@ impl LimitsViewModel {
             return None;
         }
 
-        let failures = limits.failures();
+        let (value, read_at, failures) = match limits.kept() {
+            KeptAnswer::Nothing => return None,
+            KeptAnswer::OnlyFailure(failures) => {
+                return Some(Self {
+                    updated: None,
+                    usage: LimitsUsage::Windows(Vec::new()),
+                    is_stale: false,
+                    recorded: None,
+                    failure: Some(i18n::with_error(
+                        Key::TplAgentsLimitsNotAvailable,
+                        &failure_reasons(failures),
+                    )),
+                });
+            },
+            KeptAnswer::Answer {
+                value,
+                read_at,
+                failure,
+            } => (value, read_at, failure),
+        };
 
-        let (value, read_at, failures) =
-            match KeptAnswer::new(limits.last_good(), failures) {
-                KeptAnswer::Nothing => return None,
-                KeptAnswer::OnlyFailure(failures) => {
-                    return Some(Self {
-                        updated: None,
-                        windows: Vec::new(),
-                        credits: None,
-                        is_stale: false,
-                        recorded: None,
-                        failure: Some(i18n::with_error(
-                            Key::TplAgentsLimitsNotAvailable,
-                            &failure_reasons(failures),
-                        )),
-                    });
-                },
-                KeptAnswer::Answer {
-                    value,
-                    read_at,
-                    failure,
-                } => (value, read_at, failure),
-            };
-
-        let (windows, credits) = match value.billing() {
+        let usage = match value.billing() {
             Billing::UsageWindows(usage) => {
                 let mut windows: Vec<UsageRowViewModel> = usage
                     .windows()
@@ -82,23 +75,22 @@ impl LimitsViewModel {
                     .map(|window| window_bar(window, now, time_zone))
                     .collect();
                 windows.extend(usage.extra_usage().map(extra_usage_bar));
-                (windows, None)
+                LimitsUsage::Windows(windows)
             },
             Billing::Credits(credits) => {
-                (Vec::new(), Some(credits_window(credits, now, time_zone)))
+                LimitsUsage::Credits(credits_window(credits, now, time_zone))
             },
-            _ => (Vec::new(), None),
+            _ => LimitsUsage::Windows(Vec::new()),
         };
 
         Some(Self {
             updated: Some(updated_text(now, read_at)),
-            windows,
-            credits,
+            usage,
             is_stale: failures.is_some(),
             recorded: value.recorded_at().map(|recorded_at| {
                 i18n::filled(
                     Key::TplAgentsLimitsRecorded,
-                    &[("time", &age_text(now, recorded_at))],
+                    &[("time", &i18n::time_ago_since(now, recorded_at))],
                 )
             }),
             failure: failures.map(|failures| {
@@ -109,6 +101,36 @@ impl LimitsViewModel {
             }),
         })
     }
+}
+
+#[cfg(test)]
+impl LimitsViewModel {
+    /// The rows of the usage windows; none for credits.
+    pub(crate) fn windows(&self) -> &[UsageRowViewModel] {
+        match &self.usage {
+            LimitsUsage::Windows(windows) => windows,
+            LimitsUsage::Credits(_) => &[],
+        }
+    }
+
+    /// The credits; `None` for usage windows.
+    pub(crate) fn credits(&self) -> Option<&CreditsViewModel> {
+        match &self.usage {
+            LimitsUsage::Credits(credits) => Some(credits),
+            LimitsUsage::Windows(_) => None,
+        }
+    }
+}
+
+/// What the Usage block of a subscription shows: its usage windows or its
+/// credits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum LimitsUsage {
+    /// One bar for each usage window, then the extra usage, in the order
+    /// of the answer; none while nothing was read.
+    Windows(Vec<UsageRowViewModel>),
+    /// The credits of an account paid for by credits.
+    Credits(CreditsViewModel),
 }
 
 /// One row of the Usage block: a usage window or the extra usage of a
@@ -150,7 +172,10 @@ pub(crate) struct CreditsViewModel {
 /// When the usage read at `read_at` was read, from `now`: "Updated 2
 /// min ago".
 pub(crate) fn updated_text(now: SystemTime, read_at: SystemTime) -> String {
-    i18n::filled(Key::TplAgentsUpdated, &[("time", &age_text(now, read_at))])
+    i18n::filled(
+        Key::TplAgentsUpdated,
+        &[("time", &i18n::time_ago_since(now, read_at))],
+    )
 }
 
 /// The credits left, such as "3 760 left", or that they have no limit;
@@ -165,6 +190,17 @@ pub(crate) fn credits_left(credits: &Credits) -> Option<String> {
         Key::TplAgentsCreditsLeft,
         &[("amount", &i18n::rounded_number(left))],
     ))
+}
+
+/// How much of `whole` the `part` is, from 0 to 100; `None` unless both
+/// are known and the whole is above zero.
+pub(crate) fn share_of(part: Option<f64>, whole: Option<f64>) -> Option<u8> {
+    let (part, whole) = (part?, whole?);
+    if whole <= 0.0 {
+        return None;
+    }
+
+    Some(Percent::new(part / whole * 100.0).rounded())
 }
 
 /// The bar of a usage window at `now`: the percent is rounded and kept
@@ -262,17 +298,6 @@ fn credits_window(
             .is_only_available()
             .then(|| i18n::t(Key::AgentsCreditsNoBalance)),
     }
-}
-
-/// How much of `whole` the `part` is, from 0 to 100; `None` unless both
-/// are known and the whole is above zero.
-pub(crate) fn share_of(part: Option<f64>, whole: Option<f64>) -> Option<u8> {
-    let (part, whole) = (part?, whole?);
-    if whole <= 0.0 {
-        return None;
-    }
-
-    Some(Percent::new(part / whole * 100.0).rounded())
 }
 
 #[cfg(test)]
@@ -390,7 +415,7 @@ mod tests {
                     Key::TplAgentsUpdated,
                     &[("time", &i18n::with_count(Key::TplMinutesAgo, 2))]
                 )),
-                windows: vec![
+                usage: LimitsUsage::Windows(vec![
                     UsageRowViewModel {
                         name: String::from("5 hours"),
                         used: percent_used(42),
@@ -403,8 +428,7 @@ mod tests {
                         percent: Some(100),
                         resets: None,
                     },
-                ],
-                credits: None,
+                ]),
                 is_stale: false,
                 recorded: None,
                 failure: None,
@@ -446,7 +470,7 @@ mod tests {
             extra_usage_bar(&ExtraUsage::new(Some(4.2), None, None));
 
         assert_eq!(
-            with_limit.windows,
+            with_limit.windows(),
             vec![UsageRowViewModel {
                 name: i18n::t(Key::AgentsExtraUsage).to_string(),
                 used: i18n::filled(
@@ -497,8 +521,8 @@ mod tests {
 
         let vm = limits_of(&state).expect("the limits show");
 
-        assert_eq!(vm.windows.len(), 1);
-        assert_eq!(vm.windows[0].percent, Some(42));
+        assert_eq!(vm.windows().len(), 1);
+        assert_eq!(vm.windows()[0].percent, Some(42));
         assert!(vm.is_stale);
         assert_eq!(vm.updated, Some(updated_text(now(), ten_minutes_ago)));
         assert_eq!(
@@ -520,7 +544,7 @@ mod tests {
 
         let vm = limits_of(&state).expect("the reasons show");
 
-        assert!(vm.windows.is_empty());
+        assert!(vm.windows().is_empty());
         assert!(!vm.is_stale);
         assert_eq!(vm.updated, None);
         assert_eq!(
@@ -658,14 +682,14 @@ mod tests {
         // Issue 17 of spec 2026-11-23-accounts-apart-from-profiles: after
         // the comma "resets" starts in lower case.
         let line = vm
-            .credits
+            .credits()
             .as_ref()
             .and_then(|credits| credits.line.clone())
             .unwrap_or_default();
         assert!(!line.contains(", Resets"), "{line}");
         assert_eq!(
-            vm.credits,
-            Some(CreditsViewModel {
+            vm.credits(),
+            Some(&CreditsViewModel {
                 value: i18n::filled(
                     Key::TplAgentsCreditsUsedOf,
                     &[("used", "12 000"), ("pool", "80 000")]
@@ -691,9 +715,9 @@ mod tests {
 
         let vm = limits_of(&state).expect("the credits show");
 
-        assert!(vm.windows.is_empty());
+        assert!(vm.windows().is_empty());
         assert_eq!(
-            vm.credits.map(|credits| credits.value),
+            vm.credits().map(|credits| credits.value.clone()),
             Some(i18n::filled(Key::TplAgentsCreditsLeft, &[("amount", "10")]))
         );
     }

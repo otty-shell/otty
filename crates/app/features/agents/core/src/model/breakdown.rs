@@ -124,8 +124,9 @@ mod tests {
         }
     }
 
-    fn dollars(cents: u64) -> Dollars {
-        Dollars::from_micro_dollars(cents * 10_000)
+    /// `amount` cents.
+    fn cents(amount: u64) -> Dollars {
+        Dollars::from_micro_dollars(amount * 10_000)
     }
 
     /// Money at API prices of each kind, in cents.
@@ -136,10 +137,10 @@ mod tests {
         output: u64,
     ) -> MoneyTotal {
         let by_kind = MoneyByKind::new(
-            dollars(input),
-            dollars(cache_written),
-            dollars(cached),
-            dollars(output),
+            cents(input),
+            cents(cache_written),
+            cents(cached),
+            cents(output),
         );
 
         MoneyTotal::at_api_prices(by_kind, 1)
@@ -201,7 +202,7 @@ mod tests {
     /// The cost the agent wrote has no parts: one line says who wrote it.
     #[test]
     fn money_the_agent_wrote_says_so_with_no_parts() {
-        let written = MoneyTotal::written(dollars(50));
+        let written = MoneyTotal::written(cents(50));
 
         let breakdown = of(TokenCount::new(10, 20, 5), written);
 
@@ -215,7 +216,7 @@ mod tests {
     /// the priced share and then the written share.
     #[test]
     fn a_mix_lists_the_priced_kinds_and_the_written_share() {
-        let mix = priced(100, 30, 0, 0) + MoneyTotal::written(dollars(50));
+        let mix = priced(100, 30, 0, 0) + MoneyTotal::written(cents(50));
 
         let breakdown = of(TokenCount::new(10, 20, 5), mix);
 

@@ -27,8 +27,8 @@ use otty_ui_kit::{size, spacing, typography};
 use super::{entry_icon, projects_section};
 use crate::event::AgentsIntent;
 use crate::model::{
-    AccountRowViewModel, AccountsSectionViewModel, AgentsSectionViewModel,
-    AllRowViewModel, LeftPanelViewModel, ProfileRowViewModel,
+    AccountRowViewModel, AccountsSectionViewModel, AllRowViewModel,
+    LeftPanelViewModel, ProfileRowViewModel, ProfilesSectionViewModel,
 };
 
 /// The tag of the row of an account with OTTY's own login, as the owner's
@@ -39,6 +39,28 @@ const OWN_LOGIN_TAG: &str = "OTTY";
 pub(crate) struct LeftPanelProps<'a> {
     pub(crate) vm: LeftPanelViewModel<'a>,
     pub(crate) theme: ThemeProps<'a>,
+}
+
+/// What the Accounts or the Profiles section shows, which
+/// [`list_section`] draws.
+struct ListSection<'a> {
+    /// The title of the header, such as "Accounts".
+    title: Key,
+    /// The tooltip of `+` in the header.
+    add_label: Key,
+    /// What `+` sends; `None` while it does not act.
+    on_add: Option<AgentsIntent>,
+    /// What a press on the header sends.
+    on_toggle: AgentsIntent,
+    /// Whether the section shows its rows.
+    is_open: bool,
+    /// All accounts or All profiles, once the profiles were read.
+    all: Option<Element<'a, AgentsIntent>>,
+    /// A row for each account or profile.
+    rows: Vec<Element<'a, AgentsIntent>>,
+    /// The text in place of the rows while the profiles are read for the
+    /// first time.
+    note: Option<&'static str>,
 }
 
 /// Render the left panel: the Accounts section, a line, the Profiles
@@ -55,12 +77,20 @@ pub(crate) fn view(props: LeftPanelProps<'_>) -> Element<'_, AgentsIntent> {
 
     responsive(move |panel| {
         let accounts = SectionHeight::panel_section(
-            accounts_content_height(&vm.accounts),
+            list_content_height(
+                vm.accounts.all,
+                vm.accounts.accounts.len(),
+                vm.accounts.note,
+            ),
             vm.accounts.is_open,
         );
-        let agents = SectionHeight::panel_section(
-            agents_content_height(&vm.agents),
-            vm.agents.is_open,
+        let profiles = SectionHeight::panel_section(
+            list_content_height(
+                vm.profiles.all,
+                vm.profiles.profiles.len(),
+                vm.profiles.note,
+            ),
+            vm.profiles.is_open,
         );
         let projects = SectionHeight::panel_section(
             projects_section::content_height(&vm.projects),
@@ -68,9 +98,9 @@ pub(crate) fn view(props: LeftPanelProps<'_>) -> Element<'_, AgentsIntent> {
         );
         let available = (panel.height - 2.0 * size::LINE).max(0.0);
         let heights =
-            share_panel_height(available, &[accounts, agents, projects]);
+            share_panel_height(available, &[accounts, profiles, projects]);
         let accounts_share = heights.first().copied().unwrap_or(0.0);
-        let agents_share = heights.get(1).copied().unwrap_or(0.0);
+        let profiles_share = heights.get(1).copied().unwrap_or(0.0);
 
         column![
             container(accounts_section(vm.accounts.clone(), palette))
@@ -78,9 +108,9 @@ pub(crate) fn view(props: LeftPanelProps<'_>) -> Element<'_, AgentsIntent> {
                 .height(accounts_share)
                 .clip(true),
             divider::horizontal(palette),
-            container(agents_section(vm.agents.clone(), palette))
+            container(profiles_section(vm.profiles.clone(), palette))
                 .width(Length::Fill)
-                .height(agents_share)
+                .height(profiles_share)
                 .clip(true),
             divider::horizontal(palette),
             container(projects_section::view(vm.projects.clone(), palette))
@@ -115,92 +145,109 @@ fn accounts_section<'a>(
     vm: AccountsSectionViewModel<'_>,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
-    let add = IconButton::new(
-        svg::Handle::from_memory(icons::PLUS),
-        i18n::t(Key::AgentsAddAccountTitle),
-        palette,
-    )
-    .size(IconButtonSize::Small)
-    .tone(IconTone::Accent)
-    .on_press_maybe(vm.can_add.then_some(AgentsIntent::OpenAddAccount));
-
-    let count = vm.accounts.len();
-    let mut rows = Column::new().width(Length::Fill);
-    if let Some(all) = vm.all {
-        rows = rows.push(all_row(
+    let all = vm.all.map(|all| {
+        all_row(
             all,
             Key::AgentsAllAccounts,
             icons::ALL_ACCOUNTS,
             AgentsIntent::SelectAllAccounts,
             palette,
-        ));
-    }
-    for account in vm.accounts {
-        rows = rows.push(account_row(account, palette));
-    }
-    if let Some(note) = vm.note {
-        rows = rows.push(note_text(note, palette));
-    }
+        )
+    });
+    let rows = vm
+        .accounts
+        .into_iter()
+        .map(|account| account_row(account, palette))
+        .collect();
 
-    let mut section =
-        PanelSection::new(i18n::t(Key::AgentsSectionAccounts), palette)
-            .open(vm.is_open)
-            .action(refresh_button(palette))
-            .action(add)
-            .body(section_body(rows, palette))
-            .on_toggle(AgentsIntent::ToggleAccountsSection);
-    if !vm.is_open {
-        section = section.count(count);
-    }
-
-    section.into()
+    list_section(
+        ListSection {
+            title: Key::AgentsSectionAccounts,
+            add_label: Key::AgentsAddAccountTitle,
+            on_add: vm.can_add.then_some(AgentsIntent::OpenAddAccount),
+            on_toggle: AgentsIntent::ToggleAccountsSection,
+            is_open: vm.is_open,
+            all,
+            rows,
+            note: vm.note,
+        },
+        palette,
+    )
 }
 
 /// The Profiles section: Refresh and `+` in the header, All profiles and
 /// a row for each profile.
-fn agents_section<'a>(
-    vm: AgentsSectionViewModel<'_>,
+fn profiles_section<'a>(
+    vm: ProfilesSectionViewModel<'_>,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
-    let add = IconButton::new(
-        svg::Handle::from_memory(icons::PLUS),
-        i18n::t(Key::AgentsAddProfile),
-        palette,
-    )
-    .size(IconButtonSize::Small)
-    .tone(IconTone::Accent)
-    .on_press_maybe(vm.can_add.then_some(AgentsIntent::OpenAddProfile));
-
-    let count = vm.profiles.len();
-    let mut rows = Column::new().width(Length::Fill);
-    if let Some(all) = vm.all {
-        rows = rows.push(all_row(
+    let all = vm.all.map(|all| {
+        all_row(
             all,
             Key::AgentsAllProfiles,
             icons::ALL_PROFILES,
             AgentsIntent::SelectAllProfiles,
             palette,
-        ));
+        )
+    });
+    let rows = vm
+        .profiles
+        .into_iter()
+        .map(|profile| profile_row(profile, palette))
+        .collect();
+
+    list_section(
+        ListSection {
+            title: Key::AgentsSectionProfiles,
+            add_label: Key::AgentsAddProfile,
+            on_add: vm.can_add.then_some(AgentsIntent::OpenAddProfile),
+            on_toggle: AgentsIntent::ToggleProfilesSection,
+            is_open: vm.is_open,
+            all,
+            rows,
+            note: vm.note,
+        },
+        palette,
+    )
+}
+
+/// The Accounts or the Profiles section: Refresh and `+` in the header,
+/// the All row, a row for each account or profile and the note; a closed
+/// section counts its rows in its header.
+fn list_section<'a>(
+    section: ListSection<'a>,
+    palette: &UiPalette,
+) -> Element<'a, AgentsIntent> {
+    let add = IconButton::new(
+        svg::Handle::from_memory(icons::PLUS),
+        i18n::t(section.add_label),
+        palette,
+    )
+    .size(IconButtonSize::Small)
+    .tone(IconTone::Accent)
+    .on_press_maybe(section.on_add);
+
+    let count = section.rows.len();
+    let mut rows = Column::new().width(Length::Fill);
+    if let Some(all) = section.all {
+        rows = rows.push(all);
     }
-    for profile in vm.profiles {
-        rows = rows.push(profile_row(profile, palette));
-    }
-    if let Some(note) = vm.note {
+    rows = rows.extend(section.rows);
+    if let Some(note) = section.note {
         rows = rows.push(note_text(note, palette));
     }
 
-    let mut section =
-        PanelSection::new(i18n::t(Key::AgentsSectionProfiles), palette)
-            .open(vm.is_open)
-            .action(refresh_button(palette))
-            .action(add)
-            .body(section_body(rows, palette))
-            .on_toggle(AgentsIntent::ToggleAgentsSection);
-    if !vm.is_open {
-        section = section.count(count);
+    let mut panel = PanelSection::new(i18n::t(section.title), palette)
+        .open(section.is_open)
+        .action(refresh_button(palette))
+        .action(add)
+        .body(section_body(rows, palette))
+        .on_toggle(section.on_toggle);
+    if !section.is_open {
+        panel = panel.count(count);
     }
 
-    section.into()
+    panel.into()
 }
 
 /// The small Refresh button of a section header: it reads everything
@@ -227,25 +274,19 @@ fn section_body<'a>(
         .into()
 }
 
-/// Height of the body of the Accounts section: All accounts, the account
-/// rows and the note.
+/// Height of the body of the Accounts or the Profiles section: the `all`
+/// row, `rows` rows and the `note`.
 ///
 /// Counted from the rows because iced cannot measure a widget before the
 /// left panel shares its height between the sections.
-fn accounts_content_height(vm: &AccountsSectionViewModel) -> f32 {
-    let all = vm.all.map_or(0.0, |_| size::ROW);
-    let rows = vm.accounts.len() as f32 * size::ROW;
-    let note = vm.note.map_or(0.0, |_| note_height());
-
-    all + rows + note
-}
-
-/// Height of the body of the Profiles section: All profiles, the profile
-/// rows and the note.
-fn agents_content_height(vm: &AgentsSectionViewModel) -> f32 {
-    let all = vm.all.map_or(0.0, |_| size::ROW);
-    let rows = vm.profiles.len() as f32 * size::ROW;
-    let note = vm.note.map_or(0.0, |_| note_height());
+fn list_content_height(
+    all: Option<AllRowViewModel>,
+    rows: usize,
+    note: Option<&str>,
+) -> f32 {
+    let all = all.map_or(0.0, |_| size::ROW);
+    let rows = rows as f32 * size::ROW;
+    let note = note.map_or(0.0, |_| note_height());
 
     all + rows + note
 }
@@ -306,11 +347,10 @@ fn profile_row<'a>(
     let mut row =
         entry_icon::in_row(TreeRow::new(vm.name, palette), vm.icon, palette)
             .keep_note()
-            .count_tone(vm.tone)
             .selected(vm.is_selected)
             .on_press(AgentsIntent::SelectProfile(vm.profile.clone()));
-    if let Some(number) = vm.number {
-        row = row.state(number);
+    if let Some(number) = &vm.number {
+        row = row.count_tone(number.tone()).state(number.text());
     }
 
     with_whole_name(row, whole_name, note, menu, palette)
@@ -346,10 +386,9 @@ mod tests {
     use iced_test::simulator;
     use otty_agents::{Account, AgentId, Profile};
     use otty_app_theme::theme::ThemeManager;
-    use otty_ui_kit::components::session_row::SessionTone;
 
     use super::*;
-    use crate::model::ProjectsSectionViewModel;
+    use crate::model::{ProjectsSectionViewModel, ShortNumber};
     use crate::testing::right_click;
 
     /// The profile and the account of the rows, which the rows borrow.
@@ -378,10 +417,7 @@ mod tests {
                 icon: crate::testing::provider_icon("openai"),
                 name: String::from("OpenAI (you@example.com)"),
                 whole_name: String::from("OpenAI (you@example.com)"),
-                number: Some(crate::model::AccountNumber::word(
-                    String::from("42 % used"),
-                    SessionTone::Muted,
-                )),
+                number: Some(ShortNumber::muted(String::from("42 % used"))),
                 has_own_login: false,
             }],
             can_add: true,
@@ -389,8 +425,8 @@ mod tests {
         }
     }
 
-    fn agents() -> AgentsSectionViewModel<'static> {
-        AgentsSectionViewModel {
+    fn profiles() -> ProfilesSectionViewModel<'static> {
+        ProfilesSectionViewModel {
             is_open: true,
             all: Some(AllRowViewModel {
                 count: 1,
@@ -401,8 +437,7 @@ mod tests {
                 is_selected: false,
                 icon: crate::testing::agent_icon("codex"),
                 name: String::from("Codex"),
-                number: Some(String::from("3 760 left")),
-                tone: SessionTone::Muted,
+                number: Some(ShortNumber::muted(String::from("3 760 left"))),
             }],
             can_add: true,
             note: None,
@@ -410,11 +445,11 @@ mod tests {
     }
 
     fn panel(
-        agents: AgentsSectionViewModel<'static>,
+        profiles: ProfilesSectionViewModel<'static>,
     ) -> LeftPanelViewModel<'static> {
         LeftPanelViewModel {
             accounts: accounts(),
-            agents,
+            profiles,
             projects: ProjectsSectionViewModel {
                 is_open: true,
                 count: 0,
@@ -489,7 +524,7 @@ mod tests {
     #[test]
     fn a_profile_row_shows_its_number_and_a_press_selects_it() {
         let themes = ThemeManager::new();
-        let mut ui = simulator(panel_view(panel(agents()), &themes));
+        let mut ui = simulator(panel_view(panel(profiles()), &themes));
 
         ui.find("3 760 left").expect("the number should show");
         ui.click("Codex").expect("the profile should show");
@@ -503,7 +538,7 @@ mod tests {
     #[test]
     fn a_right_click_on_a_profile_row_opens_its_menu() {
         let themes = ThemeManager::new();
-        let mut ui = simulator(panel_view(panel(agents()), &themes));
+        let mut ui = simulator(panel_view(panel(profiles()), &themes));
 
         let row = ui.find("Codex").expect("the profile should show");
         ui.point_at(row.bounds().center());
@@ -518,7 +553,7 @@ mod tests {
     #[test]
     fn a_right_click_on_an_account_row_opens_its_menu() {
         let themes = ThemeManager::new();
-        let mut ui = simulator(panel_view(panel(agents()), &themes));
+        let mut ui = simulator(panel_view(panel(profiles()), &themes));
 
         let row = ui
             .find("OpenAI (you@example.com)")
@@ -539,10 +574,10 @@ mod tests {
     /// then each account with its number and its word.
     #[test]
     fn all_accounts_and_an_account_row_show_their_pages() {
-        let all = pressed(panel(agents()), i18n::t(Key::AgentsAllAccounts));
-        let account = pressed(panel(agents()), "OpenAI (you@example.com)");
+        let all = pressed(panel(profiles()), i18n::t(Key::AgentsAllAccounts));
+        let account = pressed(panel(profiles()), "OpenAI (you@example.com)");
         let themes = ThemeManager::new();
-        let mut ui = simulator(panel_view(panel(agents()), &themes));
+        let mut ui = simulator(panel_view(panel(profiles()), &themes));
 
         ui.find("42 % used").expect("the number should show");
         assert_eq!(all, vec![AgentsIntent::SelectAllAccounts]);
@@ -557,12 +592,12 @@ mod tests {
     /// prototype shows; a found account has none.
     #[test]
     fn the_row_of_an_own_login_has_the_otty_tag() {
-        let mut own = panel(agents());
+        let mut own = panel(profiles());
         own.accounts.accounts[0].has_own_login = true;
         let themes = ThemeManager::new();
 
         let mut tagged = simulator(panel_view(own, &themes));
-        let mut plain = simulator(panel_view(panel(agents()), &themes));
+        let mut plain = simulator(panel_view(panel(profiles()), &themes));
 
         tagged.find("OTTY").expect("the tag shows");
         assert!(plain.find("OTTY").is_err());
@@ -570,7 +605,7 @@ mod tests {
 
     #[test]
     fn all_profiles_shows_its_page() {
-        let all = pressed(panel(agents()), i18n::t(Key::AgentsAllProfiles));
+        let all = pressed(panel(profiles()), i18n::t(Key::AgentsAllProfiles));
 
         assert_eq!(all, vec![AgentsIntent::SelectAllProfiles]);
     }
@@ -580,17 +615,17 @@ mod tests {
     #[test]
     fn the_accounts_header_refreshes_and_adds_an_account() {
         let added = section_header_pressed(
-            panel(agents()),
+            panel(profiles()),
             Key::AgentsSectionAccounts,
             0,
         );
         let refreshed = section_header_pressed(
-            panel(agents()),
+            panel(profiles()),
             Key::AgentsSectionAccounts,
             1,
         );
         let toggled =
-            pressed(panel(agents()), i18n::t(Key::AgentsSectionAccounts));
+            pressed(panel(profiles()), i18n::t(Key::AgentsSectionAccounts));
 
         assert_eq!(added, vec![AgentsIntent::OpenAddAccount]);
         assert_eq!(refreshed, vec![AgentsIntent::Refresh]);
@@ -599,8 +634,8 @@ mod tests {
 
     #[test]
     fn the_header_buttons_refresh_and_add_a_profile() {
-        let refreshed = header_pressed(panel(agents()), 1);
-        let added = header_pressed(panel(agents()), 0);
+        let refreshed = header_pressed(panel(profiles()), 1);
+        let added = header_pressed(panel(profiles()), 0);
 
         assert_eq!(refreshed, vec![AgentsIntent::Refresh]);
         assert_eq!(added, vec![AgentsIntent::OpenAddProfile]);
@@ -609,19 +644,19 @@ mod tests {
     #[test]
     fn the_title_opens_and_closes_the_section() {
         let toggled =
-            pressed(panel(agents()), i18n::t(Key::AgentsSectionProfiles));
+            pressed(panel(profiles()), i18n::t(Key::AgentsSectionProfiles));
 
-        assert_eq!(toggled, vec![AgentsIntent::ToggleAgentsSection]);
+        assert_eq!(toggled, vec![AgentsIntent::ToggleProfilesSection]);
     }
 
     #[test]
     fn before_the_first_read_the_note_shows_and_add_is_off() {
-        let loading = AgentsSectionViewModel {
+        let loading = ProfilesSectionViewModel {
             all: None,
             profiles: Vec::new(),
             can_add: false,
             note: Some(i18n::t(Key::AgentsLoading)),
-            ..agents()
+            ..profiles()
         };
 
         let note = pressed(panel(loading.clone()), i18n::t(Key::AgentsLoading));
@@ -633,9 +668,9 @@ mod tests {
 
     #[test]
     fn a_closed_section_shows_no_rows() {
-        let closed = AgentsSectionViewModel {
+        let closed = ProfilesSectionViewModel {
             is_open: false,
-            ..agents()
+            ..profiles()
         };
         let themes = ThemeManager::new();
         let mut ui = simulator(panel_view(panel(closed), &themes));
@@ -645,33 +680,27 @@ mod tests {
 
     #[test]
     fn the_body_height_counts_the_all_row_the_rows_and_the_note() {
-        let loading = AgentsSectionViewModel {
-            all: None,
-            profiles: Vec::new(),
-            note: Some("…"),
-            ..agents()
-        };
-        let accounts_loading = AccountsSectionViewModel {
-            all: None,
-            accounts: Vec::new(),
-            note: Some("…"),
-            ..accounts()
-        };
+        let all = Some(AllRowViewModel {
+            count: 1,
+            is_selected: false,
+        });
 
-        assert_eq!(agents_content_height(&agents()), 2.0 * size::ROW);
-        assert_eq!(agents_content_height(&loading), note_height());
-        assert_eq!(accounts_content_height(&accounts()), 2.0 * size::ROW);
-        assert_eq!(accounts_content_height(&accounts_loading), note_height());
+        assert_eq!(list_content_height(all, 1, None), 2.0 * size::ROW);
+        assert_eq!(list_content_height(None, 0, Some("…")), note_height());
+        assert_eq!(
+            list_content_height(all, 3, Some("…")),
+            4.0 * size::ROW + note_height()
+        );
     }
 
     /// The least width of the left panel: 16 % of the least window, 800.
     const LEAST_WIDTH: f32 = 128.0;
 
     #[test]
-    fn at_the_least_panel_width_no_text_of_the_agents_section_overlaps() {
+    fn at_the_least_panel_width_no_text_of_the_profiles_section_overlaps() {
         let themes = ThemeManager::new();
         let panel = container(view(LeftPanelProps {
-            vm: panel(agents()),
+            vm: panel(profiles()),
             theme: ThemeProps::new(themes.current()),
         }))
         .width(LEAST_WIDTH);
@@ -705,12 +734,12 @@ mod tests {
         whole_name: &str,
         profile: &str,
     ) -> LeftPanelViewModel<'static> {
-        let mut vm = panel(agents());
+        let mut vm = panel(profiles());
         let account = &mut vm.accounts.accounts[0];
         account.name = String::from(name);
         account.whole_name = String::from(whole_name);
         account.has_own_login = true;
-        vm.agents.profiles[0].name = String::from(profile);
+        vm.profiles.profiles[0].name = String::from(profile);
 
         vm
     }

@@ -9,7 +9,7 @@ use std::time::SystemTime;
 use otty_agents::{FormatChange, SourceError, Spend};
 
 use crate::freshness::ReadState;
-use crate::last_good::LastGood;
+use crate::last_good::{KeptAnswer, LastGood};
 use crate::types::SpendCount;
 
 /// The tokens of one profile: the last good count and when it was made,
@@ -28,6 +28,13 @@ impl ProfileSpend {
     /// count fails.
     pub(crate) fn last_good(&self) -> Option<(&Spend, SystemTime)> {
         self.counts.answer()
+    }
+
+    /// What the usage block draws: nothing, why the counts failed while
+    /// none ended well, or the last good count with why the latest count
+    /// failed when it did.
+    pub(crate) fn kept(&self) -> KeptAnswer<'_, Spend, SourceError> {
+        self.counts.kept()
     }
 
     /// Why the latest count failed, when it did.

@@ -9,6 +9,8 @@ use jiff::tz::TimeZone;
 use otty_agents::LocalNow;
 use otty_app_i18n::{self as i18n, Key};
 
+use super::UNKNOWN;
+
 /// Seconds in a minute.
 pub(crate) const MINUTE: u64 = 60;
 /// Seconds in an hour.
@@ -46,6 +48,19 @@ pub(crate) fn date_time_text(
     i18n::filled(
         Key::TplAgentsDateTime,
         &[("date", &month_day), ("year", &year), ("time", &clock)],
+    )
+}
+
+/// The date and the clock time of `time`, as [`date_time_text`] writes
+/// it, or "—" when the time is not known, such as the first activity of
+/// an empty project.
+pub(crate) fn date_time_or_unknown(
+    time: Option<SystemTime>,
+    time_zone: Option<&TimeZone>,
+) -> String {
+    time.map_or_else(
+        || String::from(UNKNOWN),
+        |time| date_time_text(time, time_zone),
     )
 }
 
@@ -96,6 +111,17 @@ pub(crate) fn local_now(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_not_known_is_a_dash() {
+        let time = SystemTime::UNIX_EPOCH;
+
+        assert_eq!(date_time_or_unknown(None, None), UNKNOWN);
+        assert_eq!(
+            date_time_or_unknown(Some(time), None),
+            date_time_text(time, None)
+        );
+    }
 
     #[test]
     fn a_date_is_written_as_its_month_and_day() {

@@ -5,7 +5,7 @@
 //! prices" under the sums of the tokens of a profile (`mark`; spec
 //! 2026-11-23-accounts-apart-from-profiles, Decision 3).
 
-use iced::widget::{Column, Space, row};
+use iced::widget::{Space, row};
 use iced::{Alignment, Element, Length};
 use otty_app_i18n::{self as i18n, Key};
 use otty_ui_kit::components::small_text::small_text;
@@ -56,13 +56,7 @@ pub(crate) fn view<'a>(
         figures.push(organization_bill(bill, is_stale, palette));
     }
 
-    let mut body = Column::new()
-        .spacing(spacing::SPACE_4)
-        .push(blocks::figures(figures, palette));
-    if vm.failure.is_some() {
-        body = body.push(blocks::notes(None, vm.failure, palette));
-    }
-    blocks::card(title, vm.updated, body, palette)
+    blocks::figures_card(title, vm.updated, figures, None, vm.failure, palette)
 }
 
 /// The mark "at API prices" of money of `kind` right under the sums it is
@@ -151,7 +145,7 @@ mod tests {
 
     use super::*;
     use crate::model::{LimitsViewModel, UsageRowViewModel};
-    use crate::testing::{estimated_money, text_at};
+    use crate::testing::{at_api_prices_kind, text_at};
 
     /// Width of the block in the tests.
     const WIDTH: f32 = 400.0;
@@ -215,9 +209,9 @@ mod tests {
     #[test]
     fn money_at_api_prices_has_its_mark() {
         let themes = ThemeManager::new();
-        let money = estimated_money();
+        let kind = at_api_prices_kind();
         let palette = themes.current().ui();
-        let drawn = mark(money.kind(), palette).expect("the mark draws");
+        let drawn = mark(&kind, palette).expect("the mark draws");
 
         let mut ui = block(drawn);
 
@@ -274,8 +268,9 @@ mod tests {
         };
         let limits = LimitsViewModel {
             updated: Some(String::from("Updated 2 min ago")),
-            windows: vec![row("Today", "$12.40", None)],
-            credits: None,
+            usage: crate::model::LimitsUsage::Windows(vec![row(
+                "Today", "$12.40", None,
+            )]),
             is_stale: false,
             recorded: None,
             failure: None,

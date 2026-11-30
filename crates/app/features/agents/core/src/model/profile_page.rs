@@ -14,13 +14,13 @@ use otty_app_domain::folder_path::tilde_path;
 use otty_app_i18n::{self as i18n, Key};
 
 use super::entry_icon::{EntryIcon, agent_icon};
-use super::kept_answer::KeptAnswer;
 use super::needs::{NeedViewModel, needs_of_profile};
 use super::read_by::profile_read_by;
 use super::usage_block::{UsageBlockViewModel, UsageSubject};
 use super::usage_groups::UsageSource;
 use super::{FactViewModel, UNKNOWN};
 use crate::failure_text::failure_reasons;
+use crate::last_good::KeptAnswer;
 use crate::profiles::profile_state::ProfileState;
 use crate::state::AgentsState;
 use crate::usage::UsageTab;
@@ -114,7 +114,7 @@ fn usage_block(
         return None;
     }
 
-    let kept = KeptAnswer::new(spend.last_good(), spend.failure());
+    let kept = spend.kept();
     let counted = match kept {
         KeptAnswer::Nothing => return None,
         KeptAnswer::OnlyFailure(_) => None,
@@ -128,14 +128,8 @@ fn usage_block(
         })
         .into_iter()
         .collect();
-    let subject = UsageSubject {
-        sources: &sources,
-        project: None,
-        tabs: &UsageTab::PROFILE_PAGE,
-        prices: state.prices().last_good(),
-        home: state.env().home(),
-        time_zone: state.time_zone(),
-    };
+    let subject =
+        UsageSubject::of(state, &sources, None, &UsageTab::PROFILE_PAGE);
     let block = UsageBlockViewModel::of(&subject, state.usage(), now);
 
     let block = match kept {

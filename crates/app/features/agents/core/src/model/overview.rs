@@ -4,16 +4,15 @@
 //! needs on the profiles' page.
 
 use otty_agents::{Account, Profile};
-use otty_ui_kit::components::session_row::SessionTone;
 
 use super::UNKNOWN;
 use super::needs::{NeedViewModel, account_needs, profile_needs};
 use super::short_number::{
-    AccountNumber, account_number, hidden_word, profile_number,
+    ShortNumber, account_number, hidden_word, profile_number,
 };
 use crate::accounts::naming::{account_name, provider_name};
 use crate::profiles::profile_state::ProfileState;
-use crate::state::AgentsState;
+use crate::state::{AgentsState, ListedProfile};
 
 /// The All accounts page: the table Account, Provider, Now and the needs
 /// of the accounts.
@@ -54,16 +53,15 @@ pub(crate) struct AccountTableRowViewModel<'a> {
     /// Its number with its word and color, such as "42 % used", or "—",
     /// which draws itself in the tight form; a state that needs the user
     /// is a badge.
-    pub(crate) now: AccountNumber,
+    pub(crate) now: ShortNumber,
     /// Whether the user hid the account: Now is a "hidden" badge.
     pub(crate) is_hidden: bool,
 }
 
 impl<'a> AccountTableRowViewModel<'a> {
     fn of(state: &AgentsState, account: &'a Account) -> Self {
-        let now = account_number(state, account).unwrap_or_else(|| {
-            AccountNumber::word(UNKNOWN.to_string(), SessionTone::Muted)
-        });
+        let now = account_number(state, account)
+            .unwrap_or_else(|| ShortNumber::muted(UNKNOWN.to_string()));
 
         Self {
             name: account_name(state.registry(), state.saved(), account),
@@ -88,16 +86,18 @@ pub(crate) struct AllProfilesViewModel<'a> {
 impl<'a> AllProfilesViewModel<'a> {
     /// Build the page for the current state.
     pub(crate) fn from_state(state: &'a AgentsState) -> Self {
-        let shown = state
-            .profiles()
-            .shown()
-            .iter()
-            .map(|shown| ProfileTableRowViewModel::of(state, shown));
-        let hidden = state
-            .listed_hidden_profiles()
-            .iter()
-            .map(|profile| ProfileTableRowViewModel::hidden(state, profile));
-        let rows = shown.chain(hidden).collect();
+        let rows = state
+            .listed_profiles()
+            .into_iter()
+            .map(|listed| match listed {
+                ListedProfile::Shown(shown) => {
+                    ProfileTableRowViewModel::of(state, shown)
+                },
+                ListedProfile::Hidden(profile) => {
+                    ProfileTableRowViewModel::hidden(state, profile)
+                },
+            })
+            .collect();
 
         Self {
             rows,
@@ -118,11 +118,9 @@ pub(crate) struct ProfileTableRowViewModel<'a> {
     pub(crate) agent: String,
     /// The version of the agent's program, or "—".
     pub(crate) version: String,
-    /// The tokens it spent today with their word, the state that needs
-    /// the user, or "—".
-    pub(crate) today: String,
-    /// The color of the number: a state that needs the user is a badge.
-    pub(crate) tone: SessionTone,
+    /// The tokens it spent today with their word and color, the state that
+    /// needs the user, which is a badge, or "—".
+    pub(crate) today: ShortNumber,
     /// Whether the user hid the profile: Today is a "hidden" badge.
     pub(crate) is_hidden: bool,
 }
@@ -131,8 +129,8 @@ impl<'a> ProfileTableRowViewModel<'a> {
     fn of(state: &AgentsState, shown: &'a ProfileState) -> Self {
         let profile = shown.profile();
         let version = state.profiles().version_of(shown).unwrap_or(UNKNOWN);
-        let (today, tone) = profile_number(shown)
-            .unwrap_or_else(|| (UNKNOWN.to_string(), SessionTone::Muted));
+        let today = profile_number(shown)
+            .unwrap_or_else(|| ShortNumber::muted(UNKNOWN.to_string()));
 
         Self {
             profile,
@@ -140,7 +138,6 @@ impl<'a> ProfileTableRowViewModel<'a> {
             agent: state.agent_name(profile.agent()).to_string(),
             version: version.to_string(),
             today,
-            tone,
             is_hidden: false,
         }
     }
@@ -153,8 +150,7 @@ impl<'a> ProfileTableRowViewModel<'a> {
             name: profile.name().to_string(),
             agent: state.agent_name(profile.agent()).to_string(),
             version: UNKNOWN.to_string(),
-            today: hidden_word(),
-            tone: SessionTone::Muted,
+            today: ShortNumber::muted(hidden_word()),
             is_hidden: true,
         }
     }
@@ -163,6 +159,7 @@ impl<'a> ProfileTableRowViewModel<'a> {
 #[cfg(test)]
 mod tests {
     use otty_app_i18n::{self as i18n, Key};
+    use otty_ui_kit::components::session_row::SessionTone;
 
     use super::*;
     use crate::event::AgentsIntent;
@@ -238,7 +235,7 @@ mod tests {
                     account: &organization(),
                     name: String::from("Anthropic (dev@example.com)"),
                     provider: String::from("Anthropic"),
-                    now: AccountNumber::word(
+                    now: ShortNumber::word(
                         String::from(UNKNOWN),
                         SessionTone::Muted
                     ),
@@ -248,7 +245,7 @@ mod tests {
                     account: &chatgpt_login_in("/home/user/.codex"),
                     name: String::from("OpenAI (you@example.com)"),
                     provider: String::from("OpenAI"),
-                    now: AccountNumber::word(
+                    now: ShortNumber::word(
                         i18n::with_count(Key::TplAgentsPercentUsed, 42),
                         SessionTone::Muted
                     ),
@@ -363,11 +360,10 @@ mod tests {
                     name: String::from("Claude Code"),
                     agent: String::from("Claude Code"),
                     version: String::from("2.1.328"),
-                    today: i18n::filled(
+                    today: ShortNumber::muted(i18n::filled(
                         Key::TplAgentsAmountToday,
                         &[("amount", "1.8M")]
-                    ),
-                    tone: SessionTone::Muted,
+                    )),
                     is_hidden: false,
                 },
                 ProfileTableRowViewModel {
@@ -375,8 +371,7 @@ mod tests {
                     name: String::from("Codex"),
                     agent: String::from("Codex"),
                     version: String::from(UNKNOWN),
-                    today: String::from(UNKNOWN),
-                    tone: SessionTone::Muted,
+                    today: ShortNumber::muted(String::from(UNKNOWN)),
                     is_hidden: false,
                 },
                 ProfileTableRowViewModel {
@@ -384,8 +379,10 @@ mod tests {
                     name: String::from("Codex (Work)"),
                     agent: String::from("Codex"),
                     version: String::from(UNKNOWN),
-                    today: i18n::t(Key::AgentsStateNeedsLogin).to_string(),
-                    tone: SessionTone::Failed,
+                    today: ShortNumber::word(
+                        i18n::t(Key::AgentsStateNeedsLogin).to_string(),
+                        SessionTone::Failed
+                    ),
                     is_hidden: false,
                 },
             ]
@@ -438,8 +435,8 @@ mod tests {
         assert_eq!(all_profiles.needs, page.needs);
         assert_eq!(
             (
-                all_profiles.rows[0].today.as_str(),
-                all_profiles.rows[0].tone
+                all_profiles.rows[0].today.text(),
+                all_profiles.rows[0].today.tone()
             ),
             (i18n::t(Key::AgentsStateNeedsLogin), SessionTone::Failed)
         );

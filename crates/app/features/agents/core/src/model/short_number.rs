@@ -12,7 +12,7 @@ use otty_agents::{Account, AccountKind, Billing};
 use otty_app_i18n::{self as i18n, Key};
 use otty_ui_kit::components::session_row::SessionTone;
 
-use super::account_usage::amount_text;
+use super::account_usage::{amount_text, spent_amount_text};
 use super::limits::credits_left;
 use super::user_need::UserNeed;
 use crate::accounts::spent_this_month::SpentThisMonth;
@@ -23,15 +23,16 @@ use crate::state::AgentsState;
 /// color: the window is nearly used up.
 const NEARLY_USED: u8 = 80;
 
-/// The short number of an account in the lists, with its color: a word
-/// such as "42 % used" or "$44.87 this month".
+/// The short number of an account or a profile in the lists, with its
+/// color: a word such as "42 % used", "$44.87 this month" or "1.8M
+/// today".
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct AccountNumber {
+pub(crate) struct ShortNumber {
     text: String,
     tone: SessionTone,
 }
 
-impl AccountNumber {
+impl ShortNumber {
     /// The color of the number.
     pub(crate) fn tone(&self) -> SessionTone {
         self.tone
@@ -39,13 +40,18 @@ impl AccountNumber {
 
     /// The number with its word, such as "42 % used" or "$44.87 this
     /// month".
-    pub(crate) fn text(&self) -> String {
-        self.text.clone()
+    pub(crate) fn text(&self) -> &str {
+        &self.text
     }
 
     /// The number `word` in the color `tone`, such as "42 % used".
     pub(crate) fn word(word: String, tone: SessionTone) -> Self {
         Self { text: word, tone }
+    }
+
+    /// The number `word` in the muted color, such as "3 760 left".
+    pub(crate) fn muted(word: String) -> Self {
+        Self::word(word, SessionTone::Muted)
     }
 }
 
@@ -53,28 +59,27 @@ impl AccountNumber {
 /// the user ("needs login", "program not found", "format changed") in the
 /// error color, "no sessions" when its agent has none, else the tokens it
 /// spent today ("1.8M today"). `None` while nothing is known yet.
-pub(crate) fn profile_number(
-    shown: &ProfileState,
-) -> Option<(String, SessionTone)> {
+pub(crate) fn profile_number(shown: &ProfileState) -> Option<ShortNumber> {
     if let Some(need) = UserNeed::of(shown.status()) {
-        return Some((need.state().to_string(), SessionTone::Failed));
+        let state = need.state().to_string();
+        return Some(ShortNumber::word(state, SessionTone::Failed));
     }
     if shown.spend().format_change().is_some() {
         let changed = i18n::t(Key::AgentsSourceFormatChanged).to_string();
-        return Some((changed, SessionTone::Failed));
+        return Some(ShortNumber::word(changed, SessionTone::Failed));
     }
     if shown.sessions().is_some_and(<[_]>::is_empty) {
         let none = i18n::t(Key::AgentsNoSessions).to_string();
-        return Some((none, SessionTone::Muted));
+        return Some(ShortNumber::muted(none));
     }
 
     let (spend, _) = shown.spend().last_good()?;
     let today = i18n::short_count(spend.today().total());
 
-    Some((
-        i18n::filled(Key::TplAgentsAmountToday, &[("amount", &today)]),
-        SessionTone::Muted,
-    ))
+    Some(ShortNumber::muted(i18n::filled(
+        Key::TplAgentsAmountToday,
+        &[("amount", &today)],
+    )))
 }
 
 /// The number of `account` and its color: "login expired", the most used
@@ -87,18 +92,16 @@ pub(crate) fn profile_number(
 pub(crate) fn account_number(
     state: &AgentsState,
     account: &Account,
-) -> Option<AccountNumber> {
+) -> Option<ShortNumber> {
     if state.is_account_hidden(account) {
-        return Some(AccountNumber::word(hidden_word(), SessionTone::Muted));
+        return Some(ShortNumber::muted(hidden_word()));
     }
 
-    let (word, tone) = match account.kind() {
-        AccountKind::Subscription => limits_now(state, account)?,
+    match account.kind() {
+        AccountKind::Subscription => limits_now(state, account),
         _ => balance_now(state, account)
-            .or_else(|| money_this_month(state, account))?,
-    };
-
-    Some(AccountNumber::word(word, tone))
+            .or_else(|| money_this_month(state, account)),
+    }
 }
 
 /// The word of a hidden account or profile in the lists: "hidden".
@@ -110,14 +113,11 @@ pub(crate) fn hidden_word() -> String {
 /// latest good read through one of its profiles, or with its own login,
 /// says, or "needs you" in the error color while a plugin part asks the
 /// user to do something before it can read.
-fn limits_now(
-    state: &AgentsState,
-    account: &Account,
-) -> Option<(String, SessionTone)> {
+fn limits_now(state: &AgentsState, account: &Account) -> Option<ShortNumber> {
     let limits = state.accounts().limits(account, state.registry())?;
     if !limits.needs().is_empty() {
         let needs_you = i18n::t(Key::AgentsStateNeedsYou).to_string();
-        return Some((needs_you, SessionTone::Failed));
+        return Some(ShortNumber::word(needs_you, SessionTone::Failed));
     }
 
     let (answer, _) = limits.last_good()?;
@@ -130,13 +130,13 @@ fn limits_now(
                 SessionTone::Muted
             };
 
-            Some((
+            Some(ShortNumber::word(
                 i18n::with_count(Key::TplAgentsPercentUsed, u64::from(percent)),
                 tone,
             ))
         },
         Billing::Credits(credits) => {
-            Some((credits_left(credits)?, SessionTone::Muted))
+            Some(ShortNumber::muted(credits_left(credits)?))
         },
         _ => None,
     }
@@ -145,22 +145,19 @@ fn limits_now(
 /// What the key of an account told at its last good read: the money left
 /// on it ("¥110.00 left"), else what a key with a limit used ("$12.30
 /// used").
-fn balance_now(
-    state: &AgentsState,
-    account: &Account,
-) -> Option<(String, SessionTone)> {
+fn balance_now(state: &AgentsState, account: &Account) -> Option<ShortNumber> {
     let (balance, _) = state.accounts().reads().of(account)?.balance()?;
 
     if let Some(left) = balance.left() {
         let amount = amount_text(left);
         let text =
             i18n::filled(Key::TplAgentsCreditsLeft, &[("amount", &amount)]);
-        return Some((text, SessionTone::Muted));
+        return Some(ShortNumber::muted(text));
     }
 
     let used = amount_text(balance.key_limit()?.used());
     let text = i18n::filled(Key::TplAgentsAmountUsed, &[("amount", &used)]);
-    Some((text, SessionTone::Muted))
+    Some(ShortNumber::muted(text))
 }
 
 /// The money an account paid per token spent this month, "$44.87 this
@@ -172,22 +169,19 @@ fn balance_now(
 fn money_this_month(
     state: &AgentsState,
     account: &Account,
-) -> Option<(String, SessionTone)> {
+) -> Option<ShortNumber> {
     let own = state.accounts().reads().of(account)?;
 
-    let amount = match SpentThisMonth::of(own)? {
-        SpentThisMonth::Bill { bill, .. } => {
-            i18n::dollars(bill.this_month().cents())
-        },
-        SpentThisMonth::Counted { amount, .. } => amount_text(amount),
-        SpentThisMonth::AtApiPrices { amount, .. } => {
-            i18n::estimate(&amount_text(amount))
-        },
+    let spent = SpentThisMonth::of(own)?;
+    let amount = spent_amount_text(&spent);
+    let amount = match spent {
+        SpentThisMonth::AtApiPrices { .. } => i18n::estimate(&amount),
+        _ => amount,
     };
 
     let text =
         i18n::filled(Key::TplAgentsAmountThisMonth, &[("amount", &amount)]);
-    Some((text, SessionTone::Muted))
+    Some(ShortNumber::muted(text))
 }
 
 #[cfg(test)]
@@ -202,9 +196,9 @@ mod tests {
     use crate::reducer::reduce;
     use crate::saved_profiles::SavedProfiles;
     use crate::testing::{
-        at, bill_loaded, bill_of, chatgpt_login, chatgpt_login_in, claude,
-        codex, codex_work, connected, five_hour_limits, input_money,
-        limits_usage, organization, price_table, read, saved_with_given_key,
+        at, bill_loaded, bill_of, chatgpt_login, chatgpt_login_in,
+        chatgpt_with_limits, claude, codex, connected, five_hour_limits,
+        input_money, organization, price_table, read, saved_with_given_key,
         session, set_prices, spend_loaded, spend_of, usage_loaded,
         with_accounts, with_profiles,
     };
@@ -217,30 +211,9 @@ mod tests {
         )
     }
 
-    /// Codex and Codex (Work), both logged in to the [`chatgpt_login`],
-    /// with the answer `limits` read through Codex.
-    fn chatgpt_with_limits(limits: Limits) -> AgentsState {
-        let mut state = with_accounts(
-            &[
-                (
-                    codex(),
-                    connected(),
-                    vec![chatgpt_login_in("/home/user/.codex")],
-                ),
-                (
-                    codex_work(),
-                    connected(),
-                    vec![chatgpt_login_in("/home/user/.codex-work")],
-                ),
-            ],
-            SavedProfiles::default(),
-        );
-        let _ = reduce(
-            &mut state,
-            usage_loaded(&chatgpt_login(), Ok(limits_usage(limits)), at(10)),
-        );
-
-        state
+    /// The text and the color of `number`.
+    fn parts(number: ShortNumber) -> (String, SessionTone) {
+        (number.text().to_string(), number.tone())
     }
 
     /// The text and the color of the number of `account`.
@@ -248,9 +221,7 @@ mod tests {
         state: &AgentsState,
         account: &Account,
     ) -> Option<(String, SessionTone)> {
-        let number = account_number(state, account)?;
-
-        Some((number.text(), number.tone()))
+        account_number(state, account).map(parts)
     }
 
     fn chatgpt_number(state: &AgentsState) -> Option<(String, SessionTone)> {
@@ -258,7 +229,7 @@ mod tests {
     }
 
     fn profile_of(state: &AgentsState) -> Option<(String, SessionTone)> {
-        profile_number(&state.profiles().shown()[0])
+        profile_number(&state.profiles().shown()[0]).map(parts)
     }
 
     fn muted(text: String) -> Option<(String, SessionTone)> {

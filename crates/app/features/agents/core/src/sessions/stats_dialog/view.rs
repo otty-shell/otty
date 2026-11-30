@@ -1,11 +1,10 @@
 //! The statistics popup of a session or of a project (spec 2026-11-19,
 //! Decision 6): the spinner while they are read, the reason when they
-//! could not be, else the facts, the usage windows of a session whose agent
-//! writes them and the usage block of the session or of the project. Each
-//! part is a kit card, as on the pages (issue 25 of spec
-//! 2026-11-23-accounts-apart-from-profiles).
+//! could not be, else the facts and the usage block of the session or of
+//! the project. Each part is a kit card, as on the pages (issue 25 of
+//! spec 2026-11-23-accounts-apart-from-profiles).
 
-use iced::widget::{Column, column, container};
+use iced::widget::{column, container};
 use iced::{Element, Length};
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::theme::ThemeProps;
@@ -16,10 +15,7 @@ use otty_ui_kit::components::small_text::small_text;
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::size;
 
-use super::model::{
-    ProjectStatsViewModel, SessionStatsViewModel, StatsBodyViewModel,
-    StatsDialogViewModel,
-};
+use super::model::{StatsBodyViewModel, StatsDialogViewModel, StatsViewModel};
 use crate::event::AgentsIntent;
 use crate::view::{blocks, usage_block};
 
@@ -44,8 +40,7 @@ pub(crate) fn view(props: StatsDialogProps<'_>) -> Element<'_, AgentsIntent> {
         StatsBodyViewModel::Failed(reason) => {
             small_text(reason, palette.text_danger()).into()
         },
-        StatsBodyViewModel::Session(session) => session_body(session, palette),
-        StatsBodyViewModel::Project(project) => project_body(project, palette),
+        StatsBodyViewModel::Stats(stats) => stats_body(*stats, palette),
     };
     let close = Button::new(i18n::t(Key::ButtonClose), palette)
         .kind(ButtonKind::Secondary)
@@ -70,31 +65,14 @@ fn reading<'a>(palette: &UiPalette) -> Element<'a, AgentsIntent> {
     container(reading).center_x(Length::Fill).into()
 }
 
-/// The cards of a session: Session info with its facts, Limits with its
-/// usage windows when its agent writes them, and its usage block.
-fn session_body<'a>(
-    vm: SessionStatsViewModel,
+/// The cards of a session or of a project: Session info or Project info
+/// with its facts, and its usage block.
+fn stats_body<'a>(
+    vm: StatsViewModel,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
     let info = Card::new(blocks::facts(vm.facts, palette), palette)
-        .title(i18n::t(Key::AgentsSessionInfo));
-
-    Column::new()
-        .push(info)
-        .push(usage_block::card(vm.usage, palette))
-        .spacing(blocks::BLOCK_GAP)
-        .width(Length::Fill)
-        .into()
-}
-
-/// The cards of a project: Project info with its facts, and its usage
-/// block.
-fn project_body<'a>(
-    vm: ProjectStatsViewModel,
-    palette: &UiPalette,
-) -> Element<'a, AgentsIntent> {
-    let info = Card::new(blocks::facts(vm.facts, palette), palette)
-        .title(i18n::t(Key::AgentsProjectInfo));
+        .title(vm.info_title);
 
     column![info, usage_block::card(vm.usage, palette)]
         .spacing(blocks::BLOCK_GAP)
@@ -131,13 +109,17 @@ mod tests {
     }
 
     fn session(usage: UsageBlockViewModel) -> StatsDialogViewModel {
-        dialog(StatsBodyViewModel::Session(SessionStatsViewModel {
-            facts: vec![FactViewModel::new(
-                "Started",
-                "Nov 16, 2026, 10:00".into(),
-            )],
-            usage,
-        }))
+        dialog(StatsBodyViewModel::Stats(
+            StatsViewModel {
+                info_title: i18n::t(Key::AgentsSessionInfo),
+                facts: vec![FactViewModel::new(
+                    "Started",
+                    "Nov 16, 2026, 10:00".into(),
+                )],
+                usage,
+            }
+            .into(),
+        ))
     }
 
     fn ui(
@@ -221,13 +203,17 @@ mod tests {
 
     #[test]
     fn a_project_shows_its_facts_and_its_usage_by_profile() {
-        let vm = dialog(StatsBodyViewModel::Project(ProjectStatsViewModel {
-            facts: vec![FactViewModel::new("Sessions", String::from("7"))],
-            usage: UsageBlockViewModel {
-                tab: UsageTab::ByProfile,
-                ..popup_usage(&UsageTab::PROJECT_POPUP, false)
-            },
-        }));
+        let vm = dialog(StatsBodyViewModel::Stats(
+            StatsViewModel {
+                info_title: i18n::t(Key::AgentsProjectInfo),
+                facts: vec![FactViewModel::new("Sessions", String::from("7"))],
+                usage: UsageBlockViewModel {
+                    tab: UsageTab::ByProfile,
+                    ..popup_usage(&UsageTab::PROJECT_POPUP, false)
+                },
+            }
+            .into(),
+        ));
 
         let labels = [
             "Sessions",
@@ -360,10 +346,14 @@ mod tests {
             usage.rows.clear();
         }
 
-        dialog(StatsBodyViewModel::Project(ProjectStatsViewModel {
-            facts: vec![FactViewModel::new("Sessions", String::from("7"))],
-            usage,
-        }))
+        dialog(StatsBodyViewModel::Stats(
+            StatsViewModel {
+                info_title: i18n::t(Key::AgentsProjectInfo),
+                facts: vec![FactViewModel::new("Sessions", String::from("7"))],
+                usage,
+            }
+            .into(),
+        ))
     }
 
     /// The bottom of the table of the popup, the line under its last row

@@ -7,9 +7,95 @@ use crate::sessions::sessions_table::SessionKey;
 use crate::state::AgentsState;
 use crate::usage::UsagePeriod;
 
-/// The open menu of Agents mode, with what it lists.
+/// The open menu of Agents mode: where it opens and what it lists.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum MenuViewModel {
+pub(crate) struct MenuViewModel {
+    /// Where the menu opens.
+    pub(crate) place: MenuPlace,
+    /// Which menu it is, with what it lists.
+    pub(crate) kind: MenuKind,
+}
+
+impl MenuViewModel {
+    /// The open menu; `None` while no menu is open.
+    pub(crate) fn from_state(state: &AgentsState) -> Option<Self> {
+        let open = state.menu()?;
+
+        let kind = match open.menu() {
+            AgentsMenu::Session(key) => {
+                MenuKind::Session(SessionMenuViewModel::from_key(state, key))
+            },
+            AgentsMenu::ProjectFilter => {
+                let agents = state
+                    .agents()
+                    .iter()
+                    .map(|agent| {
+                        let id = agent.entry().id();
+                        (id.clone(), state.agent_name(id).to_string())
+                    })
+                    .collect();
+
+                MenuKind::ProjectFilter(FilterMenuViewModel {
+                    agents,
+                    filter: state.search().filter().clone(),
+                })
+            },
+            AgentsMenu::Profile(profile) => {
+                MenuKind::Profile(ProfileMenuViewModel {
+                    profile: profile.clone(),
+                    can_log_in: state.profiles().can_log_in(profile),
+                    can_remove: !profile.is_default(),
+                    is_hidden: state.is_profile_hidden(profile),
+                })
+            },
+            AgentsMenu::Account(account) => {
+                MenuKind::Account(AccountMenuViewModel {
+                    is_hidden: state.is_account_hidden(account),
+                    has_own_login: state.has_own_login(account),
+                })
+            },
+            AgentsMenu::AllAccounts => {
+                let hidden = state
+                    .accounts()
+                    .all()
+                    .iter()
+                    .filter(|account| state.is_account_hidden(account))
+                    .count();
+
+                MenuKind::AllAccounts(HiddenListMenuViewModel {
+                    hidden,
+                    is_showing: state.is_showing_hidden_accounts(),
+                })
+            },
+            AgentsMenu::AllProfiles => {
+                MenuKind::AllProfiles(HiddenListMenuViewModel {
+                    hidden: state.profiles().hidden_profiles().len(),
+                    is_showing: state.is_showing_hidden_profiles(),
+                })
+            },
+            AgentsMenu::UsagePeriod => {
+                MenuKind::UsagePeriod(UsagePeriodMenuViewModel {
+                    picked: state.usage().period(),
+                })
+            },
+            AgentsMenu::NewSession => {
+                let profiles =
+                    state.profiles().startable().into_iter().cloned().collect();
+
+                MenuKind::NewSession(NewSessionMenuViewModel { profiles })
+            },
+        };
+
+        Some(Self {
+            place: open.place(),
+            kind,
+        })
+    }
+}
+
+/// Which menu of Agents mode is open, with what it lists.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum MenuKind {
     /// The funnel menu of the projects.
     ProjectFilter(FilterMenuViewModel),
     /// The profiles a new session can start with.
@@ -31,95 +117,10 @@ pub(crate) enum MenuViewModel {
     UsagePeriod(UsagePeriodMenuViewModel),
 }
 
-impl MenuViewModel {
-    /// The open menu; `None` while no menu is open.
-    pub(crate) fn from_state(state: &AgentsState) -> Option<Self> {
-        let open = state.menu()?;
-
-        let vm = match open.menu() {
-            AgentsMenu::Session(key) => Self::Session(
-                SessionMenuViewModel::from_key(state, key, open.place()),
-            ),
-            AgentsMenu::ProjectFilter => {
-                let agents = state
-                    .agents()
-                    .iter()
-                    .map(|agent| {
-                        let id = agent.entry().id();
-                        (id.clone(), state.agent_name(id).to_string())
-                    })
-                    .collect();
-
-                Self::ProjectFilter(FilterMenuViewModel {
-                    place: open.place(),
-                    agents,
-                    filter: state.search().filter().clone(),
-                })
-            },
-            AgentsMenu::Profile(profile) => {
-                Self::Profile(ProfileMenuViewModel {
-                    place: open.place(),
-                    profile: profile.clone(),
-                    can_log_in: state.profiles().can_log_in(profile),
-                    can_remove: !profile.is_default(),
-                    is_hidden: state.is_profile_hidden(profile),
-                })
-            },
-            AgentsMenu::Account(account) => {
-                Self::Account(AccountMenuViewModel {
-                    place: open.place(),
-                    is_hidden: state.is_account_hidden(account),
-                    has_own_login: state.has_own_login(account),
-                })
-            },
-            AgentsMenu::AllAccounts => {
-                let hidden = state
-                    .accounts()
-                    .all()
-                    .iter()
-                    .filter(|account| state.is_account_hidden(account))
-                    .count();
-
-                Self::AllAccounts(HiddenListMenuViewModel {
-                    place: open.place(),
-                    hidden,
-                    is_showing: state.is_showing_hidden_accounts(),
-                })
-            },
-            AgentsMenu::AllProfiles => {
-                Self::AllProfiles(HiddenListMenuViewModel {
-                    place: open.place(),
-                    hidden: state.profiles().hidden_profiles().len(),
-                    is_showing: state.is_showing_hidden_profiles(),
-                })
-            },
-            AgentsMenu::UsagePeriod => {
-                Self::UsagePeriod(UsagePeriodMenuViewModel {
-                    place: open.place(),
-                    picked: state.usage().period(),
-                })
-            },
-            AgentsMenu::NewSession => {
-                let profiles =
-                    state.profiles().startable().into_iter().cloned().collect();
-
-                Self::NewSession(NewSessionMenuViewModel {
-                    place: open.place(),
-                    profiles,
-                })
-            },
-        };
-
-        Some(vm)
-    }
-}
-
 /// The funnel menu: the agents, what to show and the sort, with the
 /// choices that are on.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct FilterMenuViewModel {
-    /// Where the menu opens.
-    pub(crate) place: MenuPlace,
     /// Every agent OTTY knows: its id and its name.
     pub(crate) agents: Vec<(AgentId, String)>,
     /// The choices that are on.
@@ -131,8 +132,6 @@ pub(crate) struct FilterMenuViewModel {
 /// do something.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SessionMenuViewModel {
-    /// Where the menu opens.
-    pub(crate) place: MenuPlace,
     /// Whether Continue and Continue in a split can open the session: its
     /// folder exists and its profile can start.
     pub(crate) can_continue: bool,
@@ -143,14 +142,9 @@ pub(crate) struct SessionMenuViewModel {
 }
 
 impl SessionMenuViewModel {
-    /// The menu of the session of `key` in the selected project, open at
-    /// `place`. A session that is no longer listed can only have its id
-    /// copied.
-    fn from_key(
-        state: &AgentsState,
-        key: &SessionKey,
-        place: MenuPlace,
-    ) -> Self {
+    /// The menu of the session of `key` in the selected project. A
+    /// session that is no longer listed can only have its id copied.
+    fn from_key(state: &AgentsState, key: &SessionKey) -> Self {
         let entry = state.selected_project().and_then(|project| {
             project.sessions().iter().find(|entry| key.is_of(entry))
         });
@@ -161,7 +155,6 @@ impl SessionMenuViewModel {
             entry.is_some_and(|entry| state.has_stats(entry.profile().agent()));
 
         Self {
-            place,
             can_continue: entry.is_some_and(|entry| state.can_continue(entry)),
             can_copy_command: is_known_agent,
             can_show_stats,
@@ -173,8 +166,6 @@ impl SessionMenuViewModel {
 /// start with.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct NewSessionMenuViewModel {
-    /// Where the menu opens.
-    pub(crate) place: MenuPlace,
     /// The profiles, in their order.
     pub(crate) profiles: Vec<Profile>,
 }
@@ -184,8 +175,6 @@ pub(crate) struct NewSessionMenuViewModel {
 /// again, and Remove for an added profile.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ProfileMenuViewModel {
-    /// Where the menu opens.
-    pub(crate) place: MenuPlace,
     /// The profile, sent with Edit, Log in and Remove.
     pub(crate) profile: Profile,
     /// Whether Log in shows: the profile is not logged in and its program
@@ -205,8 +194,6 @@ pub(crate) struct ProfileMenuViewModel {
 /// 2026-11-23-accounts-apart-from-profiles).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct AccountMenuViewModel {
-    /// Where the menu opens.
-    pub(crate) place: MenuPlace,
     /// Whether the account is hidden: Show again in place of Hide.
     pub(crate) is_hidden: bool,
     /// Whether the account has OTTY's own login: Log in again and Remove
@@ -218,8 +205,6 @@ pub(crate) struct AccountMenuViewModel {
 /// none is hidden, or Hide hidden … while they are shown.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct HiddenListMenuViewModel {
-    /// Where the menu opens.
-    pub(crate) place: MenuPlace,
     /// How many are hidden.
     pub(crate) hidden: usize,
     /// Whether the hidden ones are listed.
@@ -229,8 +214,6 @@ pub(crate) struct HiddenListMenuViewModel {
 /// The periods of the usage block, the picked one lit.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct UsagePeriodMenuViewModel {
-    /// Where the menu opens.
-    pub(crate) place: MenuPlace,
     /// The period shown.
     pub(crate) picked: UsagePeriod,
 }
@@ -273,12 +256,14 @@ mod tests {
 
         assert_eq!(
             vm,
-            MenuViewModel::Session(SessionMenuViewModel {
+            MenuViewModel {
                 place: place(),
-                can_continue: true,
-                can_copy_command: true,
-                can_show_stats: true,
-            })
+                kind: MenuKind::Session(SessionMenuViewModel {
+                    can_continue: true,
+                    can_copy_command: true,
+                    can_show_stats: true,
+                }),
+            }
         );
     }
 
@@ -292,12 +277,14 @@ mod tests {
 
         assert_eq!(
             vm,
-            MenuViewModel::Session(SessionMenuViewModel {
+            MenuViewModel {
                 place: place(),
-                can_continue: false,
-                can_copy_command: true,
-                can_show_stats: true,
-            })
+                kind: MenuKind::Session(SessionMenuViewModel {
+                    can_continue: false,
+                    can_copy_command: true,
+                    can_show_stats: true,
+                }),
+            }
         );
     }
 
@@ -321,12 +308,14 @@ mod tests {
 
         assert_eq!(
             vm,
-            MenuViewModel::Session(SessionMenuViewModel {
+            MenuViewModel {
                 place: place(),
-                can_continue: false,
-                can_copy_command: true,
-                can_show_stats: true,
-            })
+                kind: MenuKind::Session(SessionMenuViewModel {
+                    can_continue: false,
+                    can_copy_command: true,
+                    can_show_stats: true,
+                }),
+            }
         );
     }
 
@@ -344,12 +333,14 @@ mod tests {
 
         assert_eq!(
             vm,
-            Some(MenuViewModel::Session(SessionMenuViewModel {
+            Some(MenuViewModel {
                 place: place(),
-                can_continue: false,
-                can_copy_command: false,
-                can_show_stats: false,
-            }))
+                kind: MenuKind::Session(SessionMenuViewModel {
+                    can_continue: false,
+                    can_copy_command: false,
+                    can_show_stats: false,
+                }),
+            })
         );
         assert!(outcomes.is_empty());
     }
@@ -368,12 +359,14 @@ mod tests {
 
         assert_eq!(
             vm,
-            MenuViewModel::Session(SessionMenuViewModel {
+            MenuViewModel {
                 place: place(),
-                can_continue: false,
-                can_copy_command: false,
-                can_show_stats: false,
-            })
+                kind: MenuKind::Session(SessionMenuViewModel {
+                    can_continue: false,
+                    can_copy_command: false,
+                    can_show_stats: false,
+                }),
+            }
         );
     }
 
@@ -404,14 +397,16 @@ mod tests {
         filter.apply(ProjectFilterChange::RecentOnly(true));
         assert_eq!(
             vm,
-            Some(MenuViewModel::ProjectFilter(FilterMenuViewModel {
+            Some(MenuViewModel {
                 place: place(),
-                agents: vec![
-                    (claude_id(), String::from("Claude Code")),
-                    (codex_id(), String::from("Codex")),
-                ],
-                filter,
-            }))
+                kind: MenuKind::ProjectFilter(FilterMenuViewModel {
+                    agents: vec![
+                        (claude_id(), String::from("Claude Code")),
+                        (codex_id(), String::from("Codex")),
+                    ],
+                    filter,
+                }),
+            })
         );
     }
 
@@ -434,10 +429,12 @@ mod tests {
 
         assert_eq!(
             vm,
-            Some(MenuViewModel::NewSession(NewSessionMenuViewModel {
+            Some(MenuViewModel {
                 place: place(),
-                profiles: vec![claude(), codex()],
-            }))
+                kind: MenuKind::NewSession(NewSessionMenuViewModel {
+                    profiles: vec![claude(), codex()],
+                }),
+            })
         );
     }
 
@@ -467,33 +464,39 @@ mod tests {
 
         assert_eq!(
             default,
-            Some(MenuViewModel::Profile(ProfileMenuViewModel {
+            Some(MenuViewModel {
                 place: place(),
-                profile: claude(),
-                can_log_in: true,
-                can_remove: false,
-                is_hidden: false,
-            }))
+                kind: MenuKind::Profile(ProfileMenuViewModel {
+                    profile: claude(),
+                    can_log_in: true,
+                    can_remove: false,
+                    is_hidden: false,
+                }),
+            })
         );
         assert_eq!(
             added,
-            Some(MenuViewModel::Profile(ProfileMenuViewModel {
+            Some(MenuViewModel {
                 place: place(),
-                profile: claude_work(),
-                can_log_in: false,
-                can_remove: true,
-                is_hidden: false,
-            }))
+                kind: MenuKind::Profile(ProfileMenuViewModel {
+                    profile: claude_work(),
+                    can_log_in: false,
+                    can_remove: true,
+                    is_hidden: false,
+                }),
+            })
         );
         assert_eq!(
             not_found,
-            Some(MenuViewModel::Profile(ProfileMenuViewModel {
+            Some(MenuViewModel {
                 place: place(),
-                profile: codex(),
-                can_log_in: false,
-                can_remove: false,
-                is_hidden: false,
-            })),
+                kind: MenuKind::Profile(ProfileMenuViewModel {
+                    profile: codex(),
+                    can_log_in: false,
+                    can_remove: false,
+                    is_hidden: false,
+                }),
+            }),
             "a program that is not found can not log in"
         );
     }
@@ -525,19 +528,23 @@ mod tests {
 
         assert_eq!(
             login,
-            MenuViewModel::Account(AccountMenuViewModel {
+            MenuViewModel {
                 place: place(),
-                is_hidden: false,
-                has_own_login: false,
-            })
+                kind: MenuKind::Account(AccountMenuViewModel {
+                    is_hidden: false,
+                    has_own_login: false,
+                }),
+            }
         );
         assert_eq!(
             company,
-            MenuViewModel::Account(AccountMenuViewModel {
+            MenuViewModel {
                 place: place(),
-                is_hidden: false,
-                has_own_login: false,
-            })
+                kind: MenuKind::Account(AccountMenuViewModel {
+                    is_hidden: false,
+                    has_own_login: false,
+                }),
+            }
         );
     }
 
@@ -557,19 +564,23 @@ mod tests {
 
         assert_eq!(
             own_menu,
-            MenuViewModel::Account(AccountMenuViewModel {
+            MenuViewModel {
                 place: place(),
-                is_hidden: false,
-                has_own_login: true,
-            })
+                kind: MenuKind::Account(AccountMenuViewModel {
+                    is_hidden: false,
+                    has_own_login: true,
+                }),
+            }
         );
         assert_eq!(
             found_menu,
-            MenuViewModel::Account(AccountMenuViewModel {
+            MenuViewModel {
                 place: place(),
-                is_hidden: false,
-                has_own_login: false,
-            })
+                kind: MenuKind::Account(AccountMenuViewModel {
+                    is_hidden: false,
+                    has_own_login: false,
+                }),
+            }
         );
     }
 
@@ -595,21 +606,25 @@ mod tests {
 
         assert_eq!(
             account,
-            MenuViewModel::Account(AccountMenuViewModel {
+            MenuViewModel {
                 place: place(),
-                is_hidden: true,
-                has_own_login: false,
-            })
+                kind: MenuKind::Account(AccountMenuViewModel {
+                    is_hidden: true,
+                    has_own_login: false,
+                }),
+            }
         );
         assert_eq!(
             profile,
-            Some(MenuViewModel::Profile(ProfileMenuViewModel {
+            Some(MenuViewModel {
                 place: place(),
-                profile: codex_work(),
-                can_log_in: false,
-                can_remove: true,
-                is_hidden: true,
-            }))
+                kind: MenuKind::Profile(ProfileMenuViewModel {
+                    profile: codex_work(),
+                    can_log_in: false,
+                    can_remove: true,
+                    is_hidden: true,
+                }),
+            })
         );
     }
 
@@ -635,27 +650,33 @@ mod tests {
 
         assert_eq!(
             accounts,
-            Some(MenuViewModel::AllAccounts(HiddenListMenuViewModel {
+            Some(MenuViewModel {
                 place: place(),
-                hidden: 1,
-                is_showing: false,
-            }))
+                kind: MenuKind::AllAccounts(HiddenListMenuViewModel {
+                    hidden: 1,
+                    is_showing: false,
+                }),
+            })
         );
         assert_eq!(
             showing,
-            Some(MenuViewModel::AllAccounts(HiddenListMenuViewModel {
+            Some(MenuViewModel {
                 place: place(),
-                hidden: 1,
-                is_showing: true,
-            }))
+                kind: MenuKind::AllAccounts(HiddenListMenuViewModel {
+                    hidden: 1,
+                    is_showing: true,
+                }),
+            })
         );
         assert_eq!(
             profiles,
-            Some(MenuViewModel::AllProfiles(HiddenListMenuViewModel {
+            Some(MenuViewModel {
                 place: place(),
-                hidden: 0,
-                is_showing: false,
-            }))
+                kind: MenuKind::AllProfiles(HiddenListMenuViewModel {
+                    hidden: 0,
+                    is_showing: false,
+                }),
+            })
         );
     }
 
@@ -671,10 +692,12 @@ mod tests {
 
         assert_eq!(
             open,
-            Some(MenuViewModel::UsagePeriod(UsagePeriodMenuViewModel {
+            Some(MenuViewModel {
                 place: place(),
-                picked: UsagePeriod::SevenDays,
-            }))
+                kind: MenuKind::UsagePeriod(UsagePeriodMenuViewModel {
+                    picked: UsagePeriod::SevenDays,
+                }),
+            })
         );
         assert_eq!(MenuViewModel::from_state(&state), None);
         assert_eq!(state.usage().period(), UsagePeriod::Today);

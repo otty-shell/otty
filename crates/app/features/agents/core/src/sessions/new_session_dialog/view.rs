@@ -62,10 +62,12 @@ pub(crate) fn view(
     let select = NoteSelect::new(options, picked, palette)
         .open(vm.is_profile_list_open)
         .on_toggle(send(NewSessionDialogIntent::ProfileListToggled))
-        .on_pick(move |index| {
-            send(NewSessionDialogIntent::ProfilePicked(
-                profiles[index].clone(),
-            ))
+        .on_pick(move |index| match profiles.get(index) {
+            Some(profile) => {
+                send(NewSessionDialogIntent::ProfilePicked(profile.clone()))
+            },
+            // A pick the list does not have only closes the list.
+            None => send(NewSessionDialogIntent::ProfileListToggled),
         });
     let mut profile = column![
         small_text(i18n::t(Key::AgentsProfile), palette.text_muted()),

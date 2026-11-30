@@ -14,6 +14,7 @@ use otty_agents::{
     KeyRef, SourceError, SourceFailure, SourceId, Unavailable, Unexpected,
 };
 use otty_app_i18n::{self as i18n, Key};
+use otty_plugin_types::PluginFailure;
 
 use crate::file_errors::{OwnFolderError, SaveError, SavedProfilesError};
 
@@ -44,15 +45,21 @@ pub(crate) fn source_error_text(error: &SourceError) -> String {
                 ("seen", &change.seen().to_string()),
             ],
         ),
-        SourceError::PluginFailed(failure) => i18n::filled(
-            Key::TplAgentsFailurePlugin,
-            &[
-                ("plugin", failure.part().name()),
-                ("version", failure.part().version()),
-                ("reason", i18n::plugin_failure_text(failure.kind())),
-            ],
-        ),
+        SourceError::PluginFailed(failure) => plugin_failed_text(failure),
     }
+}
+
+/// Why a plugin part failed, `failure`, with its plugin and version, such
+/// as "Example 0.1.0 plugin failed: it took too long".
+pub(crate) fn plugin_failed_text(failure: &PluginFailure) -> String {
+    i18n::filled(
+        Key::TplAgentsFailurePlugin,
+        &[
+            ("plugin", failure.part().name()),
+            ("version", failure.part().version()),
+            ("reason", i18n::plugin_failure_text(failure.kind())),
+        ],
+    )
 }
 
 /// Why a source can not be used here, such as "no session files".

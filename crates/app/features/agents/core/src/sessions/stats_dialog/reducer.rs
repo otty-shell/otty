@@ -127,12 +127,7 @@ fn period_of_last_tokens(spend: &Spend) -> Option<UsagePeriod> {
     let last = days.iter().rposition(|day| !day.tokens().is_zero())?;
 
     let days_ago = days.len() - 1 - last;
-    let period = match days_ago {
-        0 => UsagePeriod::Today,
-        1..7 => UsagePeriod::SevenDays,
-        _ => UsagePeriod::ThirtyDays,
-    };
-    Some(period)
+    Some(UsagePeriod::shortest_holding(days_ago))
 }
 
 /// The profiles whose statistics make the selected project, each once,

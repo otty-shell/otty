@@ -41,7 +41,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-pub use age::{short_age, time_ago};
+pub use age::{short_age, time_ago, time_ago_since};
 pub use key::Key;
 pub use numbers::{
     byte_size, dollars, estimate, money, rounded_number, short_count,

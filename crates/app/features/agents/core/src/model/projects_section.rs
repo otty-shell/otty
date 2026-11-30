@@ -35,7 +35,7 @@ impl<'a> ProjectsSectionViewModel<'a> {
         let search = state.search();
         let all = state.profiles().projects();
         let is_missing = |folder: &Path| state.profiles().is_missing(folder);
-        let shown = search.shown(all, is_missing, now);
+        let shown = search.shown(all, state.env().home(), is_missing, now);
 
         let projects: Vec<ProjectRowViewModel> = shown
             .iter()

@@ -27,21 +27,22 @@ pub(crate) fn window_name(window: &WindowId) -> String {
 fn length_text(length: Option<Duration>) -> String {
     let seconds = length.map_or(0, |length| length.as_secs());
 
-    match seconds {
-        _ if seconds > 0 && seconds.is_multiple_of(DAY) => i18n::one_or_many(
+    if seconds > 0 && seconds.is_multiple_of(DAY) {
+        i18n::one_or_many(
             Key::AgentsWindowOneDay,
             Key::TplAgentsWindowDays,
             seconds / DAY,
-        ),
-        _ if seconds > 0 && seconds.is_multiple_of(HOUR) => i18n::one_or_many(
+        )
+    } else if seconds > 0 && seconds.is_multiple_of(HOUR) {
+        i18n::one_or_many(
             Key::AgentsWindowOneHour,
             Key::TplAgentsWindowHours,
             seconds / HOUR,
-        ),
-        _ if seconds >= MINUTE => {
-            i18n::with_count(Key::TplMinutes, seconds / MINUTE)
-        },
-        _ => i18n::t(Key::AgentsWindowLimit).to_string(),
+        )
+    } else if seconds >= MINUTE {
+        i18n::with_count(Key::TplMinutes, seconds / MINUTE)
+    } else {
+        i18n::t(Key::AgentsWindowLimit).to_string()
     }
 }
 

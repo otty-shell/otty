@@ -2,16 +2,15 @@ use std::time::SystemTime;
 
 use otty_agents::{Account, Profile};
 use otty_app_i18n::{self as i18n, Key};
-use otty_ui_kit::components::session_row::SessionTone;
 
 use super::entry_icon::{EntryIcon, account_icon, agent_icon};
 use super::projects_section::ProjectsSectionViewModel;
 use super::short_number::{
-    AccountNumber, account_number, hidden_word, profile_number,
+    ShortNumber, account_number, hidden_word, profile_number,
 };
 use crate::accounts::naming::{own_account_name, short_account_name};
 use crate::profiles::profile_state::ProfileState;
-use crate::state::AgentsState;
+use crate::state::{AgentsState, ListedProfile};
 
 /// The Agents mode left panel under the switcher: the Accounts section,
 /// the Profiles section and the Projects section (spec 2026-11-19,
@@ -21,7 +20,7 @@ pub(crate) struct LeftPanelViewModel<'a> {
     /// All accounts and the accounts.
     pub(crate) accounts: AccountsSectionViewModel<'a>,
     /// All profiles and the profiles.
-    pub(crate) agents: AgentsSectionViewModel<'a>,
+    pub(crate) profiles: ProfilesSectionViewModel<'a>,
     /// The projects with the search field.
     pub(crate) projects: ProjectsSectionViewModel<'a>,
 }
@@ -32,7 +31,7 @@ impl<'a> LeftPanelViewModel<'a> {
     pub(crate) fn from_state(state: &'a AgentsState, now: SystemTime) -> Self {
         Self {
             accounts: AccountsSectionViewModel::from_state(state),
-            agents: AgentsSectionViewModel::from_state(state),
+            profiles: ProfilesSectionViewModel::from_state(state),
             projects: ProjectsSectionViewModel::from_state(state, now),
         }
     }
@@ -109,7 +108,7 @@ pub(crate) struct AccountRowViewModel<'a> {
     pub(crate) whole_name: String,
     /// Its number with its word and color, such as "42 % used", which
     /// draws itself in the tight form; `None` while nothing is known.
-    pub(crate) number: Option<AccountNumber>,
+    pub(crate) number: Option<ShortNumber>,
     /// Whether the account has OTTY's own login: the row has the tag
     /// "OTTY" (issue 09 of spec 2026-11-23-accounts-apart-from-profiles).
     pub(crate) has_own_login: bool,
@@ -149,7 +148,7 @@ impl<'a> AccountRowViewModel<'a> {
 /// The Profiles section: All profiles, then a row for each profile, the
 /// hidden ones last while they are listed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct AgentsSectionViewModel<'a> {
+pub(crate) struct ProfilesSectionViewModel<'a> {
     /// Whether the section shows its rows.
     pub(crate) is_open: bool,
     /// All profiles, once the profiles were read.
@@ -164,22 +163,24 @@ pub(crate) struct AgentsSectionViewModel<'a> {
     pub(crate) note: Option<&'static str>,
 }
 
-impl<'a> AgentsSectionViewModel<'a> {
+impl<'a> ProfilesSectionViewModel<'a> {
     fn from_state(state: &'a AgentsState) -> Self {
         let is_loaded = state.profiles().is_loaded();
-        let shown = state
-            .profiles()
-            .shown()
-            .iter()
-            .map(|shown| ProfileRowViewModel::from_profile(state, shown));
-        let hidden = state
-            .listed_hidden_profiles()
-            .iter()
-            .map(|profile| ProfileRowViewModel::hidden(state, profile));
-        let profiles: Vec<ProfileRowViewModel> = shown.chain(hidden).collect();
+        let profiles: Vec<ProfileRowViewModel> = state
+            .listed_profiles()
+            .into_iter()
+            .map(|listed| match listed {
+                ListedProfile::Shown(shown) => {
+                    ProfileRowViewModel::from_profile(state, shown)
+                },
+                ListedProfile::Hidden(profile) => {
+                    ProfileRowViewModel::hidden(state, profile)
+                },
+            })
+            .collect();
 
         Self {
-            is_open: state.is_agents_open(),
+            is_open: state.is_profiles_open(),
             all: is_loaded.then(|| AllRowViewModel {
                 count: profiles.len(),
                 is_selected: state.is_all_profiles_selected(),
@@ -203,11 +204,9 @@ pub(crate) struct ProfileRowViewModel<'a> {
     pub(crate) icon: EntryIcon,
     /// The profile name.
     pub(crate) name: String,
-    /// Its number with its word, such as "1.8M today", or the state that
-    /// needs the user; `None` while nothing is known.
-    pub(crate) number: Option<String>,
-    /// The color of the number.
-    pub(crate) tone: SessionTone,
+    /// Its number with its word and color, such as "1.8M today", or the
+    /// state that needs the user; `None` while nothing is known.
+    pub(crate) number: Option<ShortNumber>,
 }
 
 impl<'a> ProfileRowViewModel<'a> {
@@ -216,18 +215,12 @@ impl<'a> ProfileRowViewModel<'a> {
         let is_selected = state
             .selected_profile()
             .is_some_and(|selected| selected.profile() == profile);
-        let (number, tone) = match profile_number(shown) {
-            Some((number, tone)) => (Some(number), tone),
-            None => (None, SessionTone::Muted),
-        };
-
         Self {
             profile,
             is_selected,
             icon: agent_icon(state, profile.agent()),
             name: profile.name().to_string(),
-            number,
-            tone,
+            number: profile_number(shown),
         }
     }
 
@@ -242,14 +235,15 @@ impl<'a> ProfileRowViewModel<'a> {
             is_selected,
             icon: agent_icon(state, profile.agent()),
             name: profile.name().to_string(),
-            number: Some(hidden_word()),
-            tone: SessionTone::Muted,
+            number: Some(ShortNumber::muted(hidden_word())),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use otty_ui_kit::components::session_row::SessionTone;
+
     use super::*;
     use crate::event::AgentsIntent;
     use crate::reducer::reduce;
@@ -320,7 +314,7 @@ mod tests {
                     icon: crate::testing::provider_icon("openai"),
                     name: String::from("you@example.com"),
                     whole_name: String::from("OpenAI (you@example.com)"),
-                    number: Some(AccountNumber::word(
+                    number: Some(ShortNumber::word(
                         i18n::with_count(Key::TplAgentsPercentUsed, 42),
                         SessionTone::Muted
                     )),
@@ -464,7 +458,7 @@ mod tests {
         assert_eq!(all_marked, Some(false));
         assert_eq!(all.accounts.all.map(|row| row.is_selected), Some(true));
         assert!(all.accounts.accounts.iter().all(|row| !row.is_selected));
-        assert!(all.agents.profiles.iter().all(|row| !row.is_selected));
+        assert!(all.profiles.profiles.iter().all(|row| !row.is_selected));
     }
 
     /// The first read selects the first profile, so its row is marked.
@@ -486,40 +480,39 @@ mod tests {
         let vm = LeftPanelViewModel::from_state(&state, now());
 
         assert_eq!(
-            vm.agents.profiles,
+            vm.profiles.profiles,
             vec![
                 ProfileRowViewModel {
                     profile: &claude(),
                     is_selected: true,
                     icon: crate::testing::agent_icon("claude-code"),
                     name: String::from("Claude Code"),
-                    number: Some(i18n::filled(
+                    number: Some(ShortNumber::muted(i18n::filled(
                         Key::TplAgentsAmountToday,
                         &[("amount", "1.8M")]
-                    )),
-                    tone: SessionTone::Muted,
+                    ))),
                 },
                 ProfileRowViewModel {
                     profile: &codex(),
                     is_selected: false,
                     icon: crate::testing::agent_icon("codex"),
                     name: String::from("Codex"),
-                    number: Some(
-                        i18n::t(Key::AgentsStateNeedsLogin).to_string()
-                    ),
-                    tone: SessionTone::Failed,
+                    number: Some(ShortNumber::word(
+                        i18n::t(Key::AgentsStateNeedsLogin).to_string(),
+                        SessionTone::Failed
+                    )),
                 },
             ]
         );
         assert_eq!(
-            vm.agents.all,
+            vm.profiles.all,
             Some(AllRowViewModel {
                 count: 2,
                 is_selected: false,
             })
         );
-        assert!(vm.agents.is_open);
-        assert_eq!(vm.agents.note, None);
+        assert!(vm.profiles.is_open);
+        assert_eq!(vm.profiles.note, None);
     }
 
     #[test]
@@ -528,7 +521,7 @@ mod tests {
 
         let vm = LeftPanelViewModel::from_state(&state, now());
 
-        assert_eq!(vm.agents.profiles[0].number, None);
+        assert_eq!(vm.profiles.profiles[0].number, None);
     }
 
     #[test]
@@ -536,7 +529,7 @@ mod tests {
         let mut state =
             with_profiles(&[(claude(), connected()), (codex(), connected())]);
         let _ = reduce(&mut state, AgentsIntent::SelectProfile(codex()));
-        let profile = LeftPanelViewModel::from_state(&state, now()).agents;
+        let profile = LeftPanelViewModel::from_state(&state, now()).profiles;
         let selected: Vec<bool> =
             profile.profiles.iter().map(|row| row.is_selected).collect();
         let can_add = profile.can_add;
@@ -546,8 +539,8 @@ mod tests {
 
         assert_eq!(selected, [false, true]);
         assert!(can_add);
-        assert_eq!(all.agents.all.map(|row| row.is_selected), Some(true));
-        assert!(all.agents.profiles.iter().all(|row| !row.is_selected));
+        assert_eq!(all.profiles.all.map(|row| row.is_selected), Some(true));
+        assert!(all.profiles.profiles.iter().all(|row| !row.is_selected));
     }
 
     #[test]
@@ -561,11 +554,11 @@ mod tests {
 
         let vm = LeftPanelViewModel::from_state(&state, now());
 
-        assert!(vm.agents.profiles.is_empty());
-        assert!(!vm.agents.can_add);
+        assert!(vm.profiles.profiles.is_empty());
+        assert!(!vm.profiles.can_add);
         assert!(!vm.accounts.can_add);
-        assert_eq!(vm.agents.all, None);
-        assert_eq!(vm.agents.note, Some(i18n::t(Key::AgentsLoading)));
+        assert_eq!(vm.profiles.all, None);
+        assert_eq!(vm.profiles.note, Some(i18n::t(Key::AgentsLoading)));
         assert_eq!(vm.accounts.all, None);
         assert!(vm.accounts.accounts.is_empty());
         assert_eq!(vm.accounts.note, Some(i18n::t(Key::AgentsLoading)));
@@ -582,19 +575,19 @@ mod tests {
         let while_reading = LeftPanelViewModel::from_state(&state, now());
 
         assert_eq!(while_reading, LeftPanelViewModel::from_state(&read, now()));
-        assert_eq!(while_reading.agents.note, None);
+        assert_eq!(while_reading.profiles.note, None);
         assert_eq!(while_reading.accounts.note, None);
     }
 
     #[test]
     fn a_closed_section_says_so() {
         let mut state = with_profiles(&[(claude(), connected())]);
-        let _ = reduce(&mut state, AgentsIntent::ToggleAgentsSection);
+        let _ = reduce(&mut state, AgentsIntent::ToggleProfilesSection);
         let _ = reduce(&mut state, AgentsIntent::ToggleAccountsSection);
 
         let vm = LeftPanelViewModel::from_state(&state, now());
 
-        assert!(!vm.agents.is_open);
+        assert!(!vm.profiles.is_open);
         assert!(!vm.accounts.is_open);
         assert!(vm.projects.is_open);
     }

@@ -9,20 +9,16 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use otty_agents::{AgentId, Project, ProjectSession, SessionId};
-use otty_app_i18n::{self as i18n, Key};
+use otty_app_i18n as i18n;
 use otty_ui_kit::components::data_table::ColumnSort;
 use otty_ui_kit::components::tag_search::{
     SearchRow, TagKey, TagSchema, TagSearch, TagSearchAction,
 };
 
+use crate::sessions::session_column::{
+    AGENT_KEY, PROFILE_KEY, SessionColumn, TITLE_KEY,
+};
 use crate::sessions::session_sort::{newest_first, pressed, sort_sessions};
-
-/// The internal key of the Title column.
-const TITLE_KEY: &str = "title";
-/// The internal key of the Agent column.
-const AGENT_KEY: &str = "agent";
-/// The internal key of the Profile column.
-const PROFILE_KEY: &str = "profile";
 
 /// Which session a row stands for: the agent and the name of its profile,
 /// and its id. Profile names are unique, and the name finds the session
@@ -168,11 +164,13 @@ impl Default for SessionsTable {
 /// The keys of the search in column order, shown with the titles of their
 /// columns in the interface language.
 pub(crate) fn keys() -> Vec<TagKey> {
-    vec![
-        TagKey::new(TITLE_KEY, i18n::t(Key::AgentsColumnTitle)),
-        TagKey::new(PROFILE_KEY, i18n::t(Key::AgentsProfile)),
-        TagKey::new(AGENT_KEY, i18n::t(Key::AgentsAgent)),
-    ]
+    SessionColumn::ALL
+        .into_iter()
+        .filter_map(|column| {
+            let key = column.search_key()?;
+            Some(TagKey::new(key, i18n::t(column.title())))
+        })
+        .collect()
 }
 
 /// Every session of `project`, newest first, each with the name of its
@@ -221,6 +219,7 @@ pub(crate) fn shown<'a>(
 
 #[cfg(test)]
 mod tests {
+    use otty_app_i18n::Key;
     use otty_ui_kit::components::tag_search::TagSearchAction;
 
     use super::*;
@@ -354,14 +353,14 @@ mod tests {
     fn the_sort_is_shared_and_turns_on_a_second_press() {
         let mut table = SessionsTable::default();
 
-        table.press_sort(crate::testing::TITLE_COLUMN);
-        table.press_sort(crate::testing::TITLE_COLUMN);
+        table.press_sort(SessionColumn::Title.index());
+        table.press_sort(SessionColumn::Title.index());
 
         assert_eq!(
             table.sort(),
             pressed(
-                pressed(newest_first(), crate::testing::TITLE_COLUMN),
-                crate::testing::TITLE_COLUMN
+                pressed(newest_first(), SessionColumn::Title.index()),
+                SessionColumn::Title.index()
             )
         );
     }

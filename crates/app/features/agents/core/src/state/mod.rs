@@ -74,7 +74,7 @@ pub(crate) struct AgentsState {
     was_found_report_opened: bool,
     kept_new_session_profile: Option<Profile>,
     is_accounts_open: bool,
-    is_agents_open: bool,
+    is_profiles_open: bool,
     is_projects_open: bool,
     is_showing_hidden_accounts: bool,
     is_showing_hidden_profiles: bool,
@@ -243,8 +243,8 @@ impl AgentsState {
     }
 
     /// Whether the Profiles section of the left panel shows its rows.
-    pub(crate) fn is_agents_open(&self) -> bool {
-        self.is_agents_open
+    pub(crate) fn is_profiles_open(&self) -> bool {
+        self.is_profiles_open
     }
 
     /// Whether the Projects section of the left panel shows its rows.
@@ -323,7 +323,7 @@ impl AgentsState {
             was_found_report_opened: false,
             kept_new_session_profile: None,
             is_accounts_open: true,
-            is_agents_open: true,
+            is_profiles_open: true,
             is_projects_open: true,
             is_showing_hidden_accounts: false,
             is_showing_hidden_profiles: false,
@@ -478,14 +478,18 @@ impl AgentsState {
             .collect()
     }
 
-    /// The hidden profiles the lists show after the others: all of them
-    /// while they are shown, else none.
-    pub(crate) fn listed_hidden_profiles(&self) -> &[Profile] {
-        if !self.is_showing_hidden_profiles {
-            return &[];
-        }
+    /// The profiles the lists show: those not hidden, in their order, then
+    /// the hidden ones while they are shown.
+    pub(crate) fn listed_profiles(&self) -> Vec<ListedProfile<'_>> {
+        let shown = self.profiles.shown().iter().map(ListedProfile::Shown);
+        let hidden = match self.is_showing_hidden_profiles {
+            true => self.profiles.hidden_profiles(),
+            false => &[],
+        };
 
-        self.profiles.hidden_profiles()
+        shown
+            .chain(hidden.iter().map(ListedProfile::Hidden))
+            .collect()
     }
 
     /// The profile a new session starts with: the one the user picked
@@ -587,8 +591,8 @@ impl AgentsState {
     }
 
     /// Open the Profiles section, or close it.
-    pub(crate) fn toggle_agents_section(&mut self) {
-        self.is_agents_open = !self.is_agents_open;
+    pub(crate) fn toggle_profiles_section(&mut self) {
+        self.is_profiles_open = !self.is_profiles_open;
     }
 
     /// Open the Projects section, or close it.
@@ -911,6 +915,16 @@ impl AgentsState {
     ) -> Vec<TableSession<'a>> {
         sessions_table::table_sessions(project, |id| self.agent_name(id))
     }
+}
+
+/// A profile of the lists: one OTTY reads, or one the user hid, of which
+/// nothing is read.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum ListedProfile<'a> {
+    /// A profile not hidden, with what was read of it.
+    Shown(&'a ProfileState),
+    /// A profile the user hid.
+    Hidden(&'a Profile),
 }
 
 /// What the main area shows: a project, a profile, an account, or All

@@ -7,11 +7,11 @@ use otty_app_theme::icons;
 use otty_ui_kit::components::data_table::{ColumnSort, TableCell, TableColumn};
 use otty_ui_kit::components::tag_search::{Suggestion, TagKey, TagSearch};
 
-use super::age::age_text;
+use super::FactViewModel;
 use super::entry_icon::{EntryIcon, agent_icon};
-use super::time_text::date_time_text;
-use super::{FactViewModel, UNKNOWN};
+use super::time_text::date_time_or_unknown;
 use crate::menus::AgentsMenu;
+use crate::sessions::session_column::SessionColumn;
 use crate::sessions::sessions_table::{self, TableSession};
 use crate::sessions::stats_dialog::can_show_project_stats;
 use crate::state::AgentsState;
@@ -154,12 +154,6 @@ impl ProjectInfoViewModel {
         let changes = sessions.iter().map(|entry| entry.session().changed_at());
         let first = changes.clone().min();
         let last = changes.max();
-        let when = |time: Option<SystemTime>| {
-            time.map_or_else(
-                || String::from(UNKNOWN),
-                |time| date_time_text(time, time_zone),
-            )
-        };
 
         Self {
             path: tilde_path(project.folder(), home),
@@ -171,11 +165,11 @@ impl ProjectInfoViewModel {
                 ),
                 FactViewModel::new(
                     i18n::t(Key::AgentsStatsFirstActivity),
-                    when(first),
+                    date_time_or_unknown(first, time_zone),
                 ),
                 FactViewModel::new(
                     i18n::t(Key::AgentsStatsLastActivity),
-                    when(last),
+                    date_time_or_unknown(last, time_zone),
                 ),
             ],
         }
@@ -193,37 +187,23 @@ pub(crate) struct ProjectProfileViewModel {
     pub(crate) name: String,
 }
 
-/// The columns of the sessions table with their width shares and minimum
-/// widths, as the canvas draws them; every column sorts. A minimum keeps
-/// the title and a typical value readable. The minimums and the "⋯"
-/// column fit the smallest screen less the page padding (issue 38), so
-/// the table never scrolls sideways itself: below that width the whole
-/// page scrolls sideways, as every screen does.
+/// The columns of the sessions table with their width shares and least
+/// widths, as the canvas draws them; every column sorts.
 pub(crate) fn session_columns() -> Vec<TableColumn> {
-    let column = |key: Key, share: u16, min: u16| {
-        TableColumn::new(i18n::t(key), share)
-            .min_width(min)
-            .sortable(true)
-    };
-
-    // The four minimums and the "⋯" column (36 px) fit the sessions card
-    // of the smallest screen, 528 px inside the page and the card padding,
-    // so the table never scrolls sideways itself (issue 25 of spec
-    // 2026-11-23-accounts-apart-from-profiles).
-    vec![
-        column(Key::AgentsColumnTitle, 5, 166),
-        // The agent icon and "Coder (Work)".
-        column(Key::AgentsProfile, 2, 130),
-        column(Key::AgentsAgent, 2, 100),
-        // "12 min ago".
-        column(Key::AgentsColumnUpdated, 1, 96),
-    ]
+    SessionColumn::ALL
+        .into_iter()
+        .map(|column| {
+            TableColumn::new(i18n::t(column.title()), column.share())
+                .min_width(column.min_width())
+                .sortable(true)
+        })
+        .collect()
 }
 
-/// The cells of a session: title, its profile with the agent's `icon` as
-/// a link to the profile, its agent and how long ago it changed. The
-/// table draws only SVG icons, so an agent with none shows the icon of
-/// Agents mode.
+/// The cells of a session in the order of the columns: its title, its
+/// profile with the agent's `icon` as a link to the profile, its agent
+/// and how long ago it changed. The table draws only SVG icons, so an
+/// agent with none shows the icon of Agents mode.
 fn cells(
     session: &TableSession<'_>,
     icon: &EntryIcon,
@@ -231,12 +211,20 @@ fn cells(
 ) -> Vec<TableCell> {
     let icon = icon.svg_or(icons::MODE_AGENTS);
 
-    vec![
-        TableCell::plain(session.title()),
-        TableCell::icon_link(icon, session.profile_name()),
-        TableCell::muted(session.agent_name()),
-        TableCell::muted(age_text(now, session.changed_at())),
-    ]
+    SessionColumn::ALL
+        .into_iter()
+        .map(|column| match column {
+            SessionColumn::Profile => {
+                TableCell::icon_link(icon.clone(), session.profile_name())
+            },
+            SessionColumn::Agent => TableCell::muted(session.agent_name()),
+            SessionColumn::Updated => TableCell::muted(i18n::time_ago_since(
+                now,
+                session.changed_at(),
+            )),
+            _ => TableCell::plain(session.title()),
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -427,7 +415,7 @@ mod tests {
         let _ = reduce(&mut state, AgentsIntent::SelectSession(0));
         let _ = reduce(
             &mut state,
-            AgentsIntent::SortSessions(crate::testing::TITLE_COLUMN),
+            AgentsIntent::SortSessions(SessionColumn::Title.index()),
         );
 
         let project = project(&state);

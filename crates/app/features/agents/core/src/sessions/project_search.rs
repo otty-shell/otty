@@ -69,6 +69,7 @@ impl ProjectSearch {
     pub(crate) fn shown<'a>(
         &self,
         projects: &'a [Project],
+        home: &Path,
         is_missing: impl Fn(&Path) -> bool,
         now: SystemTime,
     ) -> Vec<&'a Project> {
@@ -76,6 +77,7 @@ impl ProjectSearch {
             return projects.iter().collect();
         }
 
-        filter_projects(projects, &self.query, &self.filter, is_missing, now)
+        let (query, filter) = (&self.query, &self.filter);
+        filter_projects(projects, query, filter, home, is_missing, now)
     }
 }

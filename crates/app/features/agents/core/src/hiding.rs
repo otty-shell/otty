@@ -92,16 +92,16 @@ mod tests {
             .accounts
             .accounts
             .into_iter()
-            .map(|row| (row.name, row.number.map(|number| number.text())))
+            .map(|row| (row.name, row.number.map(|n| n.text().to_string())))
             .collect()
     }
 
     fn listed_profiles(state: &AgentsState) -> Vec<(String, Option<String>)> {
         LeftPanelViewModel::from_state(state, now())
-            .agents
+            .profiles
             .profiles
             .into_iter()
-            .map(|row| (row.name, row.number))
+            .map(|row| (row.name, row.number.map(|n| n.text().to_string())))
             .collect()
     }
 
