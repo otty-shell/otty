@@ -69,3 +69,8 @@ Export and import bring it back for what the user sets up by hand.
   no zenity, the dialog gives no file and nothing is said.
 - 2026-12-01: owner: tell the user when the file dialog cannot be shown
   (follow-up, same issue); "Imported" stays English.
+- 2026-12-01: review 5 fix: the store's import writes settings and pinned
+  modes in one transaction; the file's launches go to Quick Launch, which
+  adds the "Imported" folder to its tree in memory (unsaved edits kept) and
+  saves it as any edit. A file with two launches of one name in a folder
+  is refused when read.

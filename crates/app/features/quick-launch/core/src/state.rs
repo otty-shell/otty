@@ -91,21 +91,27 @@ impl QuickLaunchState {
         self.persist_in_flight
     }
 
+    /// Start a save of the tree as it is now. An edit made while the save
+    /// runs marks the tree dirty again, so the next tick saves it after.
     pub(crate) fn begin_persist(&mut self) {
         self.persist_in_flight = true;
+        self.dirty = false;
     }
 
-    /// Show `tree`, which an import saved: the tree it read with the file's
-    /// launches in a new folder at the end of the top. The rows the user
-    /// had keep their places, so selection and hover stay right.
-    pub(crate) fn take_imported(&mut self, tree: QuickLaunchFile) {
-        self.data = tree;
+    /// Add `imported`, the launches of an imported file, in a new folder at
+    /// the end of the top of the tree on screen, unsaved edits included,
+    /// and save it as any edit is saved. The rows the user had keep their
+    /// places, so selection and hover stay right.
+    pub(crate) fn add_imported(&mut self, imported: &QuickLaunchFile) {
+        let tree = std::mem::take(&mut self.data);
+        self.data = tree.with_imported(imported);
+
+        self.dirty = true;
     }
 
     pub(crate) fn complete_persist(&mut self) {
         self.persist_in_flight = false;
         self.persist_failing = false;
-        self.dirty = false;
     }
 
     /// End a failed save; the next tick tries again. Return whether this is
@@ -113,6 +119,7 @@ impl QuickLaunchState {
     /// about.
     pub(crate) fn fail_persist(&mut self) -> bool {
         self.persist_in_flight = false;
+        self.dirty = true;
 
         let is_first = !self.persist_failing;
         self.persist_failing = true;

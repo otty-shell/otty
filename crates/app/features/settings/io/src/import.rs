@@ -1,8 +1,9 @@
 //! Import of the Settings dialog (issue 09 of spec
 //! 2026-11-27-plugins-on-trust): the system's open dialog asks for the
 //! file, the settings feature decides which settings to take, and the
-//! store saves them with the file's launches and pinned modes in one
-//! transaction. A shell of the file that this computer does not have is
+//! store saves them with the file's pinned modes in one transaction; the
+//! file's launches go to quick launch, which adds and saves them. A shell
+//! of the file that this computer does not have is
 //! not taken: it is looked up as the terminals would start it, a path as
 //! it is and a name on the `PATH` of the user's login shell.
 
@@ -24,11 +25,12 @@ use crate::file_dialog::{self, FileDialogError};
 /// feature its part.
 #[derive(Debug, Clone)]
 pub enum ImportAnswer {
-    /// The file was imported and everything is saved.
+    /// The file was imported: its settings and pinned modes are saved, its
+    /// launches wait for quick launch to add them.
     Imported {
         /// The settings saved, and the shell of the file not taken.
         settings: ImportedSettings,
-        /// The tree of launches and the pinned modes saved.
+        /// The tree of launches of the file and the pinned modes saved.
         saved: Imported,
         /// The file imported.
         file: PathBuf,

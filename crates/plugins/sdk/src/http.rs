@@ -1,5 +1,7 @@
 //! HTTPS requests.
 
+use std::fmt;
+
 use crate::HostError;
 /// The answer to a request.
 pub use crate::bindings::host::otty::host::http::Response;
@@ -17,7 +19,9 @@ pub use crate::bindings::host::otty::host::http::Response;
 ///     http::request(&request).ok().map(|response| response.body)
 /// }
 /// ```
-#[derive(Debug)]
+///
+/// Printed for a log, it shows the body only as its length and the
+/// headers without their values: either can carry a key.
 pub struct Request {
     method: String,
     url: String,
@@ -78,8 +82,26 @@ impl Request {
     }
 }
 
-/// One header of a [`Request`].
-#[derive(Debug)]
+impl fmt::Debug for Request {
+    /// The body as its length only: a body is never shown.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let body = self
+            .body
+            .as_ref()
+            .map(|body| format!("{} bytes", body.len()));
+
+        formatter
+            .debug_struct("Request")
+            .field("method", &self.method)
+            .field("url", &self.url)
+            .field("headers", &self.headers)
+            .field("body", &body)
+            .finish()
+    }
+}
+
+/// One header of a [`Request`]. Printed for a log, it shows its name
+/// only: a value such as `Bearer <token>` is a key.
 pub struct Header {
     name: String,
     value: String,
@@ -94,6 +116,17 @@ impl Header {
     /// The header's value.
     pub fn value(&self) -> &str {
         &self.value
+    }
+}
+
+impl fmt::Debug for Header {
+    /// The name only: a value is never shown.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Header")
+            .field("name", &self.name)
+            .field("value", &"hidden")
+            .finish()
     }
 }
 
@@ -124,5 +157,40 @@ pub fn request(request: &Request) -> Result<Response, HostError> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         crate::test_host::send(request)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A request printed for a log shows the name of each header but
+    /// never its value, which can be a key.
+    #[test]
+    fn a_request_printed_for_a_log_hides_its_header_values() {
+        let request = Request::get("https://api.example.com/v1/balance")
+            .header("authorization", "Bearer ex-made-up-key");
+
+        let printed = format!("{request:?}");
+
+        assert!(printed.contains("authorization"), "{printed}");
+        assert!(printed.contains("https://api.example.com"), "{printed}");
+        assert!(!printed.contains("ex-made-up-key"), "{printed}");
+    }
+
+    /// A request printed for a log shows only how long its body is: a
+    /// body, such as that of a token refresh, can carry a key.
+    #[test]
+    fn a_request_printed_for_a_log_shows_only_the_length_of_its_body() {
+        let request = Request::post(
+            "https://auth.example.com/token",
+            "refresh_token=ex-made-up-token",
+        );
+
+        let printed = format!("{request:?}");
+
+        assert!(printed.contains("30 bytes"), "{printed}");
+        assert!(!printed.contains("ex-made-up-token"), "{printed}");
+        assert!(!printed.contains("114"), "{printed}");
     }
 }

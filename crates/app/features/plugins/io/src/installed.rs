@@ -13,7 +13,8 @@ use otty_plugin_releases::{
     InstalledFiles, Installer, PluginCompiler, UreqClient,
 };
 use otty_plugin_types::{
-    CompilerError, InstallError, PluginRecords, Refusal, RequestError,
+    CompilerError, InstallError, InstalledPlugin, PluginRecords, Refusal,
+    RequestError,
 };
 
 /// The folder of the data folder that holds the installed plugins.
@@ -135,7 +136,7 @@ pub(crate) fn listed(installer: &Installer) -> Vec<ListedPlugin> {
                 .map(|files| files.into_parts().0);
             let icons = manifest
                 .as_ref()
-                .map(|manifest| part_icons(manifest, &folder))
+                .map(|manifest| part_icons(manifest, &folder, plugin))
                 .unwrap_or_default();
 
             ListedPlugin::new(plugin.clone(), manifest, folder, icons)
@@ -144,14 +145,19 @@ pub(crate) fn listed(installer: &Installer) -> Vec<ListedPlugin> {
 }
 
 /// The SVG of the icon of each part of `manifest`, in `folder`; a part
-/// whose icon can not be read has none.
-fn part_icons(manifest: &Manifest, folder: &Path) -> HashMap<PartRef, Vec<u8>> {
+/// whose icon can not be read, or is no longer the file OTTY installed,
+/// has none.
+fn part_icons(
+    manifest: &Manifest,
+    folder: &Path,
+    plugin: &InstalledPlugin,
+) -> HashMap<PartRef, Vec<u8>> {
     manifest
         .parts()
         .into_iter()
         .filter_map(|part| {
             let icon = manifest.part(&part)?.icon();
-            let svg = std::fs::read(folder.join(icon)).ok()?;
+            let svg = InstalledFiles::read_icon(folder, plugin, icon).ok()?;
 
             Some((part, svg))
         })
@@ -181,7 +187,7 @@ mod tests {
     use mockall::mock;
     use otty_app_testing::temp_dir::TempDir;
     use otty_plugin_process::fixtures::in_thread_process;
-    use otty_plugin_types::{DiskWork, InstalledPlugin, LoadError, Unanswered};
+    use otty_plugin_types::{DiskWork, LoadError, Unanswered};
 
     use super::*;
 

@@ -13,6 +13,8 @@ use crate::frame::sidebar::types::SidebarPane;
 use crate::frame::sidebar::view::{focus_note, panels};
 use crate::frame::sidebar::{SidebarIntent, SidebarViewModel};
 use crate::frame::title_bar::view as title_bar;
+#[cfg(not(target_os = "macos"))]
+use crate::guards::{Overlay, top_overlay};
 use crate::message::AppEvent;
 use crate::screens::{
     agents, containers, empty_right_panel, header_menu, mode_overlays,
@@ -279,29 +281,15 @@ fn view_secret_prompt<'a>(
     Some(prompt.into_content().map(AppEvent::QuickLaunch))
 }
 
-/// The grips that resize the window at its edges. While a menu (a header
-/// menu, the All modes menu, a pane menu, the context menu of the launches
-/// or of Files, the row menu of Containers mode), the notifications list,
-/// Settings, the delete dialog of Files, a Containers, Agents or Plugins
-/// dialog or the SSH secret prompt is open, an empty layer stands in for
-/// them. The overlays of a mode count only in that mode: in another mode
-/// they are not on screen.
+/// The grips that resize the window at its edges. While a menu or a dialog
+/// lies on top of the window (see [`top_overlay`]), an empty layer stands in
+/// for them, by the same test that keeps typed keys away from the terminals.
+/// The overlays of a mode count only in that mode: in another mode they are
+/// not on screen.
 #[cfg(not(target_os = "macos"))]
 fn view_resize_grips(app: &App) -> Element<'_, AppEvent> {
-    if app.sidebar.has_header_menu_open()
-        || app.modes.is_menu_open()
-        || app.notifications.is_list_open()
-        || app.settings.is_open()
-        || app.terminal.has_context_menu()
-        || app.quick_launch.has_context_menu()
-        || app.quick_launch.has_secret_prompt()
-        || app.explorer.has_context_menu()
-        || app.explorer.has_delete_dialog()
-        || (app.modes.active() == Mode::Containers
-            && containers::has_overlay(app))
-        || (app.modes.active() == Mode::Agents && agents::has_overlay(app))
-        || (app.modes.active() == Mode::Plugins && app.plugins.has_dialog())
-    {
+    let covers_window = top_overlay(app).and_then(Overlay::kind).is_some();
+    if covers_window {
         return container(Space::new())
             .width(Length::Fill)
             .height(Length::Fill)
@@ -1117,6 +1105,57 @@ mod tests {
 
         assert_eq!(resizes(&prompt), 0);
         assert_eq!(resizes(&menu), 0);
+    }
+
+    /// The grips stay away under the command palette and under the menu
+    /// of a plugin in Plugins mode, like under every other menu.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_resize_grips_are_off_under_the_palette_and_the_menu_of_a_plugin() {
+        use std::collections::HashMap;
+        use std::path::PathBuf;
+
+        use otty_app_plugins::{ListedPlugin, Plugins, PluginsIntent};
+        use otty_plugin_types::fixtures::{example_manifest, installed};
+        use otty_plugin_types::{InstalledFilesError, Source};
+
+        use crate::testing::window::open_palette;
+
+        let resizes = |app: &App| {
+            click_in_window(app, Point::new(1023.0, 400.0))
+                .into_iter()
+                .filter(|event| matches!(event, AppEvent::ResizeWindow(_)))
+                .count()
+        };
+        let folder = PathBuf::from("/work/otty-plugin-example");
+        let plugin = ListedPlugin::new(
+            installed(
+                &example_manifest("0.1.0"),
+                Source::Local {
+                    folder: folder.clone(),
+                },
+            ),
+            Err(InstalledFilesError::Changed {
+                file: String::from("otty-plugin.toml"),
+            }),
+            folder,
+            HashMap::new(),
+        );
+        let mut palette = app();
+        open_palette(&mut palette);
+        let mut plugin_menu = app();
+        plugin_menu.plugins = Plugins::new(vec![plugin], PathBuf::from("/"));
+        for event in [
+            AppEvent::Modes(ModesIntent::Select(Mode::Plugins)),
+            AppEvent::Plugins(PluginsIntent::OpenMenu(String::from("example"))),
+        ] {
+            let _ = crate::dispatch::dispatch(&mut plugin_menu, event);
+        }
+
+        assert_eq!(top_overlay(&palette), Some(Overlay::Palette));
+        assert_eq!(resizes(&palette), 0);
+        assert_eq!(top_overlay(&plugin_menu), Some(Overlay::PluginsMenu));
+        assert_eq!(resizes(&plugin_menu), 0);
     }
 
     /// A dialog opened again starts at its top, whatever its body was

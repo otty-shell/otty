@@ -492,6 +492,41 @@ mod tests {
         assert_eq!(plugins[0].icon(), None);
     }
 
+    /// An installed icon changed outside OTTY is not shown: the plugin is
+    /// listed with its manifest, and only the part of that icon has none.
+    #[test]
+    fn an_installed_icon_changed_outside_otty_is_not_shown() {
+        let folder = TempDir::new("plugins-io-changed-icon");
+        let shared = shared_in(&folder);
+        let PluginsIntent::Found(Ok(plan)) =
+            run(find_local(&shared, template_folder()))
+        else {
+            panic!("the template is found");
+        };
+        let installed = run(install(&shared, *plan));
+        assert!(matches!(installed, PluginsIntent::Changed(Ok(_))));
+        let installed_folder = shared.plugins()[0].folder().to_path_buf();
+        std::fs::write(
+            installed_folder.join("example-agent.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+        )
+        .expect("the changed icon");
+
+        let plugins = shared.plugins();
+
+        assert!(plugins[0].manifest().is_some());
+        assert!(
+            !plugins[0]
+                .icons()
+                .contains_key(&PartRef::agent("example-agent"))
+        );
+        assert!(
+            plugins[0]
+                .icons()
+                .contains_key(&PartRef::provider("example-cloud"))
+        );
+    }
+
     /// Issue 17 of spec 2026-11-23-accounts-apart-from-profiles and issue
     /// 23: Reload of a local plugin whose installed files changed installs
     /// the folder's current version in their place.

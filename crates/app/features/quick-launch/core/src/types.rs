@@ -127,6 +127,21 @@ impl QuickLaunchFile {
         self
     }
 
+    /// The first name that two folders or launches of one folder share, at
+    /// any depth, such as in an export file edited by hand; `None` when
+    /// each name is unique in its folder, as a saved tree must be.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use otty_app_quick_launch::QuickLaunchFile;
+    ///
+    /// assert_eq!(QuickLaunchFile::default().clashing_title(), None);
+    /// ```
+    pub fn clashing_title(&self) -> Option<&str> {
+        self.root.clashing_title()
+    }
+
     /// Return a node by path.
     pub(crate) fn node(&self, path: &[String]) -> Option<&QuickLaunchNode> {
         let mut current = &self.root.children;
@@ -320,6 +335,23 @@ impl QuickLaunchFolder {
                 QuickLaunchNode::Command(_) => 1,
             })
             .sum()
+    }
+
+    /// The first name two children of this folder share, or that two
+    /// children of a folder below it share.
+    fn clashing_title(&self) -> Option<&str> {
+        for (index, child) in self.children.iter().enumerate() {
+            let title = child.title();
+            let earlier = &self.children[..index];
+            if earlier.iter().any(|node| node.title() == title) {
+                return Some(title);
+            }
+        }
+
+        self.children.iter().find_map(|child| match child {
+            QuickLaunchNode::Folder(folder) => folder.clashing_title(),
+            QuickLaunchNode::Command(_) => None,
+        })
     }
 
     /// Return whether a child with the given title exists.
@@ -1148,5 +1180,25 @@ mod tests {
         let tree = own.with_imported(&QuickLaunchFile::default());
 
         assert_eq!(top_titles(&tree), ["htop"]);
+    }
+
+    /// Review 5: a tree, such as the one of an export file edited by hand,
+    /// with two nodes of one name in one folder, at any depth, names it;
+    /// the same name in two folders is no clash.
+    #[test]
+    fn a_name_used_twice_in_one_folder_is_a_clash() {
+        let mut fine = QuickLaunchFile::default();
+        fine.root.children = vec![
+            local_command("htop"),
+            folder("servers", vec![local_command("htop")]),
+        ];
+        let mut deep = QuickLaunchFile::default();
+        deep.root.children = vec![folder(
+            "servers",
+            vec![ssh_command("router"), folder("router", Vec::new())],
+        )];
+
+        assert_eq!(fine.clashing_title(), None);
+        assert_eq!(deep.clashing_title(), Some("router"));
     }
 }

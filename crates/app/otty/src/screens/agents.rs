@@ -53,13 +53,6 @@ pub(crate) fn status_bar<'a>(
     })
 }
 
-/// Return whether the profile dialog, the remove dialog, the statistics
-/// dialog, the New session dialog or a menu of Agents mode is open.
-#[cfg(any(not(target_os = "macos"), test))]
-pub(crate) fn has_overlay(app: &App) -> bool {
-    crate::guards::agents_overlay(app).is_some()
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -142,7 +135,7 @@ mod tests {
             .reduce(AgentsIntent::OpenSessionMenu(0), AgentsCtx::default());
         let mut ui = simulator(view(&app));
 
-        assert!(has_overlay(&app));
+        assert!(crate::guards::top_overlay(&app).is_some());
         ui.click(i18n::t(Key::AgentsCopySessionId))
             .expect("the menu should show");
         let events: Vec<AppEvent> =
@@ -358,7 +351,7 @@ mod tests {
             .reduce(AgentsIntent::OpenAddProfile, AgentsCtx::default());
         let mut ui = simulator(view(&app));
 
-        assert!(has_overlay(&app));
+        assert!(crate::guards::top_overlay(&app).is_some());
         ui.click(i18n::t(Key::ButtonCancel))
             .expect("the dialog should show");
 
@@ -389,7 +382,7 @@ mod tests {
         let _ = app.agents.reduce(AgentsIntent::OpenFilterMenu, ctx);
         let mut ui = simulator(view(&app));
 
-        assert!(has_overlay(&app));
+        assert!(crate::guards::top_overlay(&app).is_some());
         ui.click(i18n::t(Key::AgentsFilterSortByName))
             .expect("the menu should show");
 

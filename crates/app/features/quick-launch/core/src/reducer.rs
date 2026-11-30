@@ -198,8 +198,8 @@ fn reduce_intent(
             state.complete_persist();
             Vec::new()
         },
-        Imported(tree) => {
-            state.take_imported(tree);
+        Imported(launches) => {
+            state.add_imported(&launches);
             Vec::new()
         },
         PersistFailed(message) => {
@@ -1224,6 +1224,8 @@ mod tests {
         assert_eq!(state.blink_nonce(), 1);
     }
 
+    /// The save takes the tree as it is: it is no longer dirty until the
+    /// next edit or a failed save.
     #[test]
     fn given_dirty_state_when_tick_then_persist_begins() {
         let mut state = QuickLaunchState::default();
@@ -1232,7 +1234,7 @@ mod tests {
         let _outcomes = reduce(&mut state, QuickLaunchIntent::Tick, &ctx());
 
         assert!(state.is_persist_in_flight());
-        assert!(state.is_dirty());
+        assert!(!state.is_dirty());
     }
 
     #[test]
@@ -1800,26 +1802,99 @@ mod tests {
         assert!(!state.is_persist_in_flight());
     }
 
-    /// Issue 09 of spec 2026-11-27-plugins-on-trust: the tree an import
-    /// saved shows at once and is not saved again.
-    #[test]
-    fn an_imported_tree_shows_and_is_not_saved_again() {
-        let mut state = QuickLaunchState::default();
-        let file = QuickLaunchFile::with_root(QuickLaunchFolder::new(
+    /// The launches of an imported file: one launch "laptop".
+    fn imported_file() -> QuickLaunchFile {
+        QuickLaunchFile::with_root(QuickLaunchFolder::new(
             String::from("Root"),
             true,
-            vec![QuickLaunchNode::Command(sample_command())],
-        ));
-        let imported = QuickLaunchFile::default().with_imported(&file);
+            vec![command_node("laptop")],
+        ))
+    }
 
-        let outcomes =
-            reduce(&mut state, QuickLaunchIntent::Imported(imported), &ctx());
+    /// The titles of the top of the tree on screen.
+    fn top_titles(state: &QuickLaunchState) -> Vec<String> {
+        state
+            .data()
+            .root
+            .children
+            .iter()
+            .map(|node| node.title().to_string())
+            .collect()
+    }
+
+    /// The titles of the top of the tree a save writes.
+    fn saved_top_titles(outcomes: &[QuickLaunchOutcome]) -> Vec<String> {
+        let [QuickLaunchOutcome::SaveLaunches(tree)] = outcomes else {
+            panic!("one save is asked: {outcomes:?}");
+        };
+
+        tree.root
+            .children
+            .iter()
+            .map(|node| node.title().to_string())
+            .collect()
+    }
+
+    /// Issue 09 of spec 2026-11-27-plugins-on-trust and review 5: an
+    /// import adds the file's launches in a new folder of the tree on
+    /// screen, so a rename not saved yet, as while the saves fail, stays;
+    /// the next tick saves both.
+    #[test]
+    fn an_import_keeps_unsaved_edits_and_saves_them_with_its_folder() {
+        let mut state = state_with_root(vec![command_node("Demo")]);
+        state.mark_dirty();
+        let _failed = fail_a_save(&mut state);
+        let Some(QuickLaunchNode::Command(launch)) =
+            state.data_mut().node_mut(&path(&["Demo"]))
+        else {
+            panic!("the launch is in the tree");
+        };
+        launch.rename(String::from("Renamed"));
+        state.mark_dirty();
+
+        let outcomes = reduce(
+            &mut state,
+            QuickLaunchIntent::Imported(imported_file()),
+            &ctx(),
+        );
         let tick = reduce(&mut state, QuickLaunchIntent::Tick, &ctx());
 
         assert!(outcomes.is_empty());
-        assert!(tick.is_empty());
-        assert!(state.data().folder(&[String::from("Imported")]).is_some());
-        assert!(!state.is_dirty());
+        assert_eq!(top_titles(&state), ["Renamed", "Imported"]);
+        assert_eq!(saved_top_titles(&tick), ["Renamed", "Imported"]);
+    }
+
+    /// Review 5: a save that was under way when the import came writes the
+    /// tree before it; the tree with the imported folder is saved after
+    /// it, not lost.
+    #[test]
+    fn an_import_during_a_save_is_saved_after_it() {
+        let mut state = state_with_root(vec![command_node("Demo")]);
+        state.mark_dirty();
+
+        let first = reduce(&mut state, QuickLaunchIntent::Tick, &ctx());
+        run(&mut state, QuickLaunchIntent::Imported(imported_file()));
+        let during = reduce(&mut state, QuickLaunchIntent::Tick, &ctx());
+        run(&mut state, QuickLaunchIntent::PersistCompleted);
+        let after = reduce(&mut state, QuickLaunchIntent::Tick, &ctx());
+
+        assert_eq!(saved_top_titles(&first), ["Demo"]);
+        assert!(during.is_empty());
+        assert_eq!(saved_top_titles(&after), ["Demo", "Imported"]);
+    }
+
+    /// An edit made while a save is under way is saved after it.
+    #[test]
+    fn an_edit_during_a_save_is_saved_after_it() {
+        let mut state = state_with_root(vec![command_node("Demo")]);
+        state.mark_dirty();
+
+        let _first = reduce(&mut state, QuickLaunchIntent::Tick, &ctx());
+        state.mark_dirty();
+        run(&mut state, QuickLaunchIntent::PersistCompleted);
+        let after = reduce(&mut state, QuickLaunchIntent::Tick, &ctx());
+
+        assert_eq!(saved_top_titles(&after), ["Demo"]);
     }
 
     #[test]

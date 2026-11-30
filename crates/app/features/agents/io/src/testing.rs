@@ -147,7 +147,7 @@ pub(crate) fn parts_to_load_with(
         InstalledFiles::read(folder, &plugin).map(|files| files.into_parts().0);
     let icons = manifest
         .as_ref()
-        .map(|manifest| part_icons(manifest, folder))
+        .map(|manifest| part_icons(manifest, folder, &plugin))
         .unwrap_or_default();
 
     PartsToLoad {
@@ -159,14 +159,19 @@ pub(crate) fn parts_to_load_with(
     }
 }
 
-/// The SVG of the icon of each part of `manifest` in `folder`.
-fn part_icons(manifest: &Manifest, folder: &Path) -> HashMap<PartRef, Vec<u8>> {
+/// The SVG of the icon of each part of `manifest` in `folder`, each the
+/// file OTTY installed.
+fn part_icons(
+    manifest: &Manifest,
+    folder: &Path,
+    plugin: &InstalledPlugin,
+) -> HashMap<PartRef, Vec<u8>> {
     manifest
         .parts()
         .into_iter()
         .filter_map(|part| {
             let icon = manifest.part(&part)?.icon();
-            let svg = std::fs::read(folder.join(icon)).ok()?;
+            let svg = InstalledFiles::read_icon(folder, plugin, icon).ok()?;
             Some((part, svg))
         })
         .collect()

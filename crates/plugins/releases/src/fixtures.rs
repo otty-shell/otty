@@ -13,7 +13,7 @@ use crate::package::{MANIFEST_FILE, hashes_of};
 
 /// The plugin in the folder `folder` as the installer records it after
 /// an install of that folder: from the folder, all its parts on, with the
-/// SHA-256 of its manifest and its `.wasm`, so
+/// SHA-256 of its manifest, its `.wasm` and the icons it holds, so
 /// [`InstalledFiles::read`](crate::InstalledFiles::read) reads it.
 ///
 /// # Panics
@@ -31,10 +31,18 @@ pub fn installed_in(folder: &Path) -> InstalledPlugin {
     let mut plugin = InstalledPlugin::new(&parsed, source, &tag);
 
     let wasm = std::fs::read(folder.join(plugin.wasm())).expect("the .wasm");
-    let files = BTreeMap::from([
+    let mut files = BTreeMap::from([
         (MANIFEST_FILE.to_string(), manifest),
         (plugin.wasm().to_string(), wasm),
     ]);
+    for part in parsed.parts() {
+        let Some(icon) = parsed.part(&part).map(|part| part.icon()) else {
+            continue;
+        };
+        if let Ok(bytes) = std::fs::read(folder.join(icon)) {
+            files.insert(icon.to_string(), bytes);
+        }
+    }
     plugin.record_hashes(&tag, hashes_of(&files));
 
     plugin

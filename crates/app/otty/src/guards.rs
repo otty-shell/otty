@@ -433,7 +433,7 @@ pub(crate) fn is_terminal_input_kept_out(
 
 /// The open overlay of Containers mode on top, as the containers feature
 /// stacks them.
-pub(crate) fn containers_overlay(app: &App) -> Option<Overlay> {
+fn containers_overlay(app: &App) -> Option<Overlay> {
     let overlay = match app.containers.top_overlay()? {
         ContainersOverlay::CreateDialog => Overlay::ContainersCreate,
         ContainersOverlay::ConfirmDialog => Overlay::ContainersConfirm,
@@ -455,7 +455,7 @@ fn plugins_overlay(app: &App) -> Option<Overlay> {
 
 /// The open overlay of Agents mode on top, as the agents feature stacks
 /// them.
-pub(crate) fn agents_overlay(app: &App) -> Option<Overlay> {
+fn agents_overlay(app: &App) -> Option<Overlay> {
     app.agents.top_overlay().map(Overlay::Agents)
 }
 

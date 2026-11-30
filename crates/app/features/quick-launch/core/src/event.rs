@@ -272,9 +272,9 @@ pub enum QuickLaunchIntent {
     PersistCompleted,
     /// The launches could not be written; why.
     PersistFailed(String),
-    /// An import of the Settings dialog saved this tree: the user's own
-    /// launches with those of the file in a new folder at the end of the
-    /// top. It shows at once; it is saved already.
+    /// An import of the Settings dialog brought these launches of its file:
+    /// they go in a new folder at the end of the top of the tree on screen,
+    /// which is saved then as any edit is.
     Imported(QuickLaunchFile),
     /// A tick of the feature's own timer, which runs while a launch is
     /// being prepared or the tree waits to be saved.

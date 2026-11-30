@@ -110,7 +110,8 @@ impl ExportFile {
 
     /// Read the file from its `text`. A file of a later format is refused
     /// by its version; text that is no export file is refused with what
-    /// the JSON reader said.
+    /// the JSON reader said; a tree of launches with two of one name in
+    /// one folder, which could never be saved, is refused by that name.
     pub fn from_json(text: &str) -> Result<Self, ExportFileError> {
         let versioned: Versioned =
             serde_json::from_str(text).map_err(|error| {
@@ -120,8 +121,14 @@ impl ExportFile {
             return Err(ExportFileError::NewerVersion(versioned.version));
         }
 
-        serde_json::from_str(text)
-            .map_err(|error| ExportFileError::NotExportFile(format!("{error}")))
+        let file: Self = serde_json::from_str(text).map_err(|error| {
+            ExportFileError::NotExportFile(format!("{error}"))
+        })?;
+        if let Some(title) = file.quick_launches.clashing_title() {
+            return Err(ExportFileError::ClashingTitle(title.to_string()));
+        }
+
+        Ok(file)
     }
 
     /// The text of the file: JSON, indented so that a person can read it
@@ -143,6 +150,11 @@ pub enum ExportFileError {
     /// The text is no export file, with what the JSON reader said.
     #[error("the file is no OTTY export file: {0}")]
     NotExportFile(String),
+    /// Two launches or folders of one folder of the file have this name.
+    #[error(
+        "two launches or folders of one folder in the file are named {0:?}"
+    )]
+    ClashingTitle(String),
 }
 
 #[cfg(test)]
@@ -200,6 +212,28 @@ mod tests {
                 "{text}: {read:?}"
             );
         }
+    }
+
+    /// Review 5: a file whose tree has two launches of one name in one
+    /// folder, as after an edit by hand, could never be saved, so it is
+    /// refused before anything of it is taken.
+    #[test]
+    fn a_file_with_two_launches_of_one_name_in_a_folder_is_refused() {
+        let launches = launches_with(vec![
+            local_launch("Twice", "ls"),
+            local_launch("Twice", "top"),
+        ]);
+        let text = ExportFile::new(&settings(), launches, None)
+            .expect("the file is made")
+            .to_json()
+            .expect("the file turns into text");
+
+        let read = ExportFile::from_json(&text);
+
+        assert_eq!(
+            read.err(),
+            Some(ExportFileError::ClashingTitle(String::from("Twice")))
+        );
     }
 
     /// A file of a later OTTY of the same format may name a mode this one

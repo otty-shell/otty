@@ -57,13 +57,6 @@ pub(crate) fn status_bar<'a>(
     })
 }
 
-/// Return whether the row menu, the confirmation dialog or a create dialog
-/// of Containers mode is open.
-#[cfg(any(not(target_os = "macos"), test))]
-pub(crate) fn has_overlay(app: &App) -> bool {
-    crate::guards::containers_overlay(app).is_some()
-}
-
 /// Overlays of Containers mode: the row menu, the confirmation dialog or the
 /// create dialog, whichever is on top. The row menu opens at the pointer in
 /// window coordinates, so they lie over the whole window.
@@ -300,7 +293,7 @@ mod tests {
             .find(i18n::t(i18n::Key::ContainersRemoveContainerText))
             .expect("the remove dialog should show");
         drop(dialog_ui);
-        assert!(has_overlay(&app));
+        assert!(crate::guards::top_overlay(&app).is_some());
 
         let _ = app.containers.reduce(
             ContainersIntent::Actions(ActionsIntent::ConfirmCancelled),
@@ -318,7 +311,7 @@ mod tests {
         pull_ui
             .find(i18n::t(i18n::Key::ContainersFieldImage))
             .expect("the pull dialog should show");
-        assert!(has_overlay(&app));
+        assert!(crate::guards::top_overlay(&app).is_some());
     }
 
     /// Presses the first container row's "⋯" button in the window and

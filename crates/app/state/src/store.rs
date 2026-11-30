@@ -256,10 +256,10 @@ impl Store {
 
     /// Import `file` in one transaction: `settings`, which the settings
     /// feature took from the file ([`SettingsData::imported`]), replace the
-    /// saved ones, the launches of the file go in a new folder "Imported"
-    /// of the saved tree, and the pinned modes of the file replace the
-    /// saved ones when it has some. An import that fails halfway changes
-    /// nothing.
+    /// saved ones, and the pinned modes of the file replace the saved ones
+    /// when it has some. An import that fails halfway changes nothing. The
+    /// saved launches stay: the answer carries the file's for quick launch,
+    /// which adds them in a new folder "Imported" and saves its tree.
     pub fn import(
         &self,
         file: &ExportFile,

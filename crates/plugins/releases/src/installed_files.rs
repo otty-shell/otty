@@ -4,12 +4,15 @@
 //! record of the plugin for the installed tag. Plugins mode lists the manifest
 //! read here and hands it on to the load, which reads only the `.wasm`
 //! again here; Agents mode loads the plugin from those bytes, so nothing
-//! reads a file again after its check.
+//! reads a file again after its check. The icons of the parts are read
+//! here too, each checked the same way.
 
 use std::path::Path;
 
 use otty_plugin_manifest::{Manifest, ManifestError};
-use otty_plugin_types::{InstallError, InstalledFilesError, InstalledPlugin};
+use otty_plugin_types::{
+    InstallError, InstalledFilesError, InstalledPlugin, MAX_ICON_BYTES,
+};
 
 use crate::package::{
     MANIFEST_FILE, MAX_MANIFEST_BYTES, MAX_WASM_BYTES, read_limited, sha256_hex,
@@ -73,6 +76,26 @@ impl InstalledFiles {
 
         if let Err(error) = &read {
             log::warn!("the plugin {} is not loaded: {error}", plugin.id());
+        }
+        read
+    }
+
+    /// The SVG of the icon `name` of `plugin` in `folder`, checked against
+    /// its recorded hash as [`InstalledFiles::read`] checks the manifest,
+    /// and at most the icon limit. A refusal leaves a warning in the log
+    /// that names the plugin and the icon; the part shows no icon then.
+    pub fn read_icon(
+        folder: &Path,
+        plugin: &InstalledPlugin,
+        name: &str,
+    ) -> Result<Vec<u8>, InstalledFilesError> {
+        let read = read_checked(folder, plugin, name, MAX_ICON_BYTES);
+
+        if let Err(error) = &read {
+            log::warn!(
+                "the icon {name} of the plugin {} is not shown: {error}",
+                plugin.id()
+            );
         }
         read
     }
@@ -339,8 +362,48 @@ mod tests {
         );
     }
 
+    /// An icon reads only while it is the file OTTY installed: one changed
+    /// after the install, or grown over the icon limit, counts as changed.
+    #[test]
+    fn an_icon_reads_only_while_it_is_the_file_otty_installed() {
+        let data = TempDir::new();
+        let local = TempDir::new();
+        let (installer, folder) = installed_example(&data, &local);
+        let icon = folder.join("example-agent.svg");
+        let installed_icon = std::fs::read(&icon).expect("the icon");
+        let changed = || {
+            Err(InstalledFilesError::Changed {
+                file: "example-agent.svg".to_string(),
+            })
+        };
+
+        let before = InstalledFiles::read_icon(
+            &folder,
+            record(&installer),
+            "example-agent.svg",
+        );
+        change(&icon, b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+        let edited = InstalledFiles::read_icon(
+            &folder,
+            record(&installer),
+            "example-agent.svg",
+        );
+        let too_large =
+            vec![b' '; otty_plugin_types::MAX_ICON_BYTES as usize + 1];
+        change(&icon, &too_large);
+        let grown = InstalledFiles::read_icon(
+            &folder,
+            record(&installer),
+            "example-agent.svg",
+        );
+
+        assert_eq!(before, Ok(installed_icon));
+        assert_eq!(edited, changed());
+        assert_eq!(grown, changed());
+    }
+
     /// The fixture of other crates records the hashes of a folder as an
-    /// install of it does.
+    /// install of it does, its icons too.
     #[test]
     fn the_fixture_of_a_folder_reads() {
         let local = TempDir::new();
@@ -349,5 +412,13 @@ mod tests {
         let plugin = crate::fixtures::installed_in(local.path());
 
         assert!(InstalledFiles::read(local.path(), &plugin).is_ok());
+        assert!(
+            InstalledFiles::read_icon(
+                local.path(),
+                &plugin,
+                "example-cloud.svg"
+            )
+            .is_ok()
+        );
     }
 }

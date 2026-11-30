@@ -1,8 +1,8 @@
 //! Delivers the intents of the Settings dialog and reads what it reports:
 //! the reads and writes of the saved settings, the export and the import,
 //! the saved settings the window takes, the keyboard and what to tell. An
-//! import also gives the launches and the pinned modes it saved to their
-//! features.
+//! import also gives the launches of its file and the pinned modes it
+//! saved to their features.
 
 use std::sync::Arc;
 
@@ -73,8 +73,9 @@ impl Delivery for SettingsIntent {
     }
 }
 
-/// Give each feature its part of a finished import: the launches and the
-/// pinned modes it saved first, then the settings, which apply and tell
+/// Give each feature its part of a finished import: the launches of its
+/// file, which quick launch adds and saves, and the pinned modes it saved
+/// first, then the settings, which apply and tell
 /// the user. A given-up or failed import changed nothing.
 pub(crate) fn imported(app: &mut App, answer: ImportAnswer) -> Task<AppEvent> {
     match answer {
