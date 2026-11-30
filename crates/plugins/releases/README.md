@@ -11,10 +11,13 @@ plugin's manifest and `.wasm` back, checked against the hashes it recorded,
 so files changed outside OTTY never load.
 
 It is a separate crate so that the network, the files on disk and the
-user's choices stay apart from running plugins (`otty-plugin-host`) and
-from Plugins mode. The plain values it records and reports, such as the
-installed plugins, an install plan and the one constant with the name of
-the official GitHub organization, are in `otty-plugin-types`, so Plugins
-mode shows them without building this crate. It must not depend on
+user's choices stay apart from running plugins and from Plugins mode. It
+uses `otty-plugin-host` only to read which contracts a `.wasm` exports
+and to hash its files as the compile cache names them; the compile itself
+runs in the plugin process, through the compiler the app gives it. The
+plain values it records and reports, such as the installed plugins, an
+install plan and the one constant with the name of the official GitHub
+organization, are in `otty-plugin-types`, so Plugins mode shows them
+without building this crate. It must not depend on
 `iced` or on any crate under `crates/app/`: the records of the installed
 plugins reach it through the `PluginRecords` trait of `otty-plugin-types`.

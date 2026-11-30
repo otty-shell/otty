@@ -11,6 +11,7 @@ use crate::call_programs::RUN_TIME_CAP;
 use crate::call_terminals::{TERMINAL_TIME, TerminalHandle};
 use crate::calls::CallState;
 use crate::operations::OperationError;
+use crate::operations::operation_error::table_error;
 use crate::operations::v0_1::otty::host::terminal;
 
 impl terminal::Host for CallState {
@@ -39,7 +40,7 @@ impl terminal::HostHiddenTerminal for CallState {
         let terminal = terminal?;
         self.table().push(terminal).map_err(|error| {
             self.terminals_mut().drop_terminal(terminal);
-            OperationError::from(error)
+            table_error(error)
         })
     }
 
@@ -95,7 +96,7 @@ impl CallState {
         &mut self,
         terminal: &Resource<TerminalHandle>,
     ) -> Result<TerminalHandle, OperationError> {
-        Ok(*self.table().get(terminal)?)
+        Ok(*self.table().get(terminal).map_err(table_error)?)
     }
 }
 

@@ -22,6 +22,7 @@ use crate::client::call_error;
 use crate::message::{
     AgentCall, BatchRef, GivenKey, PartCall, ProviderCall, Request,
 };
+use crate::part_call_error::PartCallError;
 use crate::running_plugin::RunningPlugin;
 
 /// A batch of calls into one part of a running plugin.
@@ -40,7 +41,7 @@ impl<'plugin> CallBatch<'plugin> {
     }
 
     /// The calls of the agent contract, for an agent part.
-    pub fn agent(&mut self) -> Result<AgentCalls<'_, 'plugin>, CallError> {
+    pub fn agent(&mut self) -> Result<AgentCalls<'_, 'plugin>, PartCallError> {
         self.check_kind(PartKind::Agent)?;
 
         Ok(AgentCalls { batch: self })
@@ -49,7 +50,7 @@ impl<'plugin> CallBatch<'plugin> {
     /// The calls of the provider contract, for a provider part.
     pub fn provider(
         &mut self,
-    ) -> Result<ProviderCalls<'_, 'plugin>, CallError> {
+    ) -> Result<ProviderCalls<'_, 'plugin>, PartCallError> {
         self.check_kind(PartKind::Provider)?;
 
         Ok(ProviderCalls { batch: self })
@@ -73,13 +74,13 @@ impl<'plugin> CallBatch<'plugin> {
         self
     }
 
-    fn check_kind(&self, asked: PartKind) -> Result<(), CallError> {
+    fn check_kind(&self, asked: PartKind) -> Result<(), PartCallError> {
         match self.part.kind() == asked {
             true => Ok(()),
-            false => Err(CallError::OtherKind {
+            false => Err(PartCallError::Call(CallError::OtherKind {
                 part: self.part.clone(),
                 asked,
-            }),
+            })),
         }
     }
 
@@ -89,7 +90,7 @@ impl<'plugin> CallBatch<'plugin> {
         &mut self,
         call: PartCall,
         prices: Option<&Arc<dyn PriceList>>,
-    ) -> Result<T, CallError> {
+    ) -> Result<T, PartCallError> {
         self.is_open = true;
         let batch = BatchRef {
             id: self.id,
@@ -102,6 +103,7 @@ impl<'plugin> CallBatch<'plugin> {
             .process()
             .ask::<Result<T, CallError>>(Request::Call { batch, call }, prices)
             .map_err(|error| call_error(&error))?
+            .map_err(PartCallError::Call)
     }
 }
 
@@ -118,7 +120,7 @@ impl Drop for CallBatch<'_> {
 
 /// The calls of the agent contract into one agent part, within one
 /// [`CallBatch`]. An `Err` is a trap, a missed deadline, the memory cap or
-/// a stop of the process; what the part itself answers, such as a
+/// a stop of the process, a [`PartCallError`]; what the part itself answers, such as a
 /// [`ReadError`], is in the `Ok` value.
 pub struct AgentCalls<'batch, 'plugin> {
     batch: &'batch mut CallBatch<'plugin>,
@@ -126,7 +128,7 @@ pub struct AgentCalls<'batch, 'plugin> {
 
 impl AgentCalls<'_, '_> {
     /// The agent's default config folder, the place marked default.
-    pub fn profiles(&mut self) -> Result<Vec<ProfilePlace>, CallError> {
+    pub fn profiles(&mut self) -> Result<Vec<ProfilePlace>, PartCallError> {
         self.call(AgentCall::Profiles)
     }
 
@@ -135,7 +137,7 @@ impl AgentCalls<'_, '_> {
     pub fn detect(
         &mut self,
         profile: &Profile,
-    ) -> Result<ProfileStatus, CallError> {
+    ) -> Result<ProfileStatus, PartCallError> {
         self.call(AgentCall::Detect {
             profile: profile.clone(),
         })
@@ -145,7 +147,7 @@ impl AgentCalls<'_, '_> {
     pub fn version(
         &mut self,
         profile: &Profile,
-    ) -> Result<Option<String>, CallError> {
+    ) -> Result<Option<String>, PartCallError> {
         self.call(AgentCall::Version {
             profile: profile.clone(),
         })
@@ -155,7 +157,7 @@ impl AgentCalls<'_, '_> {
     pub fn session_places(
         &mut self,
         profile: &Profile,
-    ) -> Result<Vec<Place>, CallError> {
+    ) -> Result<Vec<Place>, PartCallError> {
         self.call(AgentCall::SessionPlaces {
             profile: profile.clone(),
         })
@@ -167,7 +169,7 @@ impl AgentCalls<'_, '_> {
         &mut self,
         profile: &Profile,
         item: &PlaceItem,
-    ) -> Result<Result<Vec<Session>, ReadError>, CallError> {
+    ) -> Result<Result<Vec<Session>, ReadError>, PartCallError> {
         self.call(AgentCall::ReadSessions {
             profile: profile.clone(),
             item: item.clone(),
@@ -178,7 +180,7 @@ impl AgentCalls<'_, '_> {
     pub fn spend_places(
         &mut self,
         profile: &Profile,
-    ) -> Result<Vec<Place>, CallError> {
+    ) -> Result<Vec<Place>, PartCallError> {
         self.call(AgentCall::SpendPlaces {
             profile: profile.clone(),
         })
@@ -192,7 +194,7 @@ impl AgentCalls<'_, '_> {
         profile: &Profile,
         item: &PlaceItem,
         prices: &Arc<dyn PriceList>,
-    ) -> Result<Result<Spend, ReadError>, CallError> {
+    ) -> Result<Result<Spend, ReadError>, PartCallError> {
         let call = PartCall::Agent(AgentCall::ReadSpend {
             profile: profile.clone(),
             item: item.clone(),
@@ -206,7 +208,7 @@ impl AgentCalls<'_, '_> {
         &mut self,
         profile: &Profile,
         session: Option<&str>,
-    ) -> Result<Command, CallError> {
+    ) -> Result<Command, PartCallError> {
         self.call(AgentCall::Launch {
             profile: profile.clone(),
             session: session.map(String::from),
@@ -216,7 +218,7 @@ impl AgentCalls<'_, '_> {
     fn call<T: DeserializeOwned>(
         &mut self,
         call: AgentCall,
-    ) -> Result<T, CallError> {
+    ) -> Result<T, PartCallError> {
         self.batch.call(PartCall::Agent(call), None)
     }
 }
@@ -234,7 +236,7 @@ impl ProviderCalls<'_, '_> {
     pub fn accounts(
         &mut self,
         folders: &[LoginFolder],
-    ) -> Result<Found, CallError> {
+    ) -> Result<Found, PartCallError> {
         self.call(
             ProviderCall::Accounts {
                 folders: folders.to_vec(),
@@ -251,7 +253,7 @@ impl ProviderCalls<'_, '_> {
         account: &Account,
         given: &[GivenKey],
         prices: &Arc<dyn PriceList>,
-    ) -> Result<Result<AccountUsage, ReadError>, CallError> {
+    ) -> Result<Result<AccountUsage, ReadError>, PartCallError> {
         let call = ProviderCall::ReadUsage {
             account: account.clone(),
             given: given.to_vec(),
@@ -267,7 +269,7 @@ impl ProviderCalls<'_, '_> {
         account: &Account,
         given: &[GivenKey],
         days: &DayRange,
-    ) -> Result<Result<Bill, ReadError>, CallError> {
+    ) -> Result<Result<Bill, ReadError>, PartCallError> {
         let call = ProviderCall::ReadBill {
             account: account.clone(),
             given: given.to_vec(),
@@ -282,7 +284,7 @@ impl ProviderCalls<'_, '_> {
     pub fn log_in(
         &mut self,
         folder: &str,
-    ) -> Result<Option<Command>, CallError> {
+    ) -> Result<Option<Command>, PartCallError> {
         let call = ProviderCall::LogIn {
             folder: folder.to_string(),
         };
@@ -294,7 +296,7 @@ impl ProviderCalls<'_, '_> {
         &mut self,
         call: ProviderCall,
         prices: Option<&Arc<dyn PriceList>>,
-    ) -> Result<T, CallError> {
+    ) -> Result<T, PartCallError> {
         self.batch.call(PartCall::Provider(call), prices)
     }
 }

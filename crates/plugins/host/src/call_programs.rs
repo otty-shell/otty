@@ -6,8 +6,8 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::agents::program_paths::ProgramPaths;
 use crate::operations::OperationError;
+use crate::program_paths::ProgramPaths;
 use crate::programs::{
     LineOutput, ProgramCommand, ProgramError, RunOutput, RunningProgram,
     StartProgram,

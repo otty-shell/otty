@@ -10,7 +10,7 @@
 use std::io::{ErrorKind, Read};
 use std::time::Duration;
 
-use otty_plugin_host::USER_AGENT;
+use otty_plugin_types::USER_AGENT;
 
 /// How many more bytes of a body come between two reports of how much
 /// came, so a large file does not send a report for each read.

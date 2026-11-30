@@ -12,8 +12,6 @@ edition = { workspace = true }
 rust-version = { workspace = true }
 
 [dependencies]
-# Matches the globs of `files.list` against the folders it walks.
-globset = { version = "0.4.21", default-features = false }
 # `clock.local-offset-minutes`: the offset of the system's time zone at a
 # time. The crate and the features otty-app-agents-io already reads the
 # user's time zone with, so no new crate is built.
@@ -23,21 +21,14 @@ jiff = { workspace = true, features = ["tz-system", "tzdb-zoneinfo", "tzdb-bundl
 keyring = "4.2.0"
 # A warning when a compiled plugin can not be kept in the cache.
 log = { workspace = true }
-# The marker search of `files.read-lines` (`memmem`, spec Decision 6); the
-# version otty-escape uses, approved by the owner.
-memchr = "2.7.6"
 # The manifest of a plugin and its parts.
 otty-plugin-manifest = { path = "../manifest", version = "0.1.0" }
-# The plain values a call into a part reports: the part, why a call
-# failed, and the last failure a part's health keeps.
+# The file and SQLite operations a plugin imports, `files` and `sqlite`,
+# with their limits; the SDK's test host serves the same code.
+otty-plugin-operations = { path = "../operations", version = "0.1.0" }
+# The plain values a call into a part reports: the part and why a call
+# failed; and the user agent of `http.send`.
 otty-plugin-types = { path = "../types", version = "0.1.0" }
-# The read-only queries of `sqlite.query`, built as otty-agents builds
-# it: SQLite from its C source, no statement cache. `hooks` (approved by
-# the owner 2026-11-20) gives the authorizer that refuses `ATTACH`.
-rusqlite = { version = "0.43.0", default-features = false, features = ["bundled", "hooks"] }
-# Decodes zstd files for `files.read-lines`; the version otty-agents uses
-# (spec "Crates and dependencies": moved from otty-agents, approved).
-ruzstd = "0.9.1"
 # The contract versions a component exports, semver (approved by the owner
 # 2026-11-20).
 semver = "1.0.28"
@@ -67,11 +58,6 @@ wasmtime = { version = "48.0.10", default-features = false, features = [
 # WASI 0.2 linked with an empty context, so the standard library of a
 # `wasm32-wasip2` plugin works but sees no file, network or variable.
 wasmtime-wasi = { version = "48.0.10", default-features = false, features = ["p2"] }
-
-[features]
-# `otty_plugin_host::fixtures`: values for the tests of the crates that use
-# this one, such as the health of a paused part.
-fixtures = []
 
 [dev-dependencies]
 # Mocks of the HTTPS client, the system keyring and the app's program and

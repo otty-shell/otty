@@ -10,17 +10,16 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use mockall::mock;
-use otty_plugin_host::PluginEngine;
+use otty_plugin_host::{ContractError, PluginEngine};
 use otty_plugin_manifest::{
     Contract, ContractVersion, Environment, Manifest, PartRef,
 };
 use otty_plugin_types::{
-    CompilerError, ContractError, InstallError, InstallStep, InstalledPlugin,
-    LoadError, PluginRecords,
+    InstallError, InstallStep, InstalledPlugin, PluginRecords,
 };
 use serde_json::json;
 
-use crate::compiler::{MockPluginCompiler, PluginCompiler};
+use crate::compiler::{CompilerError, MockPluginCompiler, PluginCompiler};
 use crate::http::{HttpBody, HttpError, MockHttpClient, REPORT_EVERY};
 use crate::installer::Installer;
 use crate::package::MANIFEST_FILE;
@@ -62,14 +61,15 @@ impl PluginCompiler for PluginEngine {
         // The check needs no real folder: nothing is called.
         let env = Environment::new(PathBuf::from("/"));
 
-        self.load(manifest.clone(), wasm, &env)?;
+        self.load(manifest.clone(), wasm, &env)
+            .map_err(|error| CompilerError::new(error.to_string()))?;
 
         Ok(())
     }
 
     fn remove_compiled(&self, wasm_sha256: &str) -> Result<(), CompilerError> {
         PluginEngine::remove_compiled(self, wasm_sha256)
-            .map_err(|error| CompilerError::RemoveCompiled(error.to_string()))
+            .map_err(|error| CompilerError::new(error.to_string()))
     }
 }
 
@@ -317,7 +317,7 @@ pub(crate) fn no_provider_contract_error() -> InstallError {
     let missing =
         ContractError::PartWithoutContract(PartRef::provider("example-cloud"));
 
-    InstallError::Compile(CompilerError::Load(LoadError::Contracts(missing)))
+    InstallError::Compile(missing.to_string())
 }
 
 /// The example's `.wasm` with the agent contract 0.2 in place of 0.1: the

@@ -20,7 +20,8 @@ domain (`otty:language`). A plugin names what it exports as
 
 It also holds a test host, so a plugin's tests run natively with plain
 `cargo test`: the host operations are served from the plugin's
-`fixtures/` folder and canned HTTP answers. A plugin has full access
+`fixtures/` folder and canned HTTP answers, the files and SQLite ones
+with OTTY's own code and limits (`otty-plugin-operations`). A plugin has full access
 (ADR 0002), so the test host checks no call, as OTTY checks none; it
 only refuses a part the manifest does not list. The test host is never
 built for `wasm32-wasip2`.

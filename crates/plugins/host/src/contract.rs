@@ -12,7 +12,6 @@
 //! old version stays as long as plugins use it.
 
 use otty_plugin_manifest::{Contract, ContractVersion};
-use otty_plugin_types::LoadError;
 use wasmtime::component::InstancePre;
 
 use crate::agents::agent::AgentExports;
@@ -20,6 +19,7 @@ use crate::agents::provider::ProviderExports;
 use crate::calls::CallState;
 use crate::exported_api::ExportedApi;
 use crate::language::LanguageExports;
+use crate::load_error::LoadError;
 
 /// A version of the agent contract this OTTY has bindings for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

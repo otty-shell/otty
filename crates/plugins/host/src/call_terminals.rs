@@ -5,11 +5,11 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::agents::program_paths::ProgramPaths;
 use crate::call_programs::{
     RUNNING_CAP, command_of, free_slot, operation_error,
 };
 use crate::operations::OperationError;
+use crate::program_paths::ProgramPaths;
 use crate::programs::ProgramError;
 use crate::terminal::{RunningTerminal, ScreenOutput, StartTerminal};
 

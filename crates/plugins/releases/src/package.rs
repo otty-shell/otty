@@ -9,13 +9,12 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
-use otty_plugin_host::ExportedApi;
+use otty_plugin_host::{ContractError, ExportedApi};
 pub use otty_plugin_manifest::MANIFEST_FILE;
 use otty_plugin_manifest::Manifest;
 use otty_plugin_types::{
-    CompilerError, ContractError, DiskWork, FileHashes, InstallError,
-    InstallPlan, InstallStep, LoadError, MAX_ICON_BYTES, PlanFiles,
-    ReleaseFile, Source,
+    DiskWork, FileHashes, InstallError, InstallPlan, InstallStep,
+    MAX_ICON_BYTES, PlanFiles, ReleaseFile, Source,
 };
 
 use crate::github::Release;
@@ -193,9 +192,7 @@ pub(crate) fn check_contracts(
         Err(ContractError::NeedsNewerOtty { contract, version }) => {
             Err(InstallError::NeedsNewerOtty { contract, version })
         },
-        Err(error) => Err(InstallError::Compile(CompilerError::Load(
-            LoadError::Contracts(error),
-        ))),
+        Err(error) => Err(InstallError::Compile(error.to_string())),
     }
 }
 

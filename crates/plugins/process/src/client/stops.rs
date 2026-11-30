@@ -4,10 +4,11 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use otty_plugin_types::{ProcessStop, Unanswered};
+use otty_plugin_types::ProcessStop;
 
 use super::running::Pending;
 use crate::blame::Stop;
+use crate::request_error::Unanswered;
 
 /// How a process ended.
 pub(super) enum Ending {
@@ -117,11 +118,10 @@ pub(super) fn stop_text(stop: ProcessStop) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use otty_plugin_host::CallError;
-
     use super::super::running::testing::{begun, load, pending, quick};
     use super::super::unanswered::call_error;
     use super::*;
+    use crate::part_call_error::PartCallError;
 
     fn exited() -> Ending {
         Ending::Exited("it ended".to_string())
@@ -204,7 +204,7 @@ mod tests {
         assert!(matches!(culprit_why, Unanswered::Crashed(_)));
         assert!(matches!(
             call_error(&other_why),
-            CallError::ProcessStopped(_)
+            PartCallError::ProcessStopped(_)
         ));
     }
 }

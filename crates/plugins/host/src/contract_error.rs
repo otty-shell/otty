@@ -1,7 +1,7 @@
-//! Why the contracts a plugin's `.wasm` exports are refused. The plugin
-//! host reads them from the `.wasm`; the value crosses the plugin process
-//! and reaches the installer and Plugins mode as it is (issue 17 of spec
-//! 2026-11-27-agents-review-followups).
+//! Why the contracts a plugin's `.wasm` exports are refused. The host
+//! reads them from the `.wasm`; the value crosses the plugin process as it
+//! is (issue 17 of spec 2026-11-27-agents-review-followups), and the
+//! installer tells "Needs a newer OTTY" from it.
 
 use otty_plugin_manifest::{Contract, ContractVersion, PartKind, PartRef};
 use serde::{Deserialize, Serialize};

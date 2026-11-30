@@ -9,9 +9,8 @@ use otty_agents::{
     AgentSession, FileMemory, FoundSession, PanelFiles, Profile, SourceError,
     Unavailable, panel_files, read_session_files,
 };
-use otty_plugin_host::CallError;
 use otty_plugin_host::agents::agent::{HostError, ReadError, Session};
-use otty_plugin_process::{AgentCalls, CalledPart};
+use otty_plugin_process::{AgentCalls, CalledPart, PartCallError};
 
 use crate::part_need::called_part_need;
 use crate::places::{listed_stamps, place_items};
@@ -76,7 +75,7 @@ impl PluginSessions {
         &self,
         calls: &mut AgentCalls<'_, '_>,
         profile: &Profile,
-    ) -> Result<Result<Vec<AgentSession>, SourceError>, CallError> {
+    ) -> Result<Result<Vec<AgentSession>, SourceError>, PartCallError> {
         let asked = part_profile(profile);
         let places = calls.session_places(&asked)?;
         let items = place_items(&self.part, &places);

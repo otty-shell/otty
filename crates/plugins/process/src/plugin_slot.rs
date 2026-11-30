@@ -7,7 +7,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use otty_plugin_host::LoadedPlugin;
-use otty_plugin_types::Refusal;
+
+use crate::refusal::Refusal;
 
 /// What the load of a plugin gave, once it finished.
 type Loaded = Result<Arc<LoadedPlugin>, Refusal>;
@@ -82,7 +83,7 @@ mod tests {
     use std::thread;
     use std::time::Duration;
 
-    use otty_plugin_types::LoadError;
+    use otty_plugin_host::LoadError;
 
     use super::*;
 

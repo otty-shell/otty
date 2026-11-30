@@ -1,8 +1,10 @@
 //! The handles of a loaded plugin that tell how it runs, as the app keeps
 //! them after a load: its log and the health of each of its called parts.
 
-use otty_plugin_host::{PartHealth, PluginLog};
+use otty_plugin_host::PluginLog;
 use otty_plugin_manifest::PartRef;
+
+use crate::part_health::PartHealth;
 
 /// One loaded plugin: its log and the health of each of its parts that was
 /// loaded, as a [`CalledPart`](crate::CalledPart) counts it. The load of
@@ -14,9 +16,9 @@ use otty_plugin_manifest::PartRef;
 /// # Examples
 ///
 /// ```
-/// use otty_plugin_host::{PartHealth, PluginLog};
+/// use otty_plugin_host::PluginLog;
 /// use otty_plugin_manifest::PartRef;
-/// use otty_plugin_process::RunningParts;
+/// use otty_plugin_process::{PartHealth, RunningParts};
 ///
 /// let running = RunningParts {
 ///     plugin: String::from("example"),

@@ -1,6 +1,5 @@
-//! Why the plugin engine could not be set up. The plugin host makes it;
-//! it crosses the plugin process as it is (issue 17 of spec
-//! 2026-11-27-agents-review-followups).
+//! Why the plugin engine could not be set up. It crosses the plugin
+//! process as it is (issue 17 of spec 2026-11-27-agents-review-followups).
 
 use serde::{Deserialize, Serialize};
 

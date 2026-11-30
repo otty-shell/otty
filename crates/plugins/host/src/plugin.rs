@@ -22,6 +22,7 @@ use crate::operations::v0_1::otty::host::files::FileInfo;
 use crate::operations::v0_1::otty::host::types::HostError;
 use crate::outside::Outside;
 use crate::plugin_log::PluginLog;
+use crate::program_paths::ProgramPaths;
 
 /// A plugin loaded by a [`PluginEngine`](crate::PluginEngine), ready to be
 /// called part by part.
@@ -35,6 +36,7 @@ pub struct LoadedPlugin {
     log: PluginLog,
     stderr: OutputFile,
     starters: Starters,
+    program_paths: Arc<ProgramPaths>,
     agents: PluginAgents,
 }
 
@@ -94,8 +96,13 @@ impl LoadedPlugin {
         &self.starters
     }
 
+    /// The programs of the plugin's parts that start by a full path.
+    pub(crate) fn program_paths(&self) -> &Arc<ProgramPaths> {
+        &self.program_paths
+    }
+
     /// What the plugin keeps for the `agents` domain: the pace of its
-    /// slow usage readings and where OTTY found its programs.
+    /// slow usage readings.
     pub(crate) fn agents(&self) -> &PluginAgents {
         &self.agents
     }
@@ -104,10 +111,9 @@ impl LoadedPlugin {
     /// names by its name or by the full path it was found at: by that path
     /// (see [`Self::set_program_path`]), else by its name.
     pub fn program_to_start(&self, program: &str) -> String {
-        let paths = self.agents.program_paths();
-        let name = paths.name_of(program);
+        let name = self.program_paths.name_of(program);
 
-        paths.to_start(&name)
+        self.program_paths.to_start(&name)
     }
 
     pub(crate) fn new(
@@ -132,6 +138,7 @@ impl LoadedPlugin {
             log,
             stderr,
             starters,
+            program_paths: Arc::default(),
             agents: PluginAgents::default(),
         })
     }
@@ -142,7 +149,7 @@ impl LoadedPlugin {
     /// the shell finds it, or it is nowhere. From now on the plugin's calls
     /// start it by that path, whether they ask by its name or by the path.
     pub fn set_program_path(&self, program: &str, path: Option<PathBuf>) {
-        self.agents.program_paths().set(program, path);
+        self.program_paths.set(program, path);
     }
 
     /// Starts a batch of calls into the part `part` of the manifest.

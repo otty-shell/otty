@@ -5,13 +5,15 @@
 use std::path::PathBuf;
 
 use otty_plugin_host::agents::agent::HostError;
-use otty_plugin_host::{CallError, FileInfo, LoadKind, PartHealth, PluginLog};
+use otty_plugin_host::{CallError, FileInfo, LoadKind, PluginLog};
 use otty_plugin_manifest::{Environment, Manifest, PartRef};
-use otty_plugin_types::Unanswered;
 
 use crate::call_batch::CallBatch;
 use crate::client::{PluginProcess, call_error};
 use crate::message::{LoadAnswer, Request};
+use crate::part_call_error::PartCallError;
+use crate::part_health::PartHealth;
+use crate::request_error::Unanswered;
 
 /// A plugin loaded by a [`PluginProcess`], ready to be called part by
 /// part. The process forgets it when it is dropped.
@@ -141,7 +143,7 @@ impl RunningPlugin {
     /// Tells the plugin that OTTY's interface shows the language `tag`
     /// now. True when its texts depend on the language; false, with no
     /// call, for a plugin without the language receiver.
-    pub fn language_changed(&self, tag: &str) -> Result<bool, CallError> {
+    pub fn language_changed(&self, tag: &str) -> Result<bool, PartCallError> {
         if !self.has_language_receiver() {
             return Ok(false);
         }
@@ -153,6 +155,7 @@ impl RunningPlugin {
         self.process
             .ask::<Result<bool, CallError>>(request, None)
             .map_err(|error| call_error(&error))?
+            .map_err(PartCallError::Call)
     }
 
     /// Starts a batch of calls into the part `part`; they share one
@@ -160,9 +163,9 @@ impl RunningPlugin {
     pub fn start_calls(
         &self,
         part: &PartRef,
-    ) -> Result<CallBatch<'_>, CallError> {
+    ) -> Result<CallBatch<'_>, PartCallError> {
         if !self.manifest.has_part(part) {
-            return Err(CallError::UnknownPart(part.clone()));
+            return Err(CallError::UnknownPart(part.clone()).into());
         }
 
         Ok(CallBatch::new(self, part.clone()))

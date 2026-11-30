@@ -3,12 +3,12 @@ use std::time::{Duration, SystemTime};
 use otty_plugin_host::PluginEngine;
 use otty_plugin_manifest::{PartRef, PluginVersion};
 use otty_plugin_types::{
-    CompilerError, DiskWork, FileHashes, InstallStep, InstalledPart, LoadError,
-    OFFICIAL_ORGANIZATION, Source, Trust, UpdateOutcome, UpdateReport,
+    DiskWork, FileHashes, InstallStep, InstalledPart, OFFICIAL_ORGANIZATION,
+    Source, Trust, UpdateOutcome, UpdateReport,
 };
 
 use super::*;
-use crate::compiler::MockPluginCompiler;
+use crate::compiler::{CompilerError, MockPluginCompiler};
 use crate::package::{MANIFEST_FILE, sha256_hex};
 use crate::testing::{
     FakeGithub, FakeRelease, MockRecords, TempDir, accepting_compiler,
@@ -911,11 +911,9 @@ fn a_reinstall_reports_its_steps_and_a_failed_compile_ends_them() {
     let mut installer = test_installer(&folder, &github);
     install_from(&mut installer, REPO);
     let mut refusing = MockPluginCompiler::new();
-    refusing.expect_compile().returning(|_, _| {
-        Err(CompilerError::Load(LoadError::Compile(String::from(
-            "it does not run",
-        ))))
-    });
+    refusing
+        .expect_compile()
+        .returning(|_, _| Err(CompilerError::new("it does not run")));
     refusing.expect_remove_compiled().returning(|_| Ok(()));
     let mut broken = Installer::open(
         plugins_folder_in(folder.path()),
@@ -932,9 +930,7 @@ fn a_reinstall_reports_its_steps_and_a_failed_compile_ends_them() {
     let steps = recorded(&steps);
     assert_eq!(
         reinstalled,
-        Err(InstallError::Compile(CompilerError::Load(
-            LoadError::Compile(String::from("it does not run"))
-        )))
+        Err(InstallError::Compile(String::from("it does not run")))
     );
     assert_eq!(steps.first(), Some(&InstallStep::ListingReleases));
     assert!(steps.contains(&InstallStep::Checking));

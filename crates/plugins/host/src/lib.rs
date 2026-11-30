@@ -12,7 +12,9 @@
 //! cache, refuses imports other than `wasi:cli`, `wasi:io` and `otty:*`,
 //! and checks that every part has its contract exported, that every
 //! exported contract of a kind of part has a part, and that this OTTY
-//! knows every exported version.
+//! knows every exported version. Why it did not is a [`LoadError`], with
+//! the [`ContractError`] of the exports; why the engine could not be set
+//! up, an [`EngineError`]. They cross the plugin process as values.
 //! A [`LoadedPlugin`] is then called part by part: a [`CallBatch`] holds a
 //! store with an empty WASI context and a 64 MiB memory cap, and each call
 //! gets the deadline of its [`CallKind`]. A trap, a missed deadline or the memory cap fails that
@@ -53,9 +55,9 @@
 //! told to a [`WaitListener`], so OTTY watches the call with the same
 //! deadline.
 //!
-//! A trap or a missed deadline fails one read of a part, and three failed
-//! reads in a row pause it until Try again ([`PartHealth`]). The report of
-//! a failure names the plugin, its version and repository, the part, the
+//! A trap or a missed deadline fails that call only; the plugin process
+//! counts the failed reads of a part and pauses it. The report of a
+//! failure names the plugin, its version and repository, the part, the
 //! call and the kind of error, never a value; what a domain's parts answer,
 //! such as the `read-error` of the `agents` contracts, is the domain's to
 //! turn into a short tag of the report.
@@ -75,20 +77,21 @@ mod call_programs;
 mod call_terminals;
 mod calls;
 mod contract;
+mod contract_error;
 mod engine;
+mod engine_error;
 mod exported_api;
 mod failure_kind;
-#[cfg(any(test, feature = "fixtures"))]
-pub mod fixtures;
 mod https;
 mod imports;
 pub mod language;
+mod load_error;
 mod memory_cap;
 pub mod operations;
 mod outside;
-mod part_health;
 mod plugin;
 mod plugin_log;
+mod program_paths;
 mod programs;
 mod system_keyring;
 mod terminal;
@@ -101,12 +104,13 @@ pub use crate::cache::{LoadKind, wasm_hash};
 pub use crate::call_programs::TalkHandle;
 pub use crate::call_terminals::TerminalHandle;
 pub use crate::calls::{CallBatch, CallError, CallKind, WaitListener};
+pub use crate::contract_error::ContractError;
 pub use crate::engine::PluginEngine;
+pub use crate::engine_error::EngineError;
 pub use crate::exported_api::ExportedApi;
-pub use crate::https::USER_AGENT;
+pub use crate::load_error::LoadError;
 /// A file `files.list` found: its path, size and change time.
 pub use crate::operations::v0_1::otty::host::files::FileInfo;
-pub use crate::part_health::{PAUSE_AFTER, PartHealth};
 pub use crate::plugin::LoadedPlugin;
 pub use crate::plugin_log::{LogListener, PluginLog};
 pub use crate::programs::{

@@ -43,9 +43,9 @@ mockall = { workspace = true }
 # The installed plugins of the tests, kept in a state store in memory.
 otty-app-state = { path = "../../../state", version = "0.1.0" }
 otty-app-testing = { path = "../../../testing", version = "0.1.0" }
-# The log and the health of a part, and with `fixtures` the health of a
-# paused part.
-otty-plugin-host = { path = "../../../../plugins/host", version = "0.1.0", features = ["fixtures"] }
+# The log of a part, and the engine's error the tests compare a refused
+# `.wasm` with.
+otty-plugin-host = { path = "../../../../plugins/host", version = "0.1.0" }
 # `fixtures` runs the plugin process on threads of the tests and gives the
-# health of a stopped one.
+# health of a stopped one and of a paused part.
 otty-plugin-process = { path = "../../../../plugins/process", version = "0.1.0", features = ["fixtures"] }

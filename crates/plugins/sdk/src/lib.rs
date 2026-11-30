@@ -12,8 +12,8 @@
 //!
 //! The plugin reads what it needs through the host operations of the
 //! modules at the root ([`files`], [`sqlite`], [`http`], [`programs`],
-//! [`terminal`], [`keyring`], [`env`], [`clock`] and [`log`]), which no
-//! domain owns. A plugin has full access (ADR 0002): it declares no
+//! [`terminal`], [`keyring`], [`env`](mod@env), [`clock`] and
+//! [`log`]), which no domain owns. A plugin has full access (ADR 0002): it declares no
 //! permissions, and it reads keys as text; [`keys`] has the key work every
 //! plugin shares, such as the keys the user gave in OTTY ([`GivenKey`]).
 //! What only the user can do is a [`Need`], the same for every domain.

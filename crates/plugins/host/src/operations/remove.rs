@@ -5,7 +5,6 @@ use std::path::Path;
 use std::{fs, io};
 
 use crate::operations::OperationError;
-use crate::operations::serve::io_error;
 
 /// Removes the file or the empty folder `path`. A folder that is not
 /// empty is kept; a link is removed itself, never what it points to.
@@ -29,7 +28,7 @@ fn remove_error(error: &io::Error, path: &Path) -> OperationError {
             "{} is a folder that is not empty",
             path.display()
         )),
-        _ => io_error(error, path),
+        _ => OperationError::of_io(error, path),
     }
 }
 

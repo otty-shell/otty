@@ -12,11 +12,43 @@ use std::time::UNIX_EPOCH;
 
 use globset::{GlobBuilder, GlobMatcher};
 
-use crate::operations::OperationError;
-use crate::operations::v0_1::otty::host::files::FileInfo;
+use crate::OperationError;
 
 /// The most files `files.list` gives (spec "Host operations").
-pub(super) const MOST_FILES: usize = 100_000;
+pub const MOST_FILES: usize = 100_000;
+
+/// A file [`list`] found, as the WIT `file-info` of `otty:host/files`
+/// gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileInfo {
+    path: String,
+    size: u64,
+    changed_ms: i64,
+}
+
+impl FileInfo {
+    /// The full path of the file.
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// Its size in bytes.
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
+    /// When it last changed, in milliseconds since the Unix epoch; 0 when
+    /// the system does not tell.
+    pub fn changed_ms(&self) -> i64 {
+        self.changed_ms
+    }
+
+    /// The path, the size and the change time, moved out, so a host puts
+    /// them into the file info of its bindings without a copy.
+    pub fn into_parts(self) -> (String, u64, i64) {
+        (self.path, self.size, self.changed_ms)
+    }
+}
 
 /// One folder level of a glob, between two `/`.
 enum Level {
@@ -106,7 +138,13 @@ impl Listing {
 /// The files whose paths match `glob`, such as
 /// `/home/user/.agent/sessions/*.jsonl`; at most [`MOST_FILES`]. A glob
 /// that is not absolute or holds `..` is refused.
-pub(crate) fn list(glob: &str) -> Result<Vec<FileInfo>, OperationError> {
+///
+/// ```
+/// let refused = otty_plugin_operations::list("home/user/*.jsonl");
+///
+/// assert!(refused.is_err());
+/// ```
+pub fn list(glob: &str) -> Result<Vec<FileInfo>, OperationError> {
     let not_plain = || {
         OperationError::Failed(format!(
             "`{glob}` is not an absolute glob with no `..`"

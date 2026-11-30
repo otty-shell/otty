@@ -1,6 +1,6 @@
-//! Why the plugin engine did not load or compile a plugin. The plugin host
-//! makes it; it crosses the plugin process and reaches the installer as it
-//! is (issue 17 of spec 2026-11-27-agents-review-followups).
+//! Why the plugin engine did not load or compile a plugin. It crosses the
+//! plugin process as it is (issue 17 of spec
+//! 2026-11-27-agents-review-followups); the installer keeps its text.
 
 use serde::{Deserialize, Serialize};
 

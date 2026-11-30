@@ -14,9 +14,10 @@
 //! assert!(home.ends_with("fixtures"));
 //! ```
 //!
-//! Zstd files are decoded for `files::read_lines`, as OTTY decodes them.
-//! A SQLite query follows OTTY's rules: a statement that is not read-only
-//! and `ATTACH` are refused. Keyring entries are made up with
+//! The `files` and `sqlite` operations are OTTY's own code
+//! (`otty-plugin-operations`), with OTTY's limits: zstd files are decoded
+//! for `files::read_lines`, and a SQLite query that is not read-only,
+//! `ATTACH` or a query past its timeout is refused. Keyring entries are made up with
 //! [`TestHost::with_keyring_entry`] and read only after
 //! [`TestHost::with_keyring_allowed`], as OTTY reads them only after the
 //! user's Allow of the plugin.
@@ -24,8 +25,7 @@
 //! What it does not do as OTTY does: it runs no program and no terminal:
 //! a program answers with the output, lines or screens the test
 //! gave for it ([`TestHost::answer_run`], [`TestHost::answer_talk`],
-//! [`TestHost::answer_terminal`]). Neither a program nor a query runs
-//! out of time.
+//! [`TestHost::answer_terminal`]). A program never runs out of time.
 
 mod files;
 mod http;
@@ -33,12 +33,14 @@ mod programs;
 mod sqlite;
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use otty_plugin_manifest::{Manifest, PartRef};
+use otty_plugin_operations::ZstdCursor;
 
 pub use self::programs::StartedProgram;
 use crate::HostError;
@@ -134,6 +136,7 @@ impl TestHost {
             requests: Vec::new(),
             removed: Vec::new(),
             log: Vec::new(),
+            zstd_cursor: ZstdCursor::default(),
             prices: Vec::new(),
             programs: programs::Programs::default(),
         };
@@ -304,30 +307,27 @@ impl TestHost {
 
     /// The files of `places` of the agent part `id`, each as OTTY asks the
     /// part to read it: with its size, its change time and the kind of its
-    /// place, in the order of their paths and each once.
+    /// place, in the order of their paths and each once. A file two places
+    /// match has the kind of the last of them, as in OTTY.
     ///
     /// # Panics
     ///
     /// When the manifest lists no agent part `id`.
     pub fn place_items(&self, id: &str, places: &[Place]) -> Vec<PlaceItem> {
-        let mut items: Vec<PlaceItem> = self.as_agent(id, || {
-            places
-                .iter()
-                .flat_map(|place| {
-                    let found = crate::files::list(&place.glob);
-                    let kind = place.kind;
+        let mut items = BTreeMap::new();
 
-                    found
-                        .unwrap_or_default()
-                        .into_iter()
-                        .map(move |file| PlaceItem { file, kind })
-                })
-                .collect()
+        self.as_agent(id, || {
+            for place in places {
+                let found = crate::files::list(&place.glob);
+
+                for file in found.unwrap_or_default() {
+                    let kind = place.kind;
+                    items.insert(file.path.clone(), PlaceItem { file, kind });
+                }
+            }
         });
 
-        items.sort_by(|one, other| one.file.path.cmp(&other.file.path));
-        items.dedup_by(|one, other| one.file.path == other.file.path);
-        items
+        items.into_values().collect()
     }
 
     fn as_part<R>(&self, part: &PartRef, run: impl FnOnce() -> R) -> R {
@@ -402,6 +402,9 @@ struct HostState {
     log: Vec<String>,
     prices: Vec<(String, Option<ProviderRef>, ModelPrice)>,
     programs: programs::Programs,
+    /// The zstd file the part read lines of last, kept open between its
+    /// batches, as OTTY keeps it.
+    zstd_cursor: ZstdCursor,
 }
 
 impl HostState {
@@ -479,7 +482,15 @@ pub(crate) fn read_lines(
     max_bytes: u32,
     markers: &[Vec<u8>],
 ) -> Result<Batch, HostError> {
-    with_host(|_| files::read_lines(path, offset, max_bytes, markers))
+    with_host(|state| {
+        files::read_lines(
+            &mut state.zstd_cursor,
+            path,
+            offset,
+            max_bytes,
+            markers,
+        )
+    })
 }
 
 pub(crate) fn remove_file(path: &str) -> Result<(), HostError> {
@@ -759,6 +770,37 @@ mod tests {
         assert_eq!(items[0].file.size, 3);
     }
 
+    /// A file two places match is read as the kind of the last of them,
+    /// as OTTY reads it.
+    #[test]
+    fn a_file_two_places_match_has_the_kind_of_the_last_place() {
+        let plugin = MadeUpPlugin::new();
+        let database = plugin.write(".made-up/data/state.db", b"");
+        let host = TestHost::new(plugin.folder());
+        let data = text(&host.home().join(".made-up/data"));
+        let places = [
+            Place {
+                glob: format!("{data}/*"),
+                kind: crate::agents::PlaceKind::Files,
+            },
+            Place {
+                glob: format!("{data}/*.db"),
+                kind: crate::agents::PlaceKind::Database,
+            },
+        ];
+
+        let items = host.place_items(AGENT, &places);
+
+        let kinds: Vec<(&str, crate::agents::PlaceKind)> = items
+            .iter()
+            .map(|item| (item.file.path.as_str(), item.kind))
+            .collect();
+        assert_eq!(
+            kinds,
+            [(text(&database).as_str(), crate::agents::PlaceKind::Database)]
+        );
+    }
+
     /// A variable may name a folder outside the fixtures: its files are
     /// listed, as OTTY lists them.
     #[test]
@@ -820,6 +862,26 @@ mod tests {
             ]
         );
         assert!(second.at_end);
+    }
+
+    /// A batch of lines is at most 1 MiB, however many bytes the part
+    /// asks for, as in OTTY.
+    #[test]
+    fn a_batch_of_lines_is_at_most_one_mebibyte() {
+        let plugin = MadeUpPlugin::new();
+        let line = format!("{}\n", "x".repeat(1023));
+        let path =
+            plugin.write(".made-up/big.jsonl", line.repeat(2048).as_bytes());
+        let host = TestHost::new(plugin.folder());
+
+        let batch = host
+            .as_agent(AGENT, || {
+                files::read_lines(&text(&path), 0, u32::MAX, &[])
+            })
+            .expect("a batch");
+
+        assert_eq!(batch.lines.len(), 1024 * 1024);
+        assert!(!batch.at_end);
     }
 
     #[test]

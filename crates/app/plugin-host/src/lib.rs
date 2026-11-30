@@ -25,12 +25,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use otty_app_login_shell::{LoginEnvironment, this_binary};
-use otty_plugin_host::PluginEngine;
+use otty_plugin_host::{EngineError, PluginEngine};
 #[cfg(target_os = "linux")]
 use otty_plugin_process::PARENT_PID_VARIABLE;
 use otty_plugin_process::frame::FrameError;
 use otty_plugin_process::{EngineSetup, Served, VERSION_MISMATCH_EXIT};
-use otty_plugin_types::EngineError;
 
 use crate::agent_program::DirectPrograms;
 use crate::hidden_terminal::DirectTerminals;

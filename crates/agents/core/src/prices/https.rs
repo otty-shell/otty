@@ -10,13 +10,10 @@
 
 use std::time::Duration;
 
+use otty_plugin_types::USER_AGENT;
+
 use crate::error::{SourceError, Unexpected};
 
-/// The `User-Agent` of every request: OTTY and its version, nothing about
-/// the user. A forced copy of `otty_plugin_host::USER_AGENT`: otty-agents
-/// may not depend on otty-plugin-host (`deny.toml`), and no crate both use
-/// is about HTTP.
-const USER_AGENT: &str = concat!("otty/", env!("CARGO_PKG_VERSION"));
 /// How long one request may take, from the connection to the last byte.
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// The largest body read, in place of ureq's own 10 MB limit: the only
@@ -153,10 +150,5 @@ mod tests {
             matches!(no_connection, SourceError::Network(_)),
             "{no_connection:?}"
         );
-    }
-
-    #[test]
-    fn the_user_agent_names_only_otty_and_its_version() {
-        assert_eq!(USER_AGENT, format!("otty/{}", env!("CARGO_PKG_VERSION")));
     }
 }

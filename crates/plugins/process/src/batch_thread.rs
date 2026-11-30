@@ -12,7 +12,6 @@ use std::thread;
 use otty_plugin_host::agents::prices::PriceList;
 use otty_plugin_host::agents::provider::GivenKey as PartGivenKey;
 use otty_plugin_host::{CallBatch, CallError, LoadedPlugin};
-use otty_plugin_types::Refusal;
 
 use crate::message::{
     AgentCall, BatchRef, FromProcess, GivenKey, PartCall, ProviderCall,
@@ -20,6 +19,7 @@ use crate::message::{
 use crate::outbox::Outbox;
 use crate::plugin_slot::PluginSlot;
 use crate::price_asks::{OttyPrices, PriceAsks};
+use crate::refusal::Refusal;
 use crate::server::{caught, value_of};
 
 /// One call for a batch: its request number and the call.

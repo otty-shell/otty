@@ -2,22 +2,22 @@
 //! being called. A plugin has full access: no operation checks what the
 //! part may reach (ADR 0002).
 //!
-//! Every operation works. The bodies of files, lines, SQLite, HTTP, the
-//! keyring and `files.remove` live in modules next to this one;
-//! `programs` and `terminal` are served in modules of their own.
+//! Every operation works. The bodies of files, lines and SQLite are
+//! `otty-plugin-operations`, whose plain values are turned into the
+//! bindings' types here; HTTP, the keyring and `files.remove` live in
+//! modules next to this one; `programs` and `terminal` are served in
+//! modules of their own.
 
-use std::fs::{self, File};
-use std::io;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use otty_plugin_operations::{
+    QUERY_TIMEOUT, SqlValue, read_lines, read_small_file,
+};
+
 use crate::calls::CallState;
 use crate::operations;
-use crate::operations::lines::read_lines;
-use crate::operations::listing::list;
 use crate::operations::local_offset::local_offset_minutes;
-use crate::operations::small_file::read_small_file;
-use crate::operations::sqlite_query::{QUERY_TIMEOUT, query};
 use crate::operations::v0_1::otty::host::files::{Batch, FileInfo};
 use crate::operations::v0_1::otty::host::http::{Request, Response};
 use crate::operations::v0_1::otty::host::log::Level;
@@ -41,7 +41,7 @@ impl types::Host for CallState {
 
 impl files::Host for CallState {
     fn list(&mut self, glob: String) -> Result<Vec<FileInfo>, OperationError> {
-        list(&glob)
+        list_files(&glob)
     }
 
     fn read(
@@ -59,11 +59,17 @@ impl files::Host for CallState {
         max_bytes: u32,
         markers: Vec<Vec<u8>>,
     ) -> Result<Batch, OperationError> {
-        let mut cursor = std::mem::take(self.zstd_cursor());
-        let batch = read_lines(&mut cursor, &path, offset, max_bytes, &markers);
-        *self.zstd_cursor() = cursor;
+        let batch =
+            read_lines(self.zstd_cursor(), &path, offset, max_bytes, &markers)?;
 
-        batch
+        let (lines, next_offset, skipped, at_end) = batch.into_parts();
+
+        Ok(Batch {
+            lines,
+            next_offset,
+            skipped,
+            at_end,
+        })
     }
 
     fn remove(&mut self, path: String) -> Result<(), OperationError> {
@@ -78,7 +84,19 @@ impl sqlite::Host for CallState {
         sql: String,
         params: Vec<Param>,
     ) -> Result<Vec<Vec<Value>>, OperationError> {
-        query(&database, &sql, &params, QUERY_TIMEOUT)
+        let params: Vec<SqlValue> = params.into_iter().map(sql_param).collect();
+
+        let rows = otty_plugin_operations::query(
+            &database,
+            &sql,
+            &params,
+            QUERY_TIMEOUT,
+        )?;
+
+        Ok(rows
+            .into_iter()
+            .map(|row| row.into_iter().map(sql_value).collect())
+            .collect())
     }
 }
 
@@ -139,24 +157,40 @@ impl log::Host for CallState {
     }
 }
 
-/// An I/O error of `path` as an operation error.
-pub(super) fn io_error(error: &io::Error, path: &Path) -> OperationError {
-    match error.kind() {
-        io::ErrorKind::NotFound => {
-            OperationError::NotFound(path.display().to_string())
-        },
-        _ => OperationError::Failed(format!("{}: {error}", path.display())),
+/// The files whose paths match `glob`, as the bindings' file infos.
+pub(crate) fn list_files(glob: &str) -> Result<Vec<FileInfo>, OperationError> {
+    let found = otty_plugin_operations::list(glob)?;
+
+    Ok(found
+        .into_iter()
+        .map(|info| {
+            let (path, size, changed_ms) = info.into_parts();
+
+            FileInfo {
+                path,
+                size,
+                changed_ms,
+            }
+        })
+        .collect())
+}
+
+fn sql_param(param: Param) -> SqlValue {
+    match param {
+        Param::Null => SqlValue::Null,
+        Param::Integer(number) => SqlValue::Integer(number),
+        Param::Real(number) => SqlValue::Real(number),
+        Param::Text(text) => SqlValue::Text(text),
+        Param::Blob(bytes) => SqlValue::Blob(bytes),
     }
 }
 
-/// The file `path` opened to read. A link counts as the file it points
-/// at. Anything but a regular file, such as a FIFO, whose open would wait
-/// for a writer for ever, or a device, is refused before it is opened.
-pub(super) fn open_regular_file(path: &Path) -> io::Result<File> {
-    let metadata = fs::metadata(path)?;
-    if !metadata.is_file() {
-        return Err(io::Error::other("it is not a regular file"));
+fn sql_value(value: SqlValue) -> Value {
+    match value {
+        SqlValue::Null => Value::Null,
+        SqlValue::Integer(number) => Value::Integer(number),
+        SqlValue::Real(number) => Value::Real(number),
+        SqlValue::Text(text) => Value::Text(text),
+        SqlValue::Blob(bytes) => Value::Blob(bytes),
     }
-
-    File::open(path)
 }

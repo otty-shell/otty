@@ -1,11 +1,42 @@
 //! The check and the compile of a plugin's `.wasm` against its manifest.
-//! The app does it in the plugin process. Why it failed, a
-//! [`CompilerError`], is a plain value of `otty-plugin-types`.
+//! The app does it in the plugin process. Why it failed is a
+//! [`CompilerError`], the reason as the engine or the process said it.
 
 use std::path::Path;
 
 use otty_plugin_manifest::Manifest;
-use otty_plugin_types::CompilerError;
+
+/// Why the engine did not check and compile a plugin's `.wasm`, or did not
+/// remove its compiled copy, as the engine or the plugin process said it.
+/// The installer only shows the reason, so it keeps its text: the reason
+/// crosses the plugin process.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{reason}")]
+pub struct CompilerError {
+    reason: String,
+}
+
+impl CompilerError {
+    /// Why, in plain words.
+    pub fn reason(&self) -> &str {
+        &self.reason
+    }
+
+    /// The error with the reason `reason`.
+    ///
+    /// ```
+    /// use otty_plugin_releases::CompilerError;
+    ///
+    /// let error = CompilerError::new("the plugin process stopped");
+    ///
+    /// assert_eq!(error.to_string(), "the plugin process stopped");
+    /// ```
+    pub fn new(reason: impl Into<String>) -> Self {
+        Self {
+            reason: reason.into(),
+        }
+    }
+}
 
 /// Checks a plugin's `.wasm` and keeps its compiled copy in the cache.
 ///

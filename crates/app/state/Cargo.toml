@@ -32,7 +32,7 @@ otty-app-settings = { path = "../features/settings/core", version = "0.1.0" }
 otty-plugin-manifest = { path = "../../plugins/manifest", version = "0.1.0" }
 # The installed plugins.
 otty-plugin-types = { path = "../../plugins/types", version = "0.1.0" }
-# SQLite from its C source, as otty-plugin-host builds it, so no second copy
+# SQLite from its C source, as otty-plugin-operations builds it, so no second copy
 # is built. No statement cache: its `cache` feature needs `hashlink`, which
 # is not in the build.
 rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }

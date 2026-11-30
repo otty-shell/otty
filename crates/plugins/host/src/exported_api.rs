@@ -7,9 +7,10 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use otty_plugin_manifest::{Contract, ContractVersion, Manifest};
-use otty_plugin_types::ContractError;
 use semver::Version;
 use wasmtime::wasmparser::{BinaryReaderError, Parser, Payload};
+
+use crate::contract_error::ContractError;
 
 /// The contracts a component exports, each in the version it exports,
 /// read from its export names such as `otty:agents-agent/agent@0.1.0`.

@@ -28,7 +28,7 @@ impl PartHealth {
     /// Whether the part is paused: its last [`PAUSE_AFTER`] reads failed.
     ///
     /// ```
-    /// use otty_plugin_host::PartHealth;
+    /// use otty_plugin_process::PartHealth;
     ///
     /// assert!(!PartHealth::default().is_paused());
     /// ```
@@ -41,7 +41,7 @@ impl PartHealth {
     /// answer.
     ///
     /// ```
-    /// use otty_plugin_host::PartHealth;
+    /// use otty_plugin_process::PartHealth;
     ///
     /// assert!(PartHealth::default().last_failure().is_none());
     /// ```

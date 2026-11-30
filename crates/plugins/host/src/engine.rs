@@ -8,15 +8,16 @@ use std::thread;
 use std::time::Duration;
 
 use otty_plugin_manifest::{Environment, Manifest};
-use otty_plugin_types::{EngineError, LoadError};
 use wasmtime::component::{HasSelf, Linker};
 use wasmtime::{Config, Engine};
 
 use crate::cache::CompiledCache;
 use crate::calls::CallState;
 use crate::contract::ContractExports;
+use crate::engine_error::EngineError;
 use crate::exported_api::ExportedApi;
 use crate::imports::refused_imports;
+use crate::load_error::LoadError;
 use crate::operations::v0_1::Operations;
 use crate::outside::Outside;
 use crate::plugin::LoadedPlugin;
@@ -249,10 +250,10 @@ fn start_ticker(shared: Weak<EngineShared>) -> Result<(), EngineError> {
 #[cfg(test)]
 mod tests {
     use otty_plugin_manifest::PartRef;
-    use otty_plugin_types::ContractError;
 
     use super::*;
     use crate::cache::LoadKind;
+    use crate::contract_error::ContractError;
     use crate::testing::{
         TEST_PLUGIN_MANIFEST, TempDir, fixture, fixture_with_agent_0_2,
         load_fixture, test_env,

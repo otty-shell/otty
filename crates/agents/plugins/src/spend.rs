@@ -22,12 +22,11 @@ use otty_agents::{
     RecordFormat, SessionId, SessionStats, SourceError, Spend, count_spend,
     project_stats, read_every_file, session_stats,
 };
-use otty_plugin_host::CallError;
 use otty_plugin_host::agents::agent::{
     AnswerCost as PartCost, HostError, ReadError, Spend as PartSpend,
 };
 use otty_plugin_host::agents::prices::PriceList;
-use otty_plugin_process::{AgentCalls, CalledPart};
+use otty_plugin_process::{AgentCalls, CalledPart, PartCallError};
 
 use crate::places::{listed_stamps, place_items};
 use crate::price_list::price_list;
@@ -103,7 +102,7 @@ impl PluginSpend {
         profile: &Profile,
         now: &LocalNow,
         prices: &Arc<dyn PriceList>,
-    ) -> Result<Result<Spend, SourceError>, CallError> {
+    ) -> Result<Result<Spend, SourceError>, PartCallError> {
         let format = RecordFormat::of_plugin(
             self.part.named().clone(),
             self.tested_version.as_deref(),
@@ -132,7 +131,7 @@ impl PluginSpend {
         files: &PanelFiles,
         prices: &Arc<dyn PriceList>,
         made: impl FnOnce(Vec<&FileSpend>) -> T,
-    ) -> Result<Result<T, SourceError>, CallError> {
+    ) -> Result<Result<T, SourceError>, PartCallError> {
         self.walk(calls, profile, prices, |listed, read_file| {
             let paths = listed.iter().map(|(path, _)| path.clone()).collect();
             let read = files.of(paths);
@@ -164,7 +163,7 @@ impl PluginSpend {
             Vec<(PathBuf, FileStamp)>,
             &mut dyn FnMut(&Path) -> Result<FileSpend, SourceError>,
         ) -> Result<T, SourceError>,
-    ) -> Result<Result<T, SourceError>, CallError> {
+    ) -> Result<Result<T, SourceError>, PartCallError> {
         let asked = part_profile(profile);
         let places = calls.spend_places(&asked)?;
 

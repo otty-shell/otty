@@ -176,8 +176,9 @@ impl Watched {
 mod tests {
     use std::time::SystemTime;
 
-    use otty_plugin_host::fixtures::paused_health;
-    use otty_plugin_host::{PartHealth, PluginLog};
+    use otty_plugin_host::PluginLog;
+    use otty_plugin_process::PartHealth;
+    use otty_plugin_process::fixtures::paused_health;
     use otty_plugin_types::{
         LastFailure, PluginFailure, PluginFailureKind, PluginPart, ProcessStop,
     };

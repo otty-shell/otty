@@ -11,6 +11,7 @@ members = [
     "crates/agents/plugins",
     "crates/plugins/host",
     "crates/plugins/manifest",
+    "crates/plugins/operations",
     "crates/plugins/process",
     "crates/plugins/releases",
     "crates/plugins/types",

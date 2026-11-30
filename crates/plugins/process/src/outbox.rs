@@ -6,10 +6,9 @@
 use std::io::Write;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use otty_plugin_types::Refusal;
-
 use crate::frame::{MAX_FRAME, write_frame};
 use crate::message::FromProcess;
+use crate::refusal::Refusal;
 
 /// Room left in a frame for the rest of an answer's message.
 const ANSWER_ROOM: usize = 1024;

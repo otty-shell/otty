@@ -323,7 +323,7 @@ impl Installer {
                 self.forget_compiled(&sha256_hex(bytes));
             }
             remove_folder(&staging);
-            return Err(InstallError::Compile(error));
+            return Err(InstallError::Compile(error.to_string()));
         }
 
         (self.report)(InstallStep::PuttingInPlace);

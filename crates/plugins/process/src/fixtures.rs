@@ -1,17 +1,18 @@
 //! A plugin process for the tests of the crates that call real plugins,
 //! such as `otty-agents-plugins`: the server runs on threads of the
 //! test's own process, over pipes, so a test needs no binary to start.
-//! Only with the `fixtures` feature.
+//! Also the health of a paused part, as Plugins mode shows it. Only with
+//! the `fixtures` feature.
 
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::thread;
 
-use otty_plugin_host::PluginEngine;
-use otty_plugin_types::EngineError;
+use otty_plugin_host::{EngineError, PluginEngine};
 
 use crate::client::{PluginProcess, ProcessCommand};
 use crate::message::EngineSetup;
+use crate::part_health::{PAUSE_AFTER, PartHealth};
 use crate::server::serve;
 
 /// How the server of a test makes its engine from OTTY's setup.
@@ -49,6 +50,23 @@ pub fn in_thread_process_with(
     make_engine: MakeEngine,
 ) -> PluginProcess {
     PluginProcess::new(ProcessCommand::in_thread(make_engine), setup)
+}
+
+/// The health of a plugin part paused after three failed reads in a row,
+/// as Plugins mode shows it with Try again.
+///
+/// ```
+/// use otty_plugin_process::fixtures::paused_health;
+///
+/// assert!(paused_health().is_paused());
+/// ```
+pub fn paused_health() -> PartHealth {
+    let health = PartHealth::default();
+    for _ in 0..PAUSE_AFTER {
+        health.failed();
+    }
+
+    health
 }
 
 /// Starts a server on a thread of its own: where OTTY writes to it and

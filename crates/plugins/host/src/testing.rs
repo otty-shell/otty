@@ -16,7 +16,6 @@ use crate::agents::provider::{
 use crate::calls::{CallBatch, CallKind, CallState};
 use crate::engine::PluginEngine;
 use crate::https::MockHttpsSend;
-use crate::operations::OperationError;
 use crate::outside::Outside;
 use crate::plugin::LoadedPlugin;
 use crate::system_keyring::MockKeyringRead;
@@ -98,33 +97,12 @@ pub(crate) fn contract_version(major: u64, minor: u64) -> ContractVersion {
     ContractVersion::of_export(&Version::new(major, minor, 0))
 }
 
-/// `result` with its operation error in debug form, to compare: the
-/// values of the bindings it holds, such as SQLite rows, have no
-/// `PartialEq`.
-pub(crate) fn debug_err<T>(
-    result: Result<T, OperationError>,
-) -> Result<T, String> {
-    result.map_err(|error| format!("{error:?}"))
-}
-
 /// Writes `bytes` to `path`, making its folders.
 pub(crate) fn write_file(path: &Path, bytes: &[u8]) {
     let folder = path.parent().expect("a folder");
 
     std::fs::create_dir_all(folder).expect("create the folder");
     std::fs::write(path, bytes).expect("write the file");
-}
-
-/// Makes a FIFO, a named pipe, at `path` with the system's `mkfifo`.
-/// Opening one to read waits for a writer, so a read that opens it hangs.
-#[cfg(unix)]
-pub(crate) fn make_fifo(path: &Path) {
-    let status = std::process::Command::new("mkfifo")
-        .arg(path)
-        .status()
-        .expect("mkfifo runs");
-
-    assert!(status.success(), "mkfifo made {}", path.display());
 }
 
 /// The built test plugin `name`, such as `spin`, from `tests/fixtures/`.

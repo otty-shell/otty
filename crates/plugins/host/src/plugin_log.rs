@@ -39,8 +39,8 @@ impl PluginLog {
         Self::default()
     }
 
-    /// Adds `written` at the end, dropping the oldest bytes beyond
-    /// [`LOG_CAP`], and tells the listener, if there is one.
+    /// Adds `written` at the end, dropping the oldest bytes beyond the
+    /// log's 64 KiB, and tells the listener, if there is one.
     pub fn push(&self, written: &[u8]) {
         let mut bytes =
             self.bytes.lock().unwrap_or_else(PoisonError::into_inner);

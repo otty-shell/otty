@@ -8,11 +8,12 @@
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use otty_plugin_host::{CallError, PartHealth};
 use otty_plugin_manifest::PartRef;
 use otty_plugin_types::{PluginFailure, PluginFailureKind, PluginPart};
 
 use crate::call_batch::CallBatch;
+use crate::part_call_error::PartCallError;
+use crate::part_health::PartHealth;
 use crate::running_plugin::RunningPlugin;
 
 /// What the calls of one read may start.
@@ -78,7 +79,7 @@ impl CalledPart {
     pub fn read<T>(
         &self,
         call: &'static str,
-        read: impl FnOnce(&mut CallBatch<'_>) -> Result<T, CallError>,
+        read: impl FnOnce(&mut CallBatch<'_>) -> Result<T, PartCallError>,
     ) -> Result<T, Box<PluginFailure>> {
         self.read_in(call, Starts::Programs, read)
     }
@@ -88,7 +89,7 @@ impl CalledPart {
     pub fn read_starting_nothing<T>(
         &self,
         call: &'static str,
-        read: impl FnOnce(&mut CallBatch<'_>) -> Result<T, CallError>,
+        read: impl FnOnce(&mut CallBatch<'_>) -> Result<T, PartCallError>,
     ) -> Result<T, Box<PluginFailure>> {
         self.read_in(call, Starts::Nothing, read)
     }
@@ -98,7 +99,7 @@ impl CalledPart {
         &self,
         call: &'static str,
         starts: Starts,
-        read: impl FnOnce(&mut CallBatch<'_>) -> Result<T, CallError>,
+        read: impl FnOnce(&mut CallBatch<'_>) -> Result<T, PartCallError>,
     ) -> Result<T, Box<PluginFailure>> {
         if self.health.is_paused() {
             return Err(self.failure(call, PluginFailureKind::Paused));
@@ -131,7 +132,7 @@ impl CalledPart {
                 // the call ran, for the stops of the process: that reason
                 // stays the part's last failure.
                 let is_not_its_fault =
-                    matches!(error, CallError::ProcessStopped(_));
+                    matches!(error, PartCallError::ProcessStopped(_));
                 if is_not_its_fault || self.health.is_paused() {
                     let failure =
                         PluginFailure::new(self.named.clone(), call, kind);
@@ -164,6 +165,8 @@ impl CalledPart {
 mod tests {
     use std::cell::Cell;
 
+    use otty_plugin_host::CallError;
+
     use super::*;
     use crate::testing::{TempDir, load_minimal};
 
@@ -173,8 +176,8 @@ mod tests {
         CalledPart::new(plugin, PartRef::agent("test-agent"))
     }
 
-    fn trap(_: &mut CallBatch<'_>) -> Result<(), CallError> {
-        Err(CallError::Trap("wasm trap: unreachable".to_string()))
+    fn trap(_: &mut CallBatch<'_>) -> Result<(), PartCallError> {
+        Err(CallError::Trap("wasm trap: unreachable".to_string()).into())
     }
 
     /// Spec "Engine limits": three failed reads in a row pause the part;
@@ -211,9 +214,10 @@ mod tests {
         let part = called_part(&cache);
 
         for _ in 0..5 {
-            let stopped = part.read("sessions", |_| -> Result<(), CallError> {
-                Err(CallError::ProcessStopped("it ended".to_string()))
-            });
+            let stopped =
+                part.read("sessions", |_| -> Result<(), PartCallError> {
+                    Err(PartCallError::ProcessStopped("it ended".to_string()))
+                });
             assert_eq!(
                 stopped.err().map(|failure| failure.kind()),
                 Some(PluginFailureKind::Unreachable)

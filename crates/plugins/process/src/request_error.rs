@@ -1,7 +1,6 @@
 //! Why a request to the plugin process got no answer, and why a request of
-//! OTTY's, such as a compile, was not done. The plugin process makes them;
-//! they live here so the installer keeps them as values without the
-//! process (issue 17 of spec 2026-11-27-agents-review-followups).
+//! OTTY's, such as a compile, was not done (issue 17 of spec
+//! 2026-11-27-agents-review-followups).
 
 use std::time::Duration;
 

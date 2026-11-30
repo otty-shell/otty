@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use otty_plugin_manifest::{Environment, PartKind, PartRef};
+use otty_plugin_operations::ZstdCursor;
 use wasmtime::component::{Instance, ResourceTable};
 use wasmtime::{Store, StoreContextMut, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
@@ -16,7 +17,6 @@ use crate::call_programs::CallPrograms;
 use crate::call_terminals::CallTerminals;
 use crate::engine::TICK;
 use crate::memory_cap::MemoryCap;
-use crate::operations::ZstdCursor;
 use crate::outside::Outside;
 use crate::plugin::LoadedPlugin;
 use crate::plugin_log::PluginLog;
@@ -300,11 +300,11 @@ impl<'plugin> CallBatch<'plugin> {
             deadline: Instant::now() + CallKind::Quick.deadline(),
             programs: CallPrograms::new(
                 programs,
-                Arc::clone(self.plugin.agents().program_paths()),
+                Arc::clone(self.plugin.program_paths()),
             ),
             terminals: CallTerminals::new(
                 terminals,
-                Arc::clone(self.plugin.agents().program_paths()),
+                Arc::clone(self.plugin.program_paths()),
             ),
             zstd_cursor: ZstdCursor::default(),
             agents: CallAgents::default(),
@@ -362,16 +362,6 @@ pub enum CallError {
     /// The plugin trapped or a host operation failed it.
     #[error("The plugin stopped with an error: {0}")]
     Trap(String),
-    /// The plugin process stopped while the call ran because of another
-    /// plugin, or could not be reached (issue 01 of spec
-    /// 2026-11-27-plugins-on-trust); OTTY starts it again. It does not
-    /// count against the part.
-    #[error("The plugin process stopped: {0}")]
-    ProcessStopped(String),
-    /// The plugin process crashed while this call, the only one running,
-    /// ran: the call is taken for the cause and counts against the part.
-    #[error("The plugin process crashed during the call: {0}")]
-    ProcessCrashed(String),
 }
 
 /// The error the epoch callback stops a call with.

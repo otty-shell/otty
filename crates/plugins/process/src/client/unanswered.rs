@@ -1,11 +1,12 @@
 //! What a waiting request gets from the reader of the channel, and the
-//! failed call a request with no answer is, as its part counts it. Why a
-//! request got no answer, [`Unanswered`], is a plain value of
-//! `otty-plugin-types`.
+//! failed call a request with no answer is, as its part counts it.
 
 use otty_plugin_host::CallError;
 use otty_plugin_host::agents::prices::ProviderRef;
-use otty_plugin_types::{Refusal, Unanswered};
+
+use crate::part_call_error::PartCallError;
+use crate::refusal::Refusal;
+use crate::request_error::Unanswered;
 
 /// What a waiting request gets.
 pub(super) enum Reply {
@@ -28,15 +29,17 @@ pub(super) enum Reply {
 
 /// The failed call `why` is, as the part counts it: only the cause of a
 /// stop counts.
-pub(crate) fn call_error(why: &Unanswered) -> CallError {
+pub(crate) fn call_error(why: &Unanswered) -> PartCallError {
     match why {
-        Unanswered::TooSlow(deadline) => CallError::MissedDeadline(*deadline),
+        Unanswered::TooSlow(deadline) => {
+            CallError::MissedDeadline(*deadline).into()
+        },
         Unanswered::Crashed(reason) => {
-            CallError::ProcessCrashed(reason.clone())
+            PartCallError::ProcessCrashed(reason.clone())
         },
         Unanswered::Refused(_) | Unanswered::Paused => {
-            CallError::Trap(why.to_string())
+            CallError::Trap(why.to_string()).into()
         },
-        _ => CallError::ProcessStopped(why.to_string()),
+        _ => PartCallError::ProcessStopped(why.to_string()),
     }
 }

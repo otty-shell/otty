@@ -8,14 +8,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use otty_app_plugins::ListedPlugin;
 use otty_plugin_manifest::{Manifest, PartRef};
-use otty_plugin_process::PluginProcess;
+use otty_plugin_process::{PluginProcess, RequestError};
 use otty_plugin_releases::{
-    InstalledFiles, Installer, PluginCompiler, UreqClient,
+    CompilerError, InstalledFiles, Installer, PluginCompiler, UreqClient,
 };
-use otty_plugin_types::{
-    CompilerError, InstallError, InstalledPlugin, PluginRecords, Refusal,
-    RequestError,
-};
+use otty_plugin_types::{InstallError, InstalledPlugin, PluginRecords};
 
 /// The folder of the data folder that holds the installed plugins.
 const PLUGINS_FOLDER: &str = "plugins";
@@ -165,29 +162,20 @@ fn part_icons(
 }
 
 /// Why the plugin process did not check, compile or remove a plugin, as
-/// the installer counts it: the engine's and the manifest's errors as
-/// they are, any other reason of the process as the process's value.
+/// the installer keeps it: the text of the engine's, the manifest's or
+/// the process's reason, which the installer only shows.
 fn compiler_error(error: RequestError) -> CompilerError {
-    match error {
-        RequestError::Refused(Refusal::Load(error)) => {
-            CompilerError::Load(error)
-        },
-        RequestError::Refused(Refusal::Manifest(error)) => {
-            CompilerError::Manifest(error)
-        },
-        RequestError::Refused(Refusal::RemoveCompiled(reason)) => {
-            CompilerError::RemoveCompiled(reason)
-        },
-        _ => CompilerError::Process(error),
-    }
+    CompilerError::new(error.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use mockall::mock;
     use otty_app_testing::temp_dir::TempDir;
+    use otty_plugin_host::LoadError;
     use otty_plugin_process::fixtures::in_thread_process;
-    use otty_plugin_types::{DiskWork, LoadError, Unanswered};
+    use otty_plugin_process::{Refusal, Unanswered};
+    use otty_plugin_types::DiskWork;
 
     use super::*;
 
@@ -232,11 +220,10 @@ mod tests {
         );
     }
 
-    /// Issue 16 of spec 2026-11-27-agents-review-followups: why the plugin
-    /// process refused a `.wasm` reaches the installer as the engine's
-    /// error, not as its text.
+    /// Why the plugin process refused a `.wasm` reaches the installer as
+    /// the text of the engine's error.
     #[test]
-    fn a_wasm_the_process_refuses_is_the_engines_load_error() {
+    fn a_wasm_the_process_refuses_keeps_the_engines_reason() {
         let folder = TempDir::new("plugins-io-compile");
         let wasm = folder.path().join("plugin.wasm");
         std::fs::write(&wasm, b"not a component").expect("written");
@@ -252,21 +239,20 @@ mod tests {
 
         let compiled = compiler.compile(&manifest, &wasm);
 
+        let not_a_component = LoadError::Compile(String::new()).to_string();
         assert!(
-            matches!(
-                &compiled,
-                Err(CompilerError::Load(LoadError::Compile(_)))
-            ),
+            compiled.as_ref().is_err_and(|error| error
+                .reason()
+                .starts_with(&not_a_component)),
             "{compiled:?}"
         );
     }
 
-    /// Issue 17 of spec 2026-11-27-agents-review-followups: any other
-    /// reason of the plugin process, such as a request that took too long
-    /// or an engine that is not set up, reaches the installer as the
-    /// process's value, not as its text.
+    /// Any other reason of the plugin process, such as a request that took
+    /// too long or an engine that is not set up, reaches the installer as
+    /// the process's text.
     #[test]
-    fn any_other_reason_of_the_process_is_kept_as_its_value() {
+    fn any_other_reason_of_the_process_is_kept_as_its_text() {
         let reasons = [
             RequestError::Unanswered(Unanswered::TooSlow(
                 std::time::Duration::from_secs(30),
@@ -276,8 +262,8 @@ mod tests {
 
         for reason in reasons {
             assert_eq!(
-                compiler_error(reason.clone()),
-                CompilerError::Process(reason)
+                compiler_error(reason.clone()).reason(),
+                reason.to_string()
             );
         }
     }

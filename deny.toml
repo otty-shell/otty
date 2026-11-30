@@ -71,6 +71,11 @@ deny = [
     { crate = "otty-plugin-host", wrappers = ["otty-plugin-process", "otty-plugin-releases", "otty-agents-plugins", "otty-app-plugins-io", "otty-app-plugin-host"] },
     { crate = "otty-plugin-process", wrappers = ["otty-agents-plugins", "otty-app-agents-io", "otty-app-plugins-io", "otty-app-plugin-host", "otty"] },
     { crate = "otty-plugin-releases", wrappers = ["otty-app-agents-io", "otty-app-plugins-io"] },
+    # The file and SQLite operations of plugins: only OTTY's plugin host and
+    # the SDK's test host serve them, with the same code. The crate takes
+    # plain values, so it builds without wasmtime (the wasmtime limit below
+    # keeps it out), and a plugin's tests never build the engine.
+    { crate = "otty-plugin-operations", wrappers = ["otty-plugin-host", "otty-plugin-sdk"] },
     # The engine itself: only otty-plugin-host and wasmtime's own WASI
     # crates use wasmtime directly, so no other crate, otty-plugin-types
     # among them, builds it on its own.
@@ -79,11 +84,12 @@ deny = [
     # OTTY's state in one SQLite database (issue 08 of spec
     # 2026-11-27-plugins-on-trust): otty-app-state owns the file, the schema
     # and every query, so SQL does not leave it. Besides it, SQLite is used
-    # only by the `sqlite.query` of plugins (otty-plugin-host) and the SDK
-    # that plugins build with, and by the schema steps, which only the store
-    # runs. Only the io crates of the features that keep state and the
+    # only by the `sqlite.query` of plugins (otty-plugin-operations, which
+    # the plugin host and the SDK's test host serve), by the tests of the
+    # SDK that plugins build with, and by the schema steps, which only the
+    # store runs. Only the io crates of the features that keep state and the
     # binary use the store; the core crates take and give plain values.
-    { crate = "rusqlite", wrappers = ["otty-app-state", "otty-plugin-host", "otty-plugin-sdk", "rusqlite_migration"] },
+    { crate = "rusqlite", wrappers = ["otty-app-state", "otty-plugin-operations", "otty-plugin-sdk", "rusqlite_migration"] },
     { crate = "rusqlite_migration", wrappers = ["otty-app-state"] },
     { crate = "otty-app-state", wrappers = ["otty-app-agents-io", "otty-app-modes-io", "otty-app-plugins-io", "otty-app-quick-launch-io", "otty-app-settings-io", "otty"] },
 

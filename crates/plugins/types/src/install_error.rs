@@ -6,7 +6,6 @@ use std::fmt;
 
 use otty_plugin_manifest::{Contract, ContractVersion, ManifestError, PartRef};
 
-use crate::compiler_error::CompilerError;
 use crate::icon_problem::IconProblem;
 
 /// Why an install, an update, a reload or a change was refused. Plugins
@@ -118,9 +117,11 @@ pub enum InstallError {
         /// The id the new copy has.
         found: String,
     },
-    /// The `.wasm` does not match the manifest or does not compile.
+    /// The `.wasm` does not match the manifest or does not compile, with
+    /// why, as the engine in the plugin process said it: the reason
+    /// crosses that process, so only its text is kept.
     #[error("{0}")]
-    Compile(CompilerError),
+    Compile(String),
     /// A file or folder could not be read or written: what OTTY was doing
     /// and the reason the system gave.
     #[error("OTTY could not {doing}: {reason}")]

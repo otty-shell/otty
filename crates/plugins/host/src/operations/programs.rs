@@ -10,6 +10,7 @@ use wasmtime::component::Resource;
 use crate::call_programs::{RUN_TIME_CAP, TALK_TIME, TalkHandle};
 use crate::calls::CallState;
 use crate::operations::OperationError;
+use crate::operations::operation_error::table_error;
 use crate::operations::v0_1::otty::host::programs::{self, Output};
 
 impl programs::Host for CallState {
@@ -52,7 +53,7 @@ impl programs::HostTalk for CallState {
         let talk = talk?;
         self.table().push(talk).map_err(|error| {
             self.programs_mut().drop_talk(talk);
-            OperationError::from(error)
+            table_error(error)
         })
     }
 
@@ -96,7 +97,7 @@ impl CallState {
         &mut self,
         talk: &Resource<TalkHandle>,
     ) -> Result<TalkHandle, OperationError> {
-        Ok(*self.table().get(talk)?)
+        Ok(*self.table().get(talk).map_err(table_error)?)
     }
 }
 

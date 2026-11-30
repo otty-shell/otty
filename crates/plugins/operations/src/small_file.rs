@@ -3,16 +3,24 @@
 use std::io::Read;
 use std::path::Path;
 
-use crate::operations::OperationError;
-use crate::operations::serve::{io_error, open_regular_file};
+use crate::OperationError;
+use crate::regular_file::open_regular_file;
 
 /// The most bytes `files.read` gives (spec "Host operations").
-pub(super) const READ_CAP: u32 = 4 * 1024 * 1024;
+pub const READ_CAP: u32 = 4 * 1024 * 1024;
 
 /// The bytes of the file `path`, at most `max_bytes` and [`READ_CAP`],
 /// such as a config file or a JSON file that holds a key. Anything but a
 /// regular file, such as a FIFO, fails without being opened.
-pub(super) fn read_small_file(
+///
+/// ```
+/// use otty_plugin_operations::{OperationError, read_small_file};
+///
+/// let missing = read_small_file("/no/such/otty-file.json", 1024);
+///
+/// assert!(matches!(missing, Err(OperationError::NotFound(_))));
+/// ```
+pub fn read_small_file(
     path: &str,
     max_bytes: u32,
 ) -> Result<Vec<u8>, OperationError> {
@@ -24,7 +32,7 @@ pub(super) fn read_small_file(
         .and_then(|file| {
             file.take(u64::from(limit) + 1).read_to_end(&mut bytes)
         })
-        .map_err(|error| io_error(&error, path))?;
+        .map_err(|error| OperationError::of_io(&error, path))?;
 
     if bytes.len() > limit as usize {
         return Err(OperationError::TooBig(format!(

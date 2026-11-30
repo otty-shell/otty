@@ -26,7 +26,6 @@ impl CallError {
     pub fn failure_kind(&self) -> PluginFailureKind {
         match self {
             CallError::MissedDeadline(_) => PluginFailureKind::TooSlow,
-            CallError::ProcessStopped(_) => PluginFailureKind::Unreachable,
             _ => PluginFailureKind::Stopped,
         }
     }
@@ -100,17 +99,6 @@ mod tests {
 
         assert_eq!(late.failure_kind(), PluginFailureKind::TooSlow);
         assert_eq!(trap.failure_kind(), PluginFailureKind::Stopped);
-        // Issue 01 of spec 2026-11-27-plugins-on-trust: a stop caused by
-        // another plugin is the process out of reach; a crash during the
-        // only running call is this plugin's.
-        assert_eq!(
-            CallError::ProcessStopped("it ended".to_string()).failure_kind(),
-            PluginFailureKind::Unreachable
-        );
-        assert_eq!(
-            CallError::ProcessCrashed("it ended".to_string()).failure_kind(),
-            PluginFailureKind::Stopped
-        );
         assert_eq!(
             CallError::MemoryCap.failure_kind(),
             PluginFailureKind::Stopped

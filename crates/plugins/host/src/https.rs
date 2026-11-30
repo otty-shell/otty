@@ -9,12 +9,11 @@
 use std::fmt;
 use std::time::Duration;
 
+use otty_plugin_types::USER_AGENT;
+
 use crate::operations::OperationError;
 use crate::operations::v0_1::otty::host::http::Response;
 
-/// The `User-Agent` of every request OTTY sends, for a plugin or for an
-/// install: OTTY and its version, nothing about the user or the plugin.
-pub const USER_AGENT: &str = concat!("otty/", env!("CARGO_PKG_VERSION"));
 /// How long one request may take, from the connection to the last byte.
 pub(crate) const SEND_TIMEOUT: Duration = Duration::from_secs(30);
 /// The most bytes of an answer's body.
@@ -155,11 +154,6 @@ fn failure(error: &ureq::Error, request: &HttpsRequest) -> OperationError {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_user_agent_names_only_otty_and_its_version() {
-        assert_eq!(USER_AGENT, format!("otty/{}", env!("CARGO_PKG_VERSION")));
-    }
 
     #[test]
     fn the_debug_output_of_a_request_holds_no_header_value() {

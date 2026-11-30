@@ -7,6 +7,7 @@
 //! kept open for the next batch of the same call batch, so reading a file
 //! batch by batch decodes it once.
 
+use std::fmt;
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -14,13 +15,12 @@ use std::path::{Path, PathBuf};
 use memchr::memmem::Finder;
 use ruzstd::decoding::{FrameDecoder, StreamingDecoder};
 
-use crate::operations::OperationError;
-use crate::operations::serve::{io_error, open_regular_file};
-use crate::operations::v0_1::otty::host::files::Batch;
+use crate::OperationError;
+use crate::regular_file::open_regular_file;
 
 /// The most bytes of lines one batch asks for (spec "Host operations":
-/// about 1 MiB per batch).
-pub(super) const BATCH_CAP: u32 = 1024 * 1024;
+/// about 1 MiB per batch); a larger `max_bytes` is cut down to it.
+pub const BATCH_CAP: u32 = 1024 * 1024;
 
 /// The longest line handed out. A longer one is left out and counted as
 /// skipped, so a file with no newline never fills the host's memory.
@@ -29,14 +29,67 @@ const LONGEST_LINE: usize = 16 * 1024 * 1024;
 /// The first bytes of a zstd frame.
 const ZSTD_MAGIC: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
 
+/// One batch of [`read_lines`], as the WIT `batch` of `otty:host/files`
+/// gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Batch {
+    lines: Vec<u8>,
+    next_offset: u64,
+    skipped: u32,
+    at_end: bool,
+}
+
+impl Batch {
+    /// Complete lines, each with its newline; the last line of the file
+    /// may have none.
+    pub fn lines(&self) -> &[u8] {
+        &self.lines
+    }
+
+    /// The offset to read the next batch from.
+    pub fn next_offset(&self) -> u64 {
+        self.next_offset
+    }
+
+    /// Lines left out because they hold none of the markers.
+    pub fn skipped(&self) -> u32 {
+        self.skipped
+    }
+
+    /// Whether the end of the file was reached.
+    pub fn is_at_end(&self) -> bool {
+        self.at_end
+    }
+
+    /// The lines, the next offset, the lines left out and whether the end
+    /// was reached, moved out, so a host puts them into the batch of its
+    /// bindings without a copy.
+    pub fn into_parts(self) -> (Vec<u8>, u64, u32, bool) {
+        (self.lines, self.next_offset, self.skipped, self.at_end)
+    }
+}
+
 /// The zstd file a part read lines of last, kept open where its last batch
 /// stopped. One call batch keeps one. When the part moves to another zstd
 /// file, the decoder of the last one is reset for it rather than made
 /// anew, so reading the first lines of many files allocates its buffers
 /// once.
 #[derive(Default)]
-pub(crate) struct ZstdCursor {
+pub struct ZstdCursor {
     open: Option<OpenZstd>,
+}
+
+impl fmt::Debug for ZstdCursor {
+    /// The file and the decoded offset the cursor stands at; the decoder
+    /// itself is left out.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let at = self.open.as_ref().map(|open| (&open.path, open.offset));
+
+        formatter
+            .debug_struct("ZstdCursor")
+            .field("at", &at)
+            .finish()
+    }
 }
 
 /// A zstd file open at a decoded offset.
@@ -121,7 +174,18 @@ impl<'a> Markers<'a> {
 /// `markers`. The last line without a newline is handed out only at the
 /// end of the file. Anything but a regular file, such as a FIFO, fails
 /// without being opened.
-pub(super) fn read_lines(
+///
+/// ```
+/// use otty_plugin_operations::{OperationError, ZstdCursor, read_lines};
+///
+/// let mut cursor = ZstdCursor::default();
+///
+/// let missing =
+///     read_lines(&mut cursor, "/no/such/otty-file.jsonl", 0, 1024, &[]);
+///
+/// assert!(matches!(missing, Err(OperationError::NotFound(_))));
+/// ```
+pub fn read_lines(
     cursor: &mut ZstdCursor,
     path: &str,
     offset: u64,
@@ -132,7 +196,7 @@ pub(super) fn read_lines(
     let real = path.to_path_buf();
     let max_bytes = max_bytes.clamp(1, BATCH_CAP) as usize;
     let markers = Markers::new(markers);
-    let failed = |error: io::Error| io_error(&error, path);
+    let failed = |error: io::Error| OperationError::of_io(&error, path);
 
     let mut file = open_regular_file(&real).map_err(failed)?;
     let mut magic = [0; 4];
@@ -412,6 +476,28 @@ mod tests {
         let ends: Vec<bool> =
             batches.iter().map(|batch| batch.at_end).collect();
         assert_eq!(ends, [false, false, true]);
+    }
+
+    /// A batch asks for at most [`BATCH_CAP`] bytes, however many the
+    /// part asks for, so one call never reads a whole large file.
+    #[test]
+    fn a_batch_asks_for_at_most_the_cap() {
+        let home = Home::new();
+        let line = format!("{}\n", "x".repeat(1023));
+        home.write(".alpha/big.jsonl", line.repeat(2048).as_bytes());
+
+        let batch = home
+            .read(
+                &mut ZstdCursor::default(),
+                ".alpha/big.jsonl",
+                0,
+                u32::MAX,
+                &[],
+            )
+            .expect("a batch");
+
+        assert_eq!(batch.lines.len(), BATCH_CAP as usize);
+        assert!(!batch.at_end);
     }
 
     #[test]

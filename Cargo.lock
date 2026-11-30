@@ -4411,7 +4411,6 @@ dependencies = [
  "otty-libterm",
  "otty-plugin-host",
  "otty-plugin-process",
- "otty-plugin-types",
 ]
 
 [[package]]
@@ -4671,16 +4670,13 @@ dependencies = [
 name = "otty-plugin-host"
 version = "0.1.0"
 dependencies = [
- "globset",
  "jiff",
  "keyring",
  "log",
- "memchr",
  "mockall",
  "otty-plugin-manifest",
+ "otty-plugin-operations",
  "otty-plugin-types",
- "rusqlite",
- "ruzstd",
  "semver",
  "serde",
  "serde_json",
@@ -4700,6 +4696,18 @@ dependencies = [
  "thiserror 2.0.18",
  "toml",
  "url",
+]
+
+[[package]]
+name = "otty-plugin-operations"
+version = "0.1.0"
+dependencies = [
+ "globset",
+ "log",
+ "memchr",
+ "rusqlite",
+ "ruzstd",
+ "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -4738,9 +4746,8 @@ name = "otty-plugin-sdk"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
- "globset",
- "memchr",
  "otty-plugin-manifest",
+ "otty-plugin-operations",
  "rusqlite",
  "ruzstd",
  "sha2 0.11.1",
@@ -4752,8 +4759,6 @@ name = "otty-plugin-types"
 version = "0.1.0"
 dependencies = [
  "otty-plugin-manifest",
- "serde",
- "serde_json",
  "thiserror 2.0.18",
 ]
 

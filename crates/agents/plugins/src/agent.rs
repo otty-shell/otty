@@ -15,14 +15,13 @@ use otty_agents::{
     ApiPrices, ConfigFolder, LaunchError, LocalNow, Profile, ProfileStatus,
     ProjectStats, SessionId, SessionStats, SourceError, Spend,
 };
-use otty_plugin_host::PartHealth;
 use otty_plugin_host::agents::agent::{
     Command as PartCommand, ProfilePlace, ProfileStatus as PartStatus,
 };
 use otty_plugin_manifest::{
     PartRef, ProgramInstall, ProgramPlace as ManifestProgramPlace,
 };
-use otty_plugin_process::{CalledPart, RunningPlugin};
+use otty_plugin_process::{CalledPart, PartHealth, RunningPlugin};
 
 use crate::part_need::{called_part_need, command_to_start};
 use crate::sessions::PluginSessions;
@@ -541,10 +540,12 @@ mod tests {
     /// `agent` with its part paused: three reads in a row failed, so its
     /// next `launch` call fails too.
     fn paused(agent: PluginAgent) -> PluginAgent {
-        for _ in 0..otty_plugin_host::PAUSE_AFTER {
+        for _ in 0..otty_plugin_process::PAUSE_AFTER {
             let _ = agent.part.read("made-up failure", |_| {
-                Err::<(), _>(otty_plugin_host::CallError::UnknownPart(
-                    PartRef::agent("gone"),
+                Err::<(), _>(otty_plugin_process::PartCallError::Call(
+                    otty_plugin_host::CallError::UnknownPart(PartRef::agent(
+                        "gone",
+                    )),
                 ))
             });
         }

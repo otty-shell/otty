@@ -16,10 +16,10 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
+use otty_plugin_host::PluginLog;
 use otty_plugin_host::agents::prices::PriceList;
-use otty_plugin_host::{PartHealth, PluginLog};
 use otty_plugin_manifest::{Manifest, PartRef};
-use otty_plugin_types::{ProcessStop, Refusal, Unanswered};
+use otty_plugin_types::ProcessStop;
 use serde::de::DeserializeOwned;
 
 use super::records::PluginRecord;
@@ -34,7 +34,10 @@ use crate::message::{
     BUILD_ID, Bytes, EngineSetup, FromProcess, LoadAnswer, PluginEnv, Request,
     ToProcess,
 };
+use crate::part_health::PartHealth;
 use crate::process_health::ProcessHealth;
+use crate::refusal::Refusal;
+use crate::request_error::Unanswered;
 use crate::server::VERSION_MISMATCH_EXIT;
 use crate::stop_window::StopWindow;
 

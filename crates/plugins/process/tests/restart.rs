@@ -20,8 +20,8 @@ use otty_plugin_host::agents::prices::{
 use otty_plugin_host::{CallError, FileInfo};
 use otty_plugin_manifest::{Environment, Manifest, PartRef};
 use otty_plugin_process::{
-    CalledPart, EngineSetup, PluginLoadError, PluginProcess, ProcessCommand,
-    RunningPlugin,
+    CalledPart, EngineSetup, PartCallError, PluginLoadError, PluginProcess,
+    ProcessCommand, RunningPlugin,
 };
 use otty_plugin_types::{PluginFailureKind, ProcessStop};
 
@@ -118,7 +118,7 @@ fn detect(
     plugin: &RunningPlugin,
     agent: &str,
     folder: &str,
-) -> Result<ProfileStatus, CallError> {
+) -> Result<ProfileStatus, PartCallError> {
     let mut batch = plugin.start_calls(&PartRef::agent(agent))?;
 
     batch.agent()?.detect(&profile(agent, folder))
@@ -145,7 +145,7 @@ fn until_answered(
     process: &PluginProcess,
     plugin: &RunningPlugin,
     agent: &str,
-) -> Result<ProfileStatus, CallError> {
+) -> Result<ProfileStatus, PartCallError> {
     let mut last = detect(plugin, agent, "home");
 
     for _ in 0..100 {
@@ -168,7 +168,7 @@ fn a_process_that_ends_fails_its_call_and_starts_again_with_its_plugins() {
     let again = detect(&plugin, "agent", "home");
 
     assert!(
-        matches!(ended, Err(CallError::ProcessCrashed(_))),
+        matches!(ended, Err(PartCallError::ProcessCrashed(_))),
         "{ended:?}"
     );
     assert_eq!(again, Ok(ProfileStatus::Found));
@@ -183,7 +183,7 @@ fn a_crash_fails_the_running_call_and_the_next_call_is_answered() {
     let again = detect(&plugin, "agent", "home");
 
     assert!(
-        matches!(crashed, Err(CallError::ProcessCrashed(_))),
+        matches!(crashed, Err(PartCallError::ProcessCrashed(_))),
         "{crashed:?}"
     );
     assert_eq!(again, Ok(ProfileStatus::Found));
@@ -201,7 +201,12 @@ fn a_hung_call_is_too_slow_and_the_process_starts_again() {
     let took = started.elapsed();
     let again = detect(&plugin, "agent", "home");
 
-    assert_eq!(hung, Err(CallError::MissedDeadline(Duration::from_secs(2))));
+    assert_eq!(
+        hung,
+        Err(PartCallError::Call(CallError::MissedDeadline(
+            Duration::from_secs(2)
+        )))
+    );
     assert!(took >= Duration::from_secs(4), "{took:?}");
     assert!(took < Duration::from_secs(30), "{took:?}");
     assert_eq!(again, Ok(ProfileStatus::Found));
@@ -329,7 +334,7 @@ fn three_stops_with_no_culprit_stop_the_restarts_until_restart_plugins() {
 
     assert_eq!(answers, vec![Ok(ProfileStatus::Found); 3]);
     assert_eq!(stopped, Some(ProcessStop::TooOften));
-    assert!(matches!(refused, Err(CallError::ProcessStopped(_))));
+    assert!(matches!(refused, Err(PartCallError::ProcessStopped(_))));
     assert_eq!(in_tab, None, "nothing starts in a tab");
     assert_eq!(program, "/opt/agent", "the path OTTY last set");
     assert_eq!(process.health().stop(), None);
