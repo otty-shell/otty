@@ -255,8 +255,10 @@ What the schema gives:
   At open: `PRAGMA journal_mode = WAL` (a crash mid-write leaves the
   old state) and `PRAGMA foreign_keys = ON` (SQLite keeps it per
   connection), then the migrations. Two writes queue on the `Mutex`
-  instead of racing for the file, so no busy timeout is needed; queries
-  are prepared once with `prepare_cached`. The store is used only from
+  instead of racing for the file, so no busy timeout is needed. Queries
+  use plain `prepare`: `prepare_cached` needs rusqlite's `cache` feature
+  and the `hashlink` crate, and preparing costs microseconds on writes
+  this rare (owner, 2026-11-30). The store is used only from
   background works and at start, never from the UI thread while the
   window runs. No pool: SQLite has one writer anyway, and a pool is a
   dependency for many parallel queries, which OTTY does not have.
@@ -379,3 +381,4 @@ before it, with rows, keeps those rows after the step.
   launch arguments and variables (owner).
 - 2026-11-30: owner: one connection behind a `Mutex` instead of a
   connection per operation; `rusqlite_migration` for the schema steps.
+- 2026-11-30: owner: no rusqlite `cache` feature, plain `prepare`.
