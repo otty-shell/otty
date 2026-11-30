@@ -67,3 +67,5 @@ Export and import bring it back for what the user sets up by hand.
   `rfd` 0.18 with only `xdg-portal` adds three crates (rfd, pollster,
   objc2-uniform-type-identifiers). Known gap: with no working portal and
   no zenity, the dialog gives no file and nothing is said.
+- 2026-12-01: owner: tell the user when the file dialog cannot be shown
+  (follow-up, same issue); "Imported" stays English.
