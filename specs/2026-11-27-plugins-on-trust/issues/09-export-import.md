@@ -1,6 +1,6 @@
 # 09 Export and import of settings, quick launches and pinned modes
 
-Status: needs-triage
+Status: ready-for-agent
 
 Blocked by: 08
 
@@ -23,7 +23,7 @@ Export and import bring it back for what the user sets up by hand.
   this machine is not taken, the current one stays, and the user is
   told.
 
-## Proposal (waits for the owner)
+## Decision (owner, 2026-11-30), continued
 
 - **Import of settings** replaces each setting the file has, after the
   user confirms.
@@ -33,15 +33,11 @@ Export and import bring it back for what the user sets up by hand.
   "Imported (2)".
 - **Import of pinned modes** replaces the pinned list.
 - **Where in the UI:** "Export…" and "Import…" in the Settings dialog.
-
-## Open questions
-
-- **Choosing the file.** OTTY has no file picker. Either a new
-  dependency (for example `rfd`, the native open and save dialogs of the
-  system; needs the owner's yes, AGENTS.md) or a path typed into a field
-  in the Settings dialog.
-- **Quick launches:** add as "Imported" (proposal) or replace the
-  user's tree?
+- **Choosing the file:** the system's own open and save dialogs through
+  the `rfd` crate (owner said yes to the new dependency). Check its
+  features before adding it: on Linux it should use the desktop portal
+  (`xdg-portal`) with the async runtime OTTY already has, not GTK and
+  not a second runtime. The dialog is awaited off the UI thread.
 
 ## What to build
 
@@ -59,7 +55,7 @@ Export and import bring it back for what the user sets up by hand.
 - an import that fails halfway changes nothing;
 - a shell that does not exist is not imported and is reported;
 - quick launches go under "Imported", and a second import gets a new
-  name (if the proposal is taken);
+  name;
 - a file with a newer `version` is refused.
 
 ## Comments

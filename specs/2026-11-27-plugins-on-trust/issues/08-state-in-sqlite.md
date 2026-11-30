@@ -57,13 +57,12 @@ without loss.
 
 ## The schema
 
-The whole schema, version 1. Table and column names may be adjusted in
-review; the shape, the keys and the cascades are the decision.
+The whole schema: it is the first migration step, `0001_first.sql`.
+Table and column names may be adjusted in review; the shape, the keys
+and the cascades are the decision. The schema version is not set here:
+`rusqlite_migration` keeps it (see "Migrations").
 
 ```sql
-PRAGMA journal_mode = WAL;     -- once per file; a crash mid-write leaves the old state
-PRAGMA user_version = 1;       -- schema version, checked at open
-
 -- ── Settings ───────────────────────────────────────────────────
 -- One row per setting: a new setting needs no schema change, and
 -- export is all rows of this table.
@@ -250,25 +249,70 @@ What the schema gives:
 - One crate, not SQL in each io crate: the links between tables cross
   features (an account belongs to a plugin), and the owner wants one
   interface to OTTY's state.
-- Each read or write opens its own connection to the file. On every
-  open: `PRAGMA foreign_keys = ON` (SQLite keeps it per connection) and
-  a busy timeout of a few seconds, so two background works writing at
-  once wait for each other instead of failing. No shared connection
-  across threads.
+- **One connection for the whole run (owner, 2026-11-30).** The binary
+  opens the database once at start, before the first frame, and hands
+  the store to the io crates; the connection sits behind a `Mutex`.
+  At open: `PRAGMA journal_mode = WAL` (a crash mid-write leaves the
+  old state) and `PRAGMA foreign_keys = ON` (SQLite keeps it per
+  connection), then the migrations. Two writes queue on the `Mutex`
+  instead of racing for the file, so no busy timeout is needed; queries
+  are prepared once with `prepare_cached`. The store is used only from
+  background works and at start, never from the UI thread while the
+  window runs. No pool: SQLite has one writer anyway, and a pool is a
+  dependency for many parallel queries, which OTTY does not have.
+  Measured on this schema (SQLite 3.50, a real disk): opening a
+  connection with its pragmas and one query takes about 290 µs, the same
+  query on an open connection about 3 µs, a write transaction about
+  620 µs.
 - A write of a group replaces that group's rows in one transaction, as
   the whole file is written now. A write of agents rows skips the rows
   of a plugin that is no longer installed, so a removal that lands
   between a read and a write does not fail the save.
-- A database with a newer `user_version` than this OTTY knows is not
-  opened for writing: the user is told, as a broken settings file is
-  told now. A database that is not SQLite or is damaged is moved aside to
-  `state.db.broken-<time>` and a new one is created; the user is told.
+- A database that is not SQLite or is damaged is moved aside to
+  `state.db.broken-<time>` and a new one is created; the user is told,
+  as a broken settings file is told now.
 - Errors: one `thiserror` type of the crate, with the `rusqlite` reason
   kept as data (AGENTS.md error rule).
 - Architecture: only the io crates of the features and the binary
   depend on `otty-app-state`; `rusqlite` gets `otty-app-state` in its
-  `wrappers` in `deny.toml`. Plant a violation first to see the check
+  `wrappers` in `deny.toml`, and `rusqlite_migration` gets only
+  `otty-app-state`. Plant a violation first to see the check
   fail (AGENTS.md).
+
+### Migrations
+
+- **`rusqlite_migration`** (owner said yes to the new dependency,
+  2026-11-30): it needs exactly our `rusqlite ^0.43`, and of required
+  dependencies only `log`, which the workspace has. It keeps the schema
+  version in `PRAGMA user_version` and runs each missing step in a
+  transaction. `refinery` was looked at and does not fit: it supports
+  `rusqlite` only up to 0.41 and pulls `regex`, `time`, `url` and
+  `walkdir`. Zed has its own code for this (`crates/sqlez`), because it
+  has its own SQLite wrapper instead of `rusqlite`.
+- The steps are SQL files in the crate, listed in order:
+
+  ```rust
+  const MIGRATIONS: Migrations<'static> = Migrations::from_slice(&[
+      M::up(include_str!("migrations/0001_first.sql")),
+  ]);
+  ```
+
+- **Steps are only added.** A step that has landed on the branch is
+  never edited, or the owner's own database no longer matches the code.
+  Before the first release the steps may be folded back into one
+  `0001`, and the owner deletes `state.db` once. Review keeps this rule;
+  there is no stored copy of each step's text as in Zed.
+- **Before a step runs on a database that has data**, OTTY keeps a copy
+  with `VACUUM INTO 'state.db.before-v<N>'`, a built-in SQLite command.
+  Only the last copy is kept.
+- **A database made by a newer OTTY** (its version is past the last
+  step this OTTY knows) is opened read-only: nothing is written, and the
+  user is told. Check which error `rusqlite_migration` gives for it.
+- **A change SQLite cannot do in place** (a new type, key or check) uses
+  SQLite's usual way: make the new table, copy the rows, drop the old
+  one, rename the new one, with foreign keys off for the step and
+  `PRAGMA foreign_key_check` after it. A step that needs Rust code to
+  change data is added the first time one is needed, not now.
 
 ### Moving the features onto it
 
@@ -308,9 +352,13 @@ In `otty-app-state`, against a database in a temp folder:
   logins and keyring consent, and leaves other plugins' rows;
 - the checks refuse broken rows (sibling titles, port, a given key
   without its account);
-- a newer `user_version` is not written to; a damaged file is moved
-  aside and a new database works;
+- `MIGRATIONS.validate()` passes: every step runs on an empty database;
+- a database made by a newer OTTY is not written to; a damaged file is
+  moved aside and a new database works;
 - an agents write after its plugin is gone saves the rest.
+
+Every later step adds a test of its own: a database at the version
+before it, with rows, keeps those rows after the step.
 
 ## Not in this issue
 
@@ -329,3 +377,5 @@ In `otty-app-state`, against a database in a temp folder:
   own state in SQLite. OTTY differs because settings are changed in the
   Settings dialog and the owner wants one place. JSON columns stay for
   launch arguments and variables (owner).
+- 2026-11-30: owner: one connection behind a `Mutex` instead of a
+  connection per operation; `rusqlite_migration` for the schema steps.
