@@ -46,7 +46,7 @@ use otty_app_domain::mode::Mode;
 use otty_app_slots::{Component, Overlay, Overlays};
 use otty_app_theme::theme::ThemeProps;
 use state::ModesState;
-pub use types::DEFAULT_PINNED;
+pub use types::{DEFAULT_PINNED, PinnedModesReadFailed};
 use view::{mode_menu, mode_switcher};
 
 /// The modes feature: the active mode, the pinned modes and the All modes

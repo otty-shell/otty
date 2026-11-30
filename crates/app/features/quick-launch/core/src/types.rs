@@ -117,7 +117,7 @@ impl QuickLaunchFile {
             return self;
         }
 
-        let title = imported_title(&self.root);
+        let title = self.root.free_title(IMPORTED_FOLDER);
         let folder =
             QuickLaunchFolder::new(title, true, imported.root.children.clone());
 
@@ -355,6 +355,24 @@ impl QuickLaunchFolder {
     /// Return whether a child with the given title exists.
     pub(crate) fn contains_title(&self, title: &str) -> bool {
         self.children.iter().any(|n| n.title() == title)
+    }
+
+    /// The first title no child of this folder has: `base`, or
+    /// `"<base> (2)"`, `"<base> (3)"` and up when it is taken, as for the
+    /// folder of an import or the copy of a duplicated launch.
+    pub(crate) fn free_title(&self, base: &str) -> String {
+        if !self.contains_title(base) {
+            return String::from(base);
+        }
+
+        let mut number = 2;
+        loop {
+            let title = format!("{base} ({number})");
+            if !self.contains_title(&title) {
+                return title;
+            }
+            number += 1;
+        }
     }
 
     /// Validate and normalize a title within this folder.
@@ -830,23 +848,6 @@ fn collect_launches<'a>(
     }
 }
 
-/// The title of the folder of a new import at the top of `root`:
-/// "Imported", or "Imported (2)" and up when the title is taken.
-fn imported_title(root: &QuickLaunchFolder) -> String {
-    if !root.contains_title(IMPORTED_FOLDER) {
-        return String::from(IMPORTED_FOLDER);
-    }
-
-    let mut number = 2;
-    loop {
-        let title = format!("{IMPORTED_FOLDER} ({number})");
-        if !root.contains_title(&title) {
-            return title;
-        }
-        number += 1;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use otty_app_domain::exit_behavior::ExitBehavior;
@@ -1196,5 +1197,22 @@ mod tests {
 
         assert_eq!(fine.clashing_title(), None);
         assert_eq!(deep.clashing_title(), Some("router"));
+    }
+
+    /// Review 5: the first free title of a folder is the base itself, or
+    /// the base with the first number from 2 that no child has.
+    #[test]
+    fn the_first_free_title_numbers_from_two() {
+        let empty =
+            QuickLaunchFolder::new(String::from("servers"), true, Vec::new());
+        let taken = QuickLaunchFolder::new(
+            String::from("servers"),
+            true,
+            vec![local_command("htop"), local_command("htop (2)")],
+        );
+
+        assert_eq!(empty.free_title("htop"), "htop");
+        assert_eq!(taken.free_title("htop"), "htop (3)");
+        assert_eq!(taken.free_title("top"), "top");
     }
 }

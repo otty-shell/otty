@@ -184,6 +184,10 @@ pub enum DiskWork {
     ReadInstalledPlugins,
     /// Saving the installed plugins that OTTY keeps.
     SaveInstalledPlugins,
+    /// Reading when the plugins were last checked for updates.
+    ReadUpdateCheckTime,
+    /// Saving when the plugins were last checked for updates.
+    SaveUpdateCheckTime,
     /// Opening the folder of a plugin installed from a folder.
     OpenFolder,
     /// Creating the folder the new files of a plugin are written to.
@@ -208,6 +212,12 @@ impl fmt::Display for DiskWork {
             Self::SaveInstalledPlugins => {
                 formatter.write_str("save the installed plugins")
             },
+            Self::ReadUpdateCheckTime => formatter.write_str(
+                "read when the plugins were last checked for updates",
+            ),
+            Self::SaveUpdateCheckTime => formatter.write_str(
+                "save when the plugins were last checked for updates",
+            ),
             Self::OpenFolder => formatter.write_str("open the folder"),
             Self::CreatePluginFolder => {
                 formatter.write_str("create the plugin folder")

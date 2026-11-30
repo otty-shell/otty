@@ -19,7 +19,9 @@ use std::path::Path;
 use rusqlite::Connection;
 use rusqlite_migration::{M, MigrationDefinitionError, Migrations};
 
-use crate::error::{StateError, path_text};
+use crate::backup;
+use crate::error::StateError;
+use crate::opening::with_suffix;
 
 /// The schema steps, in order. The version of a database is the number of
 /// steps that ran on it. A `static`, not a `const` as in the crate's
@@ -82,23 +84,27 @@ fn keep_copy(
     file: &Path,
     target: usize,
 ) -> Result<(), StateError> {
-    let name = file.file_name().unwrap_or_default().to_string_lossy();
-    let prefix = format!("{name}.before-v");
-    let copy = file.with_file_name(format!("{prefix}{target}"));
-    let place = path_text(&copy)?;
+    let prefix = with_suffix(file, ".before-v");
+    let copy = with_suffix(&prefix, &format!("{target}"));
 
-    remove_copies(file, &prefix)?;
-    connection.execute("VACUUM INTO ?1", [place])?;
+    remove_copies(&prefix)?;
+    backup::copy_into(connection, &copy)?;
 
-    log::info!("kept a copy before schema version {target} in {place}");
+    log::info!(
+        "kept a copy before schema version {target} in {}",
+        copy.display()
+    );
     Ok(())
 }
 
-/// Remove the copies kept next to `file`, whose names start with `prefix`.
-fn remove_copies(file: &Path, prefix: &str) -> Result<(), StateError> {
-    let Some(folder) = file.parent() else {
+/// Remove the copies kept next to the database, whose paths start with
+/// `prefix`.
+fn remove_copies(prefix: &Path) -> Result<(), StateError> {
+    let (Some(folder), Some(prefix)) = (prefix.parent(), prefix.file_name())
+    else {
         return Ok(());
     };
+    let prefix = prefix.to_string_lossy();
     let failed = |path: &Path| {
         let path = path.to_path_buf();
         move |source| StateError::File { path, source }
@@ -106,9 +112,9 @@ fn remove_copies(file: &Path, prefix: &str) -> Result<(), StateError> {
 
     for entry in fs::read_dir(folder).map_err(failed(folder))? {
         let path = entry.map_err(failed(folder))?.path();
-        let is_copy = path
-            .file_name()
-            .is_some_and(|name| name.to_string_lossy().starts_with(prefix));
+        let is_copy = path.file_name().is_some_and(|name| {
+            name.to_string_lossy().starts_with(prefix.as_ref())
+        });
         if is_copy {
             fs::remove_file(&path).map_err(failed(&path))?;
         }

@@ -23,12 +23,12 @@ enum ExportError {
     #[error(transparent)]
     Store(#[from] StateError),
     /// The file could not be written, with the system's reason.
-    #[error("can not write {}: {reason}", path.display())]
+    #[error("can not write {}: {source}", path.display())]
     Write {
         /// The file.
         path: PathBuf,
-        /// The system's reason.
-        reason: String,
+        /// Why the system refused.
+        source: std::io::Error,
     },
 }
 
@@ -78,9 +78,9 @@ fn write_export(
 ) -> Result<(), ExportError> {
     let text = store.export(default_shell)?.to_json()?;
 
-    std::fs::write(path, text).map_err(|error| ExportError::Write {
+    std::fs::write(path, text).map_err(|source| ExportError::Write {
         path: path.to_path_buf(),
-        reason: format!("{error}"),
+        source,
     })
 }
 

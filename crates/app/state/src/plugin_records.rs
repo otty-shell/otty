@@ -1,6 +1,10 @@
 //! The store as the installer's plugin records: the installed plugins and
 //! the time of the last daily update check, with a failure of the store
 //! told as the installer tells a disk error.
+//!
+//! It stays apart from `store.rs` on purpose: it is the seam to the
+//! installer's contract and turns store errors into installer errors,
+//! which none of the store's own reads and writes do.
 
 use otty_plugin_types::{
     DiskWork, InstallError, InstalledPlugin, PluginRecords,
@@ -24,12 +28,12 @@ impl PluginRecords for Store {
 
     fn last_update_check(&self) -> Result<Option<u64>, InstallError> {
         self.read_last_update_check()
-            .map_err(|error| disk_error(DiskWork::ReadInstalledPlugins, &error))
+            .map_err(|error| disk_error(DiskWork::ReadUpdateCheckTime, &error))
     }
 
     fn save_last_update_check(&self, seconds: u64) -> Result<(), InstallError> {
         self.write_last_update_check(seconds)
-            .map_err(|error| disk_error(DiskWork::SaveInstalledPlugins, &error))
+            .map_err(|error| disk_error(DiskWork::SaveUpdateCheckTime, &error))
     }
 }
 
@@ -43,8 +47,12 @@ fn disk_error(doing: DiskWork, error: &StateError) -> InstallError {
 
 #[cfg(test)]
 mod tests {
+    use otty_app_testing::temp_dir::TempDir;
+    use rusqlite::Connection;
+
     use super::*;
-    use crate::testing::plugin;
+    use crate::store::STATE_FILE;
+    use crate::testing::{plugin, store_in};
 
     #[test]
     fn the_records_keep_the_plugins_and_the_update_check() {
@@ -61,6 +69,53 @@ mod tests {
         assert_eq!(before, (Ok(Vec::new()), Ok(None)));
         assert_eq!(records.load(), Ok(installed.to_vec()));
         assert_eq!(records.last_update_check(), Ok(Some(1_763_600_000)));
+    }
+
+    /// Review 5: a failed read or save of the time of the last update
+    /// check is told as that, not as a read or save of the installed
+    /// plugins.
+    #[test]
+    fn a_failed_update_check_time_is_told_as_its_own_work() {
+        let folder = TempDir::new("state-records-update-check");
+        store_in(&folder)
+            .connection()
+            .execute(
+                "INSERT INTO app_value (key, value)
+                 VALUES ('plugins.last_update_check', '\"soon\"')",
+                [],
+            )
+            .expect("a bad time is kept");
+        Connection::open(folder.path().join(STATE_FILE))
+            .and_then(|connection| {
+                connection.pragma_update(None, "user_version", 7)
+            })
+            .expect("a newer OTTY moved the version on");
+        let read_only = store_in(&folder);
+        let records: &dyn PluginRecords = &read_only;
+
+        let read = records.last_update_check();
+        let saved = records.save_last_update_check(1_763_600_000);
+
+        assert!(
+            matches!(
+                read,
+                Err(InstallError::Disk {
+                    doing: DiskWork::ReadUpdateCheckTime,
+                    ..
+                })
+            ),
+            "{read:?}"
+        );
+        assert!(
+            matches!(
+                saved,
+                Err(InstallError::Disk {
+                    doing: DiskWork::SaveUpdateCheckTime,
+                    ..
+                })
+            ),
+            "{saved:?}"
+        );
     }
 
     /// A store that only reads refuses the save as a disk error the

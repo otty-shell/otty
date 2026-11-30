@@ -131,6 +131,8 @@ fn disk_error_text(doing: &DiskWork, reason: &str) -> String {
         DiskWork::SaveInstalledPlugins => {
             Key::TplPluginsDiskSaveInstalledPlugins
         },
+        DiskWork::ReadUpdateCheckTime => Key::TplPluginsDiskReadUpdateCheckTime,
+        DiskWork::SaveUpdateCheckTime => Key::TplPluginsDiskSaveUpdateCheckTime,
         DiskWork::OpenFolder => Key::TplPluginsDiskOpenFolder,
         DiskWork::CreatePluginFolder => Key::TplPluginsDiskCreatePluginFolder,
         DiskWork::WritePluginFiles => Key::TplPluginsDiskWritePluginFiles,
@@ -193,6 +195,8 @@ mod tests {
         let works = [
             DiskWork::ReadInstalledPlugins,
             DiskWork::SaveInstalledPlugins,
+            DiskWork::ReadUpdateCheckTime,
+            DiskWork::SaveUpdateCheckTime,
             DiskWork::OpenFolder,
             DiskWork::CreatePluginFolder,
             DiskWork::WritePluginFiles,

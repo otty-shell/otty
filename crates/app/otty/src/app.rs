@@ -151,8 +151,8 @@ impl App {
         let problems = start_problems(
             state_problem(store.notice(), open_error.as_ref()),
             settings_problem.map(|problem| problem.text()),
-            launches_problem,
-            modes_problem,
+            launches_problem.map(|problem| problem.text()),
+            modes_problem.map(|problem| problem.text()),
         );
 
         // The installed plugins load in the background once the window is

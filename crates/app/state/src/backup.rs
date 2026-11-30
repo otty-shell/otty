@@ -1,7 +1,8 @@
 //! The copy of the database kept at each clean exit, `state.db.backup`
 //! next to it, as VS Code keeps `state.vscdb.backup`: when the database is
 //! found damaged at a later open, a good copy brings the data back as it
-//! was at that exit.
+//! was at that exit. The copy kept before a schema step is written the same
+//! way ([`copy_into`]).
 
 use std::fs;
 use std::io::ErrorKind;
@@ -13,15 +14,23 @@ use rusqlite::{Connection, OpenFlags};
 use crate::error::{StateError, path_text};
 use crate::opening::{checked_version, with_suffix};
 
-/// Keep a copy of the database `file` through `connection`: written to a
-/// temporary file next to the copy first, then put in its place, so a copy
-/// that fails keeps the one before.
+/// Keep a copy of the database `file` through `connection`, in place of
+/// the copy kept before; a copy that fails keeps the one before.
 pub(crate) fn keep(
     connection: &Connection,
     file: &Path,
 ) -> Result<(), StateError> {
-    let backup = backup_of(file);
-    let temporary = with_suffix(&backup, ".tmp");
+    copy_into(connection, &backup_of(file))
+}
+
+/// Copy the database of `connection` to `target`: written to a temporary
+/// file next to it first, then put in its place, so a copy that fails or
+/// stops halfway never stands under the name of a good one.
+pub(crate) fn copy_into(
+    connection: &Connection,
+    target: &Path,
+) -> Result<(), StateError> {
+    let temporary = with_suffix(target, ".tmp");
 
     // `VACUUM INTO` refuses a file that is there.
     match fs::remove_file(&temporary) {
@@ -44,8 +53,8 @@ pub(crate) fn keep(
         return Err(error.into());
     }
 
-    fs::rename(&temporary, &backup).map_err(|source| StateError::File {
-        path: backup,
+    fs::rename(&temporary, target).map_err(|source| StateError::File {
+        path: target.to_path_buf(),
         source,
     })
 }

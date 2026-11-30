@@ -6,12 +6,11 @@ use std::sync::Arc;
 
 use iced::Task;
 use otty_app_domain::mode::Mode;
-use otty_app_i18n::{self as i18n, Key};
-use otty_app_modes::{DEFAULT_PINNED, ModesIntent};
+use otty_app_modes::{DEFAULT_PINNED, ModesIntent, PinnedModesReadFailed};
 use otty_app_state::{StateError, Store};
 
 /// Read the pinned modes from `store` at start, in their order, with the
-/// text that tells the user when they could not be read. Never saved is
+/// problem the user is told about when they could not be read. Never saved is
 /// the first start, which pins the defaults. The pin rules are applied by
 /// the modes feature.
 ///
@@ -26,7 +25,9 @@ use otty_app_state::{StateError, Store};
 /// assert_eq!(pinned, otty_app_modes::DEFAULT_PINNED);
 /// assert!(problem.is_none());
 /// ```
-pub fn load_at_start(store: &Store) -> (Vec<Mode>, Option<String>) {
+pub fn load_at_start(
+    store: &Store,
+) -> (Vec<Mode>, Option<PinnedModesReadFailed>) {
     pinned_at_start(store.read_pinned_modes())
 }
 
@@ -59,11 +60,11 @@ pub fn save(store: &Arc<Store>, pinned: Vec<Mode>) -> Task<ModesIntent> {
 }
 
 /// What the read at start gives: the pinned modes of `read`, the defaults
-/// when they were never saved, or the defaults and the text that tells the
-/// user when the read failed.
+/// when they were never saved, or the defaults and the problem to tell
+/// when the read failed.
 fn pinned_at_start(
     read: Result<Option<Vec<Mode>>, StateError>,
-) -> (Vec<Mode>, Option<String>) {
+) -> (Vec<Mode>, Option<PinnedModesReadFailed>) {
     match read {
         Ok(Some(pinned)) => (pinned, None),
         Ok(None) => (DEFAULT_PINNED.to_vec(), None),
@@ -71,10 +72,7 @@ fn pinned_at_start(
             log::warn!(
                 "reading the pinned modes failed: {err}; using the defaults"
             );
-            let problem = i18n::with_error(
-                Key::TplPinnedModesReadFailed,
-                &format!("{err}"),
-            );
+            let problem = PinnedModesReadFailed::new(format!("{err}"));
             (DEFAULT_PINNED.to_vec(), Some(problem))
         },
     }
@@ -116,9 +114,8 @@ mod tests {
         let (pinned, problem) = pinned_at_start(failed);
 
         let reason = format!("{}", StateError::Damaged(String::from("page 3")));
-        let expected = i18n::with_error(Key::TplPinnedModesReadFailed, &reason);
         assert_eq!(pinned, DEFAULT_PINNED.to_vec());
-        assert_eq!(problem.as_deref(), Some(expected.as_str()));
+        assert_eq!(problem, Some(PinnedModesReadFailed::new(reason)));
     }
 
     /// The saved modes are read back at the next start; every mode

@@ -976,6 +976,8 @@
     "plugins_search_clear": "Suche leeren",
     "tpl_plugins_disk_read_installed_plugins": "OTTY konnte die installierten Plugins nicht lesen: {error}",
     "tpl_plugins_disk_save_installed_plugins": "OTTY konnte die installierten Plugins nicht speichern: {error}",
+    "tpl_plugins_disk_read_update_check_time": "OTTY konnte nicht lesen, wann die Plugins zuletzt auf Updates geprüft wurden: {error}",
+    "tpl_plugins_disk_save_update_check_time": "OTTY konnte nicht speichern, wann die Plugins zuletzt auf Updates geprüft wurden: {error}",
     "tpl_plugins_disk_open_folder": "OTTY konnte den Ordner nicht öffnen: {error}",
     "tpl_plugins_disk_create_plugin_folder": "OTTY konnte den Plugin-Ordner nicht anlegen: {error}",
     "tpl_plugins_disk_write_plugin_files": "OTTY konnte die Plugin-Dateien nicht schreiben: {error}",

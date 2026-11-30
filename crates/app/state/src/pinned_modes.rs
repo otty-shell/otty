@@ -25,7 +25,13 @@ pub(crate) fn read(
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
 
-    let pinned = names
+    Ok(Some(modes_of(&names)))
+}
+
+/// The modes saved under `names`, in their order; a name this OTTY does
+/// not know, as from a later OTTY, is skipped with a warning.
+pub(crate) fn modes_of(names: &[String]) -> Vec<Mode> {
+    names
         .iter()
         .filter_map(|name| {
             let mode = Mode::from_storage_name(name);
@@ -34,8 +40,7 @@ pub(crate) fn read(
             }
             mode
         })
-        .collect();
-    Ok(Some(pinned))
+        .collect()
 }
 
 /// Save `pinned` in their order in place of the saved ones.

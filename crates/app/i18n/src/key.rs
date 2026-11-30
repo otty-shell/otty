@@ -2082,6 +2082,12 @@ pub enum Key {
     /// OTTY could not save the installed plugins it keeps, with the reason
     /// `{error}`.
     TplPluginsDiskSaveInstalledPlugins,
+    /// OTTY could not read when the plugins were last checked for updates,
+    /// with the reason `{error}`.
+    TplPluginsDiskReadUpdateCheckTime,
+    /// OTTY could not save when the plugins were last checked for updates,
+    /// with the reason `{error}`.
+    TplPluginsDiskSaveUpdateCheckTime,
     /// OTTY could not open the folder of a local plugin, with the reason
     /// `{error}`.
     TplPluginsDiskOpenFolder,
@@ -2108,7 +2114,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 968] = [
+    pub(super) const ALL: [Self; 970] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -3070,6 +3076,8 @@ impl Key {
         Self::PluginsSearchClear,
         Self::TplPluginsDiskReadInstalledPlugins,
         Self::TplPluginsDiskSaveInstalledPlugins,
+        Self::TplPluginsDiskReadUpdateCheckTime,
+        Self::TplPluginsDiskSaveUpdateCheckTime,
         Self::TplPluginsDiskOpenFolder,
         Self::TplPluginsDiskCreatePluginFolder,
         Self::TplPluginsDiskWritePluginFiles,

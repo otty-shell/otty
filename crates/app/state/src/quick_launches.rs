@@ -15,9 +15,12 @@ use otty_app_quick_launch::{
 };
 use rusqlite::Connection;
 
-use crate::error::StateError;
+use crate::error::{StateError, bad_row, json_column};
 
-const TABLE: &str = "launch_node";
+/// The table of the commands on this computer.
+const COMMAND_TABLE: &str = "launch_command";
+/// The table of the connections over SSH.
+const SSH_TABLE: &str = "launch_ssh";
 
 /// A row of `launch_node`.
 struct NodeRow {
@@ -75,10 +78,13 @@ impl Tree {
         };
 
         let Some((spec, exit_behavior)) = command else {
-            return Err(bad_row(format!(
-                "the {} launch {:?} has no command",
-                row.kind, row.title
-            )));
+            return Err(bad_row(
+                "launch_node",
+                format!(
+                    "the {} launch {:?} has no command",
+                    row.kind, row.title
+                ),
+            ));
         };
         let launch = QuickLaunch::new(row.title, spec, exit_behavior);
         Ok(QuickLaunchNode::Command(launch))
@@ -181,19 +187,20 @@ fn read_commands(
     let mut commands = HashMap::with_capacity(rows.len());
     for (node_id, program, args, env, working_directory, exit_behavior) in rows
     {
-        let env = json_list::<[String; 2]>(&env)?
+        let env = json_column::<Vec<[String; 2]>>(COMMAND_TABLE, "env", &env)?
             .into_iter()
             .map(|[key, value]| EnvVar::new(key, value))
             .collect();
         let custom = CustomCommand::new(
             program,
-            json_list(&args)?,
+            json_column(COMMAND_TABLE, "args", &args)?,
             env,
             working_directory,
         );
 
         let spec = CommandSpec::Custom { custom };
-        commands.insert(node_id, (spec, exit_behavior_of(&exit_behavior)?));
+        let exit_behavior = exit_behavior_of(COMMAND_TABLE, &exit_behavior)?;
+        commands.insert(node_id, (spec, exit_behavior));
     }
 
     Ok(commands)
@@ -230,11 +237,12 @@ fn read_connections(
             port,
             user,
             identity_file,
-            json_list(&extra_args)?,
+            json_column(SSH_TABLE, "extra_args", &extra_args)?,
         );
 
         let spec = CommandSpec::Ssh { ssh };
-        connections.insert(node_id, (spec, exit_behavior_of(&exit_behavior)?));
+        let exit_behavior = exit_behavior_of(SSH_TABLE, &exit_behavior)?;
+        connections.insert(node_id, (spec, exit_behavior));
     }
 
     Ok(connections)
@@ -276,7 +284,7 @@ fn insert_launch(
     position: i64,
     launch: &QuickLaunch,
 ) -> Result<(), StateError> {
-    let exit_behavior = exit_behavior_name(launch.exit_behavior());
+    let exit_behavior = launch.exit_behavior().storage_name();
 
     match launch.spec() {
         CommandSpec::Ssh { ssh } => {
@@ -354,37 +362,13 @@ fn insert_node(
     Ok(connection.last_insert_rowid())
 }
 
-/// The list kept as the JSON `text`.
-fn json_list<T: serde::de::DeserializeOwned>(
-    text: &str,
-) -> Result<Vec<T>, StateError> {
-    serde_json::from_str(text).map_err(|error| bad_row(format!("{error}")))
-}
-
-/// The name `behavior` is kept under.
-fn exit_behavior_name(behavior: ExitBehavior) -> &'static str {
-    match behavior {
-        ExitBehavior::Close => "close",
-        ExitBehavior::CloseOnSuccess => "close_on_success",
-        ExitBehavior::KeepOpen => "keep_open",
-    }
-}
-
-/// The behavior kept under `name`.
-fn exit_behavior_of(name: &str) -> Result<ExitBehavior, StateError> {
-    match name {
-        "close" => Ok(ExitBehavior::Close),
-        "close_on_success" => Ok(ExitBehavior::CloseOnSuccess),
-        "keep_open" => Ok(ExitBehavior::KeepOpen),
-        _ => Err(bad_row(format!("{name:?} is no exit behavior"))),
-    }
-}
-
-fn bad_row(detail: String) -> StateError {
-    StateError::BadRow {
-        table: TABLE,
-        detail,
-    }
+/// The behavior kept under `name` in a row of `table`.
+fn exit_behavior_of(
+    table: &'static str,
+    name: &str,
+) -> Result<ExitBehavior, StateError> {
+    ExitBehavior::from_storage_name(name)
+        .ok_or_else(|| bad_row(table, format!("{name:?} is no exit behavior")))
 }
 
 #[cfg(test)]
@@ -487,5 +471,33 @@ mod tests {
 
         assert!(matches!(failed, Err(StateError::Sqlite(_))), "{failed:?}");
         assert!(raw.is_err(), "{raw:?}");
+    }
+
+    /// Review 5: arguments that are JSON but no list are a bad row of the
+    /// table that keeps them.
+    #[test]
+    fn arguments_that_are_no_list_name_their_table() {
+        let temp = TempDir::new("state-launches-bad-args");
+        let store = store_in(&temp);
+        store
+            .write_quick_launches(&launches_with(vec![local_launch(
+                "List", "ls",
+            )]))
+            .expect("the tree is saved");
+        store
+            .connection()
+            .execute("UPDATE launch_command SET args = '\"-la\"'", [])
+            .expect("the arguments are spoiled");
+
+        let read = store.read_quick_launches();
+
+        assert!(
+            matches!(
+                &read,
+                Err(StateError::BadRow { table: "launch_command", detail })
+                    if detail.starts_with("args: ")
+            ),
+            "{read:?}"
+        );
     }
 }

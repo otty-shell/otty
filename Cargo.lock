@@ -4366,7 +4366,6 @@ dependencies = [
  "iced",
  "log",
  "otty-app-domain",
- "otty-app-i18n",
  "otty-app-modes",
  "otty-app-state",
  "otty-app-testing",

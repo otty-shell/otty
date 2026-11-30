@@ -8,7 +8,10 @@ use otty_app_settings::SettingsData;
 use rusqlite::Connection;
 use serde_json::{Map, Value};
 
-use crate::error::StateError;
+use crate::error::{StateError, json_column};
+
+/// The table of the settings.
+const TABLE: &str = "setting";
 
 /// The saved settings, with `default_shell` for a missing shell; no row at
 /// all is the first start.
@@ -33,7 +36,7 @@ pub(crate) fn read(
             log::warn!("setting {key:?} has no section; skipped");
             continue;
         };
-        let value: Value = serde_json::from_str(&text)?;
+        let value: Value = json_column(TABLE, &key, &text)?;
 
         let fields = sections
             .entry(section)
@@ -188,5 +191,34 @@ mod tests {
             .expect("the settings are read");
 
         assert_eq!(read, SettingsData::defaults("/bin/zsh"));
+    }
+
+    /// Review 5: a setting whose value the JSON reader refuses is a bad
+    /// row that names the table and the key, as every other JSON column
+    /// does. SQLite takes the value as JSON; it is only nested deeper than
+    /// the reader goes.
+    #[test]
+    fn a_setting_that_can_not_be_read_names_its_table_and_key() {
+        let folder = TempDir::new("state-settings-bad");
+        let store = store_in(&folder);
+        let too_deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+        store
+            .connection()
+            .execute(
+                "INSERT INTO setting (key, value) VALUES ('terminal.shell', ?1)",
+                [too_deep],
+            )
+            .expect("a bad setting is added");
+
+        let read = store.read_settings(DEFAULT_SHELL);
+
+        assert!(
+            matches!(
+                &read,
+                Err(StateError::BadRow { table: "setting", detail })
+                    if detail.starts_with("terminal.shell: ")
+            ),
+            "{read:?}"
+        );
     }
 }

@@ -45,12 +45,12 @@ pub enum ImportAnswer {
 #[derive(Debug, Error)]
 enum ImportError {
     /// The file could not be read, with the system's reason.
-    #[error("can not read {}: {reason}", path.display())]
+    #[error("can not read {}: {source}", path.display())]
     Read {
         /// The file.
         path: PathBuf,
-        /// The system's reason.
-        reason: String,
+        /// Why the system refused.
+        source: std::io::Error,
     },
     /// The file is no export file this OTTY reads.
     #[error(transparent)]
@@ -118,9 +118,9 @@ fn import_file(
     is_shell_found: impl FnOnce(&str) -> bool,
 ) -> Result<(ImportedSettings, Imported), ImportError> {
     let text =
-        std::fs::read_to_string(path).map_err(|error| ImportError::Read {
+        std::fs::read_to_string(path).map_err(|source| ImportError::Read {
             path: path.to_path_buf(),
-            reason: format!("{error}"),
+            source,
         })?;
     let file = ExportFile::from_json(&text)?;
 

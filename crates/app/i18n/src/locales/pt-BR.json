@@ -976,6 +976,8 @@
     "plugins_search_clear": "Limpar a pesquisa",
     "tpl_plugins_disk_read_installed_plugins": "O OTTY não conseguiu ler os plugins instalados: {error}",
     "tpl_plugins_disk_save_installed_plugins": "O OTTY não conseguiu salvar os plugins instalados: {error}",
+    "tpl_plugins_disk_read_update_check_time": "O OTTY não conseguiu ler quando os plugins foram verificados por atualizações pela última vez: {error}",
+    "tpl_plugins_disk_save_update_check_time": "O OTTY não conseguiu salvar quando os plugins foram verificados por atualizações pela última vez: {error}",
     "tpl_plugins_disk_open_folder": "O OTTY não conseguiu abrir a pasta: {error}",
     "tpl_plugins_disk_create_plugin_folder": "O OTTY não conseguiu criar a pasta do plugin: {error}",
     "tpl_plugins_disk_write_plugin_files": "O OTTY não conseguiu gravar os arquivos do plugin: {error}",

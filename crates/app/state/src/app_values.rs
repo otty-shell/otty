@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::error::StateError;
+use crate::error::{StateError, json_column};
 
 /// The Found by OTTY report of Agents mode was shown once.
 pub(crate) const FOUND_REPORT_SHOWN: &str = "agents.found_report_shown";
@@ -32,11 +32,7 @@ pub(crate) fn read<T: DeserializeOwned>(
     let Some(text) = text else {
         return Ok(None);
     };
-    let value =
-        serde_json::from_str(&text).map_err(|error| StateError::BadRow {
-            table: "app_value",
-            detail: format!("{key}: {error}"),
-        })?;
+    let value = json_column("app_value", key, &text)?;
 
     Ok(Some(value))
 }

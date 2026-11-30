@@ -15,6 +15,7 @@ use serde_json::Value;
 use thiserror::Error;
 
 use crate::error::StateError;
+use crate::pinned_modes;
 
 /// The version of the format this OTTY writes and reads.
 const FORMAT_VERSION: u32 = 1;
@@ -72,17 +73,7 @@ impl ExportFile {
     pub fn pinned_modes(&self) -> Option<Vec<Mode>> {
         let names = self.pinned_modes.as_ref()?;
 
-        let modes = names
-            .iter()
-            .filter_map(|name| {
-                let mode = Mode::from_storage_name(name);
-                if mode.is_none() {
-                    log::warn!("imported mode {name:?} is unknown; skipped");
-                }
-                mode
-            })
-            .collect();
-        Some(modes)
+        Some(pinned_modes::modes_of(names))
     }
 
     /// The file with `settings`, the tree `launches` and the pinned modes

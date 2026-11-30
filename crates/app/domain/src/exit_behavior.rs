@@ -19,6 +19,36 @@ pub enum ExitBehavior {
 }
 
 impl ExitBehavior {
+    /// Every behavior.
+    pub const ALL: [Self; 3] =
+        [Self::Close, Self::CloseOnSuccess, Self::KeepOpen];
+
+    /// Name the behavior is saved under, the one serde writes, e.g.
+    /// `"close_on_success"`.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use otty_app_domain::exit_behavior::ExitBehavior;
+    ///
+    /// assert_eq!(ExitBehavior::KeepOpen.storage_name(), "keep_open");
+    /// ```
+    pub fn storage_name(self) -> &'static str {
+        match self {
+            Self::Close => "close",
+            Self::CloseOnSuccess => "close_on_success",
+            Self::KeepOpen => "keep_open",
+        }
+    }
+
+    /// Behavior saved under `name`; `None` for a name this version does
+    /// not know.
+    pub fn from_storage_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|behavior| behavior.storage_name() == name)
+    }
+
     /// Report whether a pane whose process ended with `exit_status`
     /// should close.
     pub fn closes_pane(self, exit_status: &ExitStatus) -> bool {
@@ -79,12 +109,7 @@ mod tests {
 
     #[test]
     fn given_exit_behaviors_when_serialized_then_snake_case_names_are_stored() {
-        let names = [
-            ExitBehavior::Close,
-            ExitBehavior::CloseOnSuccess,
-            ExitBehavior::KeepOpen,
-        ]
-        .map(|behavior| {
+        let names = ExitBehavior::ALL.map(|behavior| {
             serde_json::to_string(&behavior).expect("should serialize")
         });
 
@@ -96,5 +121,22 @@ mod tests {
                 String::from("\"keep_open\""),
             ]
         );
+    }
+
+    /// Review 5: the name a behavior is saved under is the name serde
+    /// writes, and it reads back; an unknown name is no behavior.
+    #[test]
+    fn every_exit_behavior_loads_back_from_its_storage_name() {
+        for behavior in ExitBehavior::ALL {
+            let serde_name =
+                serde_json::to_string(&behavior).expect("should serialize");
+
+            assert_eq!(serde_name, format!("\"{}\"", behavior.storage_name()));
+            assert_eq!(
+                ExitBehavior::from_storage_name(behavior.storage_name()),
+                Some(behavior)
+            );
+        }
+        assert_eq!(ExitBehavior::from_storage_name("explode"), None);
     }
 }

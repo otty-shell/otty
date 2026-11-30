@@ -82,6 +82,7 @@ use std::time::Duration;
 
 use constants::QUICK_LAUNCHES_TICK_MS;
 pub use ctx::QuickLaunchCtx;
+pub use errors::LaunchesReadFailed;
 pub use event::{LaunchRequest, QuickLaunchIntent, QuickLaunchOutcome};
 use iced::Subscription;
 use model::{

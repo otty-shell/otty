@@ -976,6 +976,8 @@
     "plugins_search_clear": "검색 지우기",
     "tpl_plugins_disk_read_installed_plugins": "OTTY가 설치된 플러그인을 읽을 수 없습니다: {error}",
     "tpl_plugins_disk_save_installed_plugins": "OTTY가 설치된 플러그인을 저장할 수 없습니다: {error}",
+    "tpl_plugins_disk_read_update_check_time": "OTTY가 플러그인 업데이트를 마지막으로 확인한 시간을 읽을 수 없습니다: {error}",
+    "tpl_plugins_disk_save_update_check_time": "OTTY가 플러그인 업데이트를 마지막으로 확인한 시간을 저장할 수 없습니다: {error}",
     "tpl_plugins_disk_open_folder": "OTTY가 폴더를 열 수 없습니다: {error}",
     "tpl_plugins_disk_create_plugin_folder": "OTTY가 플러그인 폴더를 만들 수 없습니다: {error}",
     "tpl_plugins_disk_write_plugin_files": "OTTY가 플러그인 파일을 쓸 수 없습니다: {error}",

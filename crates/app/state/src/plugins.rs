@@ -11,7 +11,7 @@ use otty_plugin_manifest::{PartKind, PluginVersion};
 use otty_plugin_types::{FileHashes, InstalledPart, InstalledPlugin, Source};
 use rusqlite::Connection;
 
-use crate::error::{StateError, path_text};
+use crate::error::{StateError, bad_row, json_column, path_text};
 
 /// A row of `plugin`.
 struct PluginRow {
@@ -238,18 +238,14 @@ fn read_parts(
             let detail = format!("{kind:?} of {plugin} is no part kind");
             return Err(bad_row("plugin_part", detail));
         };
-        let hosts: Vec<String> = serde_json::from_str(&hosts)
-            .map_err(|error| bad_row("plugin_part", format!("{error}")))?;
+        let hosts: Vec<String> =
+            json_column("plugin_part", &format!("hosts of {plugin}"), &hosts)?;
 
         let part = InstalledPart::new(kind, &id, is_on, hosts);
         parts.entry(plugin).or_default().push(part);
     }
 
     Ok(parts)
-}
-
-fn bad_row(table: &'static str, detail: String) -> StateError {
-    StateError::BadRow { table, detail }
 }
 
 #[cfg(test)]

@@ -6,14 +6,15 @@
 use std::sync::Arc;
 
 use iced::Task;
-use otty_app_i18n::{self as i18n, Key};
-use otty_app_quick_launch::{QuickLaunchFile, QuickLaunchIntent};
+use otty_app_quick_launch::{
+    LaunchesReadFailed, QuickLaunchFile, QuickLaunchIntent,
+};
 use otty_app_state::{StateError, Store};
 
 /// Read the saved launches from `store` at start. Nothing saved is the
 /// first start and gives an empty tree; a read that fails gives an empty
-/// tree too, and the text that tells the user (the next change writes
-/// over what is saved).
+/// tree too, and the problem the user is told about (the next change
+/// writes over what is saved).
 ///
 /// # Examples
 ///
@@ -26,7 +27,9 @@ use otty_app_state::{StateError, Store};
 /// assert_eq!(launches.launch_count(), 0);
 /// assert!(problem.is_none());
 /// ```
-pub fn load_at_start(store: &Store) -> (QuickLaunchFile, Option<String>) {
+pub fn load_at_start(
+    store: &Store,
+) -> (QuickLaunchFile, Option<LaunchesReadFailed>) {
     launches_at_start(store.read_quick_launches())
 }
 
@@ -62,19 +65,18 @@ pub fn save(
 }
 
 /// What the read at start gives: the launches of `read`, or an empty tree
-/// and the text that tells the user.
+/// and the problem to tell.
 fn launches_at_start(
     read: Result<QuickLaunchFile, StateError>,
-) -> (QuickLaunchFile, Option<String>) {
-    let error = match read {
-        Ok(data) => return (data, None),
-        Err(err) => format!("{err}"),
-    };
-
-    log::warn!("Failed to load quick launches, using defaults: {error}");
-    let problem = i18n::with_error(Key::TplLaunchesReadFailed, &error);
-
-    (QuickLaunchFile::default(), Some(problem))
+) -> (QuickLaunchFile, Option<LaunchesReadFailed>) {
+    match read {
+        Ok(data) => (data, None),
+        Err(err) => {
+            log::warn!("reading the quick launches failed: {err}; empty tree");
+            let problem = LaunchesReadFailed::new(format!("{err}"));
+            (QuickLaunchFile::default(), Some(problem))
+        },
+    }
 }
 
 fn save_finished(result: Result<(), StateError>) -> QuickLaunchIntent {
@@ -120,9 +122,8 @@ mod tests {
         let (data, problem) = launches_at_start(failed);
 
         let reason = format!("{}", StateError::Damaged(String::from("page 3")));
-        let expected = i18n::with_error(Key::TplLaunchesReadFailed, &reason);
         assert_eq!(data.launch_count(), 0);
-        assert_eq!(problem.as_deref(), Some(expected.as_str()));
+        assert_eq!(problem, Some(LaunchesReadFailed::new(reason)));
     }
 
     /// The saved launches are read back at the next start.

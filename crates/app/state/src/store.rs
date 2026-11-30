@@ -684,6 +684,7 @@ mod tests {
         assert_eq!(shell, "\"/bin/zsh\"");
         assert_eq!(later_tables, 0);
         assert!(!older_copy.exists());
+        assert!(!folder.path().join("state.db.before-v2.tmp").exists());
         assert!(store.notice().is_none());
     }
 

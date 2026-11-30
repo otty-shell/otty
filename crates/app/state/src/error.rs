@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use rusqlite::ErrorCode;
+use serde::de::DeserializeOwned;
 use thiserror::Error;
 
 /// Why opening, reading or writing the state database failed.
@@ -77,4 +78,22 @@ impl StateError {
 pub(crate) fn path_text(path: &Path) -> Result<&str, StateError> {
     path.to_str()
         .ok_or_else(|| StateError::PathNotText(path.to_path_buf()))
+}
+
+/// The value kept as the JSON `text` in a column of `table`. Text the JSON
+/// reader refuses is a [`StateError::BadRow`] that names `table` and
+/// `what`: the key of the row or the column, such as `terminal.shell` or
+/// `args`.
+pub(crate) fn json_column<T: DeserializeOwned>(
+    table: &'static str,
+    what: &str,
+    text: &str,
+) -> Result<T, StateError> {
+    serde_json::from_str(text)
+        .map_err(|error| bad_row(table, format!("{what}: {error}")))
+}
+
+/// A [`StateError::BadRow`] of `table`, with what is wrong with the row.
+pub(crate) fn bad_row(table: &'static str, detail: String) -> StateError {
+    StateError::BadRow { table, detail }
 }

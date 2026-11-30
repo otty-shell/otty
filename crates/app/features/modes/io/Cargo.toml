@@ -18,7 +18,6 @@ rust-version = { workspace = true }
 iced = { workspace = true, features = ["tokio"] }
 log = { workspace = true }
 otty-app-domain = { path = "../../../domain", version = "0.1.0" }
-otty-app-i18n = { path = "../../../i18n", version = "0.1.0" }
 otty-app-modes = { path = "../core", version = "0.1.0" }
 otty-app-state = { path = "../../../state", version = "0.1.0" }
 

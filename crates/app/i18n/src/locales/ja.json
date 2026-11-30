@@ -976,6 +976,8 @@
     "plugins_search_clear": "検索をクリア",
     "tpl_plugins_disk_read_installed_plugins": "OTTY はインストール済みのプラグインを読み込めませんでした: {error}",
     "tpl_plugins_disk_save_installed_plugins": "OTTY はインストール済みのプラグインを保存できませんでした: {error}",
+    "tpl_plugins_disk_read_update_check_time": "OTTY はプラグインの更新を最後に確認した日時を読み込めませんでした: {error}",
+    "tpl_plugins_disk_save_update_check_time": "OTTY はプラグインの更新を最後に確認した日時を保存できませんでした: {error}",
     "tpl_plugins_disk_open_folder": "OTTY はフォルダーを開けませんでした: {error}",
     "tpl_plugins_disk_create_plugin_folder": "OTTY はプラグインのフォルダーを作成できませんでした: {error}",
     "tpl_plugins_disk_write_plugin_files": "OTTY はプラグインのファイルを書き込めませんでした: {error}",

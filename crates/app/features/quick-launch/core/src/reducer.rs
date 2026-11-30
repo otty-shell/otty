@@ -1020,24 +1020,10 @@ fn duplicate_command(state: &mut QuickLaunchState, path: &[String]) {
         return;
     };
     let mut clone = command.clone();
-    clone.rename(duplicate_title(parent, command.title()));
+    let title = command.title();
+    clone.rename(parent.free_title(&format!("{title} copy")));
     parent.children.push(QuickLaunchNode::Command(clone));
     state.mark_dirty();
-}
-
-fn duplicate_title(parent: &QuickLaunchFolder, title: &str) -> String {
-    let base = format!("{title} copy");
-    if !parent.contains_title(&base) {
-        return base;
-    }
-    let mut index = 0;
-    loop {
-        let candidate = format!("{title} copy ({index})");
-        if !parent.contains_title(&candidate) {
-            return candidate;
-        }
-        index += 1;
-    }
 }
 
 fn launch_quick_launch(
@@ -3142,7 +3128,7 @@ mod tests {
             vec![
                 String::from("Demo"),
                 String::from("Demo copy"),
-                String::from("Demo copy (0)"),
+                String::from("Demo copy (2)"),
             ]
         );
         assert!(state.context_menu().is_none());

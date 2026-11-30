@@ -976,6 +976,8 @@
     "plugins_search_clear": "清除搜尋",
     "tpl_plugins_disk_read_installed_plugins": "OTTY 無法讀取已安裝的外掛程式：{error}",
     "tpl_plugins_disk_save_installed_plugins": "OTTY 無法儲存已安裝的外掛程式：{error}",
+    "tpl_plugins_disk_read_update_check_time": "OTTY 無法讀取上次檢查外掛程式更新的時間：{error}",
+    "tpl_plugins_disk_save_update_check_time": "OTTY 無法儲存上次檢查外掛程式更新的時間：{error}",
     "tpl_plugins_disk_open_folder": "OTTY 無法開啟資料夾：{error}",
     "tpl_plugins_disk_create_plugin_folder": "OTTY 無法建立外掛程式資料夾：{error}",
     "tpl_plugins_disk_write_plugin_files": "OTTY 無法寫入外掛程式檔案：{error}",

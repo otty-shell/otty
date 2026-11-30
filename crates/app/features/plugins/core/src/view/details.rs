@@ -148,15 +148,9 @@ fn news<'a>(
     page: &PluginPageViewModel,
     palette: &UiPalette,
 ) -> Option<Element<'a, PluginsIntent>> {
-    let mut lines = column![].spacing(spacing::SPACE_2);
-    let mut has_lines = false;
-
-    if let Some(too_new) = page.too_new.clone() {
-        lines = lines.push(small_text(too_new, palette.text_muted()));
-        has_lines = true;
-    }
-
-    has_lines.then(|| lines.into())
+    page.too_new
+        .clone()
+        .map(|too_new| small_text(too_new, palette.text_muted()).into())
 }
 
 /// Why the plugin is broken, in the error colour. Reload or Reinstall,
