@@ -13,9 +13,11 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use otty_plugin_host::agents::agent::{PlaceItem, Profile};
+use otty_plugin_host::agents::agent::{AgentFunction, PlaceItem, Profile};
 use otty_plugin_host::agents::prices::{ModelPrice, ProviderRef};
-use otty_plugin_host::agents::provider::{Account, DayRange, LoginFolder};
+use otty_plugin_host::agents::provider::{
+    Account, DayRange, LoginFolder, ProviderFunction,
+};
 use otty_plugin_host::{CallKind, LoadKind};
 use otty_plugin_manifest::{Environment, PartRef};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -29,7 +31,7 @@ use crate::refusal::Refusal;
 /// binary that was updated meanwhile is another build, and exits. It has
 /// no time in it, so a build can be reproduced.
 pub const BUILD_ID: &str = concat!(
-    "protocol-6/",
+    "protocol-7/",
     env!("CARGO_PKG_VERSION"),
     "/",
     env!("OTTY_PLUGIN_BUILD_COMMIT")
@@ -84,7 +86,7 @@ pub enum Request {
         /// The bytes of the `.wasm` OTTY checked against its hash.
         wasm: Bytes,
         /// The home folder and the variables the parts see.
-        env: PluginEnv,
+        env: Environment,
     },
     /// Forgets a plugin OTTY no longer uses.
     Unload {
@@ -211,15 +213,12 @@ pub enum PartCall {
 }
 
 impl PartCall {
-    /// The kind of the call, which sets its deadline.
+    /// The kind of the call, which sets its deadline: the kind the host
+    /// gives its contract function.
     pub fn kind(&self) -> CallKind {
         match self {
-            PartCall::Agent(
-                AgentCall::ReadSessions { .. } | AgentCall::ReadSpend { .. },
-            ) => CallKind::Reading,
-            PartCall::Agent(_)
-            | PartCall::Provider(ProviderCall::LogIn { .. }) => CallKind::Quick,
-            PartCall::Provider(_) => CallKind::Usage,
+            PartCall::Agent(call) => call.function().kind(),
+            PartCall::Provider(call) => call.function().kind(),
         }
     }
 }
@@ -272,6 +271,22 @@ pub enum AgentCall {
     },
 }
 
+impl AgentCall {
+    /// The function of the contract the call calls.
+    pub fn function(&self) -> AgentFunction {
+        match self {
+            AgentCall::Profiles => AgentFunction::Profiles,
+            AgentCall::Detect { .. } => AgentFunction::Detect,
+            AgentCall::Version { .. } => AgentFunction::Version,
+            AgentCall::SessionPlaces { .. } => AgentFunction::SessionPlaces,
+            AgentCall::ReadSessions { .. } => AgentFunction::ReadSessions,
+            AgentCall::SpendPlaces { .. } => AgentFunction::SpendPlaces,
+            AgentCall::ReadSpend { .. } => AgentFunction::ReadSpend,
+            AgentCall::Launch { .. } => AgentFunction::Launch,
+        }
+    }
+}
+
 /// The calls of the provider contract.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ProviderCall {
@@ -303,6 +318,18 @@ pub enum ProviderCall {
     },
 }
 
+impl ProviderCall {
+    /// The function of the contract the call calls.
+    pub fn function(&self) -> ProviderFunction {
+        match self {
+            ProviderCall::Accounts { .. } => ProviderFunction::Accounts,
+            ProviderCall::ReadUsage { .. } => ProviderFunction::ReadUsage,
+            ProviderCall::ReadBill { .. } => ProviderFunction::ReadBill,
+            ProviderCall::LogIn { .. } => ProviderFunction::LogIn,
+        }
+    }
+}
+
 /// A key the user gave in OTTY, with the slot of the need that asked for
 /// it. The key goes to the part as text; printing it shows the slot only.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -320,38 +347,6 @@ impl std::fmt::Debug for GivenKey {
             .field("slot", &self.slot)
             .field("key", &"hidden")
             .finish()
-    }
-}
-
-/// The home folder and the variables the parts of a plugin see, as
-/// [`Environment`] holds them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PluginEnv {
-    /// The home folder.
-    pub home: PathBuf,
-    /// The variables that are set, by name.
-    pub vars: Vec<(String, String)>,
-}
-
-impl PluginEnv {
-    /// The environment these values make.
-    pub fn to_environment(&self) -> Environment {
-        self.vars
-            .iter()
-            .fold(Environment::new(self.home.clone()), |env, (name, value)| {
-                env.with_var(name, value)
-            })
-    }
-
-    /// The values of `env`.
-    pub fn of(env: &Environment) -> Self {
-        Self {
-            home: env.home().to_path_buf(),
-            vars: env
-                .vars()
-                .map(|(name, value)| (name.to_string(), value.to_string()))
-                .collect(),
-        }
     }
 }
 
@@ -525,7 +520,8 @@ mod tests {
         let env = Environment::new(PathBuf::from("/home/user"))
             .with_var("CODEX_HOME", "/data/codex");
 
-        let crossed = PluginEnv::of(&env).to_environment();
+        let json = serde_json::to_string(&env).expect("json");
+        let crossed: Environment = serde_json::from_str(&json).expect("env");
 
         assert_eq!(crossed, env);
     }
@@ -539,6 +535,35 @@ mod tests {
         };
 
         assert!(!format!("{given:?}").contains("ex-made-up-key"));
+    }
+
+    /// OTTY watches each call with the deadline the host gives it.
+    #[test]
+    fn a_call_has_the_kind_the_host_gives_its_function() {
+        let read = AgentCall::ReadSpend {
+            profile: profile(),
+            item: PlaceItem {
+                file: FileInfo {
+                    path: "/home/user/.example-agent/s1.jsonl".into(),
+                    size: 12,
+                    changed_ms: 1_000,
+                },
+                kind: PlaceKind::Files,
+            },
+        };
+        let log_in = ProviderCall::LogIn {
+            folder: "/f".into(),
+        };
+
+        assert_eq!(read.function(), AgentFunction::ReadSpend);
+        assert_eq!(
+            PartCall::Agent(read).kind(),
+            AgentFunction::ReadSpend.kind()
+        );
+        assert_eq!(
+            PartCall::Provider(log_in).kind(),
+            ProviderFunction::LogIn.kind()
+        );
     }
 
     #[test]

@@ -9,8 +9,9 @@ use std::path::{Path, PathBuf};
 /// `{XDG_DATA_HOME}/opencode/bin/opencode` may start with.
 ///
 /// The crate reads no environment itself: the app reads it once and
-/// passes it in, so tests never see the real home folder.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// passes it in, so tests never see the real home folder. It crosses from
+/// OTTY to the plugin process as it is.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Environment {
     home: PathBuf,
     vars: BTreeMap<String, String>,

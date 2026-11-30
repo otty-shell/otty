@@ -1,7 +1,5 @@
 //! `http.send`: an HTTPS request to any host.
 
-use std::time::Instant;
-
 use ureq::http::Uri;
 
 use crate::calls::CallState;
@@ -39,12 +37,7 @@ pub(crate) fn send(
         body: request.body,
     };
 
-    let started = Instant::now();
-    state.waiting(SEND_TIMEOUT);
-    let answer = state.outside().https().send(&sent);
-    state.extend_deadline(started.elapsed());
-
-    answer
+    state.wait_up_to(SEND_TIMEOUT, |state| state.outside().https().send(&sent))
 }
 
 /// Checks that `url` is an HTTPS address that names no user before its

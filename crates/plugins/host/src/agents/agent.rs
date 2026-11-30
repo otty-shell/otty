@@ -55,6 +55,50 @@ impl AgentExports {
     }
 }
 
+/// A function of the agent contract, which sets the deadline of its call:
+/// the host enforces it, and OTTY watches the call in the plugin process
+/// with the same one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentFunction {
+    /// `profiles`.
+    Profiles,
+    /// `detect`.
+    Detect,
+    /// `version`.
+    Version,
+    /// `session-places`.
+    SessionPlaces,
+    /// `read-sessions`.
+    ReadSessions,
+    /// `spend-places`.
+    SpendPlaces,
+    /// `read-spend`.
+    ReadSpend,
+    /// `launch`.
+    Launch,
+}
+
+impl AgentFunction {
+    /// The kind of a call of this function: the two reads of files are
+    /// [`CallKind::Reading`], the rest [`CallKind::Quick`].
+    ///
+    /// ```
+    /// use otty_plugin_host::CallKind;
+    /// use otty_plugin_host::agents::agent::AgentFunction;
+    ///
+    /// assert_eq!(AgentFunction::ReadSpend.kind(), CallKind::Reading);
+    /// assert_eq!(AgentFunction::Detect.kind(), CallKind::Quick);
+    /// ```
+    pub fn kind(self) -> CallKind {
+        match self {
+            AgentFunction::ReadSessions | AgentFunction::ReadSpend => {
+                CallKind::Reading
+            },
+            _ => CallKind::Quick,
+        }
+    }
+}
+
 /// The calls of the agent contract into one agent part, within one
 /// [`CallBatch`]. Each call has the deadline of its kind; an `Err` is a
 /// trap, a missed deadline or the memory cap, while what the part itself
@@ -76,7 +120,7 @@ impl<'batch, 'plugin> AgentCalls<'batch, 'plugin> {
     pub fn profiles(&mut self) -> Result<Vec<ProfilePlace>, CallError> {
         let agent = self.batch.part().id().to_string();
 
-        self.call(CallKind::Quick, |guest, store| {
+        self.call(AgentFunction::Profiles, |guest, store| {
             guest.call_profiles(store, &agent)
         })
     }
@@ -87,7 +131,7 @@ impl<'batch, 'plugin> AgentCalls<'batch, 'plugin> {
         &mut self,
         profile: &Profile,
     ) -> Result<ProfileStatus, CallError> {
-        self.call(CallKind::Quick, |guest, store| {
+        self.call(AgentFunction::Detect, |guest, store| {
             guest.call_detect(store, profile)
         })
     }
@@ -97,7 +141,7 @@ impl<'batch, 'plugin> AgentCalls<'batch, 'plugin> {
         &mut self,
         profile: &Profile,
     ) -> Result<Option<String>, CallError> {
-        self.call(CallKind::Quick, |guest, store| {
+        self.call(AgentFunction::Version, |guest, store| {
             guest.call_version(store, profile)
         })
     }
@@ -107,7 +151,7 @@ impl<'batch, 'plugin> AgentCalls<'batch, 'plugin> {
         &mut self,
         profile: &Profile,
     ) -> Result<Vec<Place>, CallError> {
-        self.call(CallKind::Quick, |guest, store| {
+        self.call(AgentFunction::SessionPlaces, |guest, store| {
             guest.call_session_places(store, profile)
         })
     }
@@ -119,7 +163,7 @@ impl<'batch, 'plugin> AgentCalls<'batch, 'plugin> {
         profile: &Profile,
         item: &PlaceItem,
     ) -> Result<Result<Vec<Session>, ReadError>, CallError> {
-        self.call(CallKind::Reading, |guest, store| {
+        self.call(AgentFunction::ReadSessions, |guest, store| {
             guest.call_read_sessions(store, profile, item)
         })
     }
@@ -129,7 +173,7 @@ impl<'batch, 'plugin> AgentCalls<'batch, 'plugin> {
         &mut self,
         profile: &Profile,
     ) -> Result<Vec<Place>, CallError> {
-        self.call(CallKind::Quick, |guest, store| {
+        self.call(AgentFunction::SpendPlaces, |guest, store| {
             guest.call_spend_places(store, profile)
         })
     }
@@ -144,7 +188,7 @@ impl<'batch, 'plugin> AgentCalls<'batch, 'plugin> {
         item: &PlaceItem,
         prices: &Arc<dyn PriceList>,
     ) -> Result<Result<Spend, ReadError>, CallError> {
-        self.call(CallKind::Reading, |guest, store| {
+        self.call(AgentFunction::ReadSpend, |guest, store| {
             store
                 .data_mut()
                 .agents_mut()
@@ -162,27 +206,28 @@ impl<'batch, 'plugin> AgentCalls<'batch, 'plugin> {
         profile: &Profile,
         session: Option<&str>,
     ) -> Result<Command, CallError> {
-        self.call(CallKind::Quick, |guest, store| {
+        self.call(AgentFunction::Launch, |guest, store| {
             guest.call_launch(store, profile, session)
         })
     }
 
-    /// Runs `call` with the exports of the plugin's version of the
-    /// contract.
+    /// Runs `call` of `function` with the exports of the plugin's version
+    /// of the contract, with the deadline of the function's kind.
     fn call<T>(
         &mut self,
-        kind: CallKind,
+        function: AgentFunction,
         call: impl FnOnce(&Guest, &mut Store<CallState>) -> wasmtime::Result<T>,
     ) -> Result<T, CallError> {
         let exports = self.exports.clone();
 
-        self.batch.call(kind, |store, instance| match &exports {
-            AgentExports::V0_1(indices) => {
-                let guest = indices.load(&mut *store, instance)?;
+        self.batch
+            .call(function.kind(), |store, instance| match &exports {
+                AgentExports::V0_1(indices) => {
+                    let guest = indices.load(&mut *store, instance)?;
 
-                call(&guest, store)
-            },
-        })
+                    call(&guest, store)
+                },
+            })
     }
 }
 

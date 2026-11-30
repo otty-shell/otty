@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 use otty_app_login_shell::LoginEnvironment;
 use otty_plugin_host::{ProgramCommand, ProgramError, RunOutput};
 
+use crate::direct_start::{can_not_run, command_in_home};
+
 /// How often a program run once is asked whether it ended.
 const POLL: Duration = Duration::from_millis(20);
 
@@ -95,26 +97,12 @@ pub(crate) fn run_once(
     until: Instant,
     max_output: usize,
 ) -> Result<RunOutput, ProgramError> {
-    let start = login_env.direct_start(
-        login_env.home(),
-        login_env.home(),
-        command.program(),
-        command.env(),
-    );
-
-    let mut child = start
-        .command()
-        .args(command.args())
+    let mut child = command_in_home(login_env, command)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| {
-            ProgramError::NotStarted(format!(
-                "can not run the program {}: {error}",
-                command.program()
-            ))
-        })?;
+        .map_err(|error| can_not_run(command.program(), &error))?;
     let stdout = child
         .stdout
         .take()

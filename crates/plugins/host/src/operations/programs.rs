@@ -3,15 +3,14 @@
 //!
 //! [`CallPrograms`]: crate::call_programs::CallPrograms
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use wasmtime::component::Resource;
 
 use crate::call_programs::{RUN_TIME_CAP, TALK_TIME, TalkHandle};
 use crate::calls::CallState;
-use crate::operations::OperationError;
-use crate::operations::operation_error::table_error;
 use crate::operations::v0_1::otty::host::programs::{self, Output};
+use crate::operations::{OperationError, table_error};
 
 impl programs::Host for CallState {
     fn run(
@@ -22,11 +21,10 @@ impl programs::Host for CallState {
         timeout_ms: u32,
     ) -> Result<Output, OperationError> {
         let timeout = Duration::from_millis(u64::from(timeout_ms));
-        let started = Instant::now();
 
-        self.waiting(timeout.min(RUN_TIME_CAP));
-        let output = self.programs_mut().run(&program, &args, &env, timeout);
-        self.extend_deadline(started.elapsed());
+        let output = self.wait_up_to(timeout.min(RUN_TIME_CAP), |state| {
+            state.programs_mut().run(&program, &args, &env, timeout)
+        });
 
         let (status, stdout, stderr) = output?.into_parts();
         Ok(Output {
@@ -44,16 +42,12 @@ impl programs::HostTalk for CallState {
         args: Vec<String>,
         env: Vec<(String, String)>,
     ) -> Result<Resource<TalkHandle>, OperationError> {
-        let started = Instant::now();
+        let talk = self.wait_up_to(RUN_TIME_CAP, |state| {
+            state.programs_mut().start_talk(&program, &args, &env)
+        });
 
-        self.waiting(RUN_TIME_CAP);
-        let talk = self.programs_mut().start_talk(&program, &args, &env);
-        self.extend_deadline(started.elapsed());
-
-        let talk = talk?;
-        self.table().push(talk).map_err(|error| {
-            self.programs_mut().drop_talk(talk);
-            table_error(error)
+        self.keep_started(talk?, |state, talk| {
+            state.programs_mut().drop_talk(talk);
         })
     }
 
@@ -74,13 +68,10 @@ impl programs::HostTalk for CallState {
     ) -> Result<Option<String>, OperationError> {
         let talk = self.talk_handle(&talk)?;
         let timeout = Duration::from_millis(u64::from(timeout_ms));
-        let started = Instant::now();
 
-        self.waiting(timeout.min(TALK_TIME));
-        let line = self.programs_mut().next_line(talk, timeout);
-        self.extend_deadline(started.elapsed());
-
-        line
+        self.wait_up_to(timeout.min(TALK_TIME), |state| {
+            state.programs_mut().next_line(talk, timeout)
+        })
     }
 
     fn drop(&mut self, talk: Resource<TalkHandle>) -> wasmtime::Result<()> {
@@ -114,6 +105,7 @@ mod tests {
     };
     use crate::testing::{
         TempDir, assert_same, load_programs_plugin, plan_of, read_by_way,
+        reading_by_way,
     };
 
     /// The folder of the profile the account of the tests was found in.
@@ -183,7 +175,6 @@ mod tests {
 
         let talked = read_by_way(&mut batch, FOLDER, "talk");
         let stopped_with_the_call = stopped.load(Ordering::SeqCst);
-        // Another profile, so the paced answer of the talk is not given.
         let used_later = read_by_way(
             &mut batch,
             "/home/test-user/.test-agent-work",
@@ -202,11 +193,10 @@ mod tests {
         );
     }
 
-    /// A reading that ran a program runs once in five minutes per part
-    /// and account; another account, and a reading that ran no program,
-    /// read again.
+    /// A reading that ran a program is slow, which Agents mode paces;
+    /// each reading runs it, and one that ran no program is not slow.
     #[test]
-    fn pacing_skips_a_second_reading_of_an_account_within_five_minutes() {
+    fn a_reading_that_ran_a_program_is_slow() {
         let cache = TempDir::new();
         let mut starter = MockStartProgram::new();
         starter.expect_run().times(2).returning(|command, _, _| {
@@ -221,26 +211,19 @@ mod tests {
             let mut batch = plugin
                 .start_calls(&PartRef::provider("test-provider"))
                 .expect("a listed part");
+            let reading = reading_by_way(&mut batch, folder, way);
 
-            plan_of(read_by_way(&mut batch, folder, way)).ok()
+            (reading.is_slow(), plan_of(reading.into_answer()).ok())
         };
         let work = "/home/test-user/.test-agent-work";
         let quick = "/home/test-user/.test-agent-quick";
 
         let first = read(work, "run");
         let second = read(work, "run");
-        let other_account = read(FOLDER, "run");
-        let no_program = [read(quick, "none"), read(quick, "none")];
+        let no_program = read(quick, "none");
 
-        assert_eq!(first.as_deref(), Some(work));
+        assert_eq!(first, (true, Some(work.to_string())));
         assert_eq!(second, first);
-        assert_eq!(other_account.as_deref(), Some(FOLDER));
-        assert_eq!(
-            no_program,
-            [
-                Some("no program".to_string()),
-                Some("no program".to_string())
-            ]
-        );
+        assert_eq!(no_program, (false, Some("no program".to_string())));
     }
 }

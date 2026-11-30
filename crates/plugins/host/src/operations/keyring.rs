@@ -1,7 +1,7 @@
 //! `keyring.read`: the text of a system keyring entry, once the user
 //! allowed the plugin to read the keyring.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::calls::CallState;
 use crate::operations::OperationError;
@@ -20,12 +20,9 @@ pub(crate) fn read(
 ) -> Result<Option<String>, OperationError> {
     // The system may ask the user to unlock the keyring: OTTY is told
     // before, and the wait does not count against the call.
-    let started = Instant::now();
-    state.waiting(KEYRING_WAIT);
-    let entry = state.outside().keyring_entry(state.plugin(), service, user);
-    state.extend_deadline(started.elapsed());
-
-    entry
+    state.wait_up_to(KEYRING_WAIT, |state| {
+        state.outside().keyring_entry(state.plugin(), service, user)
+    })
 }
 
 #[cfg(test)]

@@ -42,9 +42,9 @@
 //!
 //! The host starts no program itself: the app gives the engine a
 //! [`StartProgram`] and a [`StartTerminal`], and the host keeps the time
-//! and output limits, and stops what a call started when it ends. A limit
-//! source that ran a program or a terminal is paced: at most once in five
-//! minutes per profile.
+//! and output limits, and stops what a call started when it ends. A
+//! reading of usage that ran a program or a terminal is slow, and says so,
+//! so Agents mode paces it.
 //!
 //! The host runs inside the plugin process of `otty-plugin-process`, so
 //! the values of the contracts and the errors of a call are `serde` types
@@ -74,6 +74,7 @@
 pub mod agents;
 mod cache;
 mod call_programs;
+mod call_slots;
 mod call_terminals;
 mod calls;
 mod contract;
@@ -93,6 +94,7 @@ mod plugin;
 mod plugin_log;
 mod program_paths;
 mod programs;
+mod remove_error;
 mod system_keyring;
 mod terminal;
 #[cfg(test)]
@@ -113,8 +115,10 @@ pub use crate::load_error::LoadError;
 pub use crate::operations::v0_1::otty::host::files::FileInfo;
 pub use crate::plugin::LoadedPlugin;
 pub use crate::plugin_log::{LogListener, PluginLog};
+pub use crate::program_paths::ProgramPaths;
 pub use crate::programs::{
     LineOutput, ProgramCommand, ProgramError, RunOutput, RunningProgram,
     StartProgram,
 };
+pub use crate::remove_error::RemoveCompiledError;
 pub use crate::terminal::{RunningTerminal, ScreenOutput, StartTerminal};

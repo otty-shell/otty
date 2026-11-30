@@ -2,16 +2,15 @@
 //! starts: its manifest, its checked `.wasm`, its environment and program
 //! paths, its log, and the parts of it OTTY watches.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use otty_plugin_host::PluginLog;
-use otty_plugin_manifest::{Manifest, PartRef};
+use otty_plugin_host::{PluginLog, ProgramPaths};
+use otty_plugin_manifest::{Environment, Manifest, PartRef};
 use otty_plugin_types::{PluginFailure, PluginFailureKind, PluginPart};
 
-use crate::message::{Bytes, PluginEnv, Request};
+use crate::message::{Bytes, Request};
 use crate::part_health::PartHealth;
 
 /// The name of the "call" a pause for the process's stops names in the
@@ -22,9 +21,9 @@ const PROCESS_CALL: &str = "plugin-process";
 pub(super) struct PluginRecord {
     manifest: Manifest,
     wasm: Arc<Bytes>,
-    env: PluginEnv,
+    env: Environment,
     log: PluginLog,
-    program_paths: BTreeMap<String, Option<PathBuf>>,
+    program_paths: ProgramPaths,
     parts: Vec<(PartRef, PartHealth)>,
     is_unloaded: bool,
 }
@@ -40,8 +39,8 @@ impl PluginRecord {
         &self.log
     }
 
-    /// The program paths OTTY set, by program.
-    pub(super) fn program_paths(&self) -> &BTreeMap<String, Option<PathBuf>> {
+    /// The programs OTTY found at a full path, which start by it.
+    pub(super) fn program_paths(&self) -> &ProgramPaths {
         &self.program_paths
     }
 
@@ -62,14 +61,14 @@ impl PluginRecord {
     pub(super) fn new(
         manifest: Manifest,
         wasm: Arc<Bytes>,
-        env: PluginEnv,
+        env: Environment,
     ) -> Self {
         Self {
             manifest,
             wasm,
             env,
             log: PluginLog::new(),
-            program_paths: BTreeMap::new(),
+            program_paths: ProgramPaths::default(),
             parts: Vec::new(),
             is_unloaded: false,
         }
@@ -91,7 +90,7 @@ impl PluginRecord {
         program: &str,
         path: Option<PathBuf>,
     ) {
-        self.program_paths.insert(program.to_string(), path);
+        self.program_paths.set(program, path);
     }
 
     /// OTTY watches the part `part` with `health`.

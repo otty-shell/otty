@@ -233,8 +233,10 @@ impl Pending {
 pub(super) mod testing {
     use std::sync::mpsc;
 
+    use otty_plugin_manifest::Environment;
+
     use super::*;
-    use crate::message::{Bytes, PluginEnv};
+    use crate::message::Bytes;
 
     /// A request of the plugin `plugin`.
     pub(in super::super) fn pending(
@@ -273,10 +275,7 @@ pub(super) mod testing {
             plugin: 1,
             manifest: String::new(),
             wasm: Bytes(Vec::new()),
-            env: PluginEnv {
-                home: std::path::PathBuf::from("/home/user"),
-                vars: Vec::new(),
-            },
+            env: Environment::new(std::path::PathBuf::from("/home/user")),
         }
     }
 }

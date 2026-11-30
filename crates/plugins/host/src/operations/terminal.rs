@@ -3,16 +3,15 @@
 //!
 //! [`CallTerminals`]: crate::call_terminals::CallTerminals
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use wasmtime::component::Resource;
 
 use crate::call_programs::RUN_TIME_CAP;
 use crate::call_terminals::{TERMINAL_TIME, TerminalHandle};
 use crate::calls::CallState;
-use crate::operations::OperationError;
-use crate::operations::operation_error::table_error;
 use crate::operations::v0_1::otty::host::terminal;
+use crate::operations::{OperationError, table_error};
 
 impl terminal::Host for CallState {
     fn working_folders(&mut self) -> Result<Vec<String>, OperationError> {
@@ -29,18 +28,14 @@ impl terminal::HostHiddenTerminal for CallState {
         cols: u16,
         rows: u16,
     ) -> Result<Resource<TerminalHandle>, OperationError> {
-        let started = Instant::now();
+        let terminal = self.wait_up_to(RUN_TIME_CAP, |state| {
+            state
+                .terminals_mut()
+                .start(&program, &args, &env, cols, rows)
+        });
 
-        self.waiting(RUN_TIME_CAP);
-        let terminal = self
-            .terminals_mut()
-            .start(&program, &args, &env, cols, rows);
-        self.extend_deadline(started.elapsed());
-
-        let terminal = terminal?;
-        self.table().push(terminal).map_err(|error| {
-            self.terminals_mut().drop_terminal(terminal);
-            table_error(error)
+        self.keep_started(terminal?, |state, terminal| {
+            state.terminals_mut().drop_terminal(terminal);
         })
     }
 
@@ -70,13 +65,10 @@ impl terminal::HostHiddenTerminal for CallState {
     ) -> Result<bool, OperationError> {
         let terminal = self.terminal_handle(&terminal)?;
         let timeout = Duration::from_millis(u64::from(timeout_ms));
-        let started = Instant::now();
 
-        self.waiting(timeout.min(TERMINAL_TIME));
-        let changed = self.terminals_mut().wait_for_change(terminal, timeout);
-        self.extend_deadline(started.elapsed());
-
-        changed
+        self.wait_up_to(timeout.min(TERMINAL_TIME), |state| {
+            state.terminals_mut().wait_for_change(terminal, timeout)
+        })
     }
 
     fn drop(
@@ -112,7 +104,9 @@ mod tests {
     use crate::terminal::{
         MockRunningTerminal, MockStartTerminal, ScreenOutput,
     };
-    use crate::testing::{TempDir, load_programs_plugin, plan_of, read_by_way};
+    use crate::testing::{
+        TempDir, load_programs_plugin, plan_of, read_by_way, reading_by_way,
+    };
 
     /// The folder of the profile the account of the tests was found in.
     const FOLDER: &str = "/home/test-user/.test-agent";
@@ -168,7 +162,8 @@ mod tests {
     }
 
     /// Issue 13: while Agents mode is away a read starts no hidden
-    /// terminal, and is not paced, so the next read on screen starts it.
+    /// terminal, and is not slow, so it is not paced and the next read on
+    /// screen starts it.
     #[test]
     fn a_batch_without_programs_starts_no_terminal_and_is_not_paced() {
         let cache = TempDir::new();
@@ -196,11 +191,13 @@ mod tests {
             .start_calls(&part)
             .expect("a listed part")
             .without_programs();
-        let away = read_by_way(&mut away, FOLDER, "terminal");
+        let away = reading_by_way(&mut away, FOLDER, "terminal");
         let mut on_screen = plugin.start_calls(&part).expect("a listed part");
-        let on_screen = read_by_way(&mut on_screen, FOLDER, "terminal");
+        let on_screen = reading_by_way(&mut on_screen, FOLDER, "terminal");
 
-        assert!(away.is_err(), "{away:?}");
-        assert!(on_screen.is_ok(), "{on_screen:?}");
+        assert!(away.answer().is_err(), "{away:?}");
+        assert!(!away.is_slow());
+        assert!(on_screen.answer().is_ok(), "{on_screen:?}");
+        assert!(on_screen.is_slow());
     }
 }

@@ -22,6 +22,7 @@ use crate::operations::v0_1::Operations;
 use crate::outside::Outside;
 use crate::plugin::LoadedPlugin;
 use crate::programs::StartProgram;
+use crate::remove_error::RemoveCompiledError;
 use crate::terminal::StartTerminal;
 
 /// How often the epoch moves on: a call's deadline is counted in these
@@ -187,7 +188,10 @@ impl PluginEngine {
     /// Removes the compiled copy of the `.wasm` whose SHA-256 is
     /// `wasm_sha256` (lowercase hex) from the cache, as removing or
     /// updating a plugin does. A copy that is not there is not an error.
-    pub fn remove_compiled(&self, wasm_sha256: &str) -> std::io::Result<()> {
+    pub fn remove_compiled(
+        &self,
+        wasm_sha256: &str,
+    ) -> Result<(), RemoveCompiledError> {
         self.shared.cache.remove(&self.shared.engine, wasm_sha256)
     }
 }

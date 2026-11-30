@@ -8,7 +8,6 @@
 pub mod v0_1;
 
 use std::sync::Arc;
-use std::time::Instant;
 
 use wasmtime::Store;
 use wasmtime::component::InstancePre;
@@ -26,7 +25,6 @@ use crate::agents::provider::v0_1::exports::otty::agents_provider::provider::{
 use crate::calls::{CallBatch, CallError, CallKind, CallState};
 use crate::contract::ProviderVersion;
 use crate::operations::v0_1::otty::host::types::Command;
-use crate::agents::pacing::PaceKey;
 
 /// The provider contract of one loaded plugin, in the version its
 /// component exports.
@@ -47,6 +45,79 @@ impl ProviderExports {
                 Ok(Self::V0_1(GuestIndices::new(instance_pre)?))
             },
         }
+    }
+}
+
+/// A function of the provider contract, which sets the deadline of its
+/// call: the host enforces it, and OTTY watches the call in the plugin
+/// process with the same one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProviderFunction {
+    /// `accounts`.
+    Accounts,
+    /// `read-usage`.
+    ReadUsage,
+    /// `read-bill`.
+    ReadBill,
+    /// `log-in`.
+    LogIn,
+}
+
+impl ProviderFunction {
+    /// The kind of a call of this function: `log-in` only says a command,
+    /// so it is [`CallKind::Quick`]; the reads are [`CallKind::Usage`].
+    ///
+    /// ```
+    /// use otty_plugin_host::CallKind;
+    /// use otty_plugin_host::agents::provider::ProviderFunction;
+    ///
+    /// assert_eq!(ProviderFunction::LogIn.kind(), CallKind::Quick);
+    /// assert_eq!(ProviderFunction::ReadUsage.kind(), CallKind::Usage);
+    /// ```
+    pub fn kind(self) -> CallKind {
+        match self {
+            ProviderFunction::LogIn => CallKind::Quick,
+            _ => CallKind::Usage,
+        }
+    }
+}
+
+/// What a reading of an account's usage gave: the usage, or why the part
+/// could not read it, and whether the reading was slow, as one that ran a
+/// program or a hidden terminal is. Agents mode reads a slow one at most
+/// once in the five minutes of its limits. It crosses the plugin process
+/// as it is.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct UsageReading {
+    answer: Result<AccountUsage, ReadError>,
+    is_slow: bool,
+}
+
+impl UsageReading {
+    /// The usage, or why the part could not read it.
+    // A `ReadError` may hold a need, a record the contract can not box.
+    #[allow(clippy::result_large_err)]
+    pub fn answer(&self) -> &Result<AccountUsage, ReadError> {
+        &self.answer
+    }
+
+    /// Whether the reading ran a program or a hidden terminal.
+    pub fn is_slow(&self) -> bool {
+        self.is_slow
+    }
+
+    /// The reading that gave `answer`, slow when `is_slow`.
+    // A `ReadError` may hold a need, a record the contract can not box.
+    #[allow(clippy::result_large_err)]
+    pub fn new(answer: Result<AccountUsage, ReadError>, is_slow: bool) -> Self {
+        Self { answer, is_slow }
+    }
+
+    /// The usage, or why the part could not read it.
+    // A `ReadError` may hold a need, a record the contract can not box.
+    #[allow(clippy::result_large_err)]
+    pub fn into_answer(self) -> Result<AccountUsage, ReadError> {
+        self.answer
     }
 }
 
@@ -80,36 +151,27 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
     ) -> Result<Found, CallError> {
         let provider = self.batch.part().id().to_string();
 
-        self.call_provider(|guest, store| {
+        self.call_provider(ProviderFunction::Accounts, |guest, store| {
             guest.call_accounts(store, &provider, folders)
         })
     }
 
     /// The usage of `account` right now, read any way the part can in
     /// the folders it was found in, with the keys of `given`, each with
-    /// its slot. A reading that ran a program or a hidden terminal is
-    /// slow: it runs at most once in the five minutes of the limits read
-    /// per part and account id, and the answer of the last reading is
-    /// given within that time. While it reads, the part may price tokens
-    /// at `prices` with `prices.price-of`, such as what the agent's own
-    /// sessions spent through a key (issue 22 of spec
+    /// its slot, and whether the reading was slow: one that ran a program
+    /// or a hidden terminal, which Agents mode paces. While it reads, the
+    /// part may price tokens at `prices` with `prices.price-of`, such as
+    /// what the agent's own sessions spent through a key (issue 22 of spec
     /// 2026-11-23-accounts-apart-from-profiles).
     pub fn read_usage(
         &mut self,
         account: &Account,
         given: &[GivenKey],
         prices: &Arc<dyn PriceList>,
-    ) -> Result<Result<AccountUsage, ReadError>, CallError> {
+    ) -> Result<UsageReading, CallError> {
         let provider = self.batch.part().id().to_string();
-        let plugin = self.batch.plugin();
-        let pace = PaceKey::new(self.batch.part(), &account.id);
-        let started_at = Instant::now();
-        if let Some(answer) = plugin.agents().pacing().recent(&pace, started_at)
-        {
-            return Ok(answer);
-        }
 
-        let (answer, is_slow) = self.call_provider(|guest, store| {
+        self.call_provider(ProviderFunction::ReadUsage, |guest, store| {
             store
                 .data_mut()
                 .agents_mut()
@@ -118,16 +180,11 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
                 guest.call_read_usage(&mut *store, &provider, account, given);
             store.data_mut().agents_mut().set_prices(None);
 
-            Ok((answer?, store.data().has_started_programs()))
-        })?;
-
-        if is_slow {
-            plugin
-                .agents()
-                .pacing()
-                .remember(pace, started_at, answer.clone());
-        }
-        Ok(answer)
+            Ok(UsageReading {
+                answer: answer?,
+                is_slow: store.data().has_started_programs(),
+            })
+        })
     }
 
     /// The bill of the organization `account` over `days`, read in the
@@ -141,7 +198,7 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
     ) -> Result<Result<Bill, ReadError>, CallError> {
         let provider = self.batch.part().id().to_string();
 
-        self.call_provider(|guest, store| {
+        self.call_provider(ProviderFunction::ReadBill, |guest, store| {
             guest.call_read_bill(store, &provider, account, given, days)
         })
     }
@@ -156,28 +213,23 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
         folder: &str,
     ) -> Result<Option<Command>, CallError> {
         let provider = self.batch.part().id().to_string();
-        let exports = self.exports.clone();
 
-        self.batch
-            .call(CallKind::Quick, |store, instance| match &exports {
-                ProviderExports::V0_1(indices) => {
-                    let guest = indices.load(&mut *store, instance)?;
-
-                    guest.call_log_in(store, &provider, folder)
-                },
-            })
+        self.call_provider(ProviderFunction::LogIn, |guest, store| {
+            guest.call_log_in(store, &provider, folder)
+        })
     }
 
-    /// Runs `call` with the exports of the plugin's version of the
-    /// contract.
+    /// Runs `call` of `function` with the exports of the plugin's version
+    /// of the contract, with the deadline of the function's kind.
     fn call_provider<T>(
         &mut self,
+        function: ProviderFunction,
         call: impl FnOnce(&Guest, &mut Store<CallState>) -> wasmtime::Result<T>,
     ) -> Result<T, CallError> {
         let exports = self.exports.clone();
 
         self.batch
-            .call(CallKind::Usage, |store, instance| match &exports {
+            .call(function.kind(), |store, instance| match &exports {
                 ProviderExports::V0_1(indices) => {
                     let guest = indices.load(&mut *store, instance)?;
 
@@ -320,6 +372,7 @@ mod tests {
             .expect("a provider part")
             .read_usage(account, &[], &prices)
             .expect("the call")
+            .into_answer()
     }
 
     /// A price list where `example-large` of `example-cloud` costs $1 per

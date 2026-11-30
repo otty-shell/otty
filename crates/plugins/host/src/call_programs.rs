@@ -6,6 +6,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::call_slots::{CallSlots, SlotHandle};
 use crate::operations::OperationError;
 use crate::program_paths::ProgramPaths;
 use crate::programs::{
@@ -19,32 +20,23 @@ pub(crate) const RUN_TIME_CAP: Duration = Duration::from_secs(10);
 pub(crate) const RUN_OUTPUT_CAP: usize = 1024 * 1024;
 /// The longest a talk may last, from its start.
 pub(crate) const TALK_TIME: Duration = Duration::from_secs(60);
-/// The most programs one call may talk to at once, and the most hidden
-/// terminals it may keep at once, so a plugin can not start programs
-/// without end.
-pub(crate) const RUNNING_CAP: usize = 4;
 
 /// The host side of a `talk` resource: which talk of which call of the
 /// batch. A handle kept past its call finds nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TalkHandle {
-    call: u64,
-    slot: usize,
-}
+pub struct TalkHandle(SlotHandle);
 
 /// The programs of the running call of one batch.
 pub(crate) struct CallPrograms {
     starter: Option<Arc<dyn StartProgram>>,
     paths: Arc<ProgramPaths>,
-    call: u64,
-    talks: Vec<Option<Talk>>,
-    has_started: bool,
+    talks: CallSlots<Box<dyn RunningProgram>>,
 }
 
 impl CallPrograms {
     /// Whether the running call has run or started a program.
     pub(crate) fn has_started(&self) -> bool {
-        self.has_started
+        self.talks.has_started()
     }
 
     /// The programs of the calls of a part, started by `starter`, those
@@ -57,22 +49,19 @@ impl CallPrograms {
         Self {
             starter,
             paths,
-            call: 0,
-            talks: Vec::new(),
-            has_started: false,
+            talks: CallSlots::new("talk", TALK_TIME, |program| program.stop()),
         }
     }
 
     /// A call begins: nothing has started in it yet.
     pub(crate) fn start_call(&mut self) {
-        self.has_started = false;
+        self.talks.start_call();
     }
 
     /// The call ended: every program it talks to is stopped, and the
     /// handles it gave find nothing any more.
     pub(crate) fn end_call(&mut self) {
-        self.stop_all();
-        self.call += 1;
+        self.talks.end_call();
     }
 
     /// Runs `program` with `args` and the variables `env` once, for at
@@ -87,7 +76,7 @@ impl CallPrograms {
         let command = command_of(&self.paths, program, args, env);
         let starter = self.starter()?;
 
-        self.has_started = true;
+        self.talks.note_start();
         let until = Instant::now() + timeout.min(RUN_TIME_CAP);
         let output = starter
             .run(&command, until, RUN_OUTPUT_CAP)
@@ -112,30 +101,15 @@ impl CallPrograms {
         env: &[(String, String)],
     ) -> Result<TalkHandle, OperationError> {
         let command = command_of(&self.paths, program, args, env);
-        if self.talks.iter().flatten().count() >= RUNNING_CAP {
-            return Err(OperationError::Failed(format!(
-                "a call may talk to at most {RUNNING_CAP} programs at once"
-            )));
-        }
+        self.talks.check_room()?;
         let starter = self.starter()?;
 
-        self.has_started = true;
+        self.talks.note_start();
         let running = starter
             .start(&command)
             .map_err(|error| operation_error(program, &error))?;
 
-        let talk = Talk {
-            name: program.to_string(),
-            program: running,
-            deadline: Instant::now() + TALK_TIME,
-        };
-        let slot = free_slot(&mut self.talks);
-        self.talks[slot] = Some(talk);
-
-        Ok(TalkHandle {
-            call: self.call,
-            slot,
-        })
+        Ok(TalkHandle(self.talks.insert(program, running)))
     }
 
     /// Writes `line` to the program of `talk`.
@@ -144,13 +118,11 @@ impl CallPrograms {
         talk: TalkHandle,
         line: &str,
     ) -> Result<(), OperationError> {
-        let now = Instant::now();
-        self.expire_past(talk, now)?;
+        self.talks.expire_past(talk.0, Instant::now())?;
 
-        let talk = self.talk(talk)?;
-        talk.program
-            .send_line(line)
-            .map_err(|error| operation_error(&talk.name, &error))
+        let talk = self.talks.running(talk.0)?;
+        let sent = talk.item_mut().send_line(line);
+        sent.map_err(|error| operation_error(talk.name(), &error))
     }
 
     /// The next line the program of `talk` writes within `timeout` and
@@ -161,31 +133,23 @@ impl CallPrograms {
         timeout: Duration,
     ) -> Result<Option<String>, OperationError> {
         let now = Instant::now();
-        self.expire_past(talk, now)?;
+        self.talks.expire_past(talk.0, now)?;
 
-        let talk = self.talk(talk)?;
-        let until = (now + timeout).min(talk.deadline);
-        match talk.program.next_line(until) {
+        let talk = self.talks.running(talk.0)?;
+        let until = (now + timeout).min(talk.deadline());
+        match talk.item_mut().next_line(until) {
             LineOutput::Line(line) => Ok(Some(line)),
             LineOutput::Ended => Ok(None),
             LineOutput::TimedOut => Err(OperationError::TimedOut(format!(
                 "{} wrote no line in time",
-                talk.name
+                talk.name()
             ))),
         }
     }
 
     /// The plugin dropped `talk`: its program is stopped.
     pub(crate) fn drop_talk(&mut self, talk: TalkHandle) {
-        if talk.call != self.call {
-            return;
-        }
-
-        if let Some(mut talk) =
-            self.talks.get_mut(talk.slot).and_then(Option::take)
-        {
-            talk.program.stop();
-        }
+        self.talks.stop_one(talk.0);
     }
 
     fn starter(&self) -> Result<Arc<dyn StartProgram>, OperationError> {
@@ -195,62 +159,6 @@ impl CallPrograms {
             )
         })
     }
-
-    /// The running talk of `handle`, if its call still runs.
-    fn talk(
-        &mut self,
-        handle: TalkHandle,
-    ) -> Result<&mut Talk, OperationError> {
-        let talk = (handle.call == self.call)
-            .then(|| self.talks.get_mut(handle.slot))
-            .flatten()
-            .and_then(Option::as_mut);
-
-        talk.ok_or_else(|| {
-            OperationError::Failed(
-                "the talk ended with the call that started it".to_string(),
-            )
-        })
-    }
-
-    /// Stops the talk of `handle` once its 60 s have passed at `now`.
-    fn expire_past(
-        &mut self,
-        handle: TalkHandle,
-        now: Instant,
-    ) -> Result<(), OperationError> {
-        let talk = self.talk(handle)?;
-        if now < talk.deadline {
-            return Ok(());
-        }
-
-        let name = talk.name.clone();
-        self.drop_talk(handle);
-
-        Err(OperationError::TimedOut(format!(
-            "the talk with {name} ran past {} s and was stopped",
-            TALK_TIME.as_secs()
-        )))
-    }
-
-    fn stop_all(&mut self) {
-        for mut talk in self.talks.drain(..).flatten() {
-            talk.program.stop();
-        }
-    }
-}
-
-impl Drop for CallPrograms {
-    fn drop(&mut self) {
-        self.stop_all();
-    }
-}
-
-/// A program the running call talks to.
-struct Talk {
-    name: String,
-    program: Box<dyn RunningProgram>,
-    deadline: Instant,
 }
 
 /// The command that starts `program`, which the part asks for by its name
@@ -262,9 +170,7 @@ pub(crate) fn command_of(
     args: &[String],
     env: &[(String, String)],
 ) -> ProgramCommand {
-    let name = paths.name_of(program);
-
-    ProgramCommand::new(&paths.to_start(&name), args, env)
+    ProgramCommand::new(&paths.program_to_start(program), args, env)
 }
 
 /// `error` of `program` as an operation error.
@@ -281,16 +187,6 @@ pub(crate) fn operation_error(
     }
 }
 
-/// The first free slot of `slots`, a new one at the end when none is.
-pub(crate) fn free_slot<T>(slots: &mut Vec<Option<T>>) -> usize {
-    if let Some(free) = slots.iter().position(Option::is_none) {
-        return free;
-    }
-
-    slots.push(None);
-    slots.len() - 1
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -299,6 +195,7 @@ mod tests {
     use mockall::predicate::always;
 
     use super::*;
+    use crate::call_slots::RUNNING_CAP;
     use crate::programs::{MockRunningProgram, MockStartProgram};
     use crate::testing::{assert_same, strings};
 

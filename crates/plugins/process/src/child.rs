@@ -17,6 +17,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use std::{io, thread};
 
+use crate::named_thread::spawn_or_warn;
+
 /// The variable that tells the plugin process OTTY's process id.
 pub const PARENT_PID_VARIABLE: &str = "OTTY_PLUGIN_HOST_PARENT";
 
@@ -87,20 +89,18 @@ impl ChildProcess {
 
     /// Reaps the process on a thread of its own, once it ended.
     pub(crate) fn reap_later(self: Arc<Self>) {
-        let started = thread::Builder::new()
-            .name("otty-plugin-reaper".to_string())
-            .spawn(move || {
+        spawn_or_warn(
+            "otty-plugin-reaper",
+            "reaps the plugin process",
+            move || {
                 let status = self
                     .child
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .wait();
                 log::info!("the plugin process {} ended: {status:?}", self.id);
-            });
-
-        if let Err(error) = started {
-            log::warn!("no thread reaps the plugin process: {error}");
-        }
+            },
+        );
     }
 
     /// Waits up to `grace` for the process to end by itself, as after its
@@ -135,16 +135,15 @@ impl Spawner {
     pub(crate) fn new() -> Self {
         let (works, received) = mpsc::channel::<SpawnWork>();
 
-        let started = thread::Builder::new()
-            .name("otty-plugin-spawner".to_string())
-            .spawn(move || {
+        spawn_or_warn(
+            "otty-plugin-spawner",
+            "starts the plugin process",
+            move || {
                 for work in received {
                     let _ = work.started.send(spawn(&work.program, &work.args));
                 }
-            });
-        if let Err(error) = started {
-            log::warn!("no thread starts the plugin process: {error}");
-        }
+            },
+        );
 
         Self {
             works: Mutex::new(works),

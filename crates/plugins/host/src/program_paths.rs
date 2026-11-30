@@ -3,7 +3,9 @@
 //! does not find by its name, but that is at one of the program places
 //! its part's manifest names, is started by that full path. It is the
 //! same for a part of any domain. The plugin asks for it by its name, or by that path in
-//! the command of a found profile.
+//! the command of a found profile. The plugin process starts the programs
+//! of calls by these paths, and OTTY the commands of terminal tabs, each
+//! with its own copy.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -11,20 +13,22 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// The programs of one plugin that are started by a full path, by name.
 #[derive(Debug, Default)]
-pub(crate) struct ProgramPaths {
+pub struct ProgramPaths {
     found: Mutex<BTreeMap<String, PathBuf>>,
 }
 
 impl ProgramPaths {
-    /// The full path the program `name` is started by, if OTTY found it
-    /// at a program place.
-    pub(crate) fn path_of(&self, name: &str) -> Option<PathBuf> {
-        self.found().get(name).cloned()
+    /// Every program started by a full path, with that path, by name.
+    pub fn paths(&self) -> Vec<(String, PathBuf)> {
+        self.found()
+            .iter()
+            .map(|(name, path)| (name.clone(), path.clone()))
+            .collect()
     }
 
     /// The program `name` is started by `path` from now on; `None`: by
     /// its name again.
-    pub(crate) fn set(&self, name: &str, path: Option<PathBuf>) {
+    pub fn set(&self, name: &str, path: Option<PathBuf>) {
         let mut found = self.found();
 
         match path {
@@ -33,21 +37,31 @@ impl ProgramPaths {
         };
     }
 
-    /// The name of the program a plugin asks for as `asked`: the name
-    /// whose found path `asked` is, else `asked` as it is.
-    pub(crate) fn name_of(&self, asked: &str) -> String {
-        self.found()
-            .iter()
-            .find(|(_, path)| path.as_os_str() == asked)
-            .map_or(asked, |(name, _)| name.as_str())
-            .to_string()
-    }
+    /// How the program a plugin asks for as `asked`, by its name or by
+    /// the full path it was found at, is started: by that path, else as
+    /// it was asked.
+    ///
+    /// ```
+    /// use std::path::PathBuf;
+    ///
+    /// use otty_plugin_host::ProgramPaths;
+    ///
+    /// let paths = ProgramPaths::default();
+    /// paths.set("agent", Some(PathBuf::from("/opt/agent")));
+    ///
+    /// assert_eq!(paths.program_to_start("agent"), "/opt/agent");
+    /// assert_eq!(paths.program_to_start("/opt/agent"), "/opt/agent");
+    /// assert_eq!(paths.program_to_start("other"), "other");
+    /// ```
+    pub fn program_to_start(&self, asked: &str) -> String {
+        let found = self.found();
 
-    /// How the program `name` is started: by the full path it was found
-    /// at, else by its name.
-    pub(crate) fn to_start(&self, name: &str) -> String {
-        self.path_of(name)
-            .map_or_else(|| name.to_string(), |path| path.display().to_string())
+        let is_found_path =
+            found.values().any(|path| path.as_os_str() == asked);
+        match found.get(asked) {
+            Some(path) if !is_found_path => path.display().to_string(),
+            _ => asked.to_string(),
+        }
     }
 
     fn found(&self) -> MutexGuard<'_, BTreeMap<String, PathBuf>> {
@@ -62,15 +76,18 @@ mod tests {
     const FOUND: &str = "/home/user/.opencode/bin/opencode";
 
     #[test]
-    fn a_found_program_is_started_by_its_path_and_known_by_it() {
+    fn a_found_program_is_started_by_its_path_whether_asked_by_name_or_path() {
         let paths = ProgramPaths::default();
         paths.set("opencode", Some(PathBuf::from(FOUND)));
 
-        assert_eq!(paths.to_start("opencode"), FOUND);
-        assert_eq!(paths.name_of(FOUND), "opencode");
-        assert_eq!(paths.name_of("opencode"), "opencode");
-        assert_eq!(paths.to_start("codex"), "codex");
-        assert_eq!(paths.name_of("/tmp/opencode"), "/tmp/opencode");
+        assert_eq!(paths.program_to_start("opencode"), FOUND);
+        assert_eq!(paths.program_to_start(FOUND), FOUND);
+        assert_eq!(paths.program_to_start("codex"), "codex");
+        assert_eq!(paths.program_to_start("/tmp/opencode"), "/tmp/opencode");
+        assert_eq!(
+            paths.paths(),
+            [("opencode".to_string(), PathBuf::from(FOUND))]
+        );
     }
 
     #[test]
@@ -80,7 +97,8 @@ mod tests {
 
         paths.set("opencode", None);
 
-        assert_eq!(paths.to_start("opencode"), "opencode");
-        assert_eq!(paths.name_of(FOUND), FOUND);
+        assert_eq!(paths.program_to_start("opencode"), "opencode");
+        assert_eq!(paths.program_to_start(FOUND), FOUND);
+        assert!(paths.paths().is_empty());
     }
 }

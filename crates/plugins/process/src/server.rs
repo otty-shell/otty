@@ -25,9 +25,9 @@ use serde::Serialize;
 use crate::batch_thread::{BatchWork, start_batch};
 use crate::frame::{FrameError, read_frame};
 use crate::message::{
-    BUILD_ID, Bytes, EngineSetup, FromProcess, LoadAnswer, PluginEnv, Request,
-    ToProcess,
+    BUILD_ID, Bytes, EngineSetup, FromProcess, LoadAnswer, Request, ToProcess,
 };
+use crate::named_thread::spawn_or_warn;
 use crate::outbox::Outbox;
 use crate::plugin_slot::PluginSlot;
 use crate::price_asks::PriceAsks;
@@ -55,7 +55,7 @@ struct LoadWork {
     engine: Arc<PluginEngine>,
     manifest: String,
     wasm: Bytes,
-    env: PluginEnv,
+    env: Environment,
     slot: Arc<PluginSlot>,
 }
 
@@ -208,7 +208,7 @@ impl Server {
         engine: Arc<PluginEngine>,
         manifest: String,
         wasm: Bytes,
-        env: PluginEnv,
+        env: Environment,
     ) {
         let slot = Arc::new(PluginSlot::default());
         self.plugins.insert(number, Arc::clone(&slot));
@@ -356,25 +356,20 @@ fn start_build(message: &serde_json::Value) -> Option<&str> {
 fn start_loader(outbox: Outbox) -> Sender<LoadWork> {
     let (loads, works) = mpsc::channel::<LoadWork>();
 
-    let started = thread::Builder::new()
-        .name("otty-plugin-loader".to_string())
-        .spawn(move || {
-            for work in works {
-                outbox.began(work.id);
-                let loaded =
-                    caught(|| load(&work, &outbox)).and_then(|loaded| loaded);
-                let answer = loaded
-                    .as_ref()
-                    .map(|(_, answer)| *answer)
-                    .map_err(Clone::clone);
-                work.slot.finish(loaded.map(|(plugin, _)| plugin));
-                outbox.answer(work.id, value_of(&answer));
-            }
-        });
+    spawn_or_warn("otty-plugin-loader", "loads the plugins", move || {
+        for work in works {
+            outbox.began(work.id);
+            let loaded =
+                caught(|| load(&work, &outbox)).and_then(|loaded| loaded);
+            let answer = loaded
+                .as_ref()
+                .map(|(_, answer)| *answer)
+                .map_err(Clone::clone);
+            work.slot.finish(loaded.map(|(plugin, _)| plugin));
+            outbox.answer(work.id, value_of(&answer));
+        }
+    });
 
-    if let Err(error) = started {
-        log::warn!("no thread loads the plugins: {error}");
-    }
     loads
 }
 
@@ -388,7 +383,7 @@ fn load(
 
     let plugin = work
         .engine
-        .load_wasm(manifest, &work.wasm.0, &work.env.to_environment())
+        .load_wasm(manifest, &work.wasm.0, &work.env)
         .map_err(Refusal::Load)?;
 
     let outbox = outbox.clone();

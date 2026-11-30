@@ -13,7 +13,7 @@ use otty_plugin_host::agents::agent::{
 };
 use otty_plugin_host::agents::prices::PriceList;
 use otty_plugin_host::agents::provider::{
-    Account, AccountUsage, Bill, DayRange, Found, LoginFolder,
+    Account, Bill, DayRange, Found, LoginFolder, UsageReading,
 };
 use otty_plugin_manifest::{PartKind, PartRef};
 use serde::de::DeserializeOwned;
@@ -246,14 +246,14 @@ impl ProviderCalls<'_, '_> {
     }
 
     /// The usage of `account` right now, read in the folders it was
-    /// found in with the keys of `given`, each with its slot; the part may
-    /// price tokens at `prices`. A slow reading is paced in the process.
+    /// found in with the keys of `given`, each with its slot, and whether
+    /// the reading was slow; the part may price tokens at `prices`.
     pub fn read_usage(
         &mut self,
         account: &Account,
         given: &[GivenKey],
         prices: &Arc<dyn PriceList>,
-    ) -> Result<Result<AccountUsage, ReadError>, PartCallError> {
+    ) -> Result<UsageReading, PartCallError> {
         let call = ProviderCall::ReadUsage {
             account: account.clone(),
             given: given.to_vec(),

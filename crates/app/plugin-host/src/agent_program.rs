@@ -24,6 +24,7 @@ use otty_plugin_host::{
     StartProgram,
 };
 
+use crate::direct_start::{can_not_run, command_in_home};
 use crate::run_once::run_once;
 
 /// How long a program may take to end after its input is closed, and
@@ -54,27 +55,12 @@ impl DirectPrograms {
         &self,
         command: &ProgramCommand,
     ) -> Result<DirectProgram, ProgramError> {
-        let login_env = &self.login_env;
-        let start = login_env.direct_start(
-            login_env.home(),
-            login_env.home(),
-            command.program(),
-            command.env(),
-        );
-
-        let mut child = start
-            .command()
-            .args(command.args())
+        let mut child = command_in_home(&self.login_env, command)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|err| {
-                ProgramError::NotStarted(format!(
-                    "can not run the program {}: {err}",
-                    command.program()
-                ))
-            })?;
+            .map_err(|err| can_not_run(command.program(), &err))?;
         let input = child.stdin.take();
         let output = child.stdout.take();
 

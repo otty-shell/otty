@@ -32,6 +32,7 @@ use otty_plugin_types::PluginFailureKind;
 
 use crate::agent::program_places;
 use crate::bill::{bill_of, day_range};
+use crate::pacing::UsagePacing;
 use crate::part_need::{called_part_need, command_to_start};
 use crate::price_list::price_list;
 use crate::sessions::read_error;
@@ -159,7 +160,10 @@ impl PluginProvider {
         });
 
         let health = part.health().clone();
-        let calls = Box::new(PartCalls { part });
+        let calls = Box::new(PartCalls {
+            part,
+            pacing: UsagePacing::default(),
+        });
         let provider =
             Self::of_calls(entry, health, calls).with_logins_of(login_agents);
         Some(Self {
@@ -408,9 +412,10 @@ struct OwnProgram {
     places: Vec<PathBuf>,
 }
 
-/// The real calls of a provider part.
+/// The real calls of a provider part, with the pace of its slow readings.
 struct PartCalls {
     part: Arc<CalledPart>,
+    pacing: UsagePacing,
 }
 
 impl ProviderPartCalls for PartCalls {
@@ -443,8 +448,12 @@ impl ProviderPartCalls for PartCalls {
         starts_programs: bool,
         prices: &Arc<dyn PriceList>,
     ) -> Result<PartUsage, SourceError> {
+        // The pace is kept inside the read of the part: a paused part is
+        // not read at all, and a remembered answer counts as an answer.
         let read = |batch: &mut CallBatch<'_>| {
-            batch.provider()?.read_usage(account, given, prices)
+            self.pacing.read(&account.id, || {
+                batch.provider()?.read_usage(account, given, prices)
+            })
         };
         let answer = match starts_programs {
             true => self.part.read(READ_USAGE, read)?,

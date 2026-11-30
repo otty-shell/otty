@@ -11,7 +11,7 @@ use semver::Version;
 use crate::agents::agent::ReadError;
 use crate::agents::prices::{MockPriceList, PriceList};
 use crate::agents::provider::{
-    Account, AccountKind, AccountUsage, LoginFolder,
+    Account, AccountKind, AccountUsage, LoginFolder, UsageReading,
 };
 use crate::calls::{CallBatch, CallKind, CallState};
 use crate::engine::PluginEngine;
@@ -275,8 +275,7 @@ pub(crate) fn assert_same<T: std::fmt::Debug>(actual: T, expected: T) {
 /// The usage the provider part of `batch` of the `programs` test plugin
 /// reads for an account found in the profile in `folder`, the way `way`
 /// names, such as `run`: the test plugin takes the way from the account's
-/// name, and puts what the program answered in the plan. The account's id
-/// is its first profile, so the pace of its readings is kept per profile.
+/// name, and puts what the program answered in the plan.
 // A `ReadError` may hold a need, a record the contract can not box.
 #[allow(clippy::result_large_err)]
 pub(crate) fn read_by_way(
@@ -284,32 +283,21 @@ pub(crate) fn read_by_way(
     folder: &str,
     way: &str,
 ) -> Result<AccountUsage, ReadError> {
-    read_in_profiles(batch, &[("test-agent", folder)], way)
+    reading_by_way(batch, folder, way).into_answer()
 }
 
-/// The usage the provider part of `batch` of the `programs` test plugin
-/// reads, the way `way` names, for an account found in `profiles`, each
-/// the id of its agent part and its folder. The test plugin reads in the
-/// first profile, or in no folder when there is none.
-// A `ReadError` may hold a need, a record the contract can not box.
-#[allow(clippy::result_large_err)]
-pub(crate) fn read_in_profiles(
+/// [`read_by_way`], with whether the reading was slow.
+pub(crate) fn reading_by_way(
     batch: &mut CallBatch<'_>,
-    profiles: &[(&str, &str)],
+    folder: &str,
     way: &str,
-) -> Result<AccountUsage, ReadError> {
-    let found_in: Vec<LoginFolder> = profiles
-        .iter()
-        .map(|(agent, folder)| {
-            LoginFolder::Profile((agent.to_string(), folder.to_string()))
-        })
-        .collect();
-    let id = profiles
-        .first()
-        .map(|(agent, folder)| format!("{agent} {folder}"))
-        .unwrap_or_default();
+) -> UsageReading {
+    let found_in = vec![LoginFolder::Profile((
+        "test-agent".to_string(),
+        folder.to_string(),
+    ))];
     let account = Account {
-        id,
+        id: format!("test-agent {folder}"),
         name: way.to_string(),
         kind: AccountKind::Subscription,
         plan: None,

@@ -80,30 +80,20 @@ impl RunningPlugin {
         }
     }
 
-    /// How OTTY starts the program `program` for this plugin: by the full
-    /// path it was found at (see [`Self::set_program_path`]), else by its
-    /// name. While the process can not be reached, the path OTTY last set
-    /// for it, else its name.
+    /// How OTTY starts the program `program` for this plugin, which a part
+    /// names by its name or by the full path it was found at: by that path
+    /// (see [`Self::set_program_path`]), else as it is named. OTTY keeps
+    /// the paths it set, so it needs no answer of the process.
     pub fn program_to_start(&self, program: &str) -> String {
-        let request = Request::ProgramToStart {
-            plugin: self.handle,
-            program: program.to_string(),
-        };
-
-        self.process.ask(request, None).unwrap_or_else(|error| {
-            self.warn("program-to-start", &error);
-            self.process
-                .program_path(self.handle, program)
-                .map(|path| path.display().to_string())
-                .unwrap_or_else(|| program.to_string())
-        })
+        self.process.program_to_start(self.handle, program)
     }
 
     /// How OTTY starts the program `program` of a command a part returned
     /// for a terminal tab the user sees, such as a new session or a login:
-    /// as [`Self::program_to_start`] gives it, but `None` while the process
-    /// can not be reached, so nothing starts then (issue 01 of spec
-    /// 2026-11-27-plugins-on-trust).
+    /// as the plugin process starts it, which is what
+    /// [`Self::program_to_start`] gives, but `None` while the process can
+    /// not be reached, so nothing starts then (issue 01 of spec
+    /// 2026-11-27-plugins-on-trust). The ask is that check.
     pub fn program_for_tab(&self, program: &str) -> Option<String> {
         let request = Request::ProgramToStart {
             plugin: self.handle,

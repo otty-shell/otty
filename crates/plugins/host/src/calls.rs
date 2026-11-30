@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use otty_plugin_manifest::{Environment, PartKind, PartRef};
 use otty_plugin_operations::ZstdCursor;
-use wasmtime::component::{Instance, ResourceTable};
+use wasmtime::component::{Instance, Resource, ResourceTable};
 use wasmtime::{Store, StoreContextMut, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
@@ -17,6 +17,7 @@ use crate::call_programs::CallPrograms;
 use crate::call_terminals::CallTerminals;
 use crate::engine::TICK;
 use crate::memory_cap::MemoryCap;
+use crate::operations::{OperationError, table_error};
 use crate::outside::Outside;
 use crate::plugin::LoadedPlugin;
 use crate::plugin_log::PluginLog;
@@ -27,14 +28,20 @@ use crate::plugin_log::PluginLog;
 /// 01 of spec 2026-11-27-plugins-on-trust).
 pub type WaitListener = Arc<dyn Fn(Duration) + Send + Sync>;
 
-/// What a call does, which sets its deadline (spec "Engine limits").
+/// What a call does, which sets its deadline (spec "Engine limits"). The
+/// kind of each function of a contract is given by
+/// [`AgentFunction::kind`] and [`ProviderFunction::kind`].
+///
+/// [`AgentFunction::kind`]: crate::agents::agent::AgentFunction::kind
+/// [`ProviderFunction::kind`]: crate::agents::provider::ProviderFunction::kind
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CallKind {
-    /// `detect`, `version`, `launch`, `profiles`: 2 s.
+    /// A call that answers at once: 2 s.
     Quick,
-    /// `read-spend` and `read-sessions`: 120 s.
+    /// A read of files or a database: 120 s.
     Reading,
-    /// `read-usage` and the other provider calls: 90 s.
+    /// A read of an account, which may ask the network or run a program:
+    /// 90 s.
     Usage,
 }
 
@@ -96,6 +103,21 @@ impl CallState {
         &mut self.table
     }
 
+    /// Gives the part `handle` of what its running call just started, such
+    /// as a talk, as a resource of the batch. When the table refuses it,
+    /// `stop` stops what started, so nothing runs that the part can not
+    /// name.
+    pub(crate) fn keep_started<H: Send + Copy + 'static>(
+        &mut self,
+        handle: H,
+        stop: fn(&mut Self, H),
+    ) -> Result<Resource<H>, OperationError> {
+        self.table.push(handle).map_err(|error| {
+            stop(self, handle);
+            table_error(error)
+        })
+    }
+
     /// The programs the running call runs and talks to.
     pub(crate) fn programs_mut(&mut self) -> &mut CallPrograms {
         &mut self.programs
@@ -129,20 +151,26 @@ impl CallState {
         &mut self.agents
     }
 
-    /// Moves the running call's deadline later by `wait`: a host operation
-    /// that waited (HTTP, a program, a terminal) has its own timeout, and
-    /// that wait does not count against the call.
-    pub fn extend_deadline(&mut self, wait: Duration) {
-        self.deadline += wait;
-    }
-
-    /// A host operation is about to wait, at most `up_to`, such as a
-    /// program run with its time limit: the batch's listener is told now,
-    /// before the wait, so a watcher outside gives the call that time.
-    pub fn waiting(&self, up_to: Duration) {
+    /// Runs `wait`, a host operation that waits at most `up_to`, such as a
+    /// program run with its time limit, HTTP or the keyring. The batch's
+    /// listener is told before the wait, so a watcher outside gives the
+    /// call that time; the operation has its own timeout, so the time the
+    /// wait took does not count against the call: its deadline moves
+    /// later by as much.
+    pub(crate) fn wait_up_to<T>(
+        &mut self,
+        up_to: Duration,
+        wait: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let started = Instant::now();
         if let Some(listener) = &self.wait_listener {
             listener(up_to);
         }
+
+        let waited = wait(self);
+
+        self.deadline += started.elapsed();
+        waited
     }
 }
 
@@ -171,11 +199,6 @@ impl<'plugin> CallBatch<'plugin> {
     /// The part the calls are for.
     pub fn part(&self) -> &PartRef {
         &self.part
-    }
-
-    /// The plugin the calls go to.
-    pub(crate) fn plugin(&self) -> &'plugin LoadedPlugin {
-        self.plugin
     }
 
     /// The calls of the agent contract, for an agent part.
@@ -544,11 +567,10 @@ mod tests {
         let started = Instant::now();
 
         let result = batch.call(CallKind::Quick, |store, instance| {
-            // What a host operation does after waiting 1.5 s for an answer.
-            std::thread::sleep(Duration::from_millis(1500));
-            store
-                .data_mut()
-                .extend_deadline(Duration::from_millis(1500));
+            // A host operation that waits 1.5 s for an answer.
+            store.data_mut().wait_up_to(Duration::from_secs(2), |_| {
+                std::thread::sleep(Duration::from_millis(1500));
+            });
 
             let interface = instance
                 .get_export_index(
@@ -574,8 +596,8 @@ mod tests {
 
     /// Issue 01 of spec 2026-11-27-plugins-on-trust: OTTY watches a call
     /// from outside the plugin process, so a host operation tells the
-    /// batch's listener the longest it may wait before it waits; moving the
-    /// deadline afterwards tells nothing more.
+    /// batch's listener the longest it may wait before it waits, and
+    /// nothing more after it.
     #[test]
     fn a_host_wait_is_told_to_the_wait_listener() {
         let cache = TempDir::new();
@@ -592,14 +614,15 @@ mod tests {
             }));
 
         let result = batch.call(CallKind::Quick, |store, _| {
-            store.data().waiting(Duration::from_millis(1500));
-            store
+            let told_before = store
                 .data_mut()
-                .extend_deadline(Duration::from_millis(1500));
-            Ok(())
+                .wait_up_to(Duration::from_millis(1500), |_| {
+                    told.lock().expect("the list").clone()
+                });
+            Ok(told_before)
         });
 
-        assert_eq!(result, Ok(()));
+        assert_eq!(result, Ok(vec![Duration::from_millis(1500)]));
         assert_eq!(
             *told.lock().expect("the list"),
             [Duration::from_millis(1500)]

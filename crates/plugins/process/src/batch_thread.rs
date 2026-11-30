@@ -7,7 +7,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::thread;
 
 use otty_plugin_host::agents::prices::PriceList;
 use otty_plugin_host::agents::provider::GivenKey as PartGivenKey;
@@ -16,6 +15,7 @@ use otty_plugin_host::{CallBatch, CallError, LoadedPlugin};
 use crate::message::{
     AgentCall, BatchRef, FromProcess, GivenKey, PartCall, ProviderCall,
 };
+use crate::named_thread::spawn_or_warn;
 use crate::outbox::Outbox;
 use crate::plugin_slot::PluginSlot;
 use crate::price_asks::{OttyPrices, PriceAsks};
@@ -53,20 +53,19 @@ pub(crate) fn start_batch(
         running: Arc::new(AtomicU64::new(0)),
     };
 
-    let started = thread::Builder::new()
-        .name("otty-plugin-batch".to_string())
-        .spawn(move || match slot.wait() {
+    spawn_or_warn(
+        "otty-plugin-batch",
+        "runs a batch of plugin calls",
+        move || match slot.wait() {
             Ok(plugin) => run_batch(&plugin, &batch, &calls, &answering),
             Err(reason) => {
                 for work in calls {
                     answering.outbox.answer(work.id, Err(reason.clone()));
                 }
             },
-        });
+        },
+    );
 
-    if let Err(error) = started {
-        log::warn!("no thread for a batch of plugin calls: {error}");
-    }
     sender
 }
 
@@ -228,22 +227,14 @@ fn run_provider_call(
     }
 }
 
-/// The keys the user gave, each with its slot, as the part gets them: as
-/// text without the spaces around it; a blank key is left out, as OTTY
-/// never sends one.
+/// The keys the user gave, each with its slot, as the part gets them. OTTY
+/// trims them and sends no blank one.
 fn given_keys(given: &[GivenKey]) -> Vec<PartGivenKey> {
     given
         .iter()
-        .filter_map(|given| {
-            let key = given.key.trim();
-            if key.is_empty() {
-                return None;
-            }
-
-            Some(PartGivenKey {
-                slot: given.slot.clone(),
-                key: key.to_string(),
-            })
+        .map(|given| PartGivenKey {
+            slot: given.slot.clone(),
+            key: given.key.clone(),
         })
         .collect()
 }

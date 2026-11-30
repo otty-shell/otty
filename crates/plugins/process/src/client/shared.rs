@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use otty_plugin_host::PluginLog;
 use otty_plugin_host::agents::prices::PriceList;
-use otty_plugin_manifest::{Manifest, PartRef};
+use otty_plugin_manifest::{Environment, Manifest, PartRef};
 use otty_plugin_types::ProcessStop;
 use serde::de::DeserializeOwned;
 
@@ -31,8 +31,7 @@ use super::{PluginLoadError, ProcessCommand, Start};
 use crate::blame::Blame;
 use crate::child::{ChildProcess, Spawner};
 use crate::message::{
-    BUILD_ID, Bytes, EngineSetup, FromProcess, LoadAnswer, PluginEnv, Request,
-    ToProcess,
+    BUILD_ID, Bytes, EngineSetup, FromProcess, LoadAnswer, Request, ToProcess,
 };
 use crate::part_health::PartHealth;
 use crate::process_health::ProcessHealth;
@@ -140,7 +139,7 @@ impl Shared {
         self: &Arc<Self>,
         manifest: Manifest,
         wasm: Vec<u8>,
-        env: PluginEnv,
+        env: Environment,
     ) -> Result<(u64, LoadAnswer, PluginLog), PluginLoadError> {
         let plugin = manifest.plugin().id().to_string();
         let handle = self.next_id();
@@ -181,24 +180,17 @@ impl Shared {
         handle: u64,
         plugin: &str,
     ) -> Result<Result<LoadAnswer, Refusal>, Unanswered> {
-        let id = self.next_id();
-        let (reply, replies) = mpsc::channel();
+        let plugin = Some(plugin.to_string());
 
-        let writer = {
-            let mut state = self.lock();
-            self.start_if_needed(&mut state)?;
+        self.send_and_wait(plugin, None, |_, state| {
             let Some(record) = state.plugins.get(&handle) else {
                 return Err(Unanswered::Stopped(
                     "it was forgotten".to_string(),
                 ));
             };
 
-            let request = record.load_request(handle);
-            let plugin = Some(plugin.to_string());
-            self.send_watched(&mut state, id, request, plugin, reply)?
-        };
-
-        self.wait_answer(&replies, &writer, None)
+            Ok(record.load_request(handle))
+        })
     }
 
     /// Asks `request` and waits for its answer, a `T`; `culprit` names the
@@ -259,20 +251,19 @@ impl Shared {
         self.tell_locked(&state, request);
     }
 
-    /// Where OTTY last said the program `program` of the plugin `plugin`
-    /// starts from, if it said so.
-    pub(super) fn program_path(
+    /// How the program `program` of the plugin `plugin` starts, by the
+    /// path OTTY last set for it, else as it is named.
+    pub(super) fn program_to_start(
         &self,
         plugin: u64,
         program: &str,
-    ) -> Option<PathBuf> {
+    ) -> String {
         let state = self.lock();
 
-        state
-            .plugins
-            .get(&plugin)
-            .and_then(|record| record.program_paths().get(program).cloned())
-            .flatten()
+        state.plugins.get(&plugin).map_or_else(
+            || program.to_string(),
+            |record| record.program_paths().program_to_start(program),
+        )
     }
 
     /// The part `part` of the plugin `plugin` is paused with `health`
@@ -442,15 +433,32 @@ impl Shared {
         plugin: Option<String>,
         prices: Option<&Arc<dyn PriceList>>,
     ) -> Result<T, Unanswered> {
+        self.send_and_wait(plugin, prices, |shared, state| {
+            if let Some(handle) = request.plugin() {
+                shared.load_again_if_started(state, handle)?;
+            }
+
+            Ok(request)
+        })
+    }
+
+    /// Starts the process if it does not run, sends the request `request`
+    /// makes under the lock, watched with its deadline and the plugin
+    /// `plugin` it is for, and waits for its answer, a `T`; a part may ask
+    /// `prices` while it waits.
+    fn send_and_wait<T: DeserializeOwned>(
+        self: &Arc<Self>,
+        plugin: Option<String>,
+        prices: Option<&Arc<dyn PriceList>>,
+        request: impl FnOnce(&Self, &mut State) -> Result<Request, Unanswered>,
+    ) -> Result<T, Unanswered> {
         let id = self.next_id();
         let (reply, replies) = mpsc::channel();
 
         let writer = {
             let mut state = self.lock();
             self.start_if_needed(&mut state)?;
-            if let Some(handle) = request.plugin() {
-                self.load_again_if_started(&mut state, handle)?;
-            }
+            let request = request(self, &mut state)?;
 
             self.send_watched(&mut state, id, request, plugin, reply)?
         };
@@ -622,11 +630,11 @@ impl Shared {
         for (handle, record) in loaded {
             let plugin = Some(record.plugin_id());
             requests.push((record.load_request(*handle), plugin.clone()));
-            for (program, path) in record.program_paths() {
+            for (program, path) in record.program_paths().paths() {
                 let request = Request::SetProgramPath {
                     plugin: *handle,
-                    program: program.clone(),
-                    path: path.clone(),
+                    program,
+                    path: Some(path),
                 };
                 requests.push((request, plugin.clone()));
             }

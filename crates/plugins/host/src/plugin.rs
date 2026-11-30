@@ -12,7 +12,6 @@ use wasmtime_wasi::cli::OutputFile;
 
 use crate::agents::agent::AgentExports;
 use crate::agents::provider::ProviderExports;
-use crate::agents::slot::PluginAgents;
 use crate::cache::LoadKind;
 use crate::calls::{CallBatch, CallError, CallState};
 use crate::contract::ContractExports;
@@ -37,7 +36,6 @@ pub struct LoadedPlugin {
     stderr: OutputFile,
     starters: Starters,
     program_paths: Arc<ProgramPaths>,
-    agents: PluginAgents,
 }
 
 impl LoadedPlugin {
@@ -101,19 +99,11 @@ impl LoadedPlugin {
         &self.program_paths
     }
 
-    /// What the plugin keeps for the `agents` domain: the pace of its
-    /// slow usage readings.
-    pub(crate) fn agents(&self) -> &PluginAgents {
-        &self.agents
-    }
-
     /// How OTTY starts the program `program` for this plugin, which a part
     /// names by its name or by the full path it was found at: by that path
     /// (see [`Self::set_program_path`]), else by its name.
     pub fn program_to_start(&self, program: &str) -> String {
-        let name = self.program_paths.name_of(program);
-
-        self.program_paths.to_start(&name)
+        self.program_paths.program_to_start(program)
     }
 
     pub(crate) fn new(
@@ -139,7 +129,6 @@ impl LoadedPlugin {
             stderr,
             starters,
             program_paths: Arc::default(),
-            agents: PluginAgents::default(),
         })
     }
 

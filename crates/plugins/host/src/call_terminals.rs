@@ -5,9 +5,8 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::call_programs::{
-    RUNNING_CAP, command_of, free_slot, operation_error,
-};
+use crate::call_programs::{command_of, operation_error};
+use crate::call_slots::{CallSlots, SlotHandle};
 use crate::operations::OperationError;
 use crate::program_paths::ProgramPaths;
 use crate::programs::ProgramError;
@@ -23,24 +22,19 @@ const MAX_ROWS: u16 = 200;
 /// The host side of a `hidden-terminal` resource: which terminal of which
 /// call of the batch. A handle kept past its call finds nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TerminalHandle {
-    call: u64,
-    slot: usize,
-}
+pub struct TerminalHandle(SlotHandle);
 
 /// The hidden terminals of the running call of one batch.
 pub(crate) struct CallTerminals {
     starter: Option<Arc<dyn StartTerminal>>,
     paths: Arc<ProgramPaths>,
-    call: u64,
-    terminals: Vec<Option<Terminal>>,
-    has_started: bool,
+    terminals: CallSlots<Terminal>,
 }
 
 impl CallTerminals {
     /// Whether the running call has started a hidden terminal.
     pub(crate) fn has_started(&self) -> bool {
-        self.has_started
+        self.terminals.has_started()
     }
 
     /// The hidden terminals of the calls of a part, started by `starter`,
@@ -53,22 +47,23 @@ impl CallTerminals {
         Self {
             starter,
             paths,
-            call: 0,
-            terminals: Vec::new(),
-            has_started: false,
+            terminals: CallSlots::new(
+                "hidden terminal",
+                TERMINAL_TIME,
+                |terminal| terminal.program.stop(),
+            ),
         }
     }
 
     /// A call begins: nothing has started in it yet.
     pub(crate) fn start_call(&mut self) {
-        self.has_started = false;
+        self.terminals.start_call();
     }
 
     /// The call ended: every terminal it started is stopped, and the
     /// handles it gave find nothing any more.
     pub(crate) fn end_call(&mut self) {
-        self.stop_all();
-        self.call += 1;
+        self.terminals.end_call();
     }
 
     /// Starts `program` with `args` and the variables `env` in a hidden
@@ -88,32 +83,19 @@ impl CallTerminals {
                  {MAX_ROWS} rows, not {cols} by {rows}"
             )));
         }
-        if self.terminals.iter().flatten().count() >= RUNNING_CAP {
-            return Err(OperationError::Failed(format!(
-                "a call may keep at most {RUNNING_CAP} hidden terminals at \
-                 once"
-            )));
-        }
+        self.terminals.check_room()?;
         let starter = self.starter.clone().ok_or_else(no_starter)?;
 
-        self.has_started = true;
+        self.terminals.note_start();
         let running = starter
             .start(&command, cols, rows)
             .map_err(|error| operation_error(program, &error))?;
 
         let terminal = Terminal {
-            name: program.to_string(),
             program: running,
             screen: String::new(),
-            deadline: Instant::now() + TERMINAL_TIME,
         };
-        let slot = free_slot(&mut self.terminals);
-        self.terminals[slot] = Some(terminal);
-
-        Ok(TerminalHandle {
-            call: self.call,
-            slot,
-        })
+        Ok(TerminalHandle(self.terminals.insert(program, terminal)))
     }
 
     /// The working folder every hidden terminal starts in: as the app
@@ -141,13 +123,11 @@ impl CallTerminals {
         terminal: TerminalHandle,
         keys: &str,
     ) -> Result<(), OperationError> {
-        self.expire_past(terminal, Instant::now())?;
+        self.terminals.expire_past(terminal.0, Instant::now())?;
 
-        let terminal = self.terminal(terminal)?;
-        terminal
-            .program
-            .send_keys(keys)
-            .map_err(|error| operation_error(&terminal.name, &error))
+        let terminal = self.terminals.running(terminal.0)?;
+        let sent = terminal.item_mut().program.send_keys(keys);
+        sent.map_err(|error| operation_error(terminal.name(), &error))
     }
 
     /// The visible text of the screen of `terminal`, as it was when it
@@ -156,9 +136,9 @@ impl CallTerminals {
         &mut self,
         terminal: TerminalHandle,
     ) -> Result<String, OperationError> {
-        let terminal = self.terminal(terminal)?;
+        let terminal = self.terminals.running(terminal.0)?;
 
-        Ok(terminal.screen.clone())
+        Ok(terminal.item().screen.clone())
     }
 
     /// Whether the screen of `terminal` changed within `timeout` and the
@@ -171,93 +151,33 @@ impl CallTerminals {
         timeout: Duration,
     ) -> Result<bool, OperationError> {
         let now = Instant::now();
-        self.expire_past(terminal, now)?;
+        self.terminals.expire_past(terminal.0, now)?;
 
-        let terminal = self.terminal(terminal)?;
-        let until = (now + timeout).min(terminal.deadline);
-        match terminal.program.next_screen(until) {
+        let terminal = self.terminals.running(terminal.0)?;
+        let until = (now + timeout).min(terminal.deadline());
+        match terminal.item_mut().program.next_screen(until) {
             ScreenOutput::Screen(screen) => {
-                terminal.screen = screen;
+                terminal.item_mut().screen = screen;
                 Ok(true)
             },
             ScreenOutput::Unchanged => Ok(false),
             ScreenOutput::Ended => {
-                Err(operation_error(&terminal.name, &ProgramError::Ended))
+                Err(operation_error(terminal.name(), &ProgramError::Ended))
             },
         }
     }
 
     /// The plugin dropped `terminal`: its program is stopped.
     pub(crate) fn drop_terminal(&mut self, terminal: TerminalHandle) {
-        if terminal.call != self.call {
-            return;
-        }
-
-        let running =
-            self.terminals.get_mut(terminal.slot).and_then(Option::take);
-        if let Some(mut running) = running {
-            running.program.stop();
-        }
-    }
-
-    /// The running terminal of `handle`, if its call still runs.
-    fn terminal(
-        &mut self,
-        handle: TerminalHandle,
-    ) -> Result<&mut Terminal, OperationError> {
-        let terminal = (handle.call == self.call)
-            .then(|| self.terminals.get_mut(handle.slot))
-            .flatten()
-            .and_then(Option::as_mut);
-
-        terminal.ok_or_else(|| {
-            OperationError::Failed(
-                "the hidden terminal ended with the call that started it"
-                    .to_string(),
-            )
-        })
-    }
-
-    /// Stops the terminal of `handle` once its 60 s have passed at `now`.
-    fn expire_past(
-        &mut self,
-        handle: TerminalHandle,
-        now: Instant,
-    ) -> Result<(), OperationError> {
-        let terminal = self.terminal(handle)?;
-        if now < terminal.deadline {
-            return Ok(());
-        }
-
-        let name = terminal.name.clone();
-        self.drop_terminal(handle);
-
-        Err(OperationError::TimedOut(format!(
-            "the hidden terminal of {name} ran past {} s and was stopped",
-            TERMINAL_TIME.as_secs()
-        )))
-    }
-
-    fn stop_all(&mut self) {
-        for mut terminal in self.terminals.drain(..).flatten() {
-            terminal.program.stop();
-        }
-    }
-}
-
-impl Drop for CallTerminals {
-    fn drop(&mut self) {
-        self.stop_all();
+        self.terminals.stop_one(terminal.0);
     }
 }
 
 /// A program the running call started in a hidden terminal, and the
 /// screen it showed last.
 struct Terminal {
-    name: String,
     program: Box<dyn RunningTerminal>,
     screen: String,
-    deadline: Instant,
 }
 
 /// What a part that asks for a hidden terminal gets when the app gave the

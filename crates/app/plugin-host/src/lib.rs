@@ -16,6 +16,7 @@
 //! terminal or journal.
 
 mod agent_program;
+mod direct_start;
 mod hidden_terminal;
 mod run_once;
 #[cfg(test)]

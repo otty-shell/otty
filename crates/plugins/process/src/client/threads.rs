@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use super::shared::Shared;
 use crate::frame::{read_frame, write_frame};
 use crate::message::{FromProcess, ToProcess};
+use crate::named_thread::spawn_or_warn;
 
 /// How often the running requests are checked against their deadlines.
 const WATCH_EVERY: Duration = Duration::from_millis(100);
@@ -27,9 +28,10 @@ pub(super) fn write_requests(
 ) -> Sender<ToProcess> {
     let (queue, requests) = mpsc::channel::<ToProcess>();
 
-    let started = thread::Builder::new()
-        .name("otty-plugin-requests".to_string())
-        .spawn(move || {
+    spawn_or_warn(
+        "otty-plugin-requests",
+        "writes to the plugin process",
+        move || {
             for message in requests {
                 let Err(error) = write_frame(&mut writer, &message) else {
                     continue;
@@ -41,11 +43,9 @@ pub(super) fn write_requests(
                 }
                 return;
             }
-        });
+        },
+    );
 
-    if let Err(error) = started {
-        log::warn!("no thread writes to the plugin process: {error}");
-    }
     queue
 }
 
@@ -56,9 +56,10 @@ pub(super) fn read_answers(
     generation: u64,
     mut reader: Box<dyn Read + Send>,
 ) {
-    let started = thread::Builder::new()
-        .name("otty-plugin-answers".to_string())
-        .spawn(move || {
+    spawn_or_warn(
+        "otty-plugin-answers",
+        "reads the plugin process",
+        move || {
             loop {
                 let message = read_frame::<FromProcess>(&mut reader);
                 let Some(shared) = shared.upgrade() else {
@@ -77,19 +78,17 @@ pub(super) fn read_answers(
                     },
                 }
             }
-        });
-
-    if let Err(error) = started {
-        log::warn!("no thread reads the plugin process: {error}");
-    }
+        },
+    );
 }
 
 /// Starts the thread that checks the running requests against their
 /// deadlines while the process is used.
 pub(super) fn watch_deadlines(shared: Weak<Shared>) {
-    let started = thread::Builder::new()
-        .name("otty-plugin-watch".to_string())
-        .spawn(move || {
+    spawn_or_warn(
+        "otty-plugin-watch",
+        "watches the plugin process",
+        move || {
             loop {
                 thread::sleep(WATCH_EVERY);
                 let Some(shared) = shared.upgrade() else {
@@ -98,9 +97,6 @@ pub(super) fn watch_deadlines(shared: Weak<Shared>) {
 
                 shared.check_deadlines(Instant::now());
             }
-        });
-
-    if let Err(error) = started {
-        log::warn!("no thread watches the plugin process: {error}");
-    }
+        },
+    );
 }

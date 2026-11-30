@@ -10,6 +10,8 @@ use sha2::{Digest, Sha256};
 use wasmtime::Engine;
 use wasmtime::component::Component;
 
+use crate::remove_error::RemoveCompiledError;
+
 /// The number of the next temporary file of this process.
 static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
 
@@ -70,12 +72,12 @@ impl CompiledCache {
         &self,
         engine: &Engine,
         wasm_sha256: &str,
-    ) -> std::io::Result<()> {
+    ) -> Result<(), RemoveCompiledError> {
         let path = self.folder.join(file_name_of_hash(engine, wasm_sha256));
 
-        match std::fs::remove_file(path) {
+        match std::fs::remove_file(&path) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                Err(error)
+                Err(RemoveCompiledError::new(path, error))
             },
             _ => Ok(()),
         }
@@ -235,6 +237,20 @@ mod tests {
 
         assert!(cache_files(folder.path()).is_empty());
         assert!(again.is_ok(), "a missing copy is not an error");
+    }
+
+    #[test]
+    fn a_copy_that_can_not_be_removed_names_its_file() {
+        let folder = TempDir::new();
+        let cache = CompiledCache::new(folder.path().to_path_buf());
+        let engine = engine();
+        let hash = wasm_hash(&wasm());
+        let path = folder.path().join(file_name_of_hash(&engine, &hash));
+        std::fs::create_dir_all(&path).expect("a folder in its place");
+
+        let error = cache.remove(&engine, &hash).expect_err("not removed");
+
+        assert_eq!(error.path(), path);
     }
 
     /// Issue 07 of spec 2026-11-27-plugins-on-trust: all plugins load in

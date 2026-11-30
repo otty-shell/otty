@@ -26,6 +26,9 @@ use otty_plugin_host::{
     ProgramCommand, ProgramError, RunningTerminal, ScreenOutput, StartTerminal,
 };
 
+#[cfg(unix)]
+use crate::direct_start::can_not_run;
+
 /// How long the screen must stay still after a change before it is given,
 /// so a screen drawn in several writes is read whole.
 #[cfg(unix)]
@@ -115,12 +118,9 @@ impl DirectTerminals {
             session = session.with_env_remove(name);
         }
 
-        let session = session.spawn().map_err(|err| {
-            ProgramError::NotStarted(format!(
-                "can not run the program {}: {err}",
-                command.program()
-            ))
-        })?;
+        let session = session
+            .spawn()
+            .map_err(|err| can_not_run(command.program(), &err))?;
         let surface = Surface::new(SurfaceConfig::default(), &size);
         let (mut engine, handle, events) = TerminalEngine::new(
             session,

@@ -47,6 +47,7 @@ mod client;
 pub mod fixtures;
 pub mod frame;
 pub mod message;
+mod named_thread;
 mod outbox;
 mod part_call_error;
 mod part_health;

@@ -36,7 +36,7 @@ use serde::de::DeserializeOwned;
 
 use self::shared::Shared;
 pub(crate) use self::unanswered::call_error;
-use crate::message::{EngineSetup, PluginEnv, Request};
+use crate::message::{EngineSetup, Request};
 use crate::part_health::PartHealth;
 use crate::process_health::ProcessHealth;
 use crate::refusal::Refusal;
@@ -133,10 +133,8 @@ impl PluginProcess {
         wasm: Vec<u8>,
         env: &Environment,
     ) -> Result<RunningPlugin, PluginLoadError> {
-        let plugin_env = PluginEnv::of(env);
-
         let (handle, answer, log) =
-            self.shared.load(manifest.clone(), wasm, plugin_env)?;
+            self.shared.load(manifest.clone(), wasm, env.clone())?;
 
         Ok(RunningPlugin::new(
             self.clone(),
@@ -214,14 +212,14 @@ impl PluginProcess {
         self.shared.set_program_path(plugin, program, path);
     }
 
-    /// Where OTTY last said the program `program` of the plugin `plugin`
-    /// starts from, if it said so.
-    pub(crate) fn program_path(
+    /// How the program `program` of the plugin `plugin` starts: by the
+    /// path OTTY last set for it, else as it is named.
+    pub(crate) fn program_to_start(
         &self,
         plugin: u64,
         program: &str,
-    ) -> Option<PathBuf> {
-        self.shared.program_path(plugin, program)
+    ) -> String {
+        self.shared.program_to_start(plugin, program)
     }
 
     /// The part `part` of the plugin `plugin` is paused with `health`
