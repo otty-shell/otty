@@ -93,17 +93,12 @@ fn provider_select<'a>(
         })
         .collect();
 
-    let select = NoteSelect::new(options, vm.picked, palette)
+    NoteSelect::new(options, vm.picked, palette)
+        .label(i18n::t(Key::AgentsColumnProvider))
         .open(vm.is_list_open)
         .on_toggle(send(AddAccountIntent::ProviderListToggled))
-        .on_pick(move |index| send(AddAccountIntent::ProviderPicked(index)));
-
-    column![
-        small_text(i18n::t(Key::AgentsColumnProvider), palette.text_muted()),
-        select,
-    ]
-    .spacing(spacing::SPACE_2)
-    .into()
+        .on_pick(move |index| send(AddAccountIntent::ProviderPicked(index)))
+        .into()
 }
 
 /// "How": Log in with the part's agent, picked, when the part offers it,

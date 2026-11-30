@@ -10,6 +10,7 @@ use iced::widget::svg;
 use otty_agents::{Account, AgentId};
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::icons;
+use otty_app_theme::plugin_icon::PluginIcon;
 use otty_plugin_manifest::PartKind;
 
 use crate::state::AgentsState;
@@ -45,6 +46,16 @@ impl EntryIcon {
             Self::Svg(icon) => icon.clone(),
             Self::Broken(_) => svg::Handle::from_memory(icons::PLUGIN_BROKEN),
             Self::Letter(_) => svg::Handle::from_memory(fallback),
+        }
+    }
+
+    /// The icon as Plugins mode draws it too: the broken plugin icon
+    /// drops the name of its plugin, which only the tooltip needs.
+    pub(crate) fn drawn(self) -> PluginIcon {
+        match self {
+            Self::Svg(icon) => PluginIcon::Svg(icon),
+            Self::Letter(name) => PluginIcon::Letter(name),
+            Self::Broken(_) => PluginIcon::Broken,
         }
     }
 

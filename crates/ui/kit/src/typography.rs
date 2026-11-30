@@ -58,6 +58,15 @@ pub const BODY_STRONG: TextStyle = TextStyle {
     weight: Weight::Medium,
 };
 
+/// `label` (12.5/18, 400): field labels, keys of facts, menu items,
+/// segments, tabs, small buttons and notices; also the size of the mono
+/// text of small inputs, such as a command box.
+pub const LABEL: TextStyle = TextStyle {
+    size: 12.5,
+    line_height: 18.0,
+    weight: Weight::Normal,
+};
+
 /// `small` (12/16, 400): hints, errors, chips, block meta.
 pub const SMALL: TextStyle = TextStyle {
     size: 12.0,

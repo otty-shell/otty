@@ -8,9 +8,9 @@ use otty_app_theme::icons;
 use otty_ui_kit::components::action_tile::ActionTile;
 use otty_ui_kit::components::button::{Button, ButtonKind};
 use otty_ui_kit::components::command_box::CommandBox;
-use otty_ui_kit::components::divider;
 use otty_ui_kit::components::empty_card::EmptyCard;
 use otty_ui_kit::components::small_text::small_text;
+use otty_ui_kit::components::{divider, glyph};
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::spacing;
 
@@ -25,12 +25,11 @@ pub(crate) fn view<'a>(
     palette: &UiPalette,
 ) -> Element<'a, ContainersIntent> {
     let icon_color = palette.text_muted();
-    let icon = svg(svg::Handle::from_memory(icons::MODE_CONTAINERS))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .style(move |_, _| svg::Style {
-            color: Some(icon_color),
-        });
+    let icon = glyph::tinted(
+        svg::Handle::from_memory(icons::MODE_CONTAINERS),
+        Length::Fill,
+        icon_color,
+    );
 
     let mut body = Column::new().spacing(spacing::SPACE_4);
     for link in &vm.installs {

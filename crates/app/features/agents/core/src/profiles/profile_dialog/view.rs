@@ -10,10 +10,9 @@ use otty_app_theme::theme::ThemeProps;
 use otty_ui_kit::components::button::{Button, ButtonKind};
 use otty_ui_kit::components::dialog::Dialog;
 use otty_ui_kit::components::note_select::{NoteSelect, NoteSelectOption};
-use otty_ui_kit::components::segmented::segmented;
+use otty_ui_kit::components::segmented::Segmented;
 use otty_ui_kit::components::small_text::small_text;
 use otty_ui_kit::components::text_field::TextField;
-use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::spacing;
 
 use super::event::{FolderChoice, ProfileDialogIntent};
@@ -60,18 +59,13 @@ pub(crate) fn view(props: ProfileDialogProps<'_>) -> Element<'_, AgentsIntent> {
         let ids: Vec<AgentId> =
             vm.agents.iter().map(|agent| agent.id.clone()).collect();
         body = body.push(
-            column![
-                caption(i18n::t(Key::AgentsAgent), palette),
-                NoteSelect::new(options, picked, palette)
-                    .open(vm.is_agent_list_open)
-                    .on_toggle(send(ProfileDialogIntent::AgentListToggled))
-                    .on_pick(move |index| {
-                        send(ProfileDialogIntent::AgentPicked(
-                            ids[index].clone(),
-                        ))
-                    }),
-            ]
-            .spacing(spacing::SPACE_2),
+            NoteSelect::new(options, picked, palette)
+                .label(i18n::t(Key::AgentsAgent))
+                .open(vm.is_agent_list_open)
+                .on_toggle(send(ProfileDialogIntent::AgentListToggled))
+                .on_pick(move |index| {
+                    send(ProfileDialogIntent::AgentPicked(ids[index].clone()))
+                }),
         );
     }
 
@@ -87,7 +81,7 @@ pub(crate) fn view(props: ProfileDialogProps<'_>) -> Element<'_, AgentsIntent> {
     body = body.push(name);
 
     if let Some(choice) = vm.folder_choice {
-        body = body.push(segmented(
+        body = body.push(Segmented::new(
             &FOLDER_CHOICES,
             &choice,
             move |choice| send(ProfileDialogIntent::FolderChoicePicked(choice)),
@@ -141,14 +135,6 @@ pub(crate) fn view(props: ProfileDialogProps<'_>) -> Element<'_, AgentsIntent> {
 /// What the config folder field sends, as an intent of the dialog.
 fn folder_intent(intent: FolderFieldIntent) -> AgentsIntent {
     AgentsIntent::ProfileDialog(ProfileDialogIntent::Folder(intent))
-}
-
-/// The label above a row of choices.
-fn caption<'a>(
-    content: &'a str,
-    palette: &UiPalette,
-) -> Element<'a, AgentsIntent> {
-    small_text(content, palette.text_muted()).into()
 }
 
 #[cfg(test)]

@@ -10,7 +10,7 @@ use otty_ui_kit::components::button::{Button, ButtonKind};
 use otty_ui_kit::components::dialog::Dialog;
 use otty_ui_kit::components::form_section::FormSection;
 use otty_ui_kit::components::note_select::{NoteSelect, NoteSelectOption};
-use otty_ui_kit::components::segmented::segmented;
+use otty_ui_kit::components::segmented::Segmented;
 use otty_ui_kit::components::setting_row::SettingRow;
 use otty_ui_kit::components::switch::Switch;
 use otty_ui_kit::components::text_field::TextField;
@@ -84,7 +84,7 @@ fn appearance_section<'a>(
     props: &SettingsDialogProps<'a>,
     palette: &UiPalette,
 ) -> Element<'a, SettingsIntent> {
-    let theme_selector = segmented(
+    let theme_selector = Segmented::new(
         &BuiltinTheme::ALL,
         &props.vm.draft.theme(),
         SettingsIntent::ThemeSelected,

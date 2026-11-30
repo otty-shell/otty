@@ -10,7 +10,6 @@ use otty_app_theme::theme::ThemeProps;
 use otty_ui_kit::components::button::{Button, ButtonKind};
 use otty_ui_kit::components::dialog::Dialog;
 use otty_ui_kit::components::note_select::{NoteSelect, NoteSelectOption};
-use otty_ui_kit::components::small_text::small_text;
 use otty_ui_kit::spacing;
 
 use super::event::NewSessionDialogIntent;
@@ -59,7 +58,8 @@ pub(crate) fn view(
         vm.profiles.iter().position(|option| option == profile)
     });
     let profiles: Vec<Profile> = vm.profiles;
-    let select = NoteSelect::new(options, picked, palette)
+    let mut profile = NoteSelect::new(options, picked, palette)
+        .label(i18n::t(Key::AgentsProfile))
         .open(vm.is_profile_list_open)
         .on_toggle(send(NewSessionDialogIntent::ProfileListToggled))
         .on_pick(move |index| match profiles.get(index) {
@@ -69,13 +69,8 @@ pub(crate) fn view(
             // A pick the list does not have only closes the list.
             None => send(NewSessionDialogIntent::ProfileListToggled),
         });
-    let mut profile = column![
-        small_text(i18n::t(Key::AgentsProfile), palette.text_muted()),
-        select,
-    ]
-    .spacing(spacing::SPACE_2);
     if let Some(note) = vm.profile_note {
-        profile = profile.push(small_text(note, palette.text_muted()));
+        profile = profile.hint(note);
     }
 
     let cancel = Button::new(i18n::t(Key::ButtonCancel), palette)

@@ -35,16 +35,11 @@ use crate::model::{
     ProjectInfoViewModel, ProjectProfileViewModel, ProjectViewModel,
 };
 
-/// Smallest width of the search field; it shrinks to it before Refresh
-/// moves into the toolbar's "⋯" menu.
-const SEARCH_MIN_WIDTH: f32 = 140.0;
-/// Width of the search field when there is room (`width: 320px`).
-const SEARCH_MAX_WIDTH: f32 = 320.0;
 /// Width of the search and Refresh in the title row of the sessions card:
 /// the whole field, the toolbar's gap and the button. It fits the card of
 /// the smallest screen beside the title.
 const TOOLBAR_WIDTH: f32 =
-    SEARCH_MAX_WIDTH + spacing::SPACE_4 + size::CONTROL_MD;
+    size::TABLE_SEARCH_MAX + spacing::SPACE_4 + size::CONTROL_MD;
 /// Widget id of the search field.
 const SEARCH_ID: &str = "agents_sessions_search";
 /// The id of the box around the button of the title row that opens the
@@ -140,25 +135,24 @@ fn title_row<'a>(
         .into()
 }
 
-/// Project info: the path, the chips of the profiles, which open them,
-/// then the sessions and the first and the last activity, in the look of
-/// a list of facts.
+/// Project info, one list of facts: the path, the chips of the profiles,
+/// which open them, then the sessions and the first and the last activity.
 fn info<'a>(
     vm: ProjectInfoViewModel,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
-    let path = KeyValueList::new(palette)
+    let mut info = KeyValueList::new(palette)
         .entry(i18n::t(Key::AgentsFieldPath), vm.path);
-    let mut info = Column::new().push(path).spacing(spacing::SPACE_3);
     if !vm.profiles.is_empty() {
-        info = info.push(blocks::keyed(
-            i18n::t(Key::AgentsSectionProfiles),
-            profile_chips(vm.profiles, palette),
-            palette,
-        ));
+        let profiles = vm.profiles;
+        let chips_palette = palette.clone();
+        info = info
+            .entry_element(i18n::t(Key::AgentsSectionProfiles), move || {
+                profile_chips(profiles.clone(), &chips_palette)
+            });
     }
 
-    info.push(blocks::facts(vm.facts, palette)).into()
+    blocks::with_facts(info, vm.facts).into()
 }
 
 /// The chips of the profiles with a session in the project: the agent
@@ -189,19 +183,16 @@ fn sessions<'a>(
 ) -> Element<'a, AgentsIntent> {
     let toolbar = container(toolbar(&vm, palette)).width(TOOLBAR_WIDTH);
 
-    let mut body = Column::new().spacing(spacing::SPACE_3);
-    if !vm.search.tags().is_empty() {
-        body = body.push(
-            TagRow::new(vm.search.tags(), &vm.keys, palette)
-                .remove_label(i18n::t(Key::TagRemove))
-                .clear_all_label(i18n::t(Key::TagsClearAll))
-                .on_action(AgentsIntent::SessionSearch),
-        );
-    }
+    let tags = TagRow::new(vm.search.tags(), &vm.keys, palette)
+        .remove_label(i18n::t(Key::TagRemove))
+        .clear_all_label(i18n::t(Key::TagsClearAll))
+        .on_action(AgentsIntent::SessionSearch);
     let hint =
         small_text(i18n::t(Key::AgentsSessionsHint), palette.text_muted());
     let table = container(table(vm, palette)).height(Length::Fill);
-    let body = body.push(table).push(hint).height(Length::Fill);
+    let body = column![tags, table, hint]
+        .spacing(spacing::SPACE_3)
+        .height(Length::Fill);
 
     Card::new(body, palette)
         .title(i18n::t(Key::AgentsSessions))
@@ -221,7 +212,7 @@ fn toolbar<'a>(
     let field_palette = palette.clone();
 
     Toolbar::new(i18n::t(Key::MoreActions), palette)
-        .field(SEARCH_MIN_WIDTH, SEARCH_MAX_WIDTH, move || {
+        .field(size::TABLE_SEARCH_MIN, size::TABLE_SEARCH_MAX, move || {
             TagSearchField::new(search, suggestions.clone(), &field_palette)
                 .placeholder(i18n::t(Key::AgentsSessionsSearchPlaceholder))
                 .id(Id::new(SEARCH_ID))
@@ -887,7 +878,7 @@ mod tests {
         ));
         let _ = ui.simulate(iced_test::simulator::click());
 
-        assert!(field.width >= SEARCH_MIN_WIDTH, "{field:?}");
+        assert!(field.width >= size::TABLE_SEARCH_MIN, "{field:?}");
         let messages: Vec<AgentsIntent> = ui.into_messages().collect();
         assert_eq!(messages, vec![AgentsIntent::Refresh]);
     }

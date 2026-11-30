@@ -16,7 +16,7 @@ use super::glyph;
 use super::icon_button::{IconButton, IconButtonSize};
 use super::input_keys::InputKeys;
 use crate::palette::UiPalette;
-use crate::{fonts, radius, spacing};
+use crate::{fonts, radius, spacing, typography};
 
 /// Token height (`height: 24px`).
 const TOKEN_HEIGHT: f32 = 24.0;
@@ -25,7 +25,7 @@ const TOKEN_PADDING_LEFT: f32 = spacing::SPACE_3;
 /// Token text size (`font-size: 12px`).
 const TOKEN_TEXT_SIZE: f32 = 12.0;
 /// Input text size (`font-size: 12.5px`).
-const INPUT_TEXT_SIZE: f32 = 12.5;
+const INPUT_TEXT_SIZE: f32 = typography::LABEL.size();
 /// Smallest input width (`min-width: 140px`); `iced` cannot grow it to the
 /// free space of a wrapped line, so a longer placeholder sets the width.
 const INPUT_WIDTH: f32 = 140.0;

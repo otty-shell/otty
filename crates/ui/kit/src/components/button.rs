@@ -6,12 +6,12 @@ use iced::{Alignment, Border, Element, Font, Length, Padding};
 use super::ellipsis_text::text_width;
 use super::{faded, kbd};
 use crate::palette::UiPalette;
-use crate::{fonts, radius, size, spacing};
+use crate::{fonts, radius, size, spacing, typography};
 
 /// Label size of a form button (`font-size: 13px`).
 const LABEL_SIZE: f32 = 13.0;
 /// Label size of a small button (`font-size: 12.5px`).
-const LABEL_SIZE_SMALL: f32 = 12.5;
+const LABEL_SIZE_SMALL: f32 = typography::LABEL.size();
 /// Horizontal padding of a form button (`padding: 0 14px`).
 const PADDING_X: f32 = 14.0;
 /// Horizontal padding of a small button (`padding: 0 10px`).

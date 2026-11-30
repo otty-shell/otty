@@ -9,18 +9,16 @@ use iced::widget::{Column, Row, Space, column, container, row, svg, text};
 use iced::{Alignment, Element, Length};
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::icons;
+use otty_app_theme::plugin_icon::PluginIcon;
 use otty_ui_kit::components::button::{Button, ButtonKind, ButtonSize};
 use otty_ui_kit::components::card::Card;
+use otty_ui_kit::components::details_header::{self, DetailsHeader};
 use otty_ui_kit::components::details_page::DetailsPage;
-use otty_ui_kit::components::ellipsis_text::EllipsisText;
 use otty_ui_kit::components::empty_card::{EmptyCard, muted_logo};
 use otty_ui_kit::components::key_value_list::{KeyValueList, ValuePart};
-use otty_ui_kit::components::letter_icon::letter_icon;
 use otty_ui_kit::components::small_text::small_text;
 use otty_ui_kit::components::status_badge::StatusBadge;
 use otty_ui_kit::components::switch::Switch;
-use otty_ui_kit::components::tag::{tag, warn_tag};
-use otty_ui_kit::components::tooltip::tooltip;
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{fonts, size, spacing, typography};
 
@@ -30,15 +28,6 @@ use crate::event::PluginsIntent;
 use crate::model::{
     MainViewModel, PartRowViewModel, PluginPageViewModel, SourceViewModel,
 };
-
-/// Edge of the icon before the plugin name.
-const ICON_EDGE: f32 = 26.0;
-/// Gap between the blocks of the page.
-const BLOCK_GAP: f32 = 24.0;
-/// Size of the title of a block.
-const BLOCK_TITLE_SIZE: f32 = 14.0;
-/// Height of the line the trust tag is centred in: the tag is 16 px high.
-const TAG_LINE: f32 = 20.0;
 
 /// Render the main area.
 pub(crate) fn view<'a>(
@@ -86,7 +75,7 @@ fn plugin_page<'a>(
     }
     about = about.push(facts(&page, palette));
 
-    let mut blocks = Column::new().spacing(BLOCK_GAP);
+    let mut blocks = Column::new().spacing(spacing::SPACE_6);
     blocks = blocks.push(about);
     if let Some(error) = page.error.clone() {
         blocks = blocks.push(small_text(error, palette.status_error()));
@@ -116,42 +105,19 @@ fn header<'a>(
     page: &PluginPageViewModel,
     palette: &UiPalette,
 ) -> Element<'a, PluginsIntent> {
-    let strong = palette.text_strong();
-    let warn = palette.status_warn();
-    let tinted = |handle: svg::Handle, color| -> Element<'a, PluginsIntent> {
-        svg(handle)
-            .width(ICON_EDGE)
-            .height(ICON_EDGE)
-            .style(move |_, _| svg::Style { color: Some(color) })
-            .into()
-    };
-    let icon = if page.broken.is_some() {
-        tinted(svg::Handle::from_memory(icons::PLUGIN_BROKEN), warn)
-    } else {
-        match page.icon.clone() {
-            Some(handle) => tinted(handle, strong),
-            None => letter_icon(&page.name, ICON_EDGE, strong, palette),
-        }
-    };
-    let name = EllipsisText::new(
-        page.name.clone(),
-        typography::TITLE.size(),
-        fonts::UI_SEMIBOLD,
-        strong,
-    )
-    .shrink(0.0);
-    let version = text(page.version.clone()).color(palette.text_muted());
-    let trust = if page.trust.is_warn {
-        warn_tag(page.trust.label, TAG_LINE, palette)
-    } else {
-        tag(page.trust.label, TAG_LINE, palette)
-    };
-    let trust = tooltip(trust, page.trust.note, palette);
+    let icon =
+        PluginIcon::new(page.icon.clone(), &page.name, page.broken.is_some())
+            .view(details_header::ICON_EDGE, palette.text_strong(), palette);
 
-    row![icon, name, version, trust]
-        .spacing(spacing::SPACE_3)
-        .align_y(Alignment::Center)
-        .into()
+    let header = DetailsHeader::new(icon, page.name.clone(), palette)
+        .note(page.version.clone());
+    let header = if page.trust.is_warn {
+        header.warn_tag(page.trust.label)
+    } else {
+        header.tag(page.trust.label)
+    };
+
+    header.tag_tooltip(page.trust.note).into()
 }
 
 /// Version, authors and source. A repository opens on a press.
@@ -260,7 +226,7 @@ fn titled<'a>(
     palette: &UiPalette,
 ) -> Element<'a, PluginsIntent> {
     let title = text(title.to_string())
-        .size(BLOCK_TITLE_SIZE)
+        .size(typography::HEADING.size())
         .font(fonts::UI_SEMIBOLD)
         .color(palette.text_strong());
 

@@ -4,17 +4,31 @@ use iced::widget::text::Wrapping;
 use iced::widget::{column, responsive, row, text};
 use iced::{Element, Length};
 
+use super::link_color;
 use super::wrapped_text::WrappedText;
 use crate::palette::UiPalette;
-use crate::{fonts, size, spacing};
+use crate::{fonts, size, spacing, typography};
 
 /// Text size of keys and values (`font-size: 12.5px`).
-pub(super) const TEXT_SIZE: f32 = 12.5;
+pub(super) const TEXT_SIZE: f32 = typography::LABEL.size();
+
+/// Builder of a value that is an element, such as chips, called each time
+/// the list is laid out.
+type ValueView<'a, Message> = Box<dyn Fn() -> Element<'a, Message> + 'a>;
+
+/// The value of one entry of a [`KeyValueList`].
+enum EntryValue<'a, Message> {
+    /// Plain text and links.
+    Parts(Vec<ValuePart<Message>>),
+    /// Any element, such as chips, in place of text.
+    Element(ValueView<'a, Message>),
+}
 
 /// Two columns: muted keys at a fixed width, mono values that wrap. Below
 /// [`size::KEY_VALUE_STACK_BELOW`] wide, each value sits under its key
 /// instead. A value can hold links: accent text, underlined under the
-/// pointer, each sending its own message when pressed.
+/// pointer, each sending its own message when pressed. A value can also be
+/// any element, such as chips, beside a key in the same look.
 ///
 /// # Example
 ///
@@ -37,12 +51,12 @@ pub(super) const TEXT_SIZE: f32 = 12.5;
 ///     .entry("Ports", "8080:80/tcp")
 ///     .into();
 /// ```
-pub struct KeyValueList<Message> {
+pub struct KeyValueList<'a, Message> {
     palette: UiPalette,
-    entries: Vec<(String, Vec<ValuePart<Message>>)>,
+    entries: Vec<(String, EntryValue<'a, Message>)>,
 }
 
-impl<Message> KeyValueList<Message> {
+impl<'a, Message> KeyValueList<'a, Message> {
     /// Creates an empty list.
     pub fn new(palette: &UiPalette) -> Self {
         Self {
@@ -68,15 +82,31 @@ impl<Message> KeyValueList<Message> {
         key: impl Into<String>,
         parts: impl IntoIterator<Item = ValuePart<Message>>,
     ) -> Self {
-        self.entries.push((key.into(), parts.into_iter().collect()));
+        let parts = parts.into_iter().collect();
+        self.entries.push((key.into(), EntryValue::Parts(parts)));
+        self
+    }
+
+    /// Adds a `key` whose value is the element `view` builds, such as
+    /// chips, below the previous entry. The key looks like any other key and
+    /// the element moves under it in a narrow list. `view` is called each
+    /// time the list is laid out, because the list chooses between its two
+    /// layouts by its width.
+    pub fn entry_element(
+        mut self,
+        key: impl Into<String>,
+        view: impl Fn() -> Element<'a, Message> + 'a,
+    ) -> Self {
+        self.entries
+            .push((key.into(), EntryValue::Element(Box::new(view))));
         self
     }
 }
 
-impl<'a, Message: Clone + 'a> From<KeyValueList<Message>>
+impl<'a, Message: Clone + 'a> From<KeyValueList<'a, Message>>
     for Element<'a, Message>
 {
-    fn from(value: KeyValueList<Message>) -> Self {
+    fn from(value: KeyValueList<'a, Message>) -> Self {
         let palette = value.palette;
         let entries = value.entries;
 
@@ -86,8 +116,16 @@ impl<'a, Message: Clone + 'a> From<KeyValueList<Message>>
             let stacked = available.width < size::KEY_VALUE_STACK_BELOW;
             let mut lines = column![].spacing(spacing::SPACE_3);
 
-            for (key, parts) in &entries {
-                lines = lines.push(entry_view(key, parts, stacked, &palette));
+            for (key, value) in &entries {
+                let entry = match value {
+                    EntryValue::Parts(parts) => {
+                        entry_view(key, parts, stacked, &palette)
+                    },
+                    EntryValue::Element(view) => {
+                        keyed(key, view(), stacked, &palette)
+                    },
+                };
+                lines = lines.push(entry);
             }
 
             lines.into()
@@ -154,12 +192,6 @@ pub(super) fn entry_view<'a, Message: Clone + 'a>(
     stacked: bool,
     palette: &UiPalette,
 ) -> Element<'a, Message> {
-    let key = text(key.to_owned())
-        .size(TEXT_SIZE)
-        .font(fonts::UI)
-        .wrapping(Wrapping::Glyph)
-        .color(palette.text_muted());
-
     // Values break at spaces, slashes, dashes, colons and dots first, and
     // between characters only when a piece is wider than the line, so a long
     // id or path never pushes the list wider than its panel.
@@ -174,6 +206,22 @@ pub(super) fn entry_view<'a, Message: Clone + 'a>(
         link_color(palette),
     );
 
+    keyed(key, value.into(), stacked, palette)
+}
+
+/// Draws the muted `key` left of `value`, or above it when `stacked`.
+fn keyed<'a, Message: 'a>(
+    key: &str,
+    value: Element<'a, Message>,
+    stacked: bool,
+    palette: &UiPalette,
+) -> Element<'a, Message> {
+    let key = text(key.to_owned())
+        .size(TEXT_SIZE)
+        .font(fonts::UI)
+        .wrapping(Wrapping::Glyph)
+        .color(palette.text_muted());
+
     if stacked {
         column![key, value].spacing(spacing::SPACE_1).into()
     } else {
@@ -181,11 +229,6 @@ pub(super) fn entry_view<'a, Message: Clone + 'a>(
             .spacing(spacing::SPACE_3)
             .into()
     }
-}
-
-/// Color of a link in a value, on every panel: `accent`.
-pub(super) fn link_color(palette: &UiPalette) -> iced::Color {
-    palette.accent()
 }
 
 #[cfg(test)]
@@ -395,6 +438,65 @@ mod tests {
         assert!(second.y > first.y, "{second:?} on the next line");
         let messages: Vec<Message> = ui.into_messages().collect();
         assert_eq!(messages, vec![Message::Port(18443), Message::Port(18080)]);
+    }
+
+    /// A list with a plain entry and an entry whose value is a button.
+    fn element_list(palette: &UiPalette) -> Element<'_, Message> {
+        KeyValueList::new(palette)
+            .entry("Path", "/home/me/otty")
+            .entry_element("Profiles", || {
+                iced::widget::button(text("Codex"))
+                    .on_press(Message::Volume)
+                    .into()
+            })
+            .into()
+    }
+
+    #[test]
+    fn given_an_element_value_when_wide_then_it_starts_where_text_values_start()
+    {
+        let palette = UiPalette::otty_dark();
+        let mut ui = simulator(
+            iced::widget::container(element_list(&palette)).width(400),
+        );
+
+        let text_value = ui.find("/home/me/otty").expect("path").bounds();
+        let key = ui.find("Profiles").expect("key").bounds();
+        let chip = ui.find("Codex").expect("element value").bounds();
+
+        assert!(
+            chip.x > key.x + key.width - 0.5,
+            "{chip:?} right of {key:?}"
+        );
+        assert!(
+            chip.x >= text_value.x - 0.5,
+            "{chip:?} lines up with {text_value:?}"
+        );
+    }
+
+    #[test]
+    fn given_an_element_value_when_narrow_then_it_sits_below_its_key() {
+        let palette = UiPalette::otty_dark();
+        let mut ui = simulator(
+            iced::widget::container(element_list(&palette))
+                .width(size::KEY_VALUE_STACK_BELOW - 20.0),
+        );
+
+        let key = ui.find("Profiles").expect("key").bounds();
+        let chip = ui.find("Codex").expect("element value").bounds();
+
+        assert!(chip.y >= key.y + key.height - 0.5, "{chip:?} below {key:?}");
+    }
+
+    #[test]
+    fn given_an_element_value_when_pressed_then_it_sends_its_message() {
+        let palette = UiPalette::otty_dark();
+        let mut ui = simulator(element_list(&palette));
+
+        ui.click("Codex").expect("element value should show");
+
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert_eq!(messages, vec![Message::Volume]);
     }
 
     /// The linked list inside a container `width` pixels wide.

@@ -5,7 +5,7 @@ use iced::{Alignment, Border, Element, Length, Padding, Size, Theme};
 
 use super::{faded, kbd};
 use crate::palette::UiPalette;
-use crate::{fonts, radius, size, spacing};
+use crate::{fonts, radius, size, spacing, typography};
 
 /// Width of a menu in logical pixels.
 pub const MENU_WIDTH: f32 = 240.0;
@@ -13,7 +13,7 @@ pub const MENU_WIDTH: f32 = 240.0;
 pub const MENU_PADDING: f32 = 5.0;
 /// Text size of items (`font-size: 12.5px`), also of the rows of the other
 /// lists that look like a menu.
-pub(super) const ITEM_TEXT_SIZE: f32 = 12.5;
+pub(super) const ITEM_TEXT_SIZE: f32 = typography::LABEL.size();
 /// Horizontal padding of an item (`padding: 0 10px`), also of the rows of
 /// the other lists that look like a menu.
 pub(super) const ITEM_PADDING_X: f32 = 10.0;

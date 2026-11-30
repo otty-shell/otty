@@ -293,10 +293,7 @@ impl<Message> TreeRow<Message> {
         let muted = palette.text_muted();
         let mut marks: Vec<Element<'a, Message>> = Vec::new();
         if let Some(is_open) = value.caret {
-            let caret = svg(glyph::caret(is_open))
-                .width(CARET_SIZE)
-                .height(CARET_SIZE)
-                .style(move |_, _| svg::Style { color: Some(muted) });
+            let caret = glyph::tinted(glyph::caret(is_open), CARET_SIZE, muted);
             let caret = container(caret)
                 .width(MARK_WIDTH)
                 .align_x(Alignment::Center);
@@ -310,10 +307,7 @@ impl<Message> TreeRow<Message> {
                 muted
             };
             let color = color.unwrap_or(default_color);
-            let icon = svg(handle)
-                .width(MARK_WIDTH)
-                .height(MARK_WIDTH)
-                .style(move |_, _| svg::Style { color: Some(color) });
+            let icon = glyph::tinted(handle, MARK_WIDTH, color);
             marks.push(icon.into());
         }
         if let Some(name) = value.letter {

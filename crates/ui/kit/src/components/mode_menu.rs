@@ -8,12 +8,12 @@ use super::icon_hover::IconHover;
 use super::tooltip::tooltip;
 use super::{glyph, icon_opacity, kbd, menu};
 use crate::palette::UiPalette;
-use crate::{fonts, radius, size, spacing};
+use crate::{fonts, radius, size, spacing, typography};
 
 /// Padding around the sections (`padding: 5px`, as in `Menu`).
 const MENU_PADDING: f32 = menu::MENU_PADDING;
 /// Text size of a mode name and of a hint line.
-const NAME_TEXT_SIZE: f32 = 12.5;
+const NAME_TEXT_SIZE: f32 = typography::LABEL.size();
 /// Text size of a section label and its note (`font-size: 12px`).
 const LABEL_TEXT_SIZE: f32 = 12.0;
 /// Left padding of a row (`padding: 0 6px 0 8px`).
@@ -318,24 +318,19 @@ fn icon_tile<'a, Message: 'a>(
     let muted = palette.text_muted();
     let background = palette.surface_raised();
 
-    container(
-        svg(icon)
-            .width(TILE_ICON_SIZE)
-            .height(TILE_ICON_SIZE)
-            .style(move |_, _| svg::Style { color: Some(muted) }),
-    )
-    .width(size::MODE_ICON_TILE)
-    .height(size::MODE_ICON_TILE)
-    .center(size::MODE_ICON_TILE)
-    .style(move |_| container::Style {
-        background: Some(background.into()),
-        border: Border {
-            radius: TILE_RADIUS.into(),
-            ..Border::default()
-        },
-        ..container::Style::default()
-    })
-    .into()
+    container(glyph::tinted(icon, TILE_ICON_SIZE, muted))
+        .width(size::MODE_ICON_TILE)
+        .height(size::MODE_ICON_TILE)
+        .center(size::MODE_ICON_TILE)
+        .style(move |_| container::Style {
+            background: Some(background.into()),
+            border: Border {
+                radius: TILE_RADIUS.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+        .into()
 }
 
 /// Builds the pin toggle, or a blank of the same width so shortcuts of rows
@@ -491,11 +486,8 @@ mod tests {
     /// square, with the hint of a disabled pin.
     fn faded_pin_with_hint(palette: &UiPalette) -> Element<'static, ()> {
         let idle = palette.text_faint();
-        let icon = svg(glyph::pin(false))
-            .width(PIN_ICON_SIZE)
-            .height(PIN_ICON_SIZE)
-            .opacity(0.45)
-            .style(move |_, _| svg::Style { color: Some(idle) });
+        let icon =
+            glyph::tinted(glyph::pin(false), PIN_ICON_SIZE, idle).opacity(0.45);
         let square = container(icon).center(size::CONTROL_SM);
 
         tooltip(square, "Unpin another mode first", palette)

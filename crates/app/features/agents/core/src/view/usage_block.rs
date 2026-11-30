@@ -20,7 +20,7 @@ use otty_ui_kit::components::data_table::{
 };
 use otty_ui_kit::components::day_bars::DayBars;
 use otty_ui_kit::components::note_select::{NoteSelect, NoteSelectOption};
-use otty_ui_kit::components::segmented::segmented;
+use otty_ui_kit::components::segmented::Segmented;
 use otty_ui_kit::components::small_text::small_text;
 use otty_ui_kit::components::tooltip::{TooltipText, tooltip};
 use otty_ui_kit::palette::UiPalette;
@@ -77,7 +77,7 @@ fn body<'a>(
     if !vm.bars.is_empty() {
         block = block
             .push(bars(&vm, palette))
-            .push(segmented(
+            .push(Segmented::new(
                 &vm.tabs,
                 &vm.tab,
                 AgentsIntent::ShowUsageTab,

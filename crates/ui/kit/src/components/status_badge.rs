@@ -6,14 +6,14 @@ use iced::{Alignment, Color, Element};
 
 use super::target_dot::dot;
 use super::tooltip::{TooltipText, tooltip};
-use crate::fonts;
 use crate::palette::UiPalette;
+use crate::{fonts, typography};
 
 /// Gap between the dot and the word (`.ot-status { gap: 7px }`).
 const GAP: f32 = 7.0;
 /// Text size of the word (`.ot-table { font-size: 12.5px }`,
 /// `.ot-insp-status { font-size: 12.5px }`).
-pub(super) const TEXT_SIZE: f32 = 12.5;
+pub(super) const TEXT_SIZE: f32 = typography::LABEL.size();
 
 /// Tone of a [`StatusBadge`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

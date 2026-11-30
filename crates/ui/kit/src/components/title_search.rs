@@ -4,9 +4,10 @@ use iced::widget::text::Wrapping;
 use iced::widget::{button, container, row, svg, text};
 use iced::{Alignment, Border, Element, Length, Padding};
 
+use super::glyph;
 use super::kbd::kbd;
 use crate::palette::UiPalette;
-use crate::{fonts, radius, size};
+use crate::{fonts, radius, size, typography};
 
 /// Edge of the search icon (`width: 13px; height: 13px`).
 const ICON_SIZE: f32 = 13.0;
@@ -15,7 +16,7 @@ const GAP: f32 = 10.0;
 /// Side padding of the button (`padding: 0 10px`).
 const PADDING_X: f32 = 10.0;
 /// Font size of the title (`font-size: 12.5px`).
-const FONT_SIZE: f32 = 12.5;
+const FONT_SIZE: f32 = typography::LABEL.size();
 /// Width of the border that keeps the button visible on the title bar.
 const BORDER_WIDTH: f32 = 1.0;
 
@@ -88,10 +89,7 @@ impl<'a, Message: Clone + 'a> From<TitleSearch<Message>>
         let border_color = palette.line();
 
         let content = row![
-            svg(value.icon)
-                .width(ICON_SIZE)
-                .height(ICON_SIZE)
-                .style(move |_, _| svg::Style { color: Some(muted) }),
+            glyph::tinted(value.icon, ICON_SIZE, muted),
             container(
                 text(value.title)
                     .size(FONT_SIZE)

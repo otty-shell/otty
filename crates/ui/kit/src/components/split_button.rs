@@ -270,11 +270,8 @@ mod tests {
             .size(IconButtonSize::Small)
             .tone(IconTone::Accent);
         let muted = palette.text_muted();
-        let arrow = svg(glyph::caret(true))
-            .width(CHEVRON_SIZE)
-            .height(CHEVRON_SIZE)
-            .opacity(0.45)
-            .style(move |_, _| svg::Style { color: Some(muted) });
+        let arrow = glyph::tinted(glyph::caret(true), CHEVRON_SIZE, muted)
+            .opacity(0.45);
         let part = container(arrow)
             .center_x(size::SPLIT_CHEVRON)
             .center_y(size::CONTROL_SM);

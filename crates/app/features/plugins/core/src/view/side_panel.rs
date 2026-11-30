@@ -11,6 +11,7 @@ use iced::{Element, Length, Padding};
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_slots::{SectionMessage, SectionState};
 use otty_app_theme::icons;
+use otty_app_theme::plugin_icon::PluginIcon;
 use otty_ui_kit::components::button::{Button, ButtonKind, ButtonSize};
 use otty_ui_kit::components::panel_section::PanelSection;
 use otty_ui_kit::components::scrollbar;
@@ -126,19 +127,9 @@ fn plugin_row<'a>(
     let note = vm.note();
     let tone = vm.tone();
 
-    let row = TreeRow::new(vm.name.clone(), palette);
-    let row = if vm.is_broken {
-        row.icon(
-            svg::Handle::from_memory(icons::PLUGIN_BROKEN),
-            Some(palette.status_warn()),
-        )
-    } else {
-        match vm.icon {
-            Some(handle) => row.icon(handle, None),
-            None => row.letter_icon(vm.name),
-        }
-    };
-    let row = row
+    let icon = PluginIcon::new(vm.icon, &vm.name, vm.is_broken);
+    let row = icon
+        .in_row(TreeRow::new(vm.name, palette), palette)
         .state(note)
         .count_tone(tone)
         .selected(vm.is_selected)

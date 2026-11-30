@@ -26,6 +26,7 @@ use iced::{
 };
 
 use super::{menu, scrollbar};
+use crate::geometry::popup_top;
 use crate::palette::UiPalette;
 use crate::{size, spacing};
 
@@ -557,10 +558,8 @@ fn list_view<'a, Message: Clone + 'a>(
 
 /// Returns the top-left corner of a list of `list` size for a field at
 /// `anchor` in a window of `bounds` size, at the field's left edge and never
-/// past the window's edges. The side is chosen for the list at its tallest,
-/// `tallest` or its height now, whichever is more: under the field when it
-/// fits there, else over the field when it fits there, else where there is
-/// more room. So the side does not change as the list grows or shrinks.
+/// past the window's edges, on the side [`popup_top`] picks for the list at
+/// its tallest, `tallest` or its height now, whichever is more.
 fn list_position(
     anchor: Rectangle,
     list: Size,
@@ -568,19 +567,7 @@ fn list_position(
     bounds: Size,
 ) -> Point {
     let x = anchor.x.min(bounds.width - list.width).max(0.0);
-
-    let below = anchor.y + anchor.height + LIST_GAP;
-    let room_below = bounds.height - below;
-    let room_above = anchor.y - LIST_GAP;
-    let tallest = tallest.max(list.height);
-    let opens_below = tallest <= room_below
-        || (tallest > room_above && room_below >= room_above);
-
-    let y = if opens_below {
-        below
-    } else {
-        (room_above - list.height).max(0.0)
-    };
+    let y = popup_top(anchor, list.height, tallest, LIST_GAP, bounds);
 
     Point::new(x, y)
 }

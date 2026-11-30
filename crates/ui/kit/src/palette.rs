@@ -7,6 +7,12 @@
 
 use iced::{Color, Shadow, Vector, color};
 
+/// How far `surface-card` is raised from `surface-canvas` toward
+/// `surface-overlay`.
+const CARD_RAISE: f32 = 0.4;
+/// How much of `text-muted` `line-soft` takes.
+const SOFT_LINE_ALPHA: f32 = 0.24;
+
 /// Every color and shadow a widget may use, named after its role.
 ///
 /// # Example
@@ -28,6 +34,7 @@ pub struct UiPalette {
     surface_header: Color,
     surface_raised: Color,
     surface_overlay: Color,
+    surface_card: Color,
     surface_hover: Color,
     scrollbar_idle: Color,
     surface_chip: Color,
@@ -36,6 +43,7 @@ pub struct UiPalette {
     surface_danger: Color,
     surface_danger_hover: Color,
     line: Color,
+    line_soft: Color,
     text_strong: Color,
     text_body: Color,
     text_muted: Color,
@@ -94,6 +102,13 @@ impl UiPalette {
         self.surface_overlay
     }
 
+    /// `surface-card`: a card on the main area, `surface-canvas` raised 40 %
+    /// of the way toward `surface-overlay`, so it stands out from the page
+    /// in both themes.
+    pub const fn surface_card(&self) -> Color {
+        self.surface_card
+    }
+
     /// `surface-hover`: hovered or keyboard-active item inside an overlay;
     /// selected segment.
     pub const fn surface_hover(&self) -> Color {
@@ -143,6 +158,13 @@ impl UiPalette {
     /// title bar.
     pub const fn line(&self) -> Color {
         self.line
+    }
+
+    /// `line-soft`: the border and the rules of a card and the edge of a
+    /// field at rest, `text-muted` at 24 %, so a field on a card still
+    /// shows its edge.
+    pub const fn line_soft(&self) -> Color {
+        self.line_soft
     }
 
     /// `text-strong`: titles, active tab, selected row, commands in block
@@ -278,6 +300,7 @@ impl UiPalette {
             surface_header: fade(self.surface_header),
             surface_raised: fade(self.surface_raised),
             surface_overlay: fade(self.surface_overlay),
+            surface_card: fade(self.surface_card),
             surface_hover: fade(self.surface_hover),
             scrollbar_idle: fade(self.scrollbar_idle),
             surface_chip: fade(self.surface_chip),
@@ -286,6 +309,7 @@ impl UiPalette {
             surface_danger: fade(self.surface_danger),
             surface_danger_hover: fade(self.surface_danger_hover),
             line: fade(self.line),
+            line_soft: fade(self.line_soft),
             text_strong: fade(self.text_strong),
             text_body: fade(self.text_body),
             text_muted: fade(self.text_muted),
@@ -319,6 +343,7 @@ impl UiPalette {
             surface_header: color!(0x1a1d29),
             surface_raised: color!(0x1c1f2b),
             surface_overlay: color!(0x232530),
+            surface_card: raised(color!(0x161822), color!(0x232530)),
             surface_hover: color!(0x2e3140),
             scrollbar_idle: color!(0x2e3140),
             surface_chip: color!(0x2e3140),
@@ -327,6 +352,7 @@ impl UiPalette {
             surface_danger: color!(0x2a1e26),
             surface_danger_hover: color!(0x4a2a33),
             line: color!(0x232530),
+            line_soft: color!(0x939ba8, SOFT_LINE_ALPHA),
             text_strong: color!(0xeceff4),
             text_body: color!(0xc0c5ce),
             text_muted: color!(0x939ba8),
@@ -370,6 +396,7 @@ impl UiPalette {
             surface_header: color!(0xf1f3f7),
             surface_raised: color!(0xe4e7ee),
             surface_overlay: color!(0xffffff),
+            surface_card: raised(color!(0xfafbfc), color!(0xffffff)),
             surface_hover: color!(0xe0e4eb),
             scrollbar_idle: color!(0xa8aeba),
             surface_chip: color!(0xbfc5d1),
@@ -378,6 +405,7 @@ impl UiPalette {
             surface_danger: color!(0xfbe7e9),
             surface_danger_hover: color!(0xf0bcc2),
             line: color!(0xd5d9e2),
+            line_soft: color!(0x5d6575, SOFT_LINE_ALPHA),
             text_strong: color!(0x11141c),
             text_body: color!(0x2a2f3a),
             text_muted: color!(0x5d6575),
@@ -421,6 +449,15 @@ impl UiPalette {
         self.surface_chip = color;
         self
     }
+}
+
+/// `canvas` raised [`CARD_RAISE`] of the way toward `overlay`.
+const fn raised(canvas: Color, overlay: Color) -> Color {
+    Color::from_rgb(
+        canvas.r + (overlay.r - canvas.r) * CARD_RAISE,
+        canvas.g + (overlay.g - canvas.g) * CARD_RAISE,
+        canvas.b + (overlay.b - canvas.b) * CARD_RAISE,
+    )
 }
 
 #[cfg(test)]

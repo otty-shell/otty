@@ -4,8 +4,9 @@
 use iced::widget::{button, row, svg, text};
 use iced::{Alignment, Border, Element, Length, Padding};
 
+use super::field_chrome::{self, Note};
 use super::floating_list::{FloatingList, open_list};
-use super::{field_chrome, glyph, menu};
+use super::{glyph, menu};
 use crate::palette::UiPalette;
 use crate::{fonts, radius, size, spacing, typography};
 
@@ -58,13 +59,16 @@ impl NoteSelectOption {
     }
 }
 
-/// A dropdown like `Select` whose options each show a muted note after
-/// their label, such as "Postgres   Docker". The field shows the
+/// A dropdown whose options each show a muted note after their label, such
+/// as "Postgres   Docker". The field shows the
 /// picked option with its note and a caret; pressing it sends the toggle
 /// message, and the caller opens or closes the list with
 /// [`NoteSelect::open`]. The open list floats under the field with the
 /// Menu look; pressing an option sends its index, and a press outside the
-/// field and the list sends the toggle message again.
+/// field and the list sends the toggle message again. A label above and a
+/// hint below look as those of a [`TextField`].
+///
+/// [`TextField`]: super::text_field::TextField
 ///
 /// # Example
 ///
@@ -86,6 +90,7 @@ impl NoteSelectOption {
 /// ];
 /// let dropdown: Element<'_, Message> =
 ///     NoteSelect::new(options, Some(0), &palette)
+///         .label("Service")
 ///         .open(true)
 ///         .on_toggle(Message::Toggle)
 ///         .on_pick(Message::Picked)
@@ -95,6 +100,8 @@ pub struct NoteSelect<'a, Message> {
     options: Vec<NoteSelectOption>,
     selected: Option<usize>,
     is_open: bool,
+    label: String,
+    hint: Option<String>,
     palette: UiPalette,
     on_toggle: Option<Message>,
     on_pick: Option<Box<dyn Fn(usize) -> Message + 'a>>,
@@ -112,6 +119,8 @@ impl<'a, Message> NoteSelect<'a, Message> {
             options,
             selected,
             is_open: false,
+            label: String::new(),
+            hint: None,
             palette: palette.clone(),
             on_toggle: None,
             on_pick: None,
@@ -121,6 +130,18 @@ impl<'a, Message> NoteSelect<'a, Message> {
     /// Shows the list under the field while `is_open`.
     pub fn open(mut self, is_open: bool) -> Self {
         self.is_open = is_open;
+        self
+    }
+
+    /// Shows `label` above the field, as the label of a text field.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
+        self
+    }
+
+    /// Shows the muted `hint` under the field, as the hint of a text field.
+    pub fn hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = Some(hint.into());
         self
     }
 
@@ -162,7 +183,13 @@ impl<'a, Message: Clone + 'a> From<NoteSelect<'a, Message>>
             floating = open_list(floating, rows, value.selected, &palette);
         }
 
-        floating.into()
+        field_chrome::labelled(
+            &value.label,
+            None,
+            floating.into(),
+            value.hint.map(Note::Hint),
+            &palette,
+        )
     }
 }
 
@@ -205,12 +232,8 @@ fn field_view<'a, Message: Clone + 'a>(
     } else {
         content = content.push(iced::widget::Space::new().width(Length::Fill));
     }
-    content = content.push(
-        svg(glyph::caret(true))
-            .width(CARET_SIZE)
-            .height(CARET_SIZE)
-            .style(move |_, _| svg::Style { color: Some(muted) }),
-    );
+    content =
+        content.push(glyph::tinted(glyph::caret(true), CARET_SIZE, muted));
 
     let field_palette = palette.clone();
     button(content)
@@ -267,16 +290,12 @@ fn option_icon<'a, Message: 'a>(
     icon: svg::Handle,
     color: iced::Color,
 ) -> Element<'a, Message> {
-    svg(icon)
-        .width(ICON_SIZE)
-        .height(ICON_SIZE)
-        .style(move |_, _| svg::Style { color: Some(color) })
-        .into()
+    glyph::tinted(icon, ICON_SIZE, color).into()
 }
 
-/// The look of the field, the same as `Select`: `surface-raised` with the
-/// edge of a field at rest, and `surface-hover` under the pointer and
-/// while the list `is_open`.
+/// The look of the field, as of every boxed dropdown: `surface-raised`
+/// with the edge of a field at rest, and `surface-hover` under the pointer
+/// and while the list `is_open`.
 fn field_style(
     palette: &UiPalette,
     status: button::Status,
@@ -331,6 +350,44 @@ mod tests {
     }
 
     #[test]
+    fn a_label_sits_above_the_field_and_a_hint_under_it() {
+        let palette = UiPalette::otty_dark();
+        let dropdown: Element<'_, Message> =
+            NoteSelect::new(options(), Some(0), &palette)
+                .label("Service")
+                .hint("Where it runs")
+                .on_toggle(Message::Toggle)
+                .into();
+        let mut ui = simulator(dropdown);
+
+        let label = ui.find("Service").expect("label").bounds();
+        let picked = ui.find("Postgres").expect("picked option").bounds();
+        let hint = ui.find("Where it runs").expect("hint").bounds();
+
+        assert!(label.y + label.height <= picked.y, "{label:?} {picked:?}");
+        assert!(picked.y + picked.height <= hint.y, "{picked:?} {hint:?}");
+    }
+
+    #[test]
+    fn a_label_looks_like_a_text_field_label() {
+        let palette = UiPalette::otty_dark();
+        let dropdown: Element<'_, Message> =
+            NoteSelect::new(options(), Some(0), &palette)
+                .label("Service")
+                .into();
+        let field: Element<'_, Message> =
+            super::super::text_field::TextField::new("Service", "", &palette)
+                .into();
+        let mut dropdown = simulator(dropdown);
+        let mut field = simulator(field);
+
+        let in_dropdown = dropdown.find("Service").expect("label").bounds();
+        let in_field = field.find("Service").expect("label").bounds();
+
+        assert_eq!(in_dropdown.size(), in_field.size());
+    }
+
+    #[test]
     fn the_closed_field_shows_the_picked_option_with_its_note() {
         let mut ui = simulator(dropdown(false));
 
@@ -349,8 +406,8 @@ mod tests {
         assert_eq!(sent, vec![Message::Toggle]);
     }
 
-    /// As a `Select`, the field lights up under the pointer and stays lit
-    /// while its list is open.
+    /// As every boxed dropdown, the field lights up under the pointer and
+    /// stays lit while its list is open.
     #[test]
     fn the_field_is_lit_under_the_pointer_and_while_its_list_is_open() {
         let palette = UiPalette::otty_dark();

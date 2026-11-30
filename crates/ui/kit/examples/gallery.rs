@@ -25,6 +25,7 @@ use otty_ui_kit::components::data_table::{
 };
 use otty_ui_kit::components::data_tree::{DataRow, DataTree};
 use otty_ui_kit::components::day_bars::DayBars;
+use otty_ui_kit::components::details_header::{self, DetailsHeader};
 use otty_ui_kit::components::details_page::DetailsPage;
 use otty_ui_kit::components::dialog::Dialog;
 use otty_ui_kit::components::empty_card::EmptyCard;
@@ -50,7 +51,9 @@ use otty_ui_kit::components::mode_menu::{
 use otty_ui_kit::components::mode_switcher::{ModeSwitcher, ModeTab};
 use otty_ui_kit::components::note_select::{NoteSelect, NoteSelectOption};
 use otty_ui_kit::components::notice::Notice;
-use otty_ui_kit::components::notification_list::NotificationList;
+use otty_ui_kit::components::notification_list::{
+    NotificationList, NotificationRow,
+};
 use otty_ui_kit::components::option_card::OptionCard;
 use otty_ui_kit::components::palette_list::{PaletteItem, PaletteList};
 use otty_ui_kit::components::pane_header::PaneHeader;
@@ -58,7 +61,7 @@ use otty_ui_kit::components::panel_section::PanelSection;
 use otty_ui_kit::components::progress_bar::ProgressBar;
 use otty_ui_kit::components::screen_area::ScreenArea;
 use otty_ui_kit::components::search_field::SearchField;
-use otty_ui_kit::components::segmented::{segmented, segmented_with_disabled};
+use otty_ui_kit::components::segmented::Segmented;
 use otty_ui_kit::components::session_group::SessionGroup;
 use otty_ui_kit::components::session_row::{SessionRow, SessionTone};
 use otty_ui_kit::components::setting_row::SettingRow;
@@ -795,15 +798,12 @@ fn view(state: &Gallery) -> Element<'_, Message> {
     .into();
 
     let segments = column![
-        segmented(&TYPES, &state.kind, Message::Kind, p),
-        segmented(&TYPES, &TYPES[2], Message::Kind, p),
-        segmented_with_disabled(
-            &TYPES,
-            &TYPES[1..],
-            &TYPES[0],
-            Message::Kind,
-            p
-        ),
+        Segmented::new(&TYPES, &state.kind, Message::Kind, p),
+        Segmented::new(&TYPES, &TYPES[2], Message::Kind, p),
+        Segmented::new(&TYPES, &TYPES[0], Message::Kind, p)
+            .disabled(&TYPES[1..])
+            .label("Restart")
+            .hint("Disabled options are faded."),
     ]
     .spacing(spacing::SPACE_3);
 
@@ -857,6 +857,8 @@ fn view(state: &Gallery) -> Element<'_, Message> {
     };
     let note_selects = column![
         NoteSelect::new(agent_options(), Some(state.agent_pick), p)
+            .label("Agent")
+            .hint("The agent the profile runs.")
             .open(state.agent_list_open)
             .on_toggle(Message::AgentListToggled)
             .on_pick(Message::AgentPicked),
@@ -912,8 +914,9 @@ fn view(state: &Gallery) -> Element<'_, Message> {
             .add_label("Add variable")
             .remove_label("Remove variable");
 
-    let protocol =
-        |picked: &'static str| segmented(&PROTOCOLS, &picked, Message::Kind, p);
+    let protocol = |picked: &'static str| {
+        Segmented::new(&PROTOCOLS, &picked, Message::Kind, p)
+    };
     let ports = MappingField::new("Host port", "Container port", p)
         .row(
             MappingRow::new("8081", "80")
@@ -993,6 +996,7 @@ fn view(state: &Gallery) -> Element<'_, Message> {
             .align_y(iced::Alignment::Center),
         );
     let footer_page = FormPage::new(p)
+        .heading("Run container", "Start a container from an image.")
         .section(FormSection::new("Image", p).field(
             TextField::new("Image", "nginx:1.27", p).on_input(Message::Path),
         ))
@@ -1040,7 +1044,7 @@ fn view(state: &Gallery) -> Element<'_, Message> {
                 .on_toggle(Message::TargetListToggled)
                 .on_pick(Message::TargetPicked)
             ),
-        SettingRow::new("No description", p).control(segmented(
+        SettingRow::new("No description", p).control(Segmented::new(
             &TYPES,
             &state.kind,
             Message::Kind,
@@ -1062,7 +1066,7 @@ fn view(state: &Gallery) -> Element<'_, Message> {
     let page = FormPage::new(p)
         .section(text("Settings"))
         .section(FormSection::new("General", p).field(
-            SettingRow::new("Language", p).control(segmented(
+            SettingRow::new("Language", p).control(Segmented::new(
                 &TYPES,
                 &state.kind,
                 Message::Kind,
@@ -1295,6 +1299,7 @@ fn view(state: &Gallery) -> Element<'_, Message> {
     .width(120);
     // The same list twice: two columns at 320px, stacked at 200px.
     let inspector_list = || -> Element<'_, Message> {
+        let chips_palette = palette.clone();
         KeyValueList::new(p)
         .entry_parts(
             "Image",
@@ -1333,6 +1338,14 @@ fn view(state: &Gallery) -> Element<'_, Message> {
             "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         )
         .entry("Created", "2026-11-01 18:30 UTC")
+        .entry_element("Labels", move || {
+            row![
+                Chip::new("env=prod", &chips_palette),
+                Chip::new("team=web", &chips_palette),
+            ]
+            .spacing(spacing::SPACE_1)
+            .into()
+        })
         .into()
     };
     let inspector_header: Element<'_, Message> = inspector_header.into();
@@ -1591,9 +1604,19 @@ fn view(state: &Gallery) -> Element<'_, Message> {
     .spacing(spacing::SPACE_2)
     .width(BLOCK_PANE);
     let details_page = container(DetailsPage::new(
-        text("Codex (Work)")
-            .size(typography::TITLE.size())
-            .color(palette.text_strong()),
+        DetailsHeader::new(
+            glyph::tinted(
+                svg::Handle::from_memory(ERROR_ICON),
+                details_header::ICON_EDGE,
+                palette.text_strong(),
+            ),
+            "Codex (Work)",
+            p,
+        )
+        .note("1.2.0")
+        .warn_tag("Community")
+        .tag_tooltip("Nobody reviewed this plugin")
+        .actions(Button::new("Refresh", p).on_press(Message::Clicked)),
         text("The cards of the page, one under the other.")
             .color(palette.text_body()),
     ))
@@ -2089,16 +2112,20 @@ fn data_parts<'a>(
         )
         .remove_label("Remove")
         .empty("No notifications")
+        .success_icon(svg::Handle::from_memory(ERROR_ICON))
         .row(
-            "Could not save the pinned modes: permission denied.",
-            "just now",
-            Message::Clicked,
+            NotificationRow::new(
+                "Could not save the pinned modes: permission denied.",
+                "just now",
+                Message::Clicked,
+            )
+            .on_press(Message::Clicked),
         )
-        .row(
+        .row(NotificationRow::new(
             "Could not stop web-1: container is busy.",
             "3 min ago",
             Message::Clicked,
-        ),
+        )),
         NotificationList::new(
             "Notifications",
             svg::Handle::from_memory(ERROR_ICON),

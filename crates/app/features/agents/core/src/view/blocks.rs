@@ -1,11 +1,11 @@
 //! The pieces the blocks of the pages and of the statistics dialog share:
-//! the data cards of the pages, the lists of facts and a keyed row in their
-//! look, the tables as tall as their rows and their columns, the figures of
-//! the Limits, Credits and Money cards, the rows of a tooltip that lists
-//! kinds, small lines and the spinner of a read.
+//! the data cards of the pages, the lists of facts, the tables as tall as
+//! their rows and their columns, the figures of the Limits, Credits and
+//! Money cards, the rows of a tooltip that lists kinds, small lines and the
+//! spinner of a read.
 
 use iced::widget::text::Wrapping;
-use iced::widget::{Column, Id, column, container, row, text};
+use iced::widget::{Column, Id, column, container, row};
 use iced::{Alignment, Element, Length};
 use otty_app_i18n::{self as i18n, Key};
 use otty_ui_kit::components::body_text::body_text;
@@ -16,7 +16,7 @@ use otty_ui_kit::components::progress_bar::ProgressBar;
 use otty_ui_kit::components::small_text::small_text;
 use otty_ui_kit::components::spinner::Spinner;
 use otty_ui_kit::palette::UiPalette;
-use otty_ui_kit::{fonts, size, spacing};
+use otty_ui_kit::{fonts, spacing};
 
 use crate::event::AgentsIntent;
 use crate::model::{BreakdownLine, FactViewModel, UsageRowViewModel};
@@ -26,16 +26,21 @@ pub(crate) const BLOCK_GAP: f32 = spacing::SPACE_5;
 /// Gap between the parts of a block, such as its bars and its table
 /// (`gap: 10px`).
 pub(crate) const TITLE_GAP: f32 = 10.0;
-/// Size of the key of a keyed row, as the keys of the kit `KeyValueList`
-/// (`font-size: 12.5px`).
-const KEY_SIZE: f32 = 12.5;
+
 /// Each fact as its label and its value; a value that names a plugin
 /// opens its page in Plugins mode.
 pub(crate) fn facts<'a>(
     facts: Vec<FactViewModel>,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
-    let mut list = KeyValueList::new(palette);
+    with_facts(KeyValueList::new(palette), facts).into()
+}
+
+/// `list` with each fact added after its entries, as [`facts`] shows them.
+pub(crate) fn with_facts<'a>(
+    mut list: KeyValueList<'a, AgentsIntent>,
+    facts: Vec<FactViewModel>,
+) -> KeyValueList<'a, AgentsIntent> {
     for fact in facts {
         list = match fact.plugin {
             Some(plugin) => list.entry_parts(
@@ -49,23 +54,7 @@ pub(crate) fn facts<'a>(
         };
     }
 
-    list.into()
-}
-
-/// `content`, such as chips, after its muted `key` in the look of a row of
-/// the facts, so it lines up with them.
-pub(crate) fn keyed<'a>(
-    key: &'a str,
-    content: impl Into<Element<'a, AgentsIntent>>,
-    palette: &UiPalette,
-) -> Element<'a, AgentsIntent> {
-    let key = text(key)
-        .size(KEY_SIZE)
-        .font(fonts::UI)
-        .color(palette.text_muted())
-        .width(size::KEY_VALUE_KEY);
-
-    row![key, content.into()].spacing(spacing::SPACE_3).into()
+    list
 }
 
 /// `content`, such as a table, as wide as the block and as tall as a

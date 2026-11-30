@@ -100,9 +100,5 @@ fn icon<'a, Message: 'a>(
     handle: svg::Handle,
     color: Color,
 ) -> Element<'a, Message> {
-    svg(handle)
-        .width(ICON_SIZE)
-        .height(ICON_SIZE)
-        .style(move |_, _| svg::Style { color: Some(color) })
-        .into()
+    glyph::tinted(handle, ICON_SIZE, color).into()
 }

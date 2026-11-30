@@ -27,12 +27,6 @@ use super::no_engine;
 
 /// Height of the title row: as tall as a button.
 const TITLE_ROW_HEIGHT: f32 = size::CONTROL_MD;
-/// Smallest width of the search field; it shrinks to it before any button
-/// moves into the toolbar's "⋯" menu.
-const SEARCH_MIN_WIDTH: f32 = 140.0;
-/// Width of the search field when there is room; a typed `key:value` needs
-/// more than a name did.
-const SEARCH_MAX_WIDTH: f32 = 320.0;
 /// Widget id of the search field over the table, so a test of the whole
 /// window can press it.
 pub const TABLE_SEARCH_ID: &str = "containers_search";
@@ -138,19 +132,15 @@ fn header<'a>(
     vm: &TableViewModel<'a>,
     palette: &UiPalette,
 ) -> Element<'a, ContainersIntent> {
-    let mut header = column![title_row(vm, palette), toolbar(vm, palette)]
-        .spacing(spacing::SPACE_3)
-        .padding(Padding::from([spacing::SPACE_4, spacing::SPACE_5]));
-    if !vm.search.tags().is_empty() {
-        header = header.push(
-            TagRow::new(vm.search.tags(), &vm.keys, palette)
-                .remove_label(i18n::t(Key::TagRemove))
-                .clear_all_label(i18n::t(Key::TagsClearAll))
-                .on_action(ContainersIntent::TagSearch),
-        );
-    }
+    let tags = TagRow::new(vm.search.tags(), &vm.keys, palette)
+        .remove_label(i18n::t(Key::TagRemove))
+        .clear_all_label(i18n::t(Key::TagsClearAll))
+        .on_action(ContainersIntent::TagSearch);
 
-    header.into()
+    column![title_row(vm, palette), toolbar(vm, palette), tags]
+        .spacing(spacing::SPACE_3)
+        .padding(Padding::from([spacing::SPACE_4, spacing::SPACE_5]))
+        .into()
 }
 
 /// The title.
@@ -189,7 +179,7 @@ fn toolbar<'a>(
     )
     .on_press_maybe(vm.can_create.then_some(ContainersIntent::OpenCreate));
     let mut toolbar = Toolbar::new(i18n::t(Key::MoreActions), palette)
-        .field(SEARCH_MIN_WIDTH, SEARCH_MAX_WIDTH, move || {
+        .field(size::TABLE_SEARCH_MIN, size::TABLE_SEARCH_MAX, move || {
             TagSearchField::new(search, suggestions.clone(), &field_palette)
                 .placeholder(i18n::t(Key::ContainersSearchPlaceholder))
                 .id(Id::new(TABLE_SEARCH_ID))

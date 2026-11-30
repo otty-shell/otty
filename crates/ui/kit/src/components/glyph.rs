@@ -2,26 +2,22 @@
 //!
 //! The caret, the cross, the "⋯" dots, the arrow and the check are also
 //! public, so the app draws the same shapes in its own views instead of
-//! bundling copies of them. They are drawn in black; an svg style with a
-//! color paints them in that color.
+//! bundling copies of them. They are drawn in black; [`tinted`] paints them,
+//! or any other one-color icon, in a color.
 //!
 //! # Example
 //!
 //! ```
 //! use iced::Color;
-//! use iced::widget::{Svg, svg};
+//! use iced::widget::Svg;
 //! use otty_ui_kit::components::glyph;
 //!
 //! let _chevron: Svg<'_> =
-//!     svg(glyph::caret(true))
-//!         .width(10)
-//!         .height(10)
-//!         .style(|_, _| svg::Style {
-//!             color: Some(Color::WHITE),
-//!         });
+//!     glyph::tinted(glyph::caret(true), 10.0, Color::WHITE);
 //! ```
 
-use iced::widget::svg;
+use iced::widget::{Svg, svg};
+use iced::{Color, Length};
 
 /// Chevron pointing right (closed tree node).
 const CARET_CLOSED: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg>"#;
@@ -47,6 +43,34 @@ const RING: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 
 /// Plus, a ready-made icon for component tests.
 #[cfg(test)]
 const PLUS: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>"#;
+
+/// Draws `icon` as a square `edge` wide and high, painted in `color`. Works
+/// for the glyphs here and for any one-color icon drawn in black.
+///
+/// # Example
+///
+/// ```
+/// use iced::widget::{Svg, svg};
+/// use otty_ui_kit::components::glyph;
+/// use otty_ui_kit::palette::UiPalette;
+///
+/// let palette = UiPalette::otty_dark();
+/// let icon = svg::Handle::from_memory(b"<svg/>".as_slice());
+///
+/// let _muted: Svg<'_> = glyph::tinted(icon, 14.0, palette.text_muted());
+/// ```
+pub fn tinted<'a>(
+    icon: svg::Handle,
+    edge: impl Into<Length>,
+    color: Color,
+) -> Svg<'a> {
+    let edge = edge.into();
+
+    svg(icon)
+        .width(edge)
+        .height(edge)
+        .style(move |_, _| svg::Style { color: Some(color) })
+}
 
 /// Returns the caret of something open or closed: a chevron pointing down
 /// when `is_open`, as an open tree node or an unfolded block, and right

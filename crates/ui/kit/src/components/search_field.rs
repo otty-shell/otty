@@ -156,10 +156,7 @@ impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>>
         }
 
         let muted = palette.text_muted();
-        let icon = svg(value.icon)
-            .width(ICON_SIZE)
-            .height(ICON_SIZE)
-            .style(move |_, _| svg::Style { color: Some(muted) });
+        let icon = glyph::tinted(value.icon, ICON_SIZE, muted);
         let mut marks = row![icon, Space::new().width(Length::Fill)]
             .height(Length::Fill)
             .align_y(Alignment::Center)

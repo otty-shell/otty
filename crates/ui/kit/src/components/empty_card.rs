@@ -3,6 +3,7 @@
 use iced::widget::{column, container, svg, text};
 use iced::{Element, Length};
 
+use super::glyph;
 use crate::palette::UiPalette;
 use crate::{fonts, size, spacing, typography};
 
@@ -126,11 +127,7 @@ pub fn muted_logo<'a, Message: 'a>(
 ) -> Element<'a, Message> {
     let color = palette.text_muted();
 
-    svg(icon)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .style(move |_, _| svg::Style { color: Some(color) })
-        .into()
+    glyph::tinted(icon, Length::Fill, color).into()
 }
 
 #[cfg(test)]

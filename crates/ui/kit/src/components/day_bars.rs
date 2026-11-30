@@ -7,7 +7,7 @@ use iced::{Alignment, Border, Color, Element, Length, border};
 use super::divider;
 use super::tooltip::{TooltipText, tooltip_above};
 use crate::palette::UiPalette;
-use crate::{fonts, spacing};
+use crate::{fonts, spacing, typography};
 
 /// Height of the bars' area (`height: 96px`).
 const HEIGHT: f32 = 96.0;
@@ -21,7 +21,7 @@ const MIN_BAR: f32 = 2.0;
 /// Corner radius of the top of a bar (`border-radius: 2px 2px 0 0`).
 const BAR_RADIUS: f32 = 2.0;
 /// Text size of the labels under the baseline (`font-size: 11.5px`).
-const AXIS_TEXT_SIZE: f32 = 11.5;
+const AXIS_TEXT_SIZE: f32 = typography::CAPTION.size();
 
 /// One bar: its value, the part of it lit in the accent, and its tooltip.
 struct Bar {

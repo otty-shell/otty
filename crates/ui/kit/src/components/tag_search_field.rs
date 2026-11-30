@@ -18,8 +18,8 @@ use iced::keyboard::key::Named;
 use iced::widget::text::Wrapping;
 use iced::widget::{Id, row, text};
 
-use super::command_palette::title_pieces;
 use super::field_chrome::mono_input;
+use super::match_pieces::title_pieces;
 use super::menu;
 use super::suggestion_input::SuggestionInput;
 use super::tag_search::{

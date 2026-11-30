@@ -3,6 +3,7 @@
 use iced::widget::{button, container, row, svg, text};
 use iced::{Alignment, Border, Element, Length, Padding};
 
+use super::glyph;
 use super::kbd::kbd;
 use crate::palette::UiPalette;
 use crate::{fonts, radius, size, spacing, typography};
@@ -105,11 +106,7 @@ impl<'a, Message: Clone + 'a> From<ActionTile<Message>>
         let body = typography::BODY;
 
         let mut content = row![
-            svg(value.icon).width(ICON_SIZE).height(ICON_SIZE).style(
-                move |_, _| svg::Style {
-                    color: Some(icon_color),
-                }
-            ),
+            glyph::tinted(value.icon, ICON_SIZE, icon_color),
             container(
                 text(value.label)
                     .size(body.size())

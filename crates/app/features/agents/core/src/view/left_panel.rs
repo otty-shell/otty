@@ -3,9 +3,7 @@
 //! the way Sessions and Launches do in Terminal mode. Accounts and
 //! Profiles start with their All row; Projects is as it was.
 
-use iced::widget::{
-    Column, column, container, mouse_area, responsive, scrollable, svg, text,
-};
+use iced::widget::{Column, container, mouse_area, scrollable, svg, text};
 use iced::{Element, Length, Padding};
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::icons;
@@ -13,14 +11,12 @@ use otty_app_theme::theme::ThemeProps;
 use otty_ui_kit::components::icon_button::{
     IconButton, IconButtonSize, IconTone,
 };
-use otty_ui_kit::components::panel_height::{
-    SectionHeight, share_panel_height,
-};
+use otty_ui_kit::components::panel_height::{PanelStack, StackedSection};
 use otty_ui_kit::components::panel_section::PanelSection;
+use otty_ui_kit::components::scrollbar;
 use otty_ui_kit::components::small_text::small_text;
 use otty_ui_kit::components::tooltip::{TooltipText, tooltip};
 use otty_ui_kit::components::tree_row::TreeRow;
-use otty_ui_kit::components::{divider, scrollbar};
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{size, spacing, typography};
 
@@ -66,61 +62,42 @@ struct ListSection<'a> {
 /// Render the left panel: the Accounts section, a line, the Profiles
 /// section, a line, then the Projects section. Each open section takes the
 /// height of its rows while all fit and scrolls inside its share when they
-/// do not (see [`share_panel_height`]); the Projects section takes all the
+/// do not (the kit `PanelStack`); the Projects section takes all the
 /// height left under the others.
-///
-/// The panel height is known only during layout, so this uses
-/// `iced::widget::responsive`.
 pub(crate) fn view(props: LeftPanelProps<'_>) -> Element<'_, AgentsIntent> {
     let palette = props.theme.theme.ui();
     let vm = props.vm;
 
-    responsive(move |panel| {
-        let accounts = SectionHeight::panel_section(
-            list_content_height(
-                vm.accounts.all,
-                vm.accounts.accounts.len(),
-                vm.accounts.note,
-            ),
-            vm.accounts.is_open,
-        );
-        let profiles = SectionHeight::panel_section(
-            list_content_height(
-                vm.profiles.all,
-                vm.profiles.profiles.len(),
-                vm.profiles.note,
-            ),
-            vm.profiles.is_open,
-        );
-        let projects = SectionHeight::panel_section(
-            projects_section::content_height(&vm.projects),
-            vm.projects.is_open,
-        );
-        let available = (panel.height - 2.0 * size::LINE).max(0.0);
-        let heights =
-            share_panel_height(available, &[accounts, profiles, projects]);
-        let accounts_share = heights.first().copied().unwrap_or(0.0);
-        let profiles_share = heights.get(1).copied().unwrap_or(0.0);
+    PanelStack::new(
+        move || {
+            let accounts = StackedSection::new(
+                accounts_section(vm.accounts.clone(), palette),
+                list_content_height(
+                    vm.accounts.all,
+                    vm.accounts.accounts.len(),
+                    vm.accounts.note,
+                ),
+                vm.accounts.is_open,
+            );
+            let profiles = StackedSection::new(
+                profiles_section(vm.profiles.clone(), palette),
+                list_content_height(
+                    vm.profiles.all,
+                    vm.profiles.profiles.len(),
+                    vm.profiles.note,
+                ),
+                vm.profiles.is_open,
+            );
+            let projects = StackedSection::new(
+                projects_section::view(vm.projects.clone(), palette),
+                projects_section::content_height(&vm.projects),
+                vm.projects.is_open,
+            );
 
-        column![
-            container(accounts_section(vm.accounts.clone(), palette))
-                .width(Length::Fill)
-                .height(accounts_share)
-                .clip(true),
-            divider::horizontal(palette),
-            container(profiles_section(vm.profiles.clone(), palette))
-                .width(Length::Fill)
-                .height(profiles_share)
-                .clip(true),
-            divider::horizontal(palette),
-            container(projects_section::view(vm.projects.clone(), palette))
-                .width(Length::Fill)
-                .height(Length::Fill),
-        ]
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
-    })
+            vec![accounts, profiles, projects]
+        },
+        palette,
+    )
     .into()
 }
 

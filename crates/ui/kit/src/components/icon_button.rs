@@ -521,11 +521,7 @@ mod tests {
     /// button's square, with the tooltip "Files" of an icon button.
     fn faded_icon_with_tooltip(palette: &UiPalette) -> Element<'static, ()> {
         let idle = palette.text_muted();
-        let icon = svg(glyph::plus())
-            .width(ICON_SIZE)
-            .height(ICON_SIZE)
-            .opacity(0.45)
-            .style(move |_, _| svg::Style { color: Some(idle) });
+        let icon = glyph::tinted(glyph::plus(), ICON_SIZE, idle).opacity(0.45);
         let square = container(icon).center(size::CONTROL_MD);
 
         tooltip(square, "Files", palette)

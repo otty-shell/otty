@@ -30,10 +30,11 @@ use iced::{Alignment, Border, Color, Element, Length, Padding, Theme};
 use super::floating_list::list_row;
 use super::input_keys::InputKeys;
 use super::kbd::kbd;
+use super::match_pieces::title_pieces;
 use super::palette_list::{PaletteItem, PaletteList};
 use super::suggestion_input::ListKeys;
 use super::target_dot::target_dot;
-use super::{divider, field_chrome, menu, scrollbar};
+use super::{divider, field_chrome, glyph, menu, scrollbar};
 use crate::palette::UiPalette;
 use crate::{fonts, radius, size, spacing, typography};
 
@@ -230,10 +231,7 @@ impl<'a, K, Message: Clone + 'a> From<CommandPalette<'a, K, Message>>
 
         let muted = palette.text_muted();
         let input_row = row![
-            svg(value.search_icon)
-                .width(ICON_SIZE)
-                .height(ICON_SIZE)
-                .style(move |_, _| svg::Style { color: Some(muted) }),
+            glyph::tinted(value.search_icon, ICON_SIZE, muted),
             keys,
             button(kbd(ESC_KEY, &palette))
                 .padding(0)
@@ -280,29 +278,6 @@ impl<'a, K, Message: Clone + 'a> From<CommandPalette<'a, K, Message>>
 /// `iced::widget::operation::focus(input_id())`.
 pub const fn input_id() -> Id {
     Id::new("otty-command-palette-input")
-}
-
-/// Splits `title` into pieces at the edges of `ranges`. Each piece says
-/// whether it is part of a match.
-pub(super) fn title_pieces<'t>(
-    title: &'t str,
-    ranges: &[Range<usize>],
-) -> Vec<(&'t str, bool)> {
-    let mut pieces = Vec::new();
-    let mut start = 0;
-
-    for range in ranges {
-        if start < range.start {
-            pieces.push((&title[start..range.start], false));
-        }
-        pieces.push((&title[range.clone()], true));
-        start = range.end;
-    }
-    if start < title.len() {
-        pieces.push((&title[start..], false));
-    }
-
-    pieces
 }
 
 /// Builds the scrolling list: a group label before the first entry of each
@@ -466,11 +441,6 @@ mod tests {
     use super::*;
     use crate::components::glyph;
 
-    /// Byte ranges written as `(start, end)` pairs.
-    type Spans = &'static [(usize, usize)];
-    /// Title pieces and whether each one is part of a match.
-    type Pieces = &'static [(&'static str, bool)];
-
     fn list() -> PaletteList<u32> {
         PaletteList::new(vec![
             PaletteItem::new(1, "Sessions", "zsh")
@@ -615,36 +585,5 @@ mod tests {
         assert!(ui.find("No matches").is_ok());
         assert!(ui.find("Sessions").is_err());
         assert!(ui.find("Actions").is_err());
-    }
-
-    #[test]
-    fn given_ranges_when_title_split_then_pieces_cover_the_title() {
-        // (title, ranges as (start, end) bytes, expected pieces)
-        let cases: [(&str, Spans, Pieces); 5] = [
-            ("laptop", &[], &[("laptop", false)]),
-            ("laptop", &[(0, 2)], &[("la", true), ("ptop", false)]),
-            (
-                "htop on laptop",
-                &[(8, 10)],
-                &[("htop on ", false), ("la", true), ("ptop", false)],
-            ),
-            (
-                "banana",
-                &[(1, 3), (3, 5)],
-                &[("b", false), ("an", true), ("an", true), ("a", false)],
-            ),
-            (
-                "Сервер Продакшн",
-                &[(13, 21)],
-                &[("Сервер ", false), ("Прод", true), ("акшн", false)],
-            ),
-        ];
-
-        for (title, spans, expected) in cases {
-            let ranges: Vec<Range<usize>> =
-                spans.iter().map(|(start, end)| *start..*end).collect();
-
-            assert_eq!(title_pieces(title, &ranges), expected, "{title:?}");
-        }
     }
 }

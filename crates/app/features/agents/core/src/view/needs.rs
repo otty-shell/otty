@@ -235,7 +235,7 @@ mod tests {
     /// The label of the button.
     const BUTTON: &str = "Admin key…";
     /// Size of the label of a small button (`font-size: 12.5px`).
-    const BUTTON_TEXT: f32 = 12.5;
+    const BUTTON_TEXT: f32 = otty_ui_kit::typography::LABEL.size();
 
     fn need_of(plugin: &str) -> NeedViewModel {
         NeedViewModel {

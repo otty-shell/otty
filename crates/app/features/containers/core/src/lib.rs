@@ -1097,7 +1097,7 @@ mod tests {
     // in a copy of the test program.
 
     /// Text size of the kit's token input.
-    const TOKEN_INPUT_TEXT_SIZE: f32 = 12.5;
+    const TOKEN_INPUT_TEXT_SIZE: f32 = otty_ui_kit::typography::LABEL.size();
     /// Room left of the text of the kit's token input.
     const TOKEN_INPUT_PADDING_LEFT: f32 = 5.0;
 

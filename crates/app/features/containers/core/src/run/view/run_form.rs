@@ -3,7 +3,7 @@
 //! with the pull line or a hint, Cancel and Run. An engine error is told in a
 //! notification, not in the form.
 
-use iced::widget::{column, container, row, text};
+use iced::widget::{container, row};
 use iced::{Alignment, Element, Length};
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::theme::ThemeProps;
@@ -15,13 +15,13 @@ use otty_ui_kit::components::key_value_field::KeyValueField;
 use otty_ui_kit::components::mapping_field::{MappingField, MappingRow};
 use otty_ui_kit::components::note_select::{NoteSelect, NoteSelectOption};
 use otty_ui_kit::components::progress_line::progress_line;
-use otty_ui_kit::components::segmented::{segmented, segmented_with_disabled};
+use otty_ui_kit::components::segmented::Segmented;
 use otty_ui_kit::components::small_text::small_text;
 use otty_ui_kit::components::switch::Switch;
 use otty_ui_kit::components::text_field::TextField;
 use otty_ui_kit::components::token_field::TokenField;
 use otty_ui_kit::palette::UiPalette;
-use otty_ui_kit::{fonts, spacing, typography};
+use otty_ui_kit::spacing;
 
 use super::super::event::RunIntent;
 use super::super::model::{
@@ -37,8 +37,6 @@ const PROTOCOL_WIDTH: f32 = 108.0;
 /// one line in the kit's fonts. The longest label is Portuguese, 139.4 px, then
 /// Russian and French.
 const READ_ONLY_WIDTH: f32 = 140.0;
-/// Label size of a field without a kit label (`font-size: 12.5px`).
-const LABEL_SIZE: f32 = 12.5;
 
 type RunElement<'a> = Element<'a, RunIntent>;
 
@@ -54,7 +52,10 @@ pub(crate) fn view(props: RunFormProps<'_>) -> RunElement<'_> {
     let vm = props.vm;
 
     FormPage::new(palette)
-        .section(heading(palette))
+        .heading(
+            i18n::t(Key::ContainersRunContainer),
+            i18n::t(Key::ContainersRunSubtitle),
+        )
         .section(image_section(&vm, palette))
         .section(command_section(&vm, palette))
         .section(ports_section(&vm, palette))
@@ -63,19 +64,6 @@ pub(crate) fn view(props: RunFormProps<'_>) -> RunElement<'_> {
         .section(options_section(&vm, palette))
         .footer(footer(&vm, palette))
         .into()
-}
-
-/// "Run container" and the line under it.
-fn heading<'a>(palette: &UiPalette) -> RunElement<'a> {
-    column![
-        text(i18n::t(Key::ContainersRunContainer))
-            .size(typography::TITLE.size())
-            .font(fonts::UI_SEMIBOLD)
-            .color(palette.text_strong()),
-        small_text(i18n::t(Key::ContainersRunSubtitle), palette.text_muted()),
-    ]
-    .spacing(spacing::SPACE_1)
-    .into()
 }
 
 /// Engine (with more than one), Image, Name and the pull switch.
@@ -114,17 +102,15 @@ fn image_section<'a>(
             .collect();
         let picked = vm.engines.iter().position(|choice| *choice == vm.engine);
         let choices = vm.engines.clone();
-        let engines = NoteSelect::new(options, picked, palette)
-            .open(vm.open_list == Some(RunList::Engine))
-            .on_toggle(RunIntent::ListToggled(RunList::Engine))
-            .on_pick(move |index| {
-                RunIntent::EngineChosen(choices[index].address.clone())
-            });
-        section = section.field(labelled(
-            i18n::t(Key::ContainersFieldEngine),
-            engines,
-            palette,
-        ));
+        section = section.field(
+            NoteSelect::new(options, picked, palette)
+                .label(i18n::t(Key::ContainersFieldEngine))
+                .open(vm.open_list == Some(RunList::Engine))
+                .on_toggle(RunIntent::ListToggled(RunList::Engine))
+                .on_pick(move |index| {
+                    RunIntent::EngineChosen(choices[index].address.clone())
+                }),
+        );
     }
 
     section
@@ -199,22 +185,15 @@ fn port_row<'a>(
     is_editable: bool,
     palette: &UiPalette,
 ) -> MappingRow<'a, RunIntent> {
-    let protocol = if is_editable {
-        segmented(
-            &PROTOCOLS,
-            &port.protocol,
-            move |protocol| edit(RunEdit::PortProtocol(index, protocol)),
-            palette,
-        )
-    } else {
-        segmented_with_disabled(
-            &PROTOCOLS,
-            &PROTOCOLS,
-            &port.protocol,
-            move |protocol| edit(RunEdit::PortProtocol(index, protocol)),
-            palette,
-        )
-    };
+    let mut protocol = Segmented::new(
+        &PROTOCOLS,
+        &port.protocol,
+        move |protocol| edit(RunEdit::PortProtocol(index, protocol)),
+        palette,
+    );
+    if !is_editable {
+        protocol = protocol.disabled(&PROTOCOLS);
+    }
 
     let mut row = MappingRow::new(port.host, port.container)
         .placeholders("8080", "80")
@@ -357,27 +336,25 @@ fn options_section<'a>(
         .iter()
         .position(|network| *network == vm.network);
     let names = vm.networks.clone();
-    let networks: Element<'a, RunIntent> =
-        NoteSelect::new(options, picked, palette)
-            .open(vm.open_list == Some(RunList::Network))
-            .on_toggle(RunIntent::ListToggled(RunList::Network))
-            .on_pick(move |index| edit(RunEdit::Network(names[index].clone())))
-            .into();
+    let networks = NoteSelect::new(options, picked, palette)
+        .label(i18n::t(Key::ContainersFieldNetwork))
+        .open(vm.open_list == Some(RunList::Network))
+        .on_toggle(RunIntent::ListToggled(RunList::Network))
+        .on_pick(move |index| edit(RunEdit::Network(names[index].clone())));
     let disabled = if vm.is_editable {
         vm.disabled_restarts.clone()
     } else {
         vm.restarts.clone()
     };
-    let restart = segmented_with_disabled(
+    let restart = Segmented::new(
         &vm.restarts,
-        &disabled,
         &vm.restart,
         |choice| edit(RunEdit::Restart(choice.policy)),
         palette,
-    );
-    let restart =
-        column![restart, small_text(vm.restart_hint, palette.text_muted()),]
-            .spacing(spacing::SPACE_2);
+    )
+    .disabled(&disabled)
+    .label(i18n::t(Key::ContainersFieldRestart))
+    .hint(vm.restart_hint);
     let mut auto_remove = Switch::new(vm.is_auto_remove, palette)
         .label(i18n::t(Key::ContainersRunAutoRemove));
     if vm.is_editable {
@@ -386,16 +363,8 @@ fn options_section<'a>(
     }
 
     FormSection::new(i18n::t(Key::ContainersRunSectionOptions), palette)
-        .field(labelled(
-            i18n::t(Key::ContainersFieldNetwork),
-            networks,
-            palette,
-        ))
-        .field(labelled(
-            i18n::t(Key::ContainersFieldRestart),
-            restart,
-            palette,
-        ))
+        .field(networks)
+        .field(restart)
         .field(auto_remove)
         .into()
 }
@@ -428,23 +397,6 @@ fn footer<'a>(
         .spacing(spacing::SPACE_3)
         .align_y(Alignment::Center)
         .into()
-}
-
-/// A control under a label, for the kit parts without a label of their own.
-fn labelled<'a>(
-    label: &'static str,
-    control: impl Into<RunElement<'a>>,
-    palette: &UiPalette,
-) -> RunElement<'a> {
-    column![
-        text(label)
-            .size(LABEL_SIZE)
-            .font(fonts::UI)
-            .color(palette.text_body()),
-        control.into(),
-    ]
-    .spacing(spacing::SPACE_2)
-    .into()
 }
 
 /// Wrap a form edit.

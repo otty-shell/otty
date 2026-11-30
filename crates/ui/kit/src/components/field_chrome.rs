@@ -12,10 +12,6 @@ use super::small_text::small_text;
 use crate::palette::UiPalette;
 use crate::{fonts, radius, spacing, typography};
 
-/// How much of `text-muted` the edge of a field at rest takes, as the
-/// border of a card.
-const REST_BORDER_ALPHA: f32 = 0.24;
-
 /// Horizontal padding of a boxed field, an input or a dropdown
 /// (`padding: 0 11px`).
 pub(super) const PADDING_X: f32 = 11.0;
@@ -23,7 +19,7 @@ pub(super) const PADDING_X: f32 = 11.0;
 /// high.
 pub(super) const PADDING_Y: f32 = 7.0;
 /// Label size (`font-size: 12.5px`).
-const LABEL_SIZE: f32 = 12.5;
+const LABEL_SIZE: f32 = typography::LABEL.size();
 
 /// Text shown under a field.
 pub(super) enum Note {
@@ -154,7 +150,7 @@ pub(super) fn selection(palette: &UiPalette) -> Color {
     }
 }
 
-/// Returns the background of a boxed dropdown field, such as a `Select`:
+/// Returns the background of a boxed dropdown field, such as a `NoteSelect`:
 /// `surface-hover` while `is_lit` (under the pointer or with its list open),
 /// `surface-raised` otherwise.
 pub(super) fn dropdown_background(palette: &UiPalette, is_lit: bool) -> Color {
@@ -165,17 +161,16 @@ pub(super) fn dropdown_background(palette: &UiPalette, is_lit: bool) -> Color {
     }
 }
 
-/// The edge of a field at rest: `text-muted` at [`REST_BORDER_ALPHA`]. A
+/// The edge of a field at rest: `line-soft`, the border of a card. A
 /// field's fill is about the color of a card, so without an edge a field
 /// on a card, such as the period drop-down of a usage card, hardly shows.
 pub(super) fn rest_border(palette: &UiPalette) -> Color {
-    palette.text_muted().scale_alpha(REST_BORDER_ALPHA)
+    palette.line_soft()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::components::card;
     use crate::contrast::contrast_ratio;
 
     /// The least contrast of a field's edge against the surface under it,
@@ -203,7 +198,7 @@ mod tests {
         ] {
             let surfaces = [
                 ("canvas", palette.surface_canvas()),
-                ("card", card::raised(&palette)),
+                ("card", palette.surface_card()),
                 ("dialog", palette.surface_overlay()),
             ];
             for (name, surface) in surfaces {

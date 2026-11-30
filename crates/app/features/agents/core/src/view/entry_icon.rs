@@ -5,10 +5,7 @@
 //! when the plugin that serves it is broken (issue 17 of spec
 //! 2026-11-23-accounts-apart-from-profiles).
 
-use iced::widget::svg;
 use iced::{Color, Element};
-use otty_app_theme::icons;
-use otty_ui_kit::components::letter_icon::letter_icon;
 use otty_ui_kit::components::tooltip::tooltip;
 use otty_ui_kit::components::tree_row::TreeRow;
 use otty_ui_kit::palette::UiPalette;
@@ -25,18 +22,11 @@ pub(crate) fn view<'a>(
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
     let note = icon.note();
+    let drawn = icon.drawn().view(edge, color, palette);
 
-    match icon {
-        EntryIcon::Svg(handle) => tinted(handle, edge, color),
-        EntryIcon::Letter(name) => letter_icon(&name, edge, color, palette),
-        EntryIcon::Broken(_) => {
-            let broken = tinted(
-                svg::Handle::from_memory(icons::PLUGIN_BROKEN),
-                edge,
-                palette.status_warn(),
-            );
-            tooltip(broken, note.unwrap_or_default(), palette)
-        },
+    match note {
+        Some(note) => tooltip(drawn, note, palette),
+        None => drawn,
     }
 }
 
@@ -47,25 +37,5 @@ pub(crate) fn in_row(
     icon: EntryIcon,
     palette: &UiPalette,
 ) -> TreeRow<AgentsIntent> {
-    match icon {
-        EntryIcon::Svg(handle) => row.icon(handle, None),
-        EntryIcon::Letter(name) => row.letter_icon(name),
-        EntryIcon::Broken(_) => row.icon(
-            svg::Handle::from_memory(icons::PLUGIN_BROKEN),
-            Some(palette.status_warn()),
-        ),
-    }
-}
-
-/// `handle` as an `edge` pixels square in `color`.
-fn tinted<'a>(
-    handle: svg::Handle,
-    edge: f32,
-    color: Color,
-) -> Element<'a, AgentsIntent> {
-    svg(handle)
-        .width(edge)
-        .height(edge)
-        .style(move |_, _| svg::Style { color: Some(color) })
-        .into()
+    icon.drawn().in_row(row, palette)
 }

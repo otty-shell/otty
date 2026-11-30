@@ -1,12 +1,12 @@
 //! `DataTree`: structured data as readable rows in groups and sections.
 
 use iced::widget::text::Wrapping;
-use iced::widget::{button, column, container, responsive, row, svg, text};
+use iced::widget::{button, column, container, responsive, row, text};
 use iced::{Alignment, Color, Element, Length, Padding};
 
-use super::glyph;
 use super::key_value_list::{self, TEXT_SIZE, ValuePart};
 use super::wrapped_text::WrappedText;
+use super::{glyph, link_color};
 use crate::palette::UiPalette;
 use crate::{fonts, size, spacing, typography};
 
@@ -278,10 +278,7 @@ fn title_view<'a, Message: Clone + 'a>(
 
     let muted = palette.text_muted();
     let content = row![
-        svg(glyph::caret(*is_open))
-            .width(CARET_SIZE)
-            .height(CARET_SIZE)
-            .style(move |_, _| svg::Style { color: Some(muted) }),
+        glyph::tinted(glyph::caret(*is_open), CARET_SIZE, muted),
         title,
     ]
     .spacing(spacing::SPACE_2)
@@ -316,7 +313,7 @@ fn row_view<'a, Message: Clone + 'a>(
             TEXT_SIZE,
             fonts::UI,
             heading_color(palette),
-            key_value_list::link_color(palette),
+            link_color(palette),
         )
         .into(),
         RowContent::Heading(None) => text(data_row.key.clone())
@@ -554,7 +551,7 @@ mod tests {
         let value = ui.find(long).expect("value").bounds();
 
         assert!(value.x + value.width <= 320.5, "{value:?} inside 320px");
-        assert!(value.height > 2.0 * 12.5, "{value:?} should wrap");
+        assert!(value.height > 2.0 * TEXT_SIZE, "{value:?} should wrap");
     }
 
     #[test]
@@ -677,7 +674,7 @@ mod tests {
         ui.click(long).expect("link");
 
         assert!(value.x + value.width <= 200.5, "{value:?} inside 200px");
-        assert!(value.height > 2.0 * 12.5, "{value:?} should wrap");
+        assert!(value.height > 2.0 * TEXT_SIZE, "{value:?} should wrap");
         let messages: Vec<LinkMessage> = ui.into_messages().collect();
         assert_eq!(messages, vec![open("image")]);
     }

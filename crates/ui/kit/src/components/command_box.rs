@@ -7,10 +7,10 @@ use iced::{Alignment, Border, Element, Length, Padding};
 use super::icon_button::{IconButton, IconButtonSize};
 use super::scrollbar;
 use crate::palette::UiPalette;
-use crate::{fonts, radius, size, spacing};
+use crate::{fonts, radius, size, spacing, typography};
 
 /// Size of the command text (`font-size: 12.5px`).
-const COMMAND_SIZE: f32 = 12.5;
+const COMMAND_SIZE: f32 = typography::LABEL.size();
 /// Left padding of the box (`padding: 6px 6px 6px 12px`).
 const PADDING_LEFT: f32 = 12.0;
 /// Other paddings of the box.

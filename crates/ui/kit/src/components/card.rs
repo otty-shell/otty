@@ -25,13 +25,6 @@ const LINE_GAP: f32 = spacing::SPACE_1;
 const TRAILING_GAP: f32 = spacing::SPACE_4;
 /// Gap between the dot and the title (`gap: 8px`).
 const DOT_GAP: f32 = spacing::SPACE_3;
-/// How far the surface of a card goes from `surface-canvas` toward
-/// `surface-overlay`: in OTTY Dark that is about `surface-header`, in OTTY
-/// Light nearly white.
-const RAISE: f32 = 0.4;
-/// How much of `text-muted` the border and the rules of a card hold
-/// (`color-mix(in srgb, var(--text-muted) 24%, transparent)`).
-const BORDER_ALPHA: f32 = 0.24;
 /// How much of `status-warn` the tint of a warning card holds
 /// (`color-mix(in srgb, var(--status-warn) 8%, ...)`).
 const WARN_WASH: f32 = 0.08;
@@ -240,10 +233,7 @@ fn style(tone: CardTone, palette: &UiPalette) -> container::Style {
             palette.status_warn().scale_alpha(WARN_WASH),
             palette.status_warn().scale_alpha(WARN_BORDER_ALPHA),
         ),
-        _ => (
-            raised(palette),
-            palette.text_muted().scale_alpha(BORDER_ALPHA),
-        ),
+        _ => (palette.surface_card(), palette.line_soft()),
     };
 
     container::Style {
@@ -262,22 +252,8 @@ fn style(tone: CardTone, palette: &UiPalette) -> container::Style {
 fn rule_color(tone: CardTone, palette: &UiPalette) -> Color {
     match tone {
         CardTone::Warning => palette.status_warn().scale_alpha(WARN_RULE_ALPHA),
-        _ => palette.text_muted().scale_alpha(BORDER_ALPHA),
+        _ => palette.line_soft(),
     }
-}
-
-/// The surface of a default card: `surface-canvas` raised [`RAISE`] of
-/// the way toward `surface-overlay`.
-pub(crate) fn raised(palette: &UiPalette) -> Color {
-    let canvas = palette.surface_canvas();
-    let overlay = palette.surface_overlay();
-    let mix = |from: f32, to: f32| from + (to - from) * RAISE;
-
-    Color::from_rgb(
-        mix(canvas.r, overlay.r),
-        mix(canvas.g, overlay.g),
-        mix(canvas.b, overlay.b),
-    )
 }
 
 #[cfg(test)]
@@ -437,10 +413,7 @@ mod tests {
             assert_eq!(background.a, 1.0, "the card hides what is under it");
             assert_eq!(style.border.width, size::LINE);
             assert_eq!(style.border.radius, radius::RADIUS_LG.into());
-            assert_eq!(
-                style.border.color,
-                palette.text_muted().scale_alpha(BORDER_ALPHA)
-            );
+            assert_eq!(style.border.color, palette.line_soft());
             assert_eq!(style.text_color, Some(palette.text_body()));
         }
     }
@@ -471,7 +444,7 @@ mod tests {
 
         assert_eq!(
             rule_color(CardTone::Default, &palette),
-            palette.text_muted().scale_alpha(BORDER_ALPHA)
+            palette.line_soft()
         );
         assert_eq!(
             rule_color(CardTone::Warning, &palette),

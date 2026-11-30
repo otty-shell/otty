@@ -1,7 +1,7 @@
 //! `PanelSection`: titled block of a side panel that opens and closes.
 
 use iced::widget::text::Alignment as TextAlignment;
-use iced::widget::{button, column, container, row, svg};
+use iced::widget::{button, column, container, row};
 use iced::{Alignment, Element, Length, Padding};
 
 use super::ellipsis_text::EllipsisText;
@@ -128,10 +128,7 @@ impl<'a, Message: Clone + 'a> From<PanelSection<'a, Message>>
         let muted = palette.text_muted();
 
         let mut title = row![
-            svg(glyph::caret(value.is_open))
-                .width(CARET_SIZE)
-                .height(CARET_SIZE)
-                .style(move |_, _| svg::Style { color: Some(muted) }),
+            glyph::tinted(glyph::caret(value.is_open), CARET_SIZE, muted),
             // The title takes the room it needs first; the note on the right
             // takes what is left and ends with "…" when that is too little.
             EllipsisText::new(

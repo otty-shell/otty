@@ -9,7 +9,7 @@ use otty_ui_kit::components::button::{Button, ButtonKind};
 use otty_ui_kit::components::form_page::FormPage;
 use otty_ui_kit::components::form_section::FormSection;
 use otty_ui_kit::components::key_value_field::KeyValueField;
-use otty_ui_kit::components::segmented::segmented;
+use otty_ui_kit::components::segmented::Segmented;
 use otty_ui_kit::components::setting_row::SettingRow;
 use otty_ui_kit::components::small_text::small_text;
 use otty_ui_kit::components::text_field::TextField;
@@ -58,8 +58,13 @@ pub(crate) fn view<'a>(
             .into();
     };
 
+    let title = if vm.is_create_mode {
+        i18n::t(Key::WizardTitleNew)
+    } else {
+        i18n::t(Key::WizardTitleEdit)
+    };
     let mut page = FormPage::new(palette)
-        .section(heading(vm, palette))
+        .heading(title, i18n::t(Key::WizardSubtitle))
         .section(general_section(tab_id, vm, palette))
         .section(command_section)
         .section(exit_section(tab_id, vm, palette));
@@ -79,27 +84,6 @@ pub(crate) fn missing_editor<'a>(message: &'static str) -> WizardElement<'a> {
         .align_x(alignment::Horizontal::Center)
         .align_y(alignment::Vertical::Center)
         .into()
-}
-
-fn heading<'a>(
-    vm: WizardFormViewModel<'_>,
-    palette: &UiPalette,
-) -> WizardElement<'a> {
-    let title = if vm.is_create_mode {
-        i18n::t(Key::WizardTitleNew)
-    } else {
-        i18n::t(Key::WizardTitleEdit)
-    };
-
-    column![
-        text(title)
-            .size(typography::TITLE.size())
-            .font(fonts::UI_SEMIBOLD)
-            .color(palette.text_strong()),
-        small_text(i18n::t(Key::WizardSubtitle), palette.text_muted()),
-    ]
-    .spacing(spacing::SPACE_1)
-    .into()
 }
 
 fn general_section<'a>(
@@ -130,7 +114,7 @@ fn general_section<'a>(
             label: type_label(vm.command_type),
         };
 
-        segmented(
+        Segmented::new(
             &options,
             &selected,
             move |choice| QuickLaunchIntent::WizardSelectCommandType {
@@ -139,6 +123,7 @@ fn general_section<'a>(
             },
             palette,
         )
+        .into()
     } else {
         text(type_label(vm.command_type))
             .size(typography::BODY.size())
@@ -342,7 +327,7 @@ fn exit_section<'a>(
     ];
     let selected = exit_choice(vm.exit_behavior);
 
-    let control = segmented(
+    let control = Segmented::new(
         &options,
         &selected,
         move |choice| QuickLaunchIntent::WizardSelectExitBehavior {

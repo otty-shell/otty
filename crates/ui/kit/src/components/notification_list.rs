@@ -29,16 +29,6 @@ const ROW_GAP: f32 = 10.0;
 /// crosses of the rows line up under the broom.
 const ROW_PADDING_RIGHT: f32 = spacing::SPACE_1;
 
-/// One past notification: what it told, its text, how long ago it came,
-/// and the message its cross sends.
-struct Row<Message> {
-    tone: NoticeTone,
-    text: String,
-    age: String,
-    on_remove: Message,
-    on_press: Option<Message>,
-}
-
 /// The Clear all button: its icon, its tooltip and its message, if any.
 struct Clear<Message> {
     icon: svg::Handle,
@@ -47,14 +37,10 @@ struct Clear<Message> {
 }
 
 /// Popup list of past notifications: a header with the title and a Clear
-/// all icon button, then one row per notification with its icon, its text,
-/// a muted age such as "3 min ago" and a cross that removes it. An error
-/// row shows the error icon in `status-error`; a row of a finished action
-/// ([`NotificationList::success_row`]) shows the check in `status-ok`. The
-/// caller adds the rows newest first. A row lights up while the pointer is
-/// over it, but a press on it sends nothing, only its cross does, unless
-/// [`NotificationList::on_press_last`] gave it a message. Many rows
-/// scroll; no rows show the empty text.
+/// all icon button, then one [`NotificationRow`] per notification with its
+/// icon, its text, a muted age such as "3 min ago" and a cross that removes
+/// it. The caller adds the rows newest first. Many rows scroll; no rows
+/// show the empty text.
 ///
 /// Components never bundle icons, so the caller passes the error icon, the
 /// check of [`NotificationList::success_icon`] and the Clear all icon, such
@@ -65,13 +51,16 @@ struct Clear<Message> {
 /// ```
 /// use iced::Element;
 /// use iced::widget::svg;
-/// use otty_ui_kit::components::notification_list::NotificationList;
+/// use otty_ui_kit::components::notification_list::{
+///     NotificationList, NotificationRow,
+/// };
 /// use otty_ui_kit::palette::UiPalette;
 ///
 /// #[derive(Clone)]
 /// enum Message {
 ///     Clear,
 ///     Remove(u64),
+///     Open(u64),
 /// }
 ///
 /// let palette = UiPalette::otty_dark();
@@ -84,21 +73,27 @@ struct Clear<Message> {
 ///         .clear(broom, "Clear all", Some(Message::Clear))
 ///         .remove_label("Remove")
 ///         .empty("No notifications")
-///         .success_row(
-///             "Plugin OpenCode reloaded",
-///             "just now",
-///             Message::Remove(2),
+///         .row(
+///             NotificationRow::new(
+///                 "Plugin OpenCode reloaded",
+///                 "just now",
+///                 Message::Remove(2),
+///             )
+///             .success(),
 ///         )
 ///         .row(
-///             "Could not save the pinned modes: disk full",
-///             "just now",
-///             Message::Remove(1),
+///             NotificationRow::new(
+///                 "Plugin asked to run a command",
+///                 "just now",
+///                 Message::Remove(1),
+///             )
+///             .on_press(Message::Open(1)),
 ///         )
-///         .row(
+///         .row(NotificationRow::new(
 ///             "Could not stop web-1: busy",
 ///             "3 min ago",
 ///             Message::Remove(0),
-///         )
+///         ))
 ///         .into();
 /// ```
 pub struct NotificationList<Message> {
@@ -109,7 +104,7 @@ pub struct NotificationList<Message> {
     clear: Option<Clear<Message>>,
     remove_label: String,
     empty: String,
-    rows: Vec<Row<Message>>,
+    rows: Vec<NotificationRow<Message>>,
 }
 
 impl<Message> NotificationList<Message> {
@@ -168,50 +163,9 @@ impl<Message> NotificationList<Message> {
         self
     }
 
-    /// Appends a row with the error `text` and its `age`, such as "just
-    /// now". Its cross sends `on_remove`.
-    pub fn row(
-        mut self,
-        text: impl Into<String>,
-        age: impl Into<String>,
-        on_remove: Message,
-    ) -> Self {
-        self.rows.push(Row {
-            tone: NoticeTone::Error,
-            text: text.into(),
-            age: age.into(),
-            on_remove,
-            on_press: None,
-        });
-        self
-    }
-
-    /// Appends a row of a finished action, such as "Plugin OpenCode
-    /// reloaded", with its `age`: the check in `status-ok` in place of the
-    /// error icon. Its cross sends `on_remove`.
-    pub fn success_row(
-        mut self,
-        text: impl Into<String>,
-        age: impl Into<String>,
-        on_remove: Message,
-    ) -> Self {
-        self.rows.push(Row {
-            tone: NoticeTone::Success,
-            text: text.into(),
-            age: age.into(),
-            on_remove,
-            on_press: None,
-        });
-        self
-    }
-
-    /// Makes a press on the row added last send `message`, such as
-    /// opening the place it tells about; the pointer turns into a hand
-    /// over it. Its cross still sends only its own message.
-    pub fn on_press_last(mut self, message: Message) -> Self {
-        if let Some(row) = self.rows.last_mut() {
-            row.on_press = Some(message);
-        }
+    /// Appends `row` under the rows added before.
+    pub fn row(mut self, row: NotificationRow<Message>) -> Self {
+        self.rows.push(row);
         self
     }
 }
@@ -240,6 +194,53 @@ impl<'a, Message: Clone + 'a> From<NotificationList<Message>>
             .padding(LIST_PADDING)
             .style(menu::surface_style(&palette))
             .into()
+    }
+}
+
+/// One past notification of a [`NotificationList`]: its text, how long ago
+/// it came, and the message its cross sends. It shows the error icon in
+/// `status-error` unless it tells of a finished action. It lights up while
+/// the pointer is over it, but a press on it sends nothing, only its cross
+/// does, unless it was given a message of its own.
+pub struct NotificationRow<Message> {
+    tone: NoticeTone,
+    text: String,
+    age: String,
+    on_remove: Message,
+    on_press: Option<Message>,
+}
+
+impl<Message> NotificationRow<Message> {
+    /// Creates an error row with `text` and its `age`, such as "just now",
+    /// whose cross sends `on_remove`.
+    pub fn new(
+        text: impl Into<String>,
+        age: impl Into<String>,
+        on_remove: Message,
+    ) -> Self {
+        Self {
+            tone: NoticeTone::Error,
+            text: text.into(),
+            age: age.into(),
+            on_remove,
+            on_press: None,
+        }
+    }
+
+    /// Makes it the row of a finished action, such as "Plugin OpenCode
+    /// reloaded": the check of [`NotificationList::success_icon`] in
+    /// `status-ok` in place of the error icon.
+    pub fn success(mut self) -> Self {
+        self.tone = NoticeTone::Success;
+        self
+    }
+
+    /// Makes a press on the row send `message`, such as opening the place
+    /// it tells about; the pointer turns into a hand over it. Its cross
+    /// still sends only its own message.
+    pub fn on_press(mut self, message: Message) -> Self {
+        self.on_press = Some(message);
+        self
     }
 }
 
@@ -312,7 +313,7 @@ fn empty_view<'a, Message: 'a>(
 /// Builds the rows in a scroller that stops growing at
 /// [`LIST_MAX_HEIGHT`].
 fn rows_view<'a, Message: Clone + 'a>(
-    rows: Vec<Row<Message>>,
+    rows: Vec<NotificationRow<Message>>,
     icons: &RowIcons,
     remove_label: &str,
     palette: &UiPalette,
@@ -337,19 +338,13 @@ fn rows_view<'a, Message: Clone + 'a>(
 /// then the cross, the icon and the cross centered on the text. Long text
 /// wraps before the cross. The row lights up while the pointer is over it.
 fn row_view<'a, Message: Clone + 'a>(
-    notification: Row<Message>,
+    notification: NotificationRow<Message>,
     icon: svg::Handle,
     remove_label: &str,
     palette: &UiPalette,
 ) -> Element<'a, Message> {
     let icon_color = notification.tone.icon_color(palette);
-    let icon =
-        svg(icon)
-            .width(ICON_SIZE)
-            .height(ICON_SIZE)
-            .style(move |_, _| svg::Style {
-                color: Some(icon_color),
-            });
+    let icon = glyph::tinted(icon, ICON_SIZE, icon_color);
     let words = column![
         text(notification.text)
             .size(menu::ITEM_TEXT_SIZE)
@@ -444,7 +439,11 @@ mod tests {
                 .remove_label("Remove")
                 .empty("No notifications");
         for (id, text, age) in rows {
-            list = list.row(*text, *age, Message::Remove(*id));
+            list = list.row(NotificationRow::new(
+                *text,
+                *age,
+                Message::Remove(*id),
+            ));
         }
 
         list
@@ -485,12 +484,19 @@ mod tests {
         let list =
             NotificationList::new("Notifications", glyph::plus(), &palette)
                 .success_icon(check.clone())
-                .success_row(
-                    "Plugin OpenCode reloaded",
+                .row(
+                    NotificationRow::new(
+                        "Plugin OpenCode reloaded",
+                        "just now",
+                        Message::Clear,
+                    )
+                    .success(),
+                )
+                .row(NotificationRow::new(
+                    "disk full",
                     "just now",
                     Message::Clear,
-                )
-                .row("disk full", "just now", Message::Clear);
+                ));
         let icons = RowIcons {
             error: list.icon.clone(),
             success: list.success_icon.clone().expect("the check"),
@@ -559,12 +565,18 @@ mod tests {
             NotificationList::new("Notifications", glyph::plus(), &palette)
                 .remove_label("Remove")
                 .row(
-                    "Plugin asked to run a command",
-                    "just now",
-                    Message::Remove(4),
+                    NotificationRow::new(
+                        "Plugin asked to run a command",
+                        "just now",
+                        Message::Remove(4),
+                    )
+                    .on_press(Message::Open(4)),
                 )
-                .on_press_last(Message::Open(4))
-                .row("disk full", "1 h ago", Message::Remove(2));
+                .row(NotificationRow::new(
+                    "disk full",
+                    "1 h ago",
+                    Message::Remove(2),
+                ));
         let mut ui = simulator(list);
 
         ui.click("Plugin asked to run a command")

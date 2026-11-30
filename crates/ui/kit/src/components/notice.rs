@@ -8,7 +8,7 @@ use super::glyph;
 use super::icon_hover::IconHover;
 use super::tooltip::tooltip;
 use crate::palette::UiPalette;
-use crate::{fonts, radius, size, spacing};
+use crate::{fonts, radius, size, spacing, typography};
 
 /// Gap between icon, text and dismiss button (`.ot-banner { gap: 10px }`).
 const GAP: f32 = 10.0;
@@ -20,7 +20,7 @@ const PADDING: Padding = Padding {
     left: spacing::SPACE_4,
 };
 /// Text size (`.ot-banner { font-size: 12.5px }`).
-const TEXT_SIZE: f32 = 12.5;
+const TEXT_SIZE: f32 = typography::LABEL.size();
 /// How much of `status-warn` the wash under a warning holds
 /// (`color-mix(in srgb, var(--status-warn) 12%, transparent)`).
 const WARN_WASH: f32 = 0.12;
@@ -149,11 +149,7 @@ impl<'a, Message: Clone + 'a> From<Notice<Message>> for Element<'a, Message> {
         let icon_color = tone.icon_color(&palette);
 
         let mut content = row![
-            svg(value.icon).width(ICON_SIZE).height(ICON_SIZE).style(
-                move |_, _| svg::Style {
-                    color: Some(icon_color)
-                }
-            ),
+            glyph::tinted(value.icon, ICON_SIZE, icon_color),
             text(value.text)
                 .size(TEXT_SIZE)
                 .font(fonts::UI)

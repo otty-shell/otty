@@ -13,13 +13,13 @@ use iced::{
 use super::divider;
 use super::note_select::{NoteSelect, NoteSelectOption};
 use crate::palette::UiPalette;
-use crate::{fonts, size, spacing};
+use crate::{fonts, size, spacing, typography};
 
 /// Paragraph type of the renderer, used to measure the labels.
 type Paragraph = <Renderer as core_text::Renderer>::Paragraph;
 
 /// Tab text size (`font-size: 12.5px`).
-const TAB_TEXT_SIZE: f32 = 12.5;
+const TAB_TEXT_SIZE: f32 = typography::LABEL.size();
 /// Tab horizontal padding (`padding: 0 2px`).
 const TAB_PADDING_X: f32 = 2.0;
 /// Height of the line under the selected tab (`inset 0 -2px`).

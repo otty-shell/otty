@@ -28,6 +28,7 @@ pub mod context_menu;
 pub mod data_table;
 pub mod data_tree;
 pub mod day_bars;
+pub mod details_header;
 pub mod details_page;
 pub mod dialog;
 mod dialog_column;
@@ -54,6 +55,7 @@ pub mod key_value_list;
 pub mod letter_icon;
 pub mod log_view;
 pub mod mapping_field;
+mod match_pieces;
 pub mod menu;
 mod mode_dock;
 pub mod mode_menu;
@@ -70,6 +72,7 @@ pub mod panel_section;
 pub mod press_away;
 pub mod progress_bar;
 pub mod progress_line;
+pub mod read_only_field;
 pub mod resize_grips;
 pub mod screen_area;
 pub mod scrollbar;
@@ -104,6 +107,8 @@ mod wrapped_text;
 
 use iced::Color;
 
+use crate::palette::UiPalette;
+
 /// Opacity of a disabled control (`opacity: .45` in the design system).
 const DISABLED_OPACITY: f32 = 0.45;
 
@@ -113,6 +118,12 @@ fn faded(color: Color) -> Color {
         a: color.a * DISABLED_OPACITY,
         ..color
     }
+}
+
+/// Returns the color of a link in text, such as a value of a key-value list
+/// or a table cell, on every surface: `accent`.
+fn link_color(palette: &UiPalette) -> Color {
+    palette.accent()
 }
 
 /// Returns the opacity of an svg icon: full while enabled, the disabled

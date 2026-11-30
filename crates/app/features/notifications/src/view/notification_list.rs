@@ -5,7 +5,9 @@ use iced::{Element, Length, Padding, alignment};
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::icons;
 use otty_app_theme::theme::ThemeProps;
-use otty_ui_kit::components::notification_list::NotificationList;
+use otty_ui_kit::components::notification_list::{
+    NotificationList, NotificationRow,
+};
 use otty_ui_kit::spacing;
 
 use crate::event::NotificationsIntent;
@@ -47,15 +49,18 @@ pub(crate) fn view<'a>(
     .remove_label(i18n::t(Key::NotificationRemove))
     .empty(i18n::t(Key::NotificationsEmpty));
     for row in vm.rows {
-        let remove = NotificationsIntent::Remove(row.id);
-        list = if row.is_done {
-            list.success_row(row.text, row.age, remove)
-        } else {
-            list.row(row.text, row.age, remove)
-        };
-        if row.opens {
-            list = list.on_press_last(NotificationsIntent::Open(row.id));
+        let mut line = NotificationRow::new(
+            row.text,
+            row.age,
+            NotificationsIntent::Remove(row.id),
+        );
+        if row.is_done {
+            line = line.success();
         }
+        if row.opens {
+            line = line.on_press(NotificationsIntent::Open(row.id));
+        }
+        list = list.row(line);
     }
     let list: Element<'a, NotificationsIntent> = list.into();
 

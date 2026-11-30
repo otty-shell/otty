@@ -266,7 +266,7 @@ mod tests {
         ] {
             let surfaces = [
                 ("canvas", palette.surface_canvas()),
-                ("card", super::super::card::raised(&palette)),
+                ("card", palette.surface_card()),
                 ("dialog", palette.surface_overlay()),
             ];
             for (name, surface) in surfaces {

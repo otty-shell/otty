@@ -10,7 +10,8 @@ use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::theme::ThemeProps;
 use otty_ui_kit::components::button::{Button, ButtonKind};
 use otty_ui_kit::components::dialog::Dialog;
-use otty_ui_kit::components::segmented::segmented;
+use otty_ui_kit::components::read_only_field::read_only_field;
+use otty_ui_kit::components::segmented::Segmented;
 use otty_ui_kit::components::small_text::small_text;
 use otty_ui_kit::components::text_field::TextField;
 use otty_ui_kit::spacing;
@@ -52,27 +53,19 @@ pub(crate) fn view(props: KeyDialogProps<'_>) -> Element<'_, AgentsIntent> {
         );
     }
 
+    body = body.push(read_only_field(
+        i18n::t(Key::AgentsColumnProvider),
+        vm.provider,
+        palette,
+    ));
     body = body.push(
-        column![
-            small_text(
-                i18n::t(Key::AgentsColumnProvider),
-                palette.text_muted()
-            ),
-            small_text(vm.provider, palette.text_body()),
-        ]
-        .spacing(spacing::SPACE_2),
-    );
-    body = body.push(
-        column![
-            small_text(i18n::t(Key::AgentsFieldKey), palette.text_muted()),
-            segmented(
-                &KEY_CHOICES,
-                &vm.key_choice,
-                move |choice| send(KeyDialogIntent::KeyChoicePicked(choice)),
-                palette,
-            ),
-        ]
-        .spacing(spacing::SPACE_2),
+        Segmented::new(
+            &KEY_CHOICES,
+            &vm.key_choice,
+            move |choice| send(KeyDialogIntent::KeyChoicePicked(choice)),
+            palette,
+        )
+        .label(i18n::t(Key::AgentsFieldKey)),
     );
 
     let label = vm.key_choice.to_string();

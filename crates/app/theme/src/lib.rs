@@ -1,5 +1,6 @@
 //! The look of the OTTY app: the two built-in themes with their terminal and
-//! interface colors, the icons, and the font the terminal is drawn with.
+//! interface colors, the icons, how the icon of a plugin is drawn, and the
+//! font the terminal is drawn with.
 //!
 //! Colors, sizes and fonts of the design system come from `otty-ui-kit`; this
 //! crate adds what only the app knows, such as which theme is chosen and which
@@ -19,4 +20,5 @@
 
 pub mod fonts;
 pub mod icons;
+pub mod plugin_icon;
 pub mod theme;

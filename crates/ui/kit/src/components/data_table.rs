@@ -18,7 +18,7 @@ use super::status_badge::{StatusBadge, StatusTone, TEXT_SIZE};
 use super::table_body::{DoublePress, MenuPress, RightPress, TableBody};
 use super::table_sideways::{SidewaysOffset, SidewaysScroll};
 use super::tooltip::{TooltipText, tooltip};
-use super::{divider, glyph, scrollbar};
+use super::{divider, glyph, link_color, scrollbar};
 use crate::palette::UiPalette;
 use crate::{fonts, size, spacing, typography};
 
@@ -874,11 +874,11 @@ fn header_cell<'a, Message: Clone + 'a>(
     let content: Element<'a, Message> = match direction {
         None => title.into(),
         Some(direction) => {
-            let arrow =
-                svg(glyph::arrow(direction == SortDirection::Ascending))
-                    .width(SORT_ARROW)
-                    .height(SORT_ARROW)
-                    .style(move |_, _| svg::Style { color: Some(color) });
+            let arrow = glyph::tinted(
+                glyph::arrow(direction == SortDirection::Ascending),
+                SORT_ARROW,
+                color,
+            );
             // The title is as wide as its text so the arrow sits right
             // against it. In a left-aligned column the arrow comes second
             // and the title leaves room for it; in a right-aligned one the
@@ -1031,10 +1031,7 @@ fn cell_view<'a, Message: Clone + 'a>(
             },
             TableCell::IconLink(icon, label) => {
                 let link = link_view(label, align, on_link(0), palette);
-                let icon = svg(icon)
-                    .width(CELL_ICON)
-                    .height(CELL_ICON)
-                    .style(move |_, _| svg::Style { color: Some(body) });
+                let icon = glyph::tinted(icon, CELL_ICON, body);
                 let content = row![icon, link]
                     .spacing(spacing::SPACE_2)
                     .align_y(Alignment::Center);
@@ -1286,11 +1283,6 @@ fn share_width(column: &TableColumn, free: f32, shares: f32) -> f32 {
     } else {
         0.0
     }
-}
-
-/// Color of a link cell, on every row look: `accent`.
-fn link_color(palette: &UiPalette) -> Color {
-    palette.accent()
 }
 
 /// Color of the sort arrow and the title of the sorted column:

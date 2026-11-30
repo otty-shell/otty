@@ -102,5 +102,11 @@ pub const KEY_VALUE_KEY: f32 = 96.0;
 /// the key column, the gap and about 160px for values, so a two-column list
 /// never leaves a value narrower than that.
 pub const KEY_VALUE_STACK_BELOW: f32 = KEY_VALUE_KEY + 8.0 + 160.0;
+/// Smallest width of the search field of a toolbar over a table; it shrinks
+/// to it before any button moves into the toolbar's "⋯" menu.
+pub const TABLE_SEARCH_MIN: f32 = 140.0;
+/// Width of the search field of a toolbar over a table when there is room,
+/// enough for a typed `key:value` (`width: 320px`).
+pub const TABLE_SEARCH_MAX: f32 = 320.0;
 /// Height of an inspector tab(`.ot-insp-tabs button { height: 30px }`).
 pub const INSPECTOR_TAB: f32 = 30.0;

@@ -1,12 +1,13 @@
 //! `FormPage`: a page that holds a form.
 
-use iced::widget::{Space, column, container, row};
+use iced::widget::{Space, column, container, row, text};
 use iced::{Alignment, Element, Length, Padding, alignment};
 
 use super::divider;
 use super::field_focus::FieldFocus;
+use super::small_text::small_text;
 use crate::palette::UiPalette;
-use crate::{size, spacing};
+use crate::{fonts, size, spacing, typography};
 
 /// Smallest height of the footer bar, its line included (`.form-foot`:
 /// `height: 60px`). It grows with a footer that needs more, such as a hint on
@@ -20,7 +21,8 @@ const FOOTER_BAR_HEIGHT: f32 = 60.0;
 /// Tab and Shift+Tab in a field of the form walk the form's fields, round
 /// from the last to the first.
 ///
-/// The page title is the caller's first section. The sections are at most
+/// The page title and the line under it come first, set with
+/// [`FormPage::heading`]. The sections are at most
 /// `size::FORM` wide, centered horizontally, and have `space-7` padding. The
 /// footer's content sits in the same column, so its buttons line up with the
 /// right edge of the form.
@@ -37,13 +39,14 @@ const FOOTER_BAR_HEIGHT: f32 = 60.0;
 ///
 /// let palette = UiPalette::otty_dark();
 /// let page: Element<'_, ()> = FormPage::new(&palette)
-///     .section(text("Settings"))
+///     .heading("Settings", "Changes apply to new tabs.")
 ///     .section(text("General"))
 ///     .footer(text("Save"))
 ///     .into();
 /// ```
 pub struct FormPage<'a, Message> {
     palette: UiPalette,
+    heading: Option<(String, String)>,
     sections: Vec<Element<'a, Message>>,
     footer: Option<Element<'a, Message>>,
 }
@@ -53,9 +56,21 @@ impl<'a, Message> FormPage<'a, Message> {
     pub fn new(palette: &UiPalette) -> Self {
         Self {
             palette: palette.clone(),
+            heading: None,
             sections: Vec::new(),
             footer: None,
         }
+    }
+
+    /// Sets the heading above the sections: the `title` of the page and the
+    /// muted `subtitle` under it, such as what the form does.
+    pub fn heading(
+        mut self,
+        title: impl Into<String>,
+        subtitle: impl Into<String>,
+    ) -> Self {
+        self.heading = Some((title.into(), subtitle.into()));
+        self
     }
 
     /// Appends a section.
@@ -81,6 +96,9 @@ impl<'a, Message: 'a> From<FormPage<'a, Message>> for Element<'a, Message> {
             .spacing(spacing::SPACE_6)
             .width(Length::Fill)
             .max_width(size::FORM);
+        if let Some((title, subtitle)) = value.heading {
+            sections = sections.push(heading(title, subtitle, &value.palette));
+        }
         for section in value.sections {
             sections = sections.push(section);
         }
@@ -98,6 +116,23 @@ impl<'a, Message: 'a> From<FormPage<'a, Message>> for Element<'a, Message> {
 
         FieldFocus::form(page).into()
     }
+}
+
+/// The title of the page in `title` style with the muted `subtitle` under it.
+fn heading<'a, Message: 'a>(
+    title: String,
+    subtitle: String,
+    palette: &UiPalette,
+) -> Element<'a, Message> {
+    column![
+        text(title)
+            .size(typography::TITLE.size())
+            .font(fonts::UI_SEMIBOLD)
+            .color(palette.text_strong()),
+        small_text(subtitle, palette.text_muted()),
+    ]
+    .spacing(spacing::SPACE_1)
+    .into()
 }
 
 /// The bar under the sections, without its line: the column of the sections,
@@ -144,6 +179,34 @@ mod tests {
         Typed(String),
         Ran,
         TypedIn(&'static str),
+    }
+
+    #[test]
+    fn the_heading_comes_before_the_first_section_with_the_subtitle_under_the_title()
+     {
+        let palette = UiPalette::otty_dark();
+        let page: Element<'_, Message> = FormPage::new(&palette)
+            .section(text("Image"))
+            .heading("Run container", "Start a container from an image.")
+            .into();
+        let mut ui = simulator(page);
+
+        let title = ui.find("Run container").expect("title").bounds();
+        let subtitle = ui
+            .find("Start a container from an image.")
+            .expect("subtitle")
+            .bounds();
+        let section = ui.find("Image").expect("section").bounds();
+
+        assert!(
+            title.y + title.height <= subtitle.y,
+            "{title:?} {subtitle:?}"
+        );
+        assert!(subtitle.y < section.y, "{subtitle:?} {section:?}");
+        assert!(
+            (title.height - typography::TITLE.line_height()).abs() < 4.0,
+            "{title:?} in the title style"
+        );
     }
 
     /// A page whose first line ends with Save, with an input under it, `rows`

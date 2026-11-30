@@ -21,6 +21,7 @@ use iced::{
 use super::glyph;
 use super::icon_hover::IconHover;
 use super::tooltip::tooltip;
+use crate::geometry::popup_top;
 use crate::palette::UiPalette;
 use crate::{radius, size, spacing};
 
@@ -380,18 +381,11 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer>
 }
 
 /// Returns the top-left corner of a menu of `menu` size for a button at
-/// `anchor` in a window of `bounds` size: under the button with its right
-/// edge on the button's right edge, or over the button when there is no
-/// room under it, and never past the left or top edge.
+/// `anchor` in a window of `bounds` size: its right edge on the button's
+/// right edge, never past the left edge, on the side [`popup_top`] picks.
 fn menu_position(anchor: Rectangle, menu: Size, bounds: Size) -> Point {
     let x = (anchor.x + anchor.width - menu.width).max(0.0);
-
-    let below = anchor.y + anchor.height + MENU_GAP;
-    let y = if below + menu.height <= bounds.height {
-        below
-    } else {
-        (anchor.y - MENU_GAP - menu.height).max(0.0)
-    };
+    let y = popup_top(anchor, menu.height, 0.0, MENU_GAP, bounds);
 
     Point::new(x, y)
 }
