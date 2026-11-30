@@ -24,6 +24,14 @@ pub enum SettingsProblem {
     FileInvalid(String),
     /// The settings could not be written; carries the error.
     SaveFailed(String),
+    /// The export file could not be made or written; carries the error.
+    ExportFailed(String),
+    /// The file could not be imported, and nothing changed; carries the
+    /// error.
+    ImportFailed(String),
+    /// The file was exported by a newer OTTY, in this version of the
+    /// format, so this one does not import it and nothing changed.
+    ImportFromNewerOtty(u32),
 }
 
 impl SettingsProblem {
@@ -39,6 +47,16 @@ impl SettingsProblem {
             Self::SaveFailed(error) => {
                 i18n::with_error(Key::TplSettingsSaveFailed, error)
             },
+            Self::ExportFailed(error) => {
+                i18n::with_error(Key::TplSettingsExportFailed, error)
+            },
+            Self::ImportFailed(error) => {
+                i18n::with_error(Key::TplSettingsImportFailed, error)
+            },
+            Self::ImportFromNewerOtty(version) => i18n::filled(
+                Key::TplSettingsImportNewer,
+                &[("version", &format!("{version}"))],
+            ),
         }
     }
 }
@@ -62,14 +80,36 @@ mod tests {
                 SettingsProblem::SaveFailed(String::from("disk full")),
                 Key::TplSettingsSaveFailed,
             ),
+            (
+                SettingsProblem::ExportFailed(String::from("read-only")),
+                Key::TplSettingsExportFailed,
+            ),
+            (
+                SettingsProblem::ImportFailed(String::from("not JSON")),
+                Key::TplSettingsImportFailed,
+            ),
         ] {
             let error = match &problem {
                 SettingsProblem::ReadFailed(error)
                 | SettingsProblem::FileInvalid(error)
-                | SettingsProblem::SaveFailed(error) => error.clone(),
+                | SettingsProblem::SaveFailed(error)
+                | SettingsProblem::ExportFailed(error)
+                | SettingsProblem::ImportFailed(error) => error.clone(),
+                _ => String::new(),
             };
 
             assert_eq!(problem.text(), i18n::with_error(key, &error));
         }
+    }
+
+    /// Issue 09: a file of a newer OTTY is refused with its version.
+    #[test]
+    fn a_file_of_a_newer_otty_names_its_version() {
+        let problem = SettingsProblem::ImportFromNewerOtty(2);
+
+        assert_eq!(
+            problem.text(),
+            i18n::filled(Key::TplSettingsImportNewer, &[("version", "2")])
+        );
     }
 }

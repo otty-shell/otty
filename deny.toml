@@ -86,6 +86,12 @@ deny = [
     { crate = "rusqlite", wrappers = ["otty-app-state", "otty-plugin-host", "otty-plugin-sdk", "rusqlite_migration"] },
     { crate = "rusqlite_migration", wrappers = ["otty-app-state"] },
     { crate = "otty-app-state", wrappers = ["otty-app-agents-io", "otty-app-modes-io", "otty-app-plugins-io", "otty-app-quick-launch-io", "otty-app-settings-io", "otty"] },
+
+    # The system's own file dialogs (issue 09 of spec
+    # 2026-11-27-plugins-on-trust): only Export and Import of the Settings
+    # dialog ask for a file, in the settings io crate. A feature asks for a
+    # file with an outcome; its io crate opens the dialog.
+    { crate = "rfd", wrappers = ["otty-app-settings-io"] },
 ]
 
 [sources]

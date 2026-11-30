@@ -1,5 +1,9 @@
+use std::path::PathBuf;
+
 use otty_app_theme::theme::BuiltinTheme;
 
+use crate::imported_settings::ImportedSettings;
+use crate::notice::SettingsNotice;
 use crate::problem::SettingsProblem;
 use crate::types::{LanguageSetting, SettingsData, SettingsLoad};
 
@@ -39,6 +43,30 @@ pub enum SettingsIntent {
     EqualizePanesToggled(bool),
     /// A theme was picked in the theme selector.
     ThemeSelected(BuiltinTheme),
+    /// Export…: ask where to save the export file and write it.
+    Export,
+    /// Import…: ask before an import, in place of the settings.
+    Import,
+    /// "Choose file…" in the question before an import: ask for the file
+    /// and import it.
+    ImportConfirmed,
+    /// Cancel in the question before an import: the settings show again.
+    ImportDismissed,
+    /// The export file was written there; the answer to
+    /// [`SettingsOutcome::Export`].
+    ExportCompleted(PathBuf),
+    /// The file was imported; the answer to [`SettingsOutcome::Import`].
+    /// The settings were saved, and the other features got their part.
+    ImportCompleted {
+        /// The settings saved and the shell of the file not taken.
+        imported: ImportedSettings,
+        /// The file imported.
+        file: PathBuf,
+    },
+    /// No file was chosen in the file dialog: nothing happened.
+    TransferCancelled,
+    /// The export or the import failed, and the import changed nothing.
+    TransferFailed(SettingsProblem),
 }
 
 /// What the Settings dialog reports back to the frame.
@@ -61,4 +89,16 @@ pub enum SettingsOutcome {
     Closed,
     /// Tell the user about a failure.
     Failed(SettingsProblem),
+    /// Ask where to save the export file and write it; answer
+    /// [`SettingsIntent::ExportCompleted`],
+    /// [`SettingsIntent::TransferCancelled`] or
+    /// [`SettingsIntent::TransferFailed`].
+    Export,
+    /// Ask for a file and import it; the binary gives the other features
+    /// their part and answers [`SettingsIntent::ImportCompleted`],
+    /// [`SettingsIntent::TransferCancelled`] or
+    /// [`SettingsIntent::TransferFailed`].
+    Import,
+    /// Tell the user how an export or an import went.
+    Told(SettingsNotice),
 }

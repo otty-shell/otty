@@ -198,6 +198,10 @@ fn reduce_intent(
             state.complete_persist();
             Vec::new()
         },
+        Imported(tree) => {
+            state.take_imported(tree);
+            Vec::new()
+        },
         PersistFailed(message) => {
             log::warn!("quick launches save failed: {message}");
             if !state.fail_persist() {
@@ -1136,7 +1140,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::types::{SshSecretKind, SshSecretRequest};
+    use crate::types::{QuickLaunchFile, SshSecretKind, SshSecretRequest};
 
     /// Size of the main area in the tests.
     const SCREEN: Size = Size::new(1024.0, 768.0);
@@ -1794,6 +1798,28 @@ mod tests {
             reduce(&mut state, QuickLaunchIntent::PersistCompleted, &ctx());
 
         assert!(!state.is_persist_in_flight());
+    }
+
+    /// Issue 09 of spec 2026-11-27-plugins-on-trust: the tree an import
+    /// saved shows at once and is not saved again.
+    #[test]
+    fn an_imported_tree_shows_and_is_not_saved_again() {
+        let mut state = QuickLaunchState::default();
+        let file = QuickLaunchFile::with_root(QuickLaunchFolder::new(
+            String::from("Root"),
+            true,
+            vec![QuickLaunchNode::Command(sample_command())],
+        ));
+        let imported = QuickLaunchFile::default().with_imported(&file);
+
+        let outcomes =
+            reduce(&mut state, QuickLaunchIntent::Imported(imported), &ctx());
+        let tick = reduce(&mut state, QuickLaunchIntent::Tick, &ctx());
+
+        assert!(outcomes.is_empty());
+        assert!(tick.is_empty());
+        assert!(state.data().folder(&[String::from("Imported")]).is_some());
+        assert!(!state.is_dirty());
     }
 
     #[test]

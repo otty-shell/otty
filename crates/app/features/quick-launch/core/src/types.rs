@@ -7,7 +7,7 @@ use otty_ui_term::settings::Settings;
 use otty_ui_tree::TreeNode;
 use serde::{Deserialize, Serialize};
 
-use crate::constants::SSH_DEFAULT_PORT;
+use crate::constants::{IMPORTED_FOLDER, SSH_DEFAULT_PORT};
 use crate::errors::TitleError;
 
 /// Quick launch command type selector.
@@ -77,6 +77,54 @@ impl QuickLaunchFile {
     /// ```
     pub fn with_root(root: QuickLaunchFolder) -> Self {
         Self { version: 1, root }
+    }
+
+    /// This tree with the launches of `imported`, the tree of an export
+    /// file, in a new open folder at the end of the top: "Imported", or
+    /// "Imported (2)", "Imported (3)"… when the name is taken. Nothing of
+    /// this tree changes, and a file with no launches adds no folder
+    /// (issue 09 of spec 2026-11-27-plugins-on-trust).
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use otty_app_quick_launch::{
+    ///     QuickLaunchFile, QuickLaunchFolder, QuickLaunchNode,
+    /// };
+    ///
+    /// let servers = QuickLaunchFolder::new("servers".into(), false, Vec::new());
+    /// let file = QuickLaunchFile::with_root(QuickLaunchFolder::new(
+    ///     "Root".into(),
+    ///     true,
+    ///     vec![QuickLaunchNode::Folder(servers)],
+    /// ));
+    ///
+    /// let tree = QuickLaunchFile::default()
+    ///     .with_imported(&file)
+    ///     .with_imported(&file);
+    ///
+    /// let titles: Vec<&str> = tree
+    ///     .root()
+    ///     .children()
+    ///     .iter()
+    ///     .filter_map(|node| match node {
+    ///         QuickLaunchNode::Folder(folder) => Some(folder.title()),
+    ///         _ => None,
+    ///     })
+    ///     .collect();
+    /// assert_eq!(titles, ["Imported", "Imported (2)"]);
+    /// ```
+    pub fn with_imported(mut self, imported: &QuickLaunchFile) -> Self {
+        if imported.root.children.is_empty() {
+            return self;
+        }
+
+        let title = imported_title(&self.root);
+        let folder =
+            QuickLaunchFolder::new(title, true, imported.root.children.clone());
+
+        self.root.children.push(QuickLaunchNode::Folder(folder));
+        self
     }
 
     /// Return a node by path.
@@ -752,6 +800,23 @@ fn collect_launches<'a>(
     }
 }
 
+/// The title of the folder of a new import at the top of `root`:
+/// "Imported", or "Imported (2)" and up when the title is taken.
+fn imported_title(root: &QuickLaunchFolder) -> String {
+    if !root.contains_title(IMPORTED_FOLDER) {
+        return String::from(IMPORTED_FOLDER);
+    }
+
+    let mut number = 2;
+    loop {
+        let title = format!("{IMPORTED_FOLDER} ({number})");
+        if !root.contains_title(&title) {
+            return title;
+        }
+        number += 1;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use otty_app_domain::exit_behavior::ExitBehavior;
@@ -1006,5 +1071,82 @@ mod tests {
         let parsed: QuickLaunchFile =
             serde_json::from_str(&json).expect("should deserialize");
         assert_eq!(parsed.root.children.len(), 1);
+    }
+
+    /// The titles at the top of `file`, in tree order.
+    fn top_titles(file: &QuickLaunchFile) -> Vec<&str> {
+        file.root
+            .children
+            .iter()
+            .map(QuickLaunchNode::title)
+            .collect()
+    }
+
+    /// Issue 09 of spec 2026-11-27-plugins-on-trust: the launches of an
+    /// import go in a new open folder "Imported" at the end of the top;
+    /// the user's own launches stay as they are.
+    #[test]
+    fn imported_launches_go_in_a_folder_imported_beside_the_own_ones() {
+        let mut own = QuickLaunchFile::default();
+        own.root.children = vec![local_command("htop")];
+        let mut file = QuickLaunchFile::default();
+        file.root.children =
+            vec![ssh_command("router"), folder("servers", Vec::new())];
+
+        let tree = own.with_imported(&file);
+
+        assert_eq!(top_titles(&tree), ["htop", "Imported"]);
+        let Some(QuickLaunchNode::Folder(imported)) = tree.root.children.last()
+        else {
+            panic!("the import should be a folder");
+        };
+        assert!(imported.is_expanded());
+        let titles: Vec<&str> = imported
+            .children
+            .iter()
+            .map(QuickLaunchNode::title)
+            .collect();
+        assert_eq!(titles, ["router", "servers"]);
+    }
+
+    /// A second import gets "Imported (2)", a third "Imported (3)".
+    #[test]
+    fn a_later_import_gets_the_next_free_name() {
+        let mut file = QuickLaunchFile::default();
+        file.root.children = vec![local_command("htop")];
+
+        let tree = QuickLaunchFile::default()
+            .with_imported(&file)
+            .with_imported(&file)
+            .with_imported(&file);
+
+        assert_eq!(
+            top_titles(&tree),
+            ["Imported", "Imported (2)", "Imported (3)"]
+        );
+    }
+
+    /// A launch of the user's own named "Imported" keeps its name.
+    #[test]
+    fn an_own_launch_named_imported_keeps_its_name() {
+        let mut own = QuickLaunchFile::default();
+        own.root.children = vec![local_command("Imported")];
+        let mut file = QuickLaunchFile::default();
+        file.root.children = vec![local_command("htop")];
+
+        let tree = own.with_imported(&file);
+
+        assert_eq!(top_titles(&tree), ["Imported", "Imported (2)"]);
+    }
+
+    /// A file with no launches adds no empty folder.
+    #[test]
+    fn a_file_with_no_launches_adds_nothing() {
+        let mut own = QuickLaunchFile::default();
+        own.root.children = vec![local_command("htop")];
+
+        let tree = own.with_imported(&QuickLaunchFile::default());
+
+        assert_eq!(top_titles(&tree), ["htop"]);
     }
 }

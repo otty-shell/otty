@@ -57,6 +57,10 @@ fn reduce_intent(
             Vec::new()
         },
         ModesIntent::TabShown => show_terminal_for_a_tab(state),
+        ModesIntent::PinnedImported(pinned) => {
+            state.replace_pinned(&pinned);
+            Vec::new()
+        },
         ModesIntent::PinnedSaved => Vec::new(),
         ModesIntent::PinnedSaveFailed(reason) => pinned_save_failed(&reason),
     }
@@ -157,6 +161,29 @@ mod tests {
                 Mode::Plugins,
             ])]
         );
+    }
+
+    /// Issue 09 of spec 2026-11-27-plugins-on-trust: the pinned modes of an
+    /// import replace the pinned list through the pin rules; the active
+    /// mode stays, and the list is not saved again.
+    #[test]
+    fn imported_pinned_modes_replace_the_pinned_list() {
+        let mut state = ModesState::default();
+        let _ = reduce(&mut state, ModesIntent::Select(Mode::Agents));
+
+        let outcomes = reduce(
+            &mut state,
+            ModesIntent::PinnedImported(vec![
+                Mode::Terminal,
+                Mode::Plugins,
+                Mode::Plugins,
+                Mode::Containers,
+            ]),
+        );
+
+        assert!(outcomes.is_empty());
+        assert_eq!(state.pinned(), &[Mode::Plugins, Mode::Containers]);
+        assert_eq!(state.active(), Mode::Agents);
     }
 
     #[test]

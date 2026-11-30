@@ -1,16 +1,21 @@
 //! Delivers the intents of the Settings dialog and reads what it reports:
-//! the file reads and writes, the saved settings the window takes, the
-//! keyboard and the failures to tell.
+//! the reads and writes of the saved settings, the export and the import,
+//! the saved settings the window takes, the keyboard and what to tell. An
+//! import also gives the launches and the pinned modes it saved to their
+//! features.
 
 use std::sync::Arc;
 
 use iced::Task;
 use otty_app_agents::AgentsIntent;
 use otty_app_i18n as i18n;
+use otty_app_modes::ModesIntent;
 use otty_app_notifications::NotificationsIntent;
+use otty_app_quick_launch::QuickLaunchIntent;
 use otty_app_settings::{
     Settings, SettingsData, SettingsIntent, SettingsOutcome,
 };
+use otty_app_settings_io::ImportAnswer;
 use otty_app_terminal::TerminalIntent;
 
 use super::{Delivery, deliver};
@@ -50,7 +55,59 @@ impl Delivery for SettingsIntent {
             SettingsOutcome::Failed(problem) => {
                 deliver(app, NotificationsIntent::Push(problem.text()))
             },
+            SettingsOutcome::Export => otty_app_settings_io::export(
+                &app.store,
+                app.default_shell.clone(),
+            )
+            .map(AppEvent::Settings),
+            SettingsOutcome::Import => otty_app_settings_io::import(
+                &app.store,
+                app.default_shell.clone(),
+                Arc::clone(&app.login_env),
+            )
+            .map(AppEvent::SettingsImported),
+            SettingsOutcome::Told(notice) => {
+                deliver(app, NotificationsIntent::Push(notice.text()))
+            },
         }
+    }
+}
+
+/// Give each feature its part of a finished import: the launches and the
+/// pinned modes it saved first, then the settings, which apply and tell
+/// the user. A given-up or failed import changed nothing.
+pub(crate) fn imported(app: &mut App, answer: ImportAnswer) -> Task<AppEvent> {
+    match answer {
+        ImportAnswer::Imported {
+            settings,
+            saved,
+            file,
+        } => {
+            let (launches, pinned) = saved.into_parts();
+
+            let tree = deliver(app, QuickLaunchIntent::Imported(launches));
+            let modes = match pinned {
+                Some(pinned) => {
+                    deliver(app, ModesIntent::PinnedImported(pinned))
+                },
+                None => Task::none(),
+            };
+            let applied = deliver(
+                app,
+                SettingsIntent::ImportCompleted {
+                    imported: settings,
+                    file,
+                },
+            );
+
+            Task::batch([tree, modes, applied])
+        },
+        ImportAnswer::Cancelled => {
+            deliver(app, SettingsIntent::TransferCancelled)
+        },
+        ImportAnswer::Failed(problem) => {
+            deliver(app, SettingsIntent::TransferFailed(problem))
+        },
     }
 }
 
@@ -108,10 +165,14 @@ fn tell_plugins_language(app: &App) -> Task<AppEvent> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use iced_test::simulator;
+    use otty_app_domain::mode::Mode;
     use otty_app_settings::{
-        SettingsLoad, SettingsLoadStatus, SettingsProblem,
+        SettingsLoad, SettingsLoadStatus, SettingsNotice, SettingsProblem,
     };
+    use otty_app_state::{ExportFile, Store};
     use otty_app_testing::task::task_outputs;
     use otty_app_theme::theme::BuiltinTheme;
 
@@ -307,5 +368,92 @@ mod tests {
             app.settings.saved().terminal_shell(),
             test_settings().terminal_shell()
         );
+    }
+
+    /// The answer of an import of a file with the light theme, a shell
+    /// this computer does not have, the launch "laptop" and Plugins mode
+    /// pinned, saved in a store of its own.
+    fn imported_answer() -> ImportAnswer {
+        let file = ExportFile::from_json(
+            &serde_json::json!({
+                "version": 1,
+                "settings": {
+                    "theme": { "name": BuiltinTheme::OttyLight.name() },
+                    "terminal": { "shell": "/opt/otty-test/missing-shell" },
+                },
+                "quick_launches": {
+                    "version": 1,
+                    "root": {"title": "Root", "expanded": true, "children": [{
+                        "kind": "Command", "title": "laptop",
+                        "spec": {"type": "Custom", "custom": {
+                            "program": "ssh", "args": [], "env": [],
+                            "working_directory": null}}
+                    }]}
+                },
+                "pinned_modes": ["plugins"],
+            })
+            .to_string(),
+        )
+        .expect("the file is an export file");
+        let settings = test_settings().imported(file.settings(), |_| false);
+        let saved = Store::in_memory()
+            .import(&file, settings.settings())
+            .expect("the file is imported");
+
+        ImportAnswer::Imported {
+            settings,
+            saved,
+            file: PathBuf::from("/home/user/otty-settings.json"),
+        }
+    }
+
+    /// Issue 09 of spec 2026-11-27-plugins-on-trust: an import gives the
+    /// launches to quick launch, the pinned modes to the mode switcher and
+    /// the settings to the dialog and the window, and tells the user, with
+    /// the shell that stayed.
+    #[test]
+    fn an_import_gives_each_feature_its_part() {
+        let mut app = app();
+        open_settings(&mut app);
+        let _ = deliver(&mut app, SettingsIntent::Import);
+        let _ = deliver(&mut app, SettingsIntent::ImportConfirmed);
+
+        let _task = imported(&mut app, imported_answer());
+
+        let paths: Vec<Vec<String>> = app
+            .quick_launch
+            .launches()
+            .into_iter()
+            .map(|launch| launch.path().to_vec())
+            .collect();
+        assert_eq!(paths, [["Imported", "laptop"]]);
+        assert_eq!(app.modes.pinned(), &[Mode::Plugins]);
+        assert_eq!(app.theme().to_string(), BuiltinTheme::OttyLight.title());
+        assert_eq!(
+            app.settings.saved().terminal_shell(),
+            test_settings().terminal_shell()
+        );
+        let shell_kept = SettingsNotice::ShellKept {
+            shell: String::from("/opt/otty-test/missing-shell"),
+            kept: test_settings().terminal_shell().to_string(),
+        };
+        assert_eq!(app.notifications.unseen_count(), 2);
+        assert!(simulator(view(&app)).find(shell_kept.text()).is_ok());
+    }
+
+    /// A given-up import changes nothing; a failed one is told.
+    #[test]
+    fn a_failed_import_is_told_and_changes_nothing() {
+        let mut app = app();
+        open_settings(&mut app);
+        let pinned = app.modes.pinned().to_vec();
+        let problem = SettingsProblem::ImportFromNewerOtty(2);
+
+        let _cancelled = imported(&mut app, ImportAnswer::Cancelled);
+        let _failed = imported(&mut app, ImportAnswer::Failed(problem.clone()));
+
+        assert_eq!(app.modes.pinned(), pinned.as_slice());
+        assert_eq!(app.notifications.unseen_count(), 1);
+        assert!(simulator(view(&app)).find(problem.text()).is_ok());
     }
 }

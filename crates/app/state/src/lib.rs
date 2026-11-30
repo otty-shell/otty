@@ -9,6 +9,10 @@
 //! use. A write replaces the rows of its group in one transaction, so a
 //! write that fails halfway changes nothing.
 //!
+//! Export and Import of the Settings dialog read the settings, the tree of
+//! launches and the pinned modes into one [`ExportFile`] and import one in
+//! a single transaction (issue 09).
+//!
 //! # Example
 //!
 //! ```no_run
@@ -29,6 +33,7 @@
 mod app_values;
 mod backup;
 mod error;
+mod export_file;
 mod migrations;
 mod opening;
 mod pinned_modes;
@@ -41,7 +46,10 @@ mod settings;
 mod store;
 #[cfg(test)]
 mod testing;
+mod transfer;
 
 pub use crate::error::StateError;
+pub use crate::export_file::{ExportFile, ExportFileError};
 pub use crate::opening::OpenNotice;
 pub use crate::store::{STATE_FILE, Store};
+pub use crate::transfer::Imported;

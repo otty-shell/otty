@@ -14,8 +14,10 @@ use rusqlite::{Connection, Transaction};
 use rusqlite_migration::Migrations;
 
 use crate::error::StateError;
+use crate::export_file::ExportFile;
 use crate::migrations::MIGRATIONS;
 use crate::opening::{self, OpenNotice};
+use crate::transfer::{self, Imported};
 use crate::{
     app_values, backup, pinned_modes, plugins, prices, quick_launches,
     saved_profiles, settings,
@@ -240,6 +242,32 @@ impl Store {
         self.write(|transaction| prices::write(transaction, fetched))
     }
 
+    /// What Export of the Settings dialog writes: the saved settings (the
+    /// defaults with `default_shell` when none were saved), the tree of
+    /// launches and the pinned modes, read together (issue 09 of spec
+    /// 2026-11-27-plugins-on-trust). What belongs to this computer, such
+    /// as plugins and profiles, is not in it.
+    pub fn export(
+        &self,
+        default_shell: &str,
+    ) -> Result<ExportFile, StateError> {
+        self.read(|connection| transfer::export(connection, default_shell))
+    }
+
+    /// Import `file` in one transaction: `settings`, which the settings
+    /// feature took from the file ([`SettingsData::imported`]), replace the
+    /// saved ones, the launches of the file go in a new folder "Imported"
+    /// of the saved tree, and the pinned modes of the file replace the
+    /// saved ones when it has some. An import that fails halfway changes
+    /// nothing.
+    pub fn import(
+        &self,
+        file: &ExportFile,
+        settings: &SettingsData,
+    ) -> Result<Imported, StateError> {
+        self.write(|transaction| transfer::import(transaction, file, settings))
+    }
+
     /// Open `state.db` in `data_dir` with the schema steps `migrations`.
     pub(crate) fn open_with(
         data_dir: &Path,
@@ -267,10 +295,10 @@ impl Store {
     }
 
     /// Run `write` in one transaction: all of it is saved, or nothing.
-    fn write(
+    fn write<T>(
         &self,
-        write: impl FnOnce(&Transaction<'_>) -> Result<(), StateError>,
-    ) -> Result<(), StateError> {
+        write: impl FnOnce(&Transaction<'_>) -> Result<T, StateError>,
+    ) -> Result<T, StateError> {
         if self.is_read_only {
             return Err(StateError::ReadOnly);
         }
@@ -278,10 +306,10 @@ impl Store {
         let mut connection = self.lock();
         let transaction = connection.transaction()?;
 
-        write(&transaction)?;
+        let written = write(&transaction)?;
         transaction.commit()?;
 
-        Ok(())
+        Ok(written)
     }
 
     /// The connection. A work that panicked while holding it left no

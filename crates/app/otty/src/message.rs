@@ -18,6 +18,7 @@ use otty_app_palette::PaletteIntent;
 use otty_app_plugins::PluginsIntent;
 use otty_app_quick_launch::QuickLaunchIntent;
 use otty_app_settings::SettingsIntent;
+use otty_app_settings_io::ImportAnswer;
 use otty_app_shell::ShellSession;
 use otty_app_tabs::TabsIntent;
 use otty_app_terminal::TerminalIntent;
@@ -60,6 +61,9 @@ pub(crate) enum AppEvent {
     Palette(PaletteIntent),
     /// The Settings dialog, over every mode.
     Settings(SettingsIntent),
+    /// An import of the Settings dialog ended: the settings, the launches
+    /// and the pinned modes it saved go to their features.
+    SettingsImported(ImportAnswer),
     /// The open tabs and the Sessions section of the left panel.
     Tabs(TabsIntent),
     /// The panes of the terminal tabs, their pane menus and what their

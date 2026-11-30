@@ -125,7 +125,8 @@ impl Overlay {
             Overlay::SecretPrompt => {
                 AppEvent::QuickLaunch(QuickLaunchIntent::SecretPromptCancel)
             },
-            // Closing Settings drops the edits that were not saved.
+            // Closing Settings drops the edits that were not saved; while
+            // it asks before an import, only the question goes.
             Overlay::Settings => AppEvent::Settings(SettingsIntent::Close),
             Overlay::NotificationsList => {
                 AppEvent::Notifications(NotificationsIntent::CloseList)
@@ -511,6 +512,10 @@ fn is_dialog_answer(dialog: Overlay, event: &AppEvent) -> bool {
                     | SettingsIntent::Save
                     | SettingsIntent::Reset
                     | SettingsIntent::Close
+                    | SettingsIntent::Export
+                    | SettingsIntent::Import
+                    | SettingsIntent::ImportConfirmed
+                    | SettingsIntent::ImportDismissed
             )
         ),
         // Every field and button of the dialogs of Plugins mode; the

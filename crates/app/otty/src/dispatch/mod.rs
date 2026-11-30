@@ -115,6 +115,7 @@ pub(crate) fn dispatch(app: &mut App, event: AppEvent) -> Task<AppEvent> {
         AppEvent::AgentSessionBuilt(built) => {
             agents::open_agent_session(app, *built)
         },
+        AppEvent::SettingsImported(answer) => settings::imported(app, answer),
         AppEvent::HostNameRead(host_name) => {
             deliver(app, TabsIntent::HostNameRead(host_name))
         },

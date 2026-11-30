@@ -202,7 +202,15 @@ impl SettingsData {
     /// Parse settings from a raw JSON value, falling back to the defaults
     /// with `default_shell`.
     pub fn from_json(value: &serde_json::Value, default_shell: &str) -> Self {
-        let mut settings = SettingsData::defaults(default_shell);
+        SettingsData::defaults(default_shell).with_fields_of(value)
+    }
+
+    /// These settings with each field of the settings' JSON `value` in
+    /// place of its own. A field that `value` does not have or has empty
+    /// keeps its value here, and so does a theme this OTTY does not know;
+    /// a language it does not know follows the system.
+    pub(crate) fn with_fields_of(self, value: &serde_json::Value) -> Self {
+        let mut settings = self;
 
         if let Some(general) = value.get("general")
             && let Some(language) = read_string_field(general, "language")

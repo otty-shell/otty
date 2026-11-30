@@ -101,6 +101,16 @@ impl ModesState {
         true
     }
 
+    /// Pin `pinned` in order in place of the pinned modes, through the pin
+    /// rules. The active mode stays active, pinned or not.
+    pub(crate) fn replace_pinned(&mut self, pinned: &[Mode]) {
+        self.pinned.clear();
+
+        for mode in pinned {
+            self.pin(*mode);
+        }
+    }
+
     /// Open the menu while closed, close it while open.
     pub(crate) fn toggle_menu(&mut self) {
         self.is_menu_open = !self.is_menu_open;
@@ -120,10 +130,7 @@ impl ModesState {
             is_menu_open: false,
         };
 
-        for mode in pinned {
-            state.pin(*mode);
-        }
-
+        state.replace_pinned(pinned);
         state
     }
 }

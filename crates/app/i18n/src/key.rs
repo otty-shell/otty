@@ -1055,6 +1055,40 @@ pub enum Key {
     /// Notification when the settings file is broken and the defaults are
     /// used instead. Placeholder: `{error}`.
     TplSettingsFileInvalid,
+    /// Settings section with Export… and Import…
+    SectionTransfer,
+    /// Row of the Export and import section.
+    FieldSettingsFile,
+    /// Line under the settings file row: what the export file holds.
+    DescSettingsFile,
+    /// Button that exports the settings to a file.
+    ButtonExport,
+    /// Button that imports the settings from a file.
+    ButtonImport,
+    /// Title of the question before an import.
+    SettingsImportTitle,
+    /// Text of the question before an import: what is replaced and what is added.
+    SettingsImportText,
+    /// Line of the question before an import when the Settings dialog holds edits not saved.
+    SettingsImportDropsEdits,
+    /// Action of the question before an import: opens the system's file dialog.
+    SettingsImportChooseFile,
+    /// Title of the system's save dialog of an export.
+    SettingsExportDialogTitle,
+    /// Title of the system's open dialog of an import.
+    SettingsImportDialogTitle,
+    /// Notification after an export. Placeholder: `{path}`.
+    TplSettingsExported,
+    /// Notification after an import. Placeholder: `{path}`.
+    TplSettingsImported,
+    /// Notification when an imported file names a shell this computer does not have. Placeholders: `{shell}`, `{kept}`.
+    TplSettingsShellKept,
+    /// Notification when an export failed. Placeholder: `{error}`.
+    TplSettingsExportFailed,
+    /// Notification when an import failed and nothing changed. Placeholder: `{error}`.
+    TplSettingsImportFailed,
+    /// Notification when the file to import comes from a newer OTTY. Placeholder: `{version}`.
+    TplSettingsImportNewer,
     /// Notification when a folder pressed in Files could not be opened.
     /// Placeholders: `{name}`, `{error}`.
     TplFolderOpenFailed,
@@ -2082,7 +2116,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 955] = [
+    pub(super) const ALL: [Self; 972] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2563,6 +2597,23 @@ impl Key {
         Self::TplSettingsSaveFailed,
         Self::TplSettingsReadFailed,
         Self::TplSettingsFileInvalid,
+        Self::SectionTransfer,
+        Self::FieldSettingsFile,
+        Self::DescSettingsFile,
+        Self::ButtonExport,
+        Self::ButtonImport,
+        Self::SettingsImportTitle,
+        Self::SettingsImportText,
+        Self::SettingsImportDropsEdits,
+        Self::SettingsImportChooseFile,
+        Self::SettingsExportDialogTitle,
+        Self::SettingsImportDialogTitle,
+        Self::TplSettingsExported,
+        Self::TplSettingsImported,
+        Self::TplSettingsShellKept,
+        Self::TplSettingsExportFailed,
+        Self::TplSettingsImportFailed,
+        Self::TplSettingsImportNewer,
         Self::TplFolderOpenFailed,
         Self::TplLinkOpenFailed,
         Self::TplLaunchesReadFailed,

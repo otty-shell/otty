@@ -24,6 +24,10 @@ pub enum ModesIntent {
     /// menu, as [`ModesIntent::Select`] does. In Terminal mode nothing
     /// changes, and an open menu stays open.
     TabShown,
+    /// An import of the Settings dialog saved these pinned modes: they
+    /// replace the pinned list, through the pin rules. They are saved
+    /// already; the active mode stays.
+    PinnedImported(Vec<Mode>),
     /// The pinned modes were saved.
     PinnedSaved,
     /// Saving the pinned modes failed, with this reason.

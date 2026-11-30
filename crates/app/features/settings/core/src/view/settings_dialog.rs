@@ -1,8 +1,9 @@
-//! The Settings popup: Appearance, General and Terminal sections in a wide
-//! dialog over every mode, with Reset and Save under them.
+//! The Settings popup: Appearance, General, Terminal and Export and import
+//! sections in a wide dialog over every mode, with Reset and Save under
+//! them.
 
 use iced::Element;
-use iced::widget::{Id, column};
+use iced::widget::{Id, column, row};
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::theme::{BuiltinTheme, ThemeProps};
 use otty_ui_kit::components::button::{Button, ButtonKind};
@@ -45,6 +46,7 @@ pub(crate) fn view(
         appearance_section(&props, palette),
         general_section(&props, palette),
         terminal_section(&props, palette),
+        transfer_section(&props, palette),
     ]
     .spacing(spacing::SPACE_6);
     let (reset, save) = reset_and_save(&props, palette);
@@ -63,7 +65,8 @@ fn reset_and_save<'a>(
     props: &SettingsDialogProps<'a>,
     palette: &UiPalette,
 ) -> (Element<'a, SettingsIntent>, Element<'a, SettingsIntent>) {
-    let is_enabled = props.vm.is_dirty && !props.vm.is_saving;
+    let is_enabled =
+        props.vm.is_dirty && !props.vm.is_saving && !props.vm.is_transferring;
 
     let mut reset =
         Button::new(i18n::t(Key::ButtonReset), palette).kind(ButtonKind::Ghost);
@@ -132,7 +135,7 @@ fn terminal_section<'a>(
     props: &SettingsDialogProps<'a>,
     palette: &UiPalette,
 ) -> Element<'a, SettingsIntent> {
-    let is_editable = !props.vm.is_saving;
+    let is_editable = !props.vm.is_saving && !props.vm.is_transferring;
 
     // The label stays empty: the row around the field already names it.
     let mut shell =
@@ -171,6 +174,34 @@ fn terminal_section<'a>(
         .into()
 }
 
+/// Export... and Import... of the settings, the quick launches and the
+/// pinned modes (issue 09 of spec 2026-11-27-plugins-on-trust). They wait
+/// while a save, an export or an import runs.
+fn transfer_section<'a>(
+    props: &SettingsDialogProps<'a>,
+    palette: &UiPalette,
+) -> Element<'a, SettingsIntent> {
+    let is_enabled = !props.vm.is_saving && !props.vm.is_transferring;
+
+    let mut export = Button::new(i18n::t(Key::ButtonExport), palette)
+        .kind(ButtonKind::Ghost);
+    let mut import = Button::new(i18n::t(Key::ButtonImport), palette)
+        .kind(ButtonKind::Ghost);
+    if is_enabled {
+        export = export.on_press(SettingsIntent::Export);
+        import = import.on_press(SettingsIntent::Import);
+    }
+    let buttons = row![export, import].spacing(spacing::SPACE_2);
+
+    FormSection::new(i18n::t(Key::SectionTransfer), palette)
+        .field(
+            SettingRow::new(i18n::t(Key::FieldSettingsFile), palette)
+                .description(i18n::t(Key::DescSettingsFile))
+                .control(buttons),
+        )
+        .into()
+}
+
 #[cfg(test)]
 mod tests {
     use iced::Theme;
@@ -203,6 +234,8 @@ mod tests {
                 is_dirty,
                 is_saving,
                 is_language_list_open: false,
+                is_import_asked: false,
+                is_transferring: false,
             },
             theme: ThemeProps::new(app_theme),
         }
@@ -318,8 +351,9 @@ mod tests {
         let draft = SettingsData::default();
         let app_theme = AppTheme::default();
         let width = 1024.0;
+        // A window high enough to show the whole popup.
         let mut ui =
-            popup_in(props(&draft, &app_theme, true, false), width, 768.0);
+            popup_in(props(&draft, &app_theme, true, false), width, 1000.0);
 
         let save = ui.find("Save").expect("Save should exist").bounds();
         let reset = ui.find("Reset").expect("Reset should exist").bounds();
@@ -328,7 +362,7 @@ mod tests {
             .expect("the title should exist")
             .bounds();
         let last = ui
-            .find(i18n::t(Key::DescEqualizePanes))
+            .find(i18n::t(Key::DescSettingsFile))
             .expect("the last field should exist")
             .bounds();
 
@@ -497,13 +531,13 @@ mod tests {
             popup_in(props(&draft, &app_theme, true, false), 1024.0, 360.0);
 
         let hidden = ui
-            .find(i18n::t(Key::DescEqualizePanes))
+            .find(i18n::t(Key::DescSettingsFile))
             .expect("the last field should exist")
             .visible_bounds();
         ui.click("Save").expect("Save should be in view");
         wheel(&mut ui, -10_000.0);
         let shown = ui
-            .find(i18n::t(Key::DescEqualizePanes))
+            .find(i18n::t(Key::DescSettingsFile))
             .expect("the last field should exist")
             .visible_bounds();
         let title = ui
@@ -644,5 +678,30 @@ mod tests {
             messages.as_slice(),
             [SettingsIntent::ThemeSelected(BuiltinTheme::OttyLight)]
         ));
+    }
+
+    /// Issue 09 of spec 2026-11-27-plugins-on-trust: Export… and Import…
+    /// are in the dialog, and wait while an export or an import runs.
+    #[test]
+    fn export_and_import_send_their_intents_unless_one_runs() {
+        let draft = SettingsData::default();
+        let app_theme = AppTheme::default();
+        let click = |is_transferring: bool, label: &str| {
+            let mut props = props(&draft, &app_theme, false, false);
+            props.vm.is_transferring = is_transferring;
+            // A window high enough to show the whole popup.
+            let mut ui = popup_in(props, 1024.0, 1200.0);
+            ui.click(label).expect("the button should be in view");
+
+            ui.into_messages().collect::<Vec<_>>()
+        };
+
+        let exported = click(false, i18n::t(Key::ButtonExport));
+        let imported = click(false, i18n::t(Key::ButtonImport));
+        let while_running = click(true, i18n::t(Key::ButtonImport));
+
+        assert!(matches!(exported.as_slice(), [SettingsIntent::Export]));
+        assert!(matches!(imported.as_slice(), [SettingsIntent::Import]));
+        assert!(while_running.is_empty());
     }
 }

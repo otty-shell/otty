@@ -8,6 +8,10 @@ pub(crate) struct SettingsViewModel<'a> {
     pub(super) is_dirty: bool,
     pub(super) is_saving: bool,
     pub(super) is_language_list_open: bool,
+    /// Whether the dialog asks before an import, in place of the settings.
+    pub(super) is_import_asked: bool,
+    /// Whether an export or an import runs.
+    pub(super) is_transferring: bool,
 }
 
 impl<'a> SettingsViewModel<'a> {
@@ -23,6 +27,8 @@ impl<'a> SettingsViewModel<'a> {
             is_dirty: state.is_dirty(),
             is_saving: state.is_saving(),
             is_language_list_open: state.is_language_list_open(),
+            is_import_asked: state.is_import_asked(),
+            is_transferring: state.is_transferring(),
         })
     }
 }

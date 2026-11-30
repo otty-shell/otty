@@ -95,6 +95,13 @@ impl QuickLaunchState {
         self.persist_in_flight = true;
     }
 
+    /// Show `tree`, which an import saved: the tree it read with the file's
+    /// launches in a new folder at the end of the top. The rows the user
+    /// had keep their places, so selection and hover stay right.
+    pub(crate) fn take_imported(&mut self, tree: QuickLaunchFile) {
+        self.data = tree;
+    }
+
     pub(crate) fn complete_persist(&mut self) {
         self.persist_in_flight = false;
         self.persist_failing = false;

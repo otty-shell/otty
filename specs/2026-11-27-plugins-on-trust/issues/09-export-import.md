@@ -1,6 +1,6 @@
 # 09 Export and import of settings, quick launches and pinned modes
 
-Status: ready-for-agent
+Status: done
 
 Blocked by: 08
 
@@ -59,3 +59,11 @@ Export and import bring it back for what the user sets up by hand.
 - a file with a newer `version` is refused.
 
 ## Comments
+- 2026-12-01: done. Beyond the issue: the confirm comes before the file
+  dialog (the ui-kit `ConfirmDialog` in place of the Settings dialog);
+  the shell is checked with `LoginEnvironment::find_program` (a path
+  must be an executable file, a bare name is looked up on the login
+  shell's PATH); the folder name "Imported" stays English, like " copy";
+  `rfd` 0.18 with only `xdg-portal` adds three crates (rfd, pollster,
+  objc2-uniform-type-identifiers). Known gap: with no working portal and
+  no zenity, the dialog gives no file and nothing is said.
