@@ -24,7 +24,8 @@ rust-version = { workspace = true }
 [dependencies]
 iced = { workspace = true }
 log = { workspace = true }
-# Builds the session of a command on a thread of its own.
+# Builds the session of a command, writes the integration files and removes
+# the old ones, each on a thread of its own.
 otty-app-background = { path = "../../background", version = "0.1.0" }
 otty-app-domain = { path = "../../domain", version = "0.1.0" }
 # The environment of the user's login shell, which a command starts with.

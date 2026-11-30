@@ -4474,6 +4474,7 @@ version = "0.1.0"
 dependencies = [
  "iced",
  "log",
+ "otty-app-background",
  "otty-app-domain",
  "otty-app-i18n",
  "otty-app-login-shell",
@@ -4509,6 +4510,7 @@ version = "0.1.0"
 dependencies = [
  "iced",
  "log",
+ "otty-app-background",
  "otty-app-domain",
  "otty-app-i18n",
  "otty-app-login-shell",

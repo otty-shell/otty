@@ -52,6 +52,22 @@ fn reduce_with_own_logins(
             .iter()
             .map(|(plugin, count)| (plugin.to_string(), *count))
             .collect(),
+        is_state_read_only: false,
+    };
+
+    super::reduce(state, intent, &ctx)
+}
+
+/// The reducer as [`reduce`], in an OTTY that only reads the saved data.
+fn reduce_read_only(
+    state: &mut PluginsState,
+    intent: PluginsIntent,
+) -> Vec<PluginsOutcome> {
+    let ctx = PluginsCtx {
+        cursor: POINTER,
+        screen_size: SCREEN,
+        is_state_read_only: true,
+        ..PluginsCtx::default()
     };
 
     super::reduce(state, intent, &ctx)
@@ -1043,6 +1059,50 @@ fn a_plugin_whose_files_changed_is_told_once_with_its_page() {
         "{again:?}"
     );
     assert_eq!(page(&state).broken, Some(text));
+}
+
+/// Review 6: an OTTY that only reads the saved data, of a newer OTTY or
+/// open in another one, can not keep the record of a plugin it would
+/// install, remove or change, so it refuses with why and writes no file.
+/// The daily check, which installs updates, does not run.
+#[test]
+fn changes_of_the_plugins_are_refused_while_the_state_is_read_only() {
+    let refused = i18n::t(Key::PluginsStateReadOnly).to_string();
+    let mut state = open_state(vec![official_example()]);
+    let _ = reduce(&mut state, PluginsIntent::Found(Ok(Box::new(fork_plan()))));
+
+    let install = reduce_read_only(&mut state, PluginsIntent::Install);
+    let install_error = state.error().map(String::from);
+    let _ = reduce(&mut state, PluginsIntent::Back);
+    let _ = reduce(
+        &mut state,
+        PluginsIntent::AskRemove(String::from("example")),
+    );
+    let remove = reduce_read_only(&mut state, PluginsIntent::Remove);
+    let _ = reduce(&mut state, PluginsIntent::Back);
+    let switch = reduce_read_only(
+        &mut state,
+        PluginsIntent::SetPartOn {
+            plugin: String::from("example"),
+            part: agent(),
+            on: false,
+        },
+    );
+    let update = reduce_read_only(
+        &mut state,
+        PluginsIntent::CheckForUpdates(String::from("example")),
+    );
+    let daily = reduce_read_only(&mut state, PluginsIntent::UpdateTick);
+
+    assert_eq!(install, []);
+    assert_eq!(install_error, Some(refused.clone()));
+    assert_eq!(remove, []);
+    assert_eq!(switch, []);
+    assert_eq!(update, []);
+    assert_eq!(daily, []);
+    assert_eq!(state.error(), Some(refused.as_str()));
+    assert!(!state.is_busy());
+    assert_eq!(state.working_on(), None);
 }
 
 #[test]

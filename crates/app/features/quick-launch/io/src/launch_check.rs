@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use iced::Task;
+use otty_app_background::on_own_thread;
 use otty_app_domain::folder_path::expand_home;
 use otty_app_domain::quick_launch::{
     CommandSpec, CustomCommand, NodePath, QuickLaunch, SshCommand,
@@ -40,8 +41,10 @@ enum CheckStop {
     Failed(#[from] LaunchError),
 }
 
-/// Check `request` in the background and build its terminal settings from
-/// `base`; the answer comes back as [`QuickLaunchIntent::SetupCompleted`].
+/// Check `request` on a thread of its own, as an SSH login waits for the
+/// server, and build its terminal settings from `base`; the answer comes
+/// back as [`QuickLaunchIntent::SetupCompleted`], canceled when the thread
+/// stopped before it answered.
 /// A launch of a plain zsh or bash gets the OTTY shell integration, whose
 /// files are written to OTTY's integration folder `integration_dir`; a
 /// `ZDOTDIR` naming one of `otty_zdotdirs`, OTTY's own folders, is not the
@@ -54,9 +57,12 @@ pub fn prepare(
 ) -> Task<QuickLaunchIntent> {
     let integration_dir = integration_dir.to_path_buf();
     let otty_zdotdirs = otty_zdotdirs.to_vec();
+    let path = request.path().to_vec();
+    let launch_id = request.launch_id();
 
-    Task::perform(
-        async move {
+    on_own_thread(
+        String::from("the check of a launch"),
+        move || {
             prepare_launch(
                 request.command().clone(),
                 request.path().to_vec(),
@@ -68,6 +74,7 @@ pub fn prepare(
                 &otty_zdotdirs,
             )
         },
+        move || QuickLaunchSetupOutcome::Canceled { path, launch_id },
         setup_finished,
     )
 }

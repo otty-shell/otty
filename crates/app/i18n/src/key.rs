@@ -1101,6 +1101,9 @@ pub enum Key {
     /// Notification at start when OTTY's saved data was made by a newer
     /// OTTY: this one only reads it, and nothing changed is kept.
     StateMadeByNewerOtty,
+    /// Notification at start when another OTTY has the saved data open:
+    /// this one only reads it, and nothing changed is kept.
+    StateOpenInAnotherOtty,
     /// Notification at start when OTTY's saved data was damaged: it was
     /// moved aside and, with no good copy of the last clean exit, OTTY starts
     /// anew with the defaults. Placeholders: `{path}`, `{error}`.
@@ -1912,6 +1915,9 @@ pub enum Key {
     TplPluginsLogTitle,
     /// Text of the log of a plugin that wrote nothing.
     PluginsLogEmpty,
+    /// Error when a change of the plugins is refused because this OTTY
+    /// only reads the saved data, of a newer OTTY or open in another one.
+    PluginsStateReadOnly,
     /// Title of the dialog before Remove: {name}.
     TplPluginsRemoveTitle,
     /// Text of the dialog before Remove.
@@ -2114,7 +2120,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 970] = [
+    pub(super) const ALL: [Self; 972] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2616,6 +2622,7 @@ impl Key {
         Self::TplLaunchesReadFailed,
         Self::TplPinnedModesReadFailed,
         Self::StateMadeByNewerOtty,
+        Self::StateOpenInAnotherOtty,
         Self::TplStateMovedAside,
         Self::TplStateRestoredFromBackup,
         Self::TplStateOpenFailed,
@@ -3000,6 +3007,7 @@ impl Key {
         Self::PluginsInstall,
         Self::TplPluginsLogTitle,
         Self::PluginsLogEmpty,
+        Self::PluginsStateReadOnly,
         Self::TplPluginsRemoveTitle,
         Self::PluginsRemoveText,
         Self::PluginsBack,

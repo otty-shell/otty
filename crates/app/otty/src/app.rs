@@ -530,7 +530,8 @@ fn open_store(data_dir: &Path) -> (Arc<Store>, Option<StateError>) {
 
 /// The text that tells the user about the open of the state database: it
 /// could not be opened (`open_error`), or its `notice`, a database of a
-/// newer OTTY or a damaged one moved aside, with the data back from the
+/// newer OTTY or open in another one, which this one only reads, or a
+/// damaged one moved aside, with the data back from the
 /// copy of the last clean exit or new. `None` when all went well.
 fn state_problem(
     notice: Option<&OpenNotice>,
@@ -544,6 +545,9 @@ fn state_problem(
     match notice? {
         OpenNotice::MadeByNewerOtty { .. } => {
             Some(i18n::t(Key::StateMadeByNewerOtty).to_string())
+        },
+        OpenNotice::OpenInAnotherOtty => {
+            Some(i18n::t(Key::StateOpenInAnotherOtty).to_string())
         },
         OpenNotice::MovedAside {
             broken,

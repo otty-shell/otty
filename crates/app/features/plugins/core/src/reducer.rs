@@ -53,6 +53,17 @@ pub(crate) fn reduce(
         state.close_menu();
     }
 
+    // An OTTY that only reads the saved data would change the files of a
+    // plugin with no record kept: what the user asked for is refused with
+    // why, and the daily check, which installs updates, does not run.
+    if ctx.is_state_read_only && is_change(&intent) {
+        if !matches!(intent, PluginsIntent::UpdateTick) {
+            let refused = i18n::t(Key::PluginsStateReadOnly).to_string();
+            state.set_error(Some(refused));
+        }
+        return Vec::new();
+    }
+
     match intent {
         PluginsIntent::Open(place) => open(state, place),
         PluginsIntent::Select(plugin) => {
@@ -255,6 +266,21 @@ fn is_menu_item(intent: &PluginsIntent) -> bool {
             | PluginsIntent::CheckForUpdates(_)
             | PluginsIntent::ShowLog(_)
             | PluginsIntent::AskRemove(_)
+    )
+}
+
+/// Whether `intent` installs, removes, updates or switches a part of a
+/// plugin, which changes its files and its saved record.
+fn is_change(intent: &PluginsIntent) -> bool {
+    matches!(
+        intent,
+        PluginsIntent::Install
+            | PluginsIntent::Remove
+            | PluginsIntent::SetPartOn { .. }
+            | PluginsIntent::CheckForUpdates(_)
+            | PluginsIntent::Reload(_)
+            | PluginsIntent::Reinstall(_)
+            | PluginsIntent::UpdateTick
     )
 }
 

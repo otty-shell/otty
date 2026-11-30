@@ -15,11 +15,14 @@ rust-version = { workspace = true }
 # the shell integration to a launch of a plain zsh or bash,
 # `otty-app-login-shell` tells whether a program can be run, and
 # `otty-libterm` logs in over SSH. The launches are kept in the state store,
-# otty-app-state. Its own clippy.toml has no I/O bans. iced runs the check
-# and the save on tokio, as in the app.
+# otty-app-state. Its own clippy.toml has no I/O bans. iced runs the save on
+# tokio, as in the app; the check runs on a thread of its own.
 [dependencies]
 iced = { workspace = true, features = ["tokio"] }
 log = { workspace = true }
+# The check of a launch, which may wait for an SSH server, runs on a thread
+# of its own.
+otty-app-background = { path = "../../../background", version = "0.1.0" }
 otty-app-domain = { path = "../../../domain", version = "0.1.0" }
 otty-app-i18n = { path = "../../../i18n", version = "0.1.0" }
 otty-app-login-shell = { path = "../../../shell/login", version = "0.1.0" }

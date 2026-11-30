@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use iced::Task;
+use otty_app_background::wait_for_thread;
 use otty_app_login_shell::LoginEnvironment;
 use otty_app_settings::{ImportedSettings, SettingsProblem};
 use otty_app_state::{
@@ -58,12 +59,16 @@ enum ImportError {
     /// The store could not be read or written.
     #[error(transparent)]
     Store(#[from] StateError),
+    /// The thread of the import stopped before it answered.
+    #[error("the import stopped before it ended")]
+    Stopped,
 }
 
 /// Ask for a file and import it into `store`: its settings over the saved
 /// ones (with `default_shell` for settings never saved), its launches in a
 /// new folder, its pinned modes in place of the saved ones. A shell is
-/// looked up in `login_env`. The answer is an [`ImportAnswer`].
+/// looked up in `login_env`. The file, the store and the login shell are
+/// read on a thread of their own. The answer is an [`ImportAnswer`].
 ///
 /// # Examples
 ///
@@ -98,12 +103,16 @@ pub fn import(
             Ok(Some(path)) => path,
             chosen => return no_file_chosen(chosen.map(|_| ())),
         };
-        let is_shell_found = |shell: &str| {
-            login_env.find_program(login_env.home(), shell).is_some()
-        };
+        let file = path.clone();
 
-        let imported =
-            import_file(&store, &path, &default_shell, is_shell_found);
+        let imported = wait_for_thread(move || {
+            let is_shell_found = |shell: &str| {
+                login_env.find_program(login_env.home(), shell).is_some()
+            };
+            import_file(&store, &file, &default_shell, is_shell_found)
+        })
+        .await
+        .unwrap_or(Err(ImportError::Stopped));
         import_finished(imported, path)
     })
 }

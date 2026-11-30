@@ -1,7 +1,9 @@
-//! Opening `state.db`: the folder, SQLite's own check of the file, moving
-//! a damaged file aside, the schema steps, and the read-only open of a
-//! database made by a newer OTTY.
+//! Opening `state.db`: the folder, the lock that keeps a second OTTY to
+//! reading, SQLite's own check of the file, moving a damaged file aside,
+//! the schema steps, and the read-only open of a database made by a newer
+//! OTTY or open in another one.
 
+use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{fmt, fs};
@@ -38,6 +40,10 @@ pub enum OpenNotice {
         /// The last schema version this OTTY knows.
         known: usize,
     },
+    /// Another OTTY has the database open: this one only reads it, so the
+    /// two do not write over each other's groups, and nothing the user
+    /// changes is saved.
+    OpenInAnotherOtty,
     /// The file was no SQLite database or was damaged: it was moved aside,
     /// and the data came back from the copy of the last clean exit, or,
     /// with no good copy, a new empty database was made.
@@ -59,6 +65,10 @@ impl fmt::Display for OpenNotice {
                 f,
                 "the state database has schema version {version}, made by a newer OTTY \
                  that knows more than version {known}; it is only read"
+            ),
+            Self::OpenInAnotherOtty => write!(
+                f,
+                "the state database is open in another OTTY; it is only read"
             ),
             Self::MovedAside {
                 broken,
@@ -86,12 +96,28 @@ pub(crate) struct Opened {
     pub(crate) is_read_only: bool,
     /// What the user is told about the open.
     pub(crate) notice: Option<OpenNotice>,
+    /// The lock file next to the database, locked for as long as it is
+    /// kept; `None` when this OTTY only reads or the system has no locks.
+    pub(crate) lock: Option<File>,
 }
 
-/// Open the database `file` with the schema steps `migrations`. A file
-/// that is no database or is damaged is moved aside, once, and the copy of
-/// the last clean exit takes its place, or a new one when there is no good
-/// copy.
+/// The lock on `<state.db>.lock`.
+enum Lock {
+    /// This OTTY holds it for as long as the file is kept.
+    Held(File),
+    /// Another OTTY holds it.
+    HeldByAnother,
+    /// The system has no file locks: the database is written as before
+    /// the lock.
+    NotSupported,
+}
+
+/// Open the database `file` with the schema steps `migrations`. When
+/// another OTTY holds the lock next to it, the database is only read: the
+/// two write whole groups, so the last to save would erase what the other
+/// saved. A file that is no database or is damaged is moved aside, once,
+/// and the copy of the last clean exit takes its place, or a new one when
+/// there is no good copy.
 pub(crate) fn open(
     file: &Path,
     migrations: &Migrations<'_>,
@@ -103,7 +129,16 @@ pub(crate) fn open(
         })?;
     }
 
-    match open_writable(file, migrations) {
+    let lock = match take_lock(file)? {
+        Lock::Held(lock) => Some(lock),
+        Lock::NotSupported => None,
+        Lock::HeldByAnother => {
+            log::warn!("{}: open in another OTTY; only read", file.display());
+            return open_read_only(file, OpenNotice::OpenInAnotherOtty);
+        },
+    };
+
+    let mut opened = match open_writable(file, migrations) {
         Err(error) if error.is_damage() => {
             let broken = move_aside(file, SystemTime::now())?;
             log::warn!(
@@ -119,10 +154,13 @@ pub(crate) fn open(
                 reason: format!("{error}"),
                 restored,
             });
-            Ok(opened)
+            opened
         },
-        opened => opened,
-    }
+        opened => opened?,
+    };
+    opened.lock = lock;
+
+    Ok(opened)
 }
 
 /// Open a new empty database in memory with the schema steps
@@ -139,6 +177,7 @@ pub(crate) fn open_in_memory(
         connection,
         is_read_only: false,
         notice: None,
+        lock: None,
     })
 }
 
@@ -184,6 +223,7 @@ fn open_writable(
         connection,
         is_read_only: false,
         notice: None,
+        lock: None,
     })
 }
 
@@ -203,7 +243,32 @@ fn open_read_only(
         connection,
         is_read_only: true,
         notice: Some(notice),
+        lock: None,
     })
+}
+
+/// Take the lock on `<file>.lock`, made when it is missing. The lock goes
+/// when its file is dropped or the process ends, also after a crash.
+fn take_lock(file: &Path) -> Result<Lock, StateError> {
+    let path = with_suffix(file, ".lock");
+    let lock_file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .map_err(|source| StateError::File {
+            path: path.clone(),
+            source,
+        })?;
+
+    match lock_file.try_lock() {
+        Ok(()) => Ok(Lock::Held(lock_file)),
+        Err(TryLockError::WouldBlock) => Ok(Lock::HeldByAnother),
+        Err(TryLockError::Error(error)) => {
+            log::warn!("{}: no lock: {error}", path.display());
+            Ok(Lock::NotSupported)
+        },
+    }
 }
 
 /// The schema version of the database, after SQLite's own quick check of

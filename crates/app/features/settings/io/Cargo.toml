@@ -18,6 +18,9 @@ rust-version = { workspace = true }
 [dependencies]
 iced = { workspace = true, features = ["tokio"] }
 log = { workspace = true }
+# The file, the store and the login shell of an import are read on a thread
+# of their own.
+otty-app-background = { path = "../../../background", version = "0.1.0" }
 # The titles of the system's file dialogs.
 otty-app-i18n = { path = "../../../i18n", version = "0.1.0" }
 # Whether this computer has the shell of an imported file, looked up as the

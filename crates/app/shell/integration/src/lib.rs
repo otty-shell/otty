@@ -10,7 +10,7 @@
 //! [`integrate`], in the background, at start and when the shell changes in
 //! Settings; quick launch adds them to a launch of a plain zsh or bash. At
 //! start the binary also removes the files an older OTTY wrote into its
-//! config folder ([`remove_old_integration`]).
+//! config folder ([`remove_old_integration_in_background`]).
 //!
 //! A program OTTY starts by name, such as a coding agent, starts directly
 //! with the environment of the user's login shell
@@ -26,5 +26,7 @@ pub use integration::{
     integrate, integrated_shell_session, with_shell_integration,
     zsh_integration_folder,
 };
-pub use old_integration::remove_old_integration;
+pub use old_integration::{
+    remove_old_integration, remove_old_integration_in_background,
+};
 pub use session::{ShellSession, command_session, shell_session_options};

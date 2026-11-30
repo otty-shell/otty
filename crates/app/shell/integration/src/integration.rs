@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use iced::Task;
+use otty_app_background::on_own_thread;
 use otty_app_domain::shell_session::shell_name;
 use otty_app_login_shell::Zdotdirs;
 use otty_ui_term::settings::LocalSessionOptions;
@@ -64,9 +65,11 @@ pub fn integrated_shell_session(
 }
 
 /// Build the session of the shell at `shell_path` as
-/// [`integrated_shell_session`] does, in the background: the integration
-/// files are written to OTTY's integration folder `dir` without holding up
-/// the window, and the task ends with the session new terminals start.
+/// [`integrated_shell_session`] does, on a thread of its own: the
+/// integration files are written to OTTY's integration folder `dir` without
+/// holding up the window, and the task ends with the session new terminals
+/// start. A thread that stops before it answers gives the shell without
+/// the integration.
 ///
 /// # Example
 ///
@@ -84,9 +87,14 @@ pub fn integrate(
     dir: PathBuf,
     otty_zdotdirs: Vec<PathBuf>,
 ) -> Task<ShellSession> {
-    Task::future(async move {
-        integrated_shell_session(&shell_path, &dir, &otty_zdotdirs)
-    })
+    let plain_shell = shell_path.clone();
+
+    on_own_thread(
+        String::from("writing the shell integration"),
+        move || integrated_shell_session(&shell_path, &dir, &otty_zdotdirs),
+        move || ShellSession::without_integration(&plain_shell),
+        |session| session,
+    )
 }
 
 /// Add the OTTY shell integration, with its files written to OTTY's

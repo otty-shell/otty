@@ -37,9 +37,10 @@ pub enum StateError {
         /// Why the system refused.
         source: std::io::Error,
     },
-    /// The database was made by a newer OTTY: this one only reads it.
+    /// The database was made by a newer OTTY or is open in another one:
+    /// this one only reads it.
     #[error(
-        "the state database was made by a newer OTTY, so this one only reads it"
+        "the state database is only read: a newer OTTY made it or another OTTY has it open"
     )]
     ReadOnly,
     /// A saved row holds a value this OTTY can not turn back into its

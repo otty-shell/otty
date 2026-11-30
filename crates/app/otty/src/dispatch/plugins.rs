@@ -20,8 +20,9 @@ use crate::app::App;
 use crate::message::AppEvent;
 
 /// Plugins mode gets the pointer and the size of the main area for the
-/// menu of a plugin, and how many of OTTY's own logins each plugin made,
-/// which its Remove dialog names, and reads what it reports.
+/// menu of a plugin, how many of OTTY's own logins each plugin made, which
+/// its Remove dialog names, and whether the state store is only read, and
+/// reads what it reports.
 impl Delivery for PluginsIntent {
     type Component = Plugins;
 
@@ -30,6 +31,7 @@ impl Delivery for PluginsIntent {
             cursor: app.sidebar.cursor(),
             screen_size: app.screen_size,
             own_logins: app.agents.own_logins_by_plugin(),
+            is_state_read_only: app.store.is_read_only(),
         };
 
         (&mut app.plugins, ctx)

@@ -43,10 +43,9 @@ pub(crate) fn run(
     let shell_session =
         otty_app_shell::integrate(shell_path, integration_dir, otty_zdotdirs)
             .map(AppEvent::ShellIntegrated);
-    let old_files_removed = Task::future(async move {
-        otty_app_shell::remove_old_integration(&config_dir)
-    })
-    .discard();
+    let old_files_removed =
+        otty_app_shell::remove_old_integration_in_background(config_dir)
+            .discard();
     let host_name =
         Task::perform(async { read_host_name() }, AppEvent::HostNameRead);
     let first_tab = Task::done(AppEvent::Tabs(TabsIntent::OpenTerminalTab {

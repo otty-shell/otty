@@ -1,6 +1,7 @@
 //! The store: the one connection to `state.db` for the whole run, behind a
 //! `Mutex`, and one read and one write for each group of tables.
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -56,17 +57,22 @@ pub struct Store {
     file: Option<PathBuf>,
     is_read_only: bool,
     notice: Option<OpenNotice>,
+    /// The lock that keeps a second OTTY on the same folder to reading,
+    /// held for the life of the store; `None` when this one only reads.
+    _lock: Option<File>,
 }
 
 impl Store {
     /// What the user is told about the open, if anything: the database was
-    /// made by a newer OTTY, or a damaged one was moved aside.
+    /// made by a newer OTTY or is open in another one, or a damaged one was
+    /// moved aside.
     pub fn notice(&self) -> Option<&OpenNotice> {
         self.notice.as_ref()
     }
 
-    /// Whether the database was made by a newer OTTY: this one only reads
-    /// it, and every write fails with [`StateError::ReadOnly`].
+    /// Whether the database was made by a newer OTTY or is open in another
+    /// one: this one only reads it, and every write fails with
+    /// [`StateError::ReadOnly`].
     pub fn is_read_only(&self) -> bool {
         self.is_read_only
     }
@@ -74,8 +80,8 @@ impl Store {
     /// Open `state.db` in `data_dir`, making the folder and the database
     /// when they are missing and bringing the schema up to date. A file
     /// that is no SQLite database or is damaged is moved aside and a new
-    /// one made; a database of a newer OTTY is opened read-only. Both are
-    /// told by [`Store::notice`].
+    /// one made; a database of a newer OTTY, or one another OTTY has open,
+    /// is opened read-only. Each is told by [`Store::notice`].
     pub fn open(data_dir: &Path) -> Result<Self, StateError> {
         Self::open_with(data_dir, &MIGRATIONS)
     }
@@ -106,14 +112,15 @@ impl Store {
             file: None,
             is_read_only: opened.is_read_only,
             notice: opened.notice,
+            _lock: opened.lock,
         }
     }
 
     /// Keep a copy of the database next to it, `state.db.backup`, in
     /// place of the copy kept before, as the binary does at a clean exit:
     /// a database found damaged at a later open comes back from it. A copy
-    /// that fails keeps the one before. A database of a newer OTTY, which
-    /// this one only reads, and one in memory get no copy. It takes a few
+    /// that fails keeps the one before. A database this OTTY only reads, of
+    /// a newer OTTY or open in another one, and one in memory get no copy. It takes a few
     /// milliseconds at the size of OTTY's state.
     pub fn keep_backup(&self) -> Result<(), StateError> {
         let Some(file) = &self.file else {
@@ -250,7 +257,15 @@ impl Store {
         &self,
         default_shell: &str,
     ) -> Result<ExportFile, StateError> {
-        self.read(|connection| transfer::export(connection, default_shell))
+        self.read(|connection| {
+            // One read transaction: a save of another OTTY between the
+            // reads can not mix two states in the file.
+            let reading = connection.unchecked_transaction()?;
+            let file = transfer::export(&reading, default_shell)?;
+            reading.finish()?;
+
+            Ok(file)
+        })
     }
 
     /// Import `file` in one transaction: `settings`, which the settings
@@ -280,6 +295,7 @@ impl Store {
             file: Some(file),
             is_read_only: opened.is_read_only,
             notice: opened.notice,
+            _lock: opened.lock,
         })
     }
 
@@ -590,6 +606,53 @@ mod tests {
 
         assert!(read_only.is_read_only());
         assert!(matches!(kept, (Ok(()), Ok(()))), "{kept:?}");
+        assert!(!folder.path().join(BACKUP_FILE).exists());
+    }
+
+    /// Review 6: a second OTTY on the same folder only reads the database,
+    /// so its whole-group writes can not erase what the first one saved;
+    /// once the first is closed, a new open writes again.
+    #[test]
+    fn a_second_open_of_the_same_folder_is_read_only_and_says_so() {
+        let folder = TempDir::new("state-second-open");
+        let first = store_in(&folder);
+        first
+            .write_settings(&settings_with("/bin/zsh"))
+            .expect("the settings are saved");
+
+        let second = store_in(&folder);
+        let failed = second.write_settings(&settings_with("/bin/fish"));
+        let settings = second
+            .read_settings("/bin/sh")
+            .expect("the settings are read");
+
+        assert!(second.is_read_only());
+        assert_eq!(second.notice(), Some(&OpenNotice::OpenInAnotherOtty));
+        assert!(matches!(failed, Err(StateError::ReadOnly)), "{failed:?}");
+        assert_eq!(settings.terminal_shell(), "/bin/zsh");
+        assert!(!first.is_read_only());
+
+        drop(second);
+        drop(first);
+        let again = store_in(&folder);
+        let saved = again.write_settings(&settings_with("/bin/fish"));
+
+        assert!(!again.is_read_only());
+        assert!(again.notice().is_none());
+        assert!(saved.is_ok(), "{saved:?}");
+    }
+
+    /// Review 6: the second OTTY on a folder keeps no copy at its exit, so
+    /// it does not write over the copy of the first one.
+    #[test]
+    fn a_read_only_store_makes_no_backup() {
+        let folder = TempDir::new("state-second-backup");
+        let _first = store_in(&folder);
+        let second = store_in(&folder);
+
+        let kept = second.keep_backup();
+
+        assert!(kept.is_ok(), "{kept:?}");
         assert!(!folder.path().join(BACKUP_FILE).exists());
     }
 

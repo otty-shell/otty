@@ -13,6 +13,9 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+use iced::Task;
+use otty_app_background::on_own_thread;
+
 /// The old scripts of OTTY, removed as they are: no other program writes
 /// files with these names.
 const OLD_SCRIPTS: [&str; 3] = ["otty.zsh", "otty.bash", "otty.bashrc"];
@@ -61,6 +64,31 @@ pub fn remove_old_integration(config_dir: &Path) -> Vec<PathBuf> {
     let left = user_files_in(config_dir);
     tell_user(config_dir, &left);
     left
+}
+
+/// Remove the old integration files of `config_dir` as
+/// [`remove_old_integration`] does, on a thread of its own, so the window
+/// is not held up; the task ends with the files of the user's zsh left
+/// there.
+///
+/// # Example
+///
+/// ```no_run
+/// use std::path::PathBuf;
+///
+/// let task = otty_app_shell::remove_old_integration_in_background(
+///     PathBuf::from("/home/user/.config/otty"),
+/// );
+/// ```
+pub fn remove_old_integration_in_background(
+    config_dir: PathBuf,
+) -> Task<Vec<PathBuf>> {
+    on_own_thread(
+        String::from("removing the old shell integration"),
+        move || remove_old_integration(&config_dir),
+        Vec::new,
+        |left| left,
+    )
 }
 
 /// Whether the file at `path` is the old wrapper `.zshrc` of OTTY with
