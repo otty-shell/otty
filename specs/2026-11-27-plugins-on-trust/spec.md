@@ -52,5 +52,5 @@ Then 02 to 07 in order, then the followups spec, then 08, then 09.
 | 05 | [An agent may be a manifest alone](issues/05-manifest-only-agent.md) | wontfix |
 | 06 | [Commands start directly with the login shell's environment](issues/06-commands-start-directly.md) | done |
 | 07 | [OTTY's own robustness](issues/07-otty-robustness.md) | done |
-| 08 | [OTTY's state in one SQLite database](issues/08-state-in-sqlite.md) | ready-for-agent |
+| 08 | [OTTY's state in one SQLite database](issues/08-state-in-sqlite.md) | done |
 | 09 | [Export and import of settings, quick launches and pinned modes](issues/09-export-import.md) | ready-for-agent |

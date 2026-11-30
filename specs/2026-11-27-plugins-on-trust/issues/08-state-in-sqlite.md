@@ -1,6 +1,6 @@
 # 08 OTTY's state in one SQLite database
 
-Status: ready-for-agent
+Status: done
 
 ## Why
 
@@ -395,3 +395,9 @@ before it, with rows, keeps those rows after the step.
 - 2026-11-30: owner: a copy on every clean exit and restore from it on
   damage (VS Code does this); the in-memory fallback stays (Zed and VS
   Code have it too).
+- 2026-11-30: done in 2f61978a (store), 6612a6de (settings, quick
+  launches, modes), b914f3fc (agents, plugins, copy at clean exit).
+  Beyond the issue: `model_price` keyed by `(provider, model)`;
+  `position` on `plugin`, `plugin_part`, `own_login`; a second small
+  trait `KeptPrices` in `otty-agents` for the kept prices. Left over:
+  `SavedFileError::Json` is no longer produced and can go.
