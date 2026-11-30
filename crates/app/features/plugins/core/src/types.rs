@@ -110,7 +110,7 @@ impl ListedPlugin {
             .parts()
             .iter()
             .filter(|part| part.is_on())
-            .map(|part| part.part())
+            .map(|part| part.part().clone())
             .collect();
 
         PartsToLoad {

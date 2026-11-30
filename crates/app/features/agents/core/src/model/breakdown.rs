@@ -3,7 +3,7 @@
 //! 2026-11-23-accounts-apart-from-profiles): one kind per line, its name
 //! and its number.
 
-use otty_agents::{Dollars, FetchedPrices, MoneyTotal, TokenCount};
+use otty_agents::{FetchedPrices, MoneyTotal, TokenCount};
 use otty_app_i18n::{self as i18n, Key};
 
 /// What some tokens and their money are made of: the lines of the
@@ -92,7 +92,7 @@ fn money_lines(money: &MoneyTotal) -> Vec<BreakdownLine> {
 
     let mut lines: Vec<BreakdownLine> = kinds
         .into_iter()
-        .filter(|(_, amount)| has_money(*amount))
+        .filter(|(_, amount)| !amount.is_zero())
         .map(|(key, amount)| {
             BreakdownLine::of(
                 key,
@@ -100,7 +100,7 @@ fn money_lines(money: &MoneyTotal) -> Vec<BreakdownLine> {
             )
         })
         .collect();
-    if has_money(money.written_cost()) {
+    if !money.written_cost().is_zero() {
         lines.push(BreakdownLine::of(
             Key::AgentsMoneyWrittenByAgent,
             i18n::dollars(money.written_cost().cents()),
@@ -108,11 +108,6 @@ fn money_lines(money: &MoneyTotal) -> Vec<BreakdownLine> {
     }
 
     lines
-}
-
-/// Whether `amount` is any money at all.
-fn has_money(amount: Dollars) -> bool {
-    amount.micro_dollars() > 0
 }
 
 #[cfg(test)]

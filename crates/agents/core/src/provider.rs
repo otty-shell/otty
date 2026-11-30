@@ -189,6 +189,13 @@ impl ProviderEntry {
         self.hosts.iter().any(|domain| is_host_of(host, domain))
     }
 
+    /// Whether this entry is the part of the plugin `plugin` for the
+    /// provider `provider`: two plugins may each have a part for the same
+    /// provider.
+    pub fn is_part(&self, plugin: &str, provider: &ProviderId) -> bool {
+        self.part.plugin() == plugin && self.id == *provider
+    }
+
     /// An entry read by `part`, with no icon, no usage page and no host.
     pub fn new(
         id: ProviderId,
@@ -331,6 +338,16 @@ mod tests {
         ] {
             assert!(!tealcloud.serves_host(host), "{host}");
         }
+    }
+
+    #[test]
+    fn an_entry_is_the_part_of_its_plugin_for_its_provider() {
+        let tealcloud = tealcloud_entry();
+        let id = ProviderId::new("tealcloud");
+
+        assert!(tealcloud.is_part("example", &id));
+        assert!(!tealcloud.is_part("other", &id));
+        assert!(!tealcloud.is_part("example", &ProviderId::new("anthropic")));
     }
 
     /// Open usage page: a subscription opens the page of its plan, a key

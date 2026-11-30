@@ -29,7 +29,8 @@ pub use crate::contract::{Contract, ContractVersion, known_versions};
 pub use crate::environment::{Environment, is_variable_name};
 pub use crate::login_rule::LoginRule;
 pub use crate::manifest::{
-    AgentPart, Manifest, ManifestError, ManifestPart, PluginInfo, ProviderPart,
+    AgentPart, MANIFEST_FILE, Manifest, ManifestError, ManifestPart,
+    PluginInfo, ProviderPart,
 };
 pub use crate::part::{Domain, PartKind, PartRef};
 pub use crate::plugin_page::is_plugin_page;

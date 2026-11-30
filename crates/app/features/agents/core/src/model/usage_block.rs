@@ -95,13 +95,11 @@ impl UsageBlockViewModel {
         let labels = point_labels(subject.sources, period);
         let groups = group_usage(&input, period, tab);
         let points = point_totals(&groups, point_count(&input, period));
-        let total_count = points
-            .iter()
-            .fold(TokenCount::default(), |sum, point| sum + point.0);
+        let total_count =
+            points.iter().map(|point| point.0).sum::<TokenCount>();
         let total_tokens = total_count.total();
-        let total_money = points
-            .iter()
-            .fold(MoneyTotal::default(), |sum, point| sum + point.1);
+        let total_money =
+            points.iter().map(|point| point.1).sum::<MoneyTotal>();
         let lit_key = choice.hovered().or(choice.picked());
         let lit = groups
             .iter()
@@ -283,11 +281,13 @@ fn point_totals(
             let tokens = groups
                 .iter()
                 .filter_map(|group| group.tokens.get(index))
-                .fold(TokenCount::default(), |sum, count| sum + *count);
+                .copied()
+                .sum::<TokenCount>();
             let money = groups
                 .iter()
                 .filter_map(|group| group.money.get(index))
-                .fold(MoneyTotal::default(), |sum, money| sum + *money);
+                .copied()
+                .sum::<MoneyTotal>();
             (tokens, money)
         })
         .collect()
@@ -430,7 +430,8 @@ fn tokens_and_money_text(
     prices: Option<&FetchedPrices>,
 ) -> String {
     let cell = money_cell_text(money, prices);
-    let money = if prices.is_some() && has_price(money) && money.is_estimate() {
+    let money = if prices.is_some() && money.has_price() && money.is_estimate()
+    {
         i18n::estimate(&cell)
     } else {
         cell
@@ -452,17 +453,11 @@ fn money_cell_text(
     if prices.is_none() {
         return String::from(NOT_READ_YET);
     }
-    if !has_price(money) {
+    if !money.has_price() {
         return String::from(UNKNOWN);
     }
 
     i18n::dollars(money.cost().cents())
-}
-
-/// Whether some of `money` has a price: it costs something, or no request
-/// of it went unpriced.
-fn has_price(money: &MoneyTotal) -> bool {
-    money.cost().micro_dollars() > 0 || money.unpriced_requests() == 0
 }
 
 /// The share `value` is of `total`, such as "62 %"; "—" of nothing.

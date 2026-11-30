@@ -4,7 +4,7 @@
 //! start a program, and at most once per agent in a run: a refresh does
 //! not ask again. A version from the session files always comes first.
 
-use otty_agents::{AgentId, ProfileStatus};
+use otty_agents::AgentId;
 
 use crate::event::AgentsOutcome;
 use crate::state::AgentsState;
@@ -21,8 +21,7 @@ pub(crate) fn ask(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     let mut wanted: Vec<AgentId> = Vec::new();
     for shown in state.profiles().shown() {
         let agent = shown.profile().agent();
-        let needs_program = shown.version().is_none()
-            && *shown.status() != ProfileStatus::ProgramNotFound;
+        let needs_program = shown.version().is_none() && shown.can_start();
         if needs_program && !wanted.contains(agent) {
             wanted.push(agent.clone());
         }
@@ -37,6 +36,8 @@ pub(crate) fn ask(state: &mut AgentsState) -> Vec<AgentsOutcome> {
 
 #[cfg(test)]
 mod tests {
+    use otty_agents::ProfileStatus;
+
     use super::*;
     use crate::event::AgentsIntent;
     use crate::reducer::reduce;

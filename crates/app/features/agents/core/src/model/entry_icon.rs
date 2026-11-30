@@ -109,13 +109,7 @@ fn icon_without_entry(
     kind: PartKind,
     id: &str,
 ) -> EntryIcon {
-    let broken = state
-        .plugin_notes()
-        .broken_parts
-        .iter()
-        .find(|part| part.kind == kind && part.part == id);
-
-    match broken {
+    match state.plugin_notes().broken_part(kind, id) {
         Some(part) => EntryIcon::Broken(part.plugin_name.clone()),
         None => EntryIcon::Letter(id.to_string()),
     }

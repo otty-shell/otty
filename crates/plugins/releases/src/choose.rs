@@ -4,6 +4,7 @@
 //! no contract, so the `.wasm` of each release looked at is downloaded
 //! and read.
 
+use otty_plugin_manifest::Manifest;
 use otty_plugin_types::{
     InstallError, InstallPlan, InstallStep, InstalledPlugin, RepositoryUrl,
     SkippedRelease, Source,
@@ -13,7 +14,7 @@ use crate::github::{Release, releases_api, releases_of};
 use crate::http::{HttpClient, HttpError};
 use crate::package::{
     self, MANIFEST_FILE, MAX_MANIFEST_BYTES, MAX_WASM_BYTES, check_contracts,
-    download, parse_manifest, sha256_hex,
+    download, sha256_hex,
 };
 
 /// The largest releases list OTTY reads.
@@ -94,7 +95,7 @@ pub(crate) fn pick_release(
                 break;
             }
         }
-        let manifest = parse_manifest(&bytes)?;
+        let manifest = Manifest::parse_bytes(&bytes)?;
         if manifest.plugin().version() != release.version() {
             return Err(InstallError::VersionIsNotTag {
                 tag: release.tag().to_string(),
@@ -149,13 +150,8 @@ fn check_unchanged(
     tag: &str,
     manifest: &[u8],
 ) -> Result<(), InstallError> {
-    let recorded = installed
-        .hashes()
-        .get(tag)
-        .and_then(|hashes| hashes.get(MANIFEST_FILE));
-
-    match recorded {
-        Some(hash) if *hash != sha256_hex(manifest) => {
+    match installed.recorded_hash(tag, MANIFEST_FILE) {
+        Some(hash) if hash != sha256_hex(manifest) => {
             Err(InstallError::ReleaseChanged {
                 tag: tag.to_string(),
                 name: installed.name().to_string(),

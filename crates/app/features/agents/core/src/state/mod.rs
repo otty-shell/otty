@@ -364,15 +364,13 @@ impl AgentsState {
     pub(crate) fn open_place(&mut self, place: &AppPlace) {
         match place {
             AppPlace::AgentsProfile { agent, folder } => {
+                let agent = AgentId::new(agent.as_str());
                 let profile = self
                     .profiles
                     .shown()
                     .iter()
                     .map(ProfileState::profile)
-                    .find(|profile| {
-                        profile.agent().as_str() == agent
-                            && profile.config_dir() == folder
-                    })
+                    .find(|profile| profile.is_at(&agent, folder))
                     .cloned();
                 if let Some(profile) = profile {
                     self.select_profile(&profile);

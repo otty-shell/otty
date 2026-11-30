@@ -10,6 +10,7 @@ use std::io::Read;
 use std::path::Path;
 
 use otty_plugin_host::ExportedApi;
+pub use otty_plugin_manifest::MANIFEST_FILE;
 use otty_plugin_manifest::Manifest;
 use otty_plugin_types::{
     CompilerError, ContractError, DiskWork, FileHashes, InstallError,
@@ -20,9 +21,6 @@ use otty_plugin_types::{
 use crate::github::Release;
 use crate::http::{HttpClient, HttpError};
 use crate::icon::check_icon;
-
-/// The manifest's file name in a release or a folder.
-pub const MANIFEST_FILE: &str = "otty-plugin.toml";
 /// The largest `.wasm` OTTY installs.
 pub const MAX_WASM_BYTES: u64 = 20 * 1024 * 1024;
 /// The largest manifest OTTY reads.
@@ -57,7 +55,7 @@ pub(crate) fn of_files(
     let Some(text) = files.get(MANIFEST_FILE) else {
         return Err(InstallError::MissingFile(MANIFEST_FILE.to_string()));
     };
-    let manifest = parse_manifest(text)?;
+    let manifest = Manifest::parse_bytes(text)?;
     let tag = manifest.plugin().version().to_string();
 
     Ok(InstallPlan::new(
@@ -81,7 +79,7 @@ pub(crate) fn of_folder(
 
     let manifest_bytes =
         read_limited(&folder, MANIFEST_FILE, MAX_MANIFEST_BYTES)?;
-    let manifest = parse_manifest(&manifest_bytes)?;
+    let manifest = Manifest::parse_bytes(&manifest_bytes)?;
     let mut files =
         BTreeMap::from([(MANIFEST_FILE.to_string(), manifest_bytes)]);
     for name in needed_files(&manifest) {
@@ -178,17 +176,6 @@ pub(crate) fn hashes_of(files: &BTreeMap<String, Vec<u8>>) -> FileHashes {
         .iter()
         .map(|(name, bytes)| (name.clone(), sha256_hex(bytes)))
         .collect()
-}
-
-/// The manifest in `bytes`, checked.
-pub(crate) fn parse_manifest(bytes: &[u8]) -> Result<Manifest, InstallError> {
-    let text = std::str::from_utf8(bytes).map_err(|_| {
-        InstallError::Manifest(otty_plugin_manifest::ManifestError::Shape(
-            "it is not UTF-8 text".to_string(),
-        ))
-    })?;
-
-    Ok(Manifest::parse(text)?)
 }
 
 /// Refuses `wasm` when the contracts it exports do not fit the parts of

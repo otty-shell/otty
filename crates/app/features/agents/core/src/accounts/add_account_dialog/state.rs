@@ -122,7 +122,7 @@ impl PickedPart {
 
     /// Whether `entry` is this part.
     fn is(&self, entry: &ProviderEntry) -> bool {
-        entry.id() == &self.provider && entry.part().plugin() == self.plugin
+        entry.is_part(&self.plugin, &self.provider)
     }
 
     /// Whether `login` is an own login of this part.

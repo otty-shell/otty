@@ -46,16 +46,12 @@ impl UsageGroup {
 
     /// Its tokens over the whole period, kind by kind.
     pub(crate) fn total_count(&self) -> TokenCount {
-        self.tokens
-            .iter()
-            .fold(TokenCount::default(), |sum, count| sum + *count)
+        self.tokens.iter().copied().sum()
     }
 
     /// The money of its tokens over the whole period.
     pub(crate) fn total_money(&self) -> MoneyTotal {
-        self.money
-            .iter()
-            .fold(MoneyTotal::default(), |sum, money| sum + *money)
+        self.money.iter().copied().sum()
     }
 
     /// The row `key`, named by it, of `count` points with nothing spent

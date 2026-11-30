@@ -58,7 +58,7 @@ impl ProjectSummary {
                 parts
                     .iter()
                     .map(|(_, part)| MoneyTotal::of_models(part.models()))
-                    .fold(MoneyTotal::default(), |sum, part| sum + part),
+                    .sum(),
             ),
             None => StatsCost::NoPrices,
         };

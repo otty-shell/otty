@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use otty_plugin_manifest::{Manifest, ManifestError};
+use otty_plugin_manifest::Manifest;
 use otty_plugin_types::{
     InstallError, InstalledFilesError, InstalledPlugin, MAX_ICON_BYTES,
 };
@@ -116,7 +116,8 @@ fn read_files(
         read_checked(folder, plugin, MANIFEST_FILE, MAX_MANIFEST_BYTES)?;
     let wasm = read_checked(folder, plugin, plugin.wasm(), MAX_WASM_BYTES)?;
 
-    let manifest = parse(&manifest)?;
+    let manifest = Manifest::parse_bytes(&manifest)
+        .map_err(InstalledFilesError::Manifest)?;
 
     Ok(InstalledFiles { manifest, wasm })
 }
@@ -147,26 +148,12 @@ fn read_checked(
         },
     };
 
-    let recorded = plugin
-        .hashes()
-        .get(plugin.tag())
-        .and_then(|hashes| hashes.get(name));
-    if recorded != Some(&sha256_hex(&bytes)) {
+    let recorded = plugin.recorded_hash(plugin.tag(), name);
+    if recorded != Some(sha256_hex(&bytes).as_str()) {
         return Err(changed());
     }
 
     Ok(bytes)
-}
-
-/// The manifest in `bytes`, or why the parser refused it.
-fn parse(bytes: &[u8]) -> Result<Manifest, InstalledFilesError> {
-    let text = std::str::from_utf8(bytes).map_err(|_| {
-        InstalledFilesError::Manifest(ManifestError::Shape(
-            "it is not UTF-8 text".to_string(),
-        ))
-    })?;
-
-    Manifest::parse(text).map_err(InstalledFilesError::Manifest)
 }
 
 #[cfg(test)]

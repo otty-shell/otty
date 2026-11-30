@@ -88,8 +88,29 @@ impl OwnLogin {
         }
     }
 
+    /// Whether its id and its plugin are plain names: letters, digits,
+    /// `-` and `_` only, not empty. Only then does its folder stay inside
+    /// the folder of its plugin; the app reads no other own login, such as
+    /// one a hand edit of the saved profiles made.
+    ///
+    /// ```
+    /// use otty_agents::{AgentId, OwnLogin, ProviderId};
+    ///
+    /// let login = |id: &str| {
+    ///     let cloud = ProviderId::new("cloud");
+    ///     OwnLogin::new(id, "example", cloud, AgentId::new("coder"))
+    /// };
+    ///
+    /// assert!(login("6f0c1e2a").has_plain_names());
+    /// assert!(!login("../../.ssh").has_plain_names());
+    /// ```
+    pub fn has_plain_names(&self) -> bool {
+        is_plain_name(&self.id) && is_plain_name(&self.plugin)
+    }
+
     /// Its folder: `<plugin>/accounts/<id>` in the folder of the installed
-    /// plugins `plugins_folder`.
+    /// plugins `plugins_folder`. It stays there only for an own login
+    /// with [plain names](Self::has_plain_names).
     pub fn folder_in(&self, plugins_folder: &Path) -> PathBuf {
         plugins_folder
             .join(&self.plugin)
@@ -133,6 +154,15 @@ pub fn is_own_login_folder(folder: &Path, plugins_folder: &Path) -> bool {
     let accounts = parts.next();
     matches!(plugin, Some(Component::Normal(_)))
         && accounts == Some(Component::Normal(ACCOUNTS_FOLDER.as_ref()))
+}
+
+/// Whether `name` can name one folder of the path of an own login:
+/// letters, digits, `-` and `_` only, not empty.
+fn is_plain_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.chars().all(|char| {
+            char.is_ascii_alphanumeric() || matches!(char, '-' | '_')
+        })
 }
 
 #[cfg(test)]
@@ -199,6 +229,33 @@ mod tests {
                 !is_own_login_folder(Path::new(folder), plugins),
                 "{folder}"
             );
+        }
+    }
+
+    /// Issue 13: an id or a plugin that could name another folder, or no
+    /// folder, is not a plain name.
+    #[test]
+    fn only_letters_digits_dashes_and_underscores_are_plain_names() {
+        let login = |id: &str, plugin: &str| {
+            OwnLogin::new(
+                id,
+                plugin,
+                ProviderId::new("example-cloud"),
+                AgentId::new("coder"),
+            )
+        };
+
+        assert!(login("6f0c1e2a", "example").has_plain_names());
+        assert!(login("a_1-b", "my-plugin_2").has_plain_names());
+        for (id, plugin) in [
+            ("", "example"),
+            ("..", "example"),
+            ("a/b", "example"),
+            ("6f0c1e2a", "../other"),
+            ("6f0c1e2a", ""),
+            ("a b", "example"),
+        ] {
+            assert!(!login(id, plugin).has_plain_names(), "{id} {plugin}");
         }
     }
 

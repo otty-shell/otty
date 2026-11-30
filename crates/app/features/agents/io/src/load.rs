@@ -146,7 +146,7 @@ fn read_profiles(
         agents,
         saved.default_changes(),
         saved.added(),
-        is_found,
+        |agent| programs.get(agent).is_some_and(ProgramPlace::is_found),
     );
     let (hidden_profiles, shown): (Vec<Profile>, Vec<Profile>) = found
         .into_iter()
@@ -532,18 +532,6 @@ mod tests {
         );
     }
 
-    /// The login need of `status`: the command its button runs.
-    fn login_command(status: &ProfileStatus) -> &otty_agents::AgentCommand {
-        let ProfileStatus::NotLoggedIn(Some(need)) = status else {
-            panic!("a login need, not {status:?}");
-        };
-        let otty_agents::PartNeedAction::Run(command) = need.action() else {
-            panic!("a command to run, not {:?}", need.action());
-        };
-
-        command
-    }
-
     /// Issue 12 of spec 2026-11-23-accounts-apart-from-profiles: an added
     /// folder that is there but empty is never "folder not found". The
     /// example agent needs a login in it, run with the folder's variable.
@@ -579,7 +567,9 @@ mod tests {
                 .expect("the profile")
         };
         let empty = status_of("Example (New)");
-        let login = login_command(&empty);
+        let login = empty
+            .login_command()
+            .expect("a login need with a command to run");
         assert_eq!(login.program(), "example-agent");
         assert_eq!(login.args(), ["login"]);
         assert_eq!(

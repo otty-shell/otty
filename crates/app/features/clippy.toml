@@ -72,7 +72,7 @@ disallowed-methods = [
     { path = "otty_agents::KeyRef::read", reason = "a feature reads no key; its io crate does it" },
     { path = "otty_agents::PriceSource::read", reason = "a feature reads no prices; its io crate does it" },
     { path = "otty_agents::read_given_keys", reason = "a feature reads no key; its io crate does it" },
-    { path = "otty_agents::is_program_file", reason = "a feature touches no files; its io crate finds the agents' programs" },
+    { path = "otty_agents::ProgramPlace::find", reason = "a feature touches no files; its io crate finds the agents' programs" },
 
     # The reads through the agent and provider parts are in
     # otty-agents-plugins (issue 14 of spec

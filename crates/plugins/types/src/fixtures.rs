@@ -5,7 +5,9 @@
 
 use std::collections::BTreeMap;
 
-use otty_plugin_manifest::{Contract, ContractVersion, Manifest, PartRef};
+use otty_plugin_manifest::{
+    Contract, ContractVersion, MANIFEST_FILE, Manifest, PartRef,
+};
 
 use crate::install_error::InstallError;
 use crate::install_plan::{InstallPlan, PlanFiles};
@@ -79,10 +81,8 @@ pub fn with_part_on(
 pub fn install_plan(manifest: &str, source: Source) -> InstallPlan {
     let parsed = parse(manifest);
     let tag = parsed.plugin().version().to_string();
-    // The manifest's file name in a release or a folder, as the installer
-    // names it.
     let files = BTreeMap::from([(
-        "otty-plugin.toml".to_string(),
+        MANIFEST_FILE.to_string(),
         manifest.as_bytes().to_vec(),
     )]);
 

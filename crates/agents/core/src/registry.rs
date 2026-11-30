@@ -7,6 +7,7 @@
 
 use crate::account::Account;
 use crate::agent::{Agent, AgentEntry, AgentId};
+use crate::own_login::OwnLogin;
 use crate::provider::{ProviderEntry, ProviderId, ProviderRef};
 
 /// The agents and providers OTTY knows right now: one entry per agent id,
@@ -60,10 +61,17 @@ impl Registry {
     /// its plugin and its provider id; `None` when that part is not in the
     /// registry now.
     pub fn reader_of(&self, account: &Account) -> Option<&ProviderEntry> {
-        self.providers.iter().find(|entry| {
-            entry.id() == account.provider()
-                && entry.part().plugin() == account.plugin()
-        })
+        self.providers
+            .iter()
+            .find(|entry| entry.is_part(account.plugin(), account.provider()))
+    }
+
+    /// The provider part that made the own login `login`; `None` when that
+    /// part is not in the registry now.
+    pub fn maker_of(&self, login: &OwnLogin) -> Option<&ProviderEntry> {
+        self.providers
+            .iter()
+            .find(|entry| entry.is_part(login.plugin(), login.provider()))
     }
 
     /// The first provider whose servers are at `host`: `host` is one of its
@@ -136,8 +144,7 @@ impl Registry {
 
         for provider in providers {
             let is_listed = registry.providers.iter().any(|kept| {
-                kept.id() == provider.id()
-                    && kept.part().plugin() == provider.part().plugin()
+                kept.is_part(provider.part().plugin(), provider.id())
             });
             if !is_listed {
                 registry.providers.push(provider);
@@ -274,6 +281,28 @@ mod tests {
         }
     }
 
+    /// Spec 2026-11-23-accounts-apart-from-profiles, Decision 6: an own
+    /// login belongs to the part that made it, of its plugin and its
+    /// provider id.
+    #[test]
+    fn an_own_login_is_made_by_the_part_of_its_plugin_and_provider() {
+        let registry = registry();
+        let login = |plugin: &str, provider: &str| {
+            OwnLogin::new(
+                "6f0c1e2a",
+                plugin,
+                ProviderId::new(provider),
+                AgentId::new("codex"),
+            )
+        };
+
+        let maker = registry.maker_of(&login("example", "other-cloud"));
+
+        assert_eq!(maker.map(ProviderEntry::name), Some("other-cloud"));
+        assert!(registry.maker_of(&login("fork", "other-cloud")).is_none());
+        assert!(registry.maker_of(&login("example", "mistral")).is_none());
+    }
+
     /// Spec 2026-11-23-accounts-apart-from-profiles, Decision 1: an
     /// account is read by the part that found it, of its plugin and its
     /// provider id; with that part gone it has no reader, so nothing is
@@ -397,7 +426,7 @@ mod tests {
         let added = [work, old];
         let names = |registry: &Registry| {
             let agents = registry.listed_agents(test_agents(home()));
-            profiles(&agents, &[], &added, |_| true)
+            profiles(&agents, &[], &added, |_: &AgentId| true)
                 .iter()
                 .filter(|profile| *profile.agent() == agent)
                 .map(|profile| profile.name().to_string())

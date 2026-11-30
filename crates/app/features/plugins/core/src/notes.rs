@@ -21,7 +21,7 @@ pub(crate) fn notes(state: &PluginsState) -> PluginNotes {
                 version: installed.version().to_string(),
                 kind: reference.kind(),
                 part: reference.id().to_string(),
-                part_name: plugin.part_name(&reference),
+                part_name: plugin.part_name(reference),
             });
         }
     }

@@ -49,6 +49,34 @@ impl ProgramPlace {
             _ => None,
         }
     }
+
+    /// Where the program named `program` is: by its name when the login
+    /// shell finds it (`is_found_by_name`), else the first of `places`
+    /// that holds a program. It only looks.
+    ///
+    /// ```
+    /// use otty_agents::ProgramPlace;
+    ///
+    /// let place = ProgramPlace::find("coder", &[], |name| name == "coder");
+    /// let nowhere = ProgramPlace::find("coder", &[], |_| false);
+    ///
+    /// assert_eq!(place, ProgramPlace::ByName);
+    /// assert_eq!(nowhere, ProgramPlace::Nowhere);
+    /// ```
+    pub fn find(
+        program: &str,
+        places: &[PathBuf],
+        is_found_by_name: impl Fn(&str) -> bool,
+    ) -> Self {
+        if is_found_by_name(program) {
+            return Self::ByName;
+        }
+
+        places
+            .iter()
+            .find(|place| is_program_file(place))
+            .map_or(Self::Nowhere, |place| Self::At(place.clone()))
+    }
 }
 
 /// Where the program of `agent` is: by its name when the login shell finds
@@ -73,17 +101,12 @@ pub fn find_program(
     is_found_by_name: impl Fn(&str) -> bool,
 ) -> ProgramPlace {
     let entry = agent.entry();
-    if is_found_by_name(entry.program()) {
-        return ProgramPlace::ByName;
-    }
 
-    entry
-        .program_places()
-        .iter()
-        .find(|place| is_program_file(place))
-        .map_or(ProgramPlace::Nowhere, |place| {
-            ProgramPlace::At(place.clone())
-        })
+    ProgramPlace::find(
+        entry.program(),
+        entry.program_places(),
+        is_found_by_name,
+    )
 }
 
 /// Whether `path` is a file its owner, group or anyone may run.
@@ -91,7 +114,7 @@ pub fn find_program(
 /// A forced copy of `is_executable_file` of `otty-app-login-shell`: this
 /// library outside the app depends on no app crate, and that crate may not
 /// depend on otty-agents (`deny.toml`). Change both together.
-pub fn is_program_file(path: &Path) -> bool {
+fn is_program_file(path: &Path) -> bool {
     let Ok(metadata) = std::fs::metadata(path) else {
         return false;
     };

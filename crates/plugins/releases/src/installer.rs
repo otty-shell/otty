@@ -9,10 +9,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use otty_plugin_manifest::{Manifest, PartRef};
+use otty_plugin_manifest::PartRef;
 use otty_plugin_types::{
-    DiskWork, FileHashes, InstallError, InstallPlan, InstallStep,
-    InstalledPlugin, PluginRecords, RepositoryUrl,
+    DiskWork, InstallError, InstallPlan, InstallStep, InstalledPlugin,
+    PluginRecords, RepositoryUrl,
 };
 
 use crate::choose::{Picked, list_releases, pick_release};
@@ -371,14 +371,6 @@ fn remove_folder(folder: &Path) {
         },
         _ => {},
     }
-}
-
-/// The SHA-256 of the `.wasm` among `hashes`.
-fn recorded_wasm_hash<'a>(
-    hashes: &'a FileHashes,
-    manifest: &Manifest,
-) -> Option<&'a str> {
-    hashes.get(manifest.plugin().wasm()).map(String::as_str)
 }
 
 #[cfg(test)]

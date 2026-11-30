@@ -18,9 +18,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use otty_agents::{
     AnswerCost, ApiPrices, CountedAnswer, Dollars, FileMemory, FileSpend,
-    FileStamp, LocalNow, MoneyByKind, PanelFiles, Profile, ProjectStats,
-    RecordCounts, RecordFormat, SessionId, SessionStats, SourceError, Spend,
-    count_spend, project_stats, read_every_file, session_stats,
+    FileStamp, LocalNow, PanelFiles, Profile, ProjectStats, RecordCounts,
+    RecordFormat, SessionId, SessionStats, SourceError, Spend, count_spend,
+    project_stats, read_every_file, session_stats,
 };
 use otty_plugin_host::CallError;
 use otty_plugin_host::agents::agent::{
@@ -33,7 +33,9 @@ use crate::places::{listed_stamps, place_items};
 use crate::price_list::price_list;
 use crate::read_failure::read_failure;
 use crate::sessions::PluginSessions;
-use crate::values::{part_profile, provider_of, time_of, tokens_of};
+use crate::values::{
+    money_by_kind, part_profile, provider_of, time_of, tokens_of,
+};
 
 /// The name of the read of a part's spend in reports.
 const READ_SPEND: &str = "read-spend";
@@ -311,21 +313,14 @@ impl PluginSpend {
 }
 
 /// The money of an answer as its part priced it: the cost the agent
-/// wrote, or the money at API prices kind by kind. The total the part
-/// gives next to the kinds is their sum, which [`MoneyByKind::total`]
-/// makes again.
+/// wrote, or the money at API prices kind by kind.
 fn cost_of(cost: PartCost) -> AnswerCost {
     match cost {
         PartCost::Written(micro_dollars) => {
             AnswerCost::Written(Dollars::from_micro_dollars(micro_dollars))
         },
         PartCost::AtApiPrices(priced) => {
-            AnswerCost::AtApiPrices(MoneyByKind::new(
-                Dollars::from_micro_dollars(priced.input),
-                Dollars::from_micro_dollars(priced.cache_written),
-                Dollars::from_micro_dollars(priced.cached),
-                Dollars::from_micro_dollars(priced.output),
-            ))
+            AnswerCost::AtApiPrices(money_by_kind(&priced))
         },
     }
 }
@@ -335,7 +330,8 @@ mod tests {
 
     use otty_agents::{
         Account, AccountKind, Agent, FoundIn, ModelPrice, ModelTokens,
-        MoneyTotal, PriceTable, ProviderId, ProviderRef, Registry, TokenCount,
+        MoneyByKind, MoneyTotal, PriceTable, ProviderId, ProviderRef, Registry,
+        TokenCount,
     };
     use otty_plugin_types::PluginFailureKind;
 

@@ -66,9 +66,8 @@ pub fn check_profile_config_dir(
     editing: Option<&Profile>,
     profiles: &[&Profile],
 ) -> Result<(), ProfileInputError> {
-    let is_taken = other_profiles(profiles, editing).any(|profile| {
-        profile.agent() == agent && profile.config_dir() == config_dir
-    });
+    let is_taken = other_profiles(profiles, editing)
+        .any(|profile| profile.is_at(agent, config_dir));
 
     if is_taken {
         return Err(ProfileInputError::ConfigDirTaken);

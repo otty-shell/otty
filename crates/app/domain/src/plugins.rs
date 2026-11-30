@@ -82,3 +82,76 @@ pub struct PluginNotes {
     /// The parts of installed plugins that are broken.
     pub broken_parts: Vec<BrokenPart>,
 }
+
+impl PluginNotes {
+    /// The part of `kind` that serves the agent or provider `id` and is
+    /// off, if any.
+    pub fn off_part(&self, kind: PartKind, id: &str) -> Option<&OffPart> {
+        self.off_parts
+            .iter()
+            .find(|off| off.kind == kind && off.part == id)
+    }
+
+    /// The part of `kind` of a broken plugin that would serve the agent or
+    /// provider `id`, if any.
+    pub fn broken_part(&self, kind: PartKind, id: &str) -> Option<&BrokenPart> {
+        self.broken_parts
+            .iter()
+            .find(|broken| broken.kind == kind && broken.part == id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn off(kind: PartKind, part: &str) -> OffPart {
+        OffPart {
+            plugin: String::from("example"),
+            plugin_name: String::from("Example"),
+            version: String::from("0.2.0"),
+            kind,
+            part: part.to_string(),
+            part_name: part.to_string(),
+        }
+    }
+
+    fn broken(kind: PartKind, part: &str) -> BrokenPart {
+        BrokenPart {
+            plugin: String::from("example"),
+            plugin_name: String::from("Example"),
+            kind,
+            part: part.to_string(),
+        }
+    }
+
+    #[test]
+    fn an_off_part_is_found_by_its_kind_and_id() {
+        let notes = PluginNotes {
+            off_parts: vec![
+                off(PartKind::Agent, "example"),
+                off(PartKind::Provider, "example-cloud"),
+            ],
+            broken_parts: Vec::new(),
+        };
+
+        let found = notes.off_part(PartKind::Provider, "example-cloud");
+
+        assert_eq!(found, Some(&notes.off_parts[1]));
+        assert_eq!(notes.off_part(PartKind::Provider, "example"), None);
+        assert_eq!(notes.off_part(PartKind::Agent, "other"), None);
+    }
+
+    #[test]
+    fn a_broken_part_is_found_by_its_kind_and_id() {
+        let notes = PluginNotes {
+            off_parts: Vec::new(),
+            broken_parts: vec![broken(PartKind::Agent, "example")],
+        };
+
+        let found = notes.broken_part(PartKind::Agent, "example");
+
+        assert_eq!(found, Some(&notes.broken_parts[0]));
+        assert_eq!(notes.broken_part(PartKind::Provider, "example"), None);
+    }
+}

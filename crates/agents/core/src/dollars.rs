@@ -1,6 +1,7 @@
 //! An amount of US dollars, kept in whole micro-dollars so that adding up
 //! many small prices never drifts the way floating point numbers do.
 
+use std::iter::Sum;
 use std::ops::{Add, AddAssign};
 
 /// Micro-dollars in one cent.
@@ -23,6 +24,11 @@ impl Dollars {
     /// The amount in micro-dollars.
     pub fn micro_dollars(&self) -> u64 {
         self.micro_dollars
+    }
+
+    /// Whether the amount is no money at all.
+    pub fn is_zero(&self) -> bool {
+        self.micro_dollars == 0
     }
 
     /// The amount in whole cents; half a cent and more rounds up.
@@ -101,6 +107,13 @@ impl AddAssign for Dollars {
     }
 }
 
+impl Sum for Dollars {
+    /// The amounts added up; no amount is 0.
+    fn sum<I: Iterator<Item = Self>>(amounts: I) -> Self {
+        amounts.fold(Self::default(), |sum, amount| sum + amount)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,6 +123,21 @@ mod tests {
         let mut sum = Dollars::from_micro_dollars(1_500_000);
 
         sum += Dollars::from_micro_dollars(250_000);
+
+        assert_eq!(sum, Dollars::from_micro_dollars(1_750_000));
+    }
+
+    #[test]
+    fn only_no_micro_dollars_is_zero() {
+        assert!(Dollars::default().is_zero());
+        assert!(!Dollars::from_micro_dollars(1).is_zero());
+    }
+
+    #[test]
+    fn amounts_sum_up() {
+        let amounts = [250_000, 1_500_000].map(Dollars::from_micro_dollars);
+
+        let sum: Dollars = amounts.into_iter().sum();
 
         assert_eq!(sum, Dollars::from_micro_dollars(1_750_000));
     }

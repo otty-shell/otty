@@ -105,7 +105,8 @@ impl Spend {
         self.days
             .iter()
             .filter(|day| is_in_last_days(day.date, today, count))
-            .fold(TokenCount::default(), |sum, day| sum + day.tokens())
+            .map(|day| day.tokens())
+            .sum()
     }
 
     /// The date of today: the last of the days.
@@ -222,9 +223,7 @@ impl HourSpend {
 
     /// All the tokens of this hour.
     pub fn tokens(&self) -> TokenCount {
-        self.parts
-            .iter()
-            .fold(TokenCount::default(), |sum, part| sum + part.tokens.tokens)
+        self.parts.iter().map(|part| part.tokens.tokens).sum()
     }
 
     /// The tokens spent in the hour `hour` of today, by project and model.
@@ -428,9 +427,7 @@ pub(crate) fn sort_models(models: &mut [ModelTokens]) {
 
 /// The tokens of every model of `models` together.
 pub(crate) fn total_tokens(models: &[ModelTokens]) -> TokenCount {
-    models
-        .iter()
-        .fold(TokenCount::default(), |sum, model| sum + model.tokens)
+    models.iter().map(|model| model.tokens).sum()
 }
 
 /// The tokens of the same model through the same provider among

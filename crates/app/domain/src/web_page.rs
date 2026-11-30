@@ -7,6 +7,7 @@
 
 use std::fmt;
 
+use otty_plugin_manifest::is_plugin_page;
 use url::Url;
 
 /// A page OTTY may open in the browser: an `http` or `https` address with a
@@ -50,7 +51,8 @@ impl WebPage {
     }
 
     /// The page at `text` that a plugin named, such as its repository or a
-    /// usage page: as [`Self::parse`] reads it, and `https` only.
+    /// usage page: as [`Self::parse`] reads it, and by the rule of a
+    /// plugin's page, [`is_plugin_page`]: `https` only.
     ///
     /// # Examples
     ///
@@ -62,10 +64,9 @@ impl WebPage {
     /// assert_eq!(plain, Err(WebPageError::NotHttps));
     /// ```
     pub fn parse_plugin_page(text: &str) -> Result<Self, WebPageError> {
-        let url = Url::parse(text).map_err(WebPageError::NotAnAddress)?;
+        let page = Self::parse(text)?;
 
-        let page = Self::of_url(&url)?;
-        if url.scheme() != "https" {
+        if !is_plugin_page(text) {
             return Err(WebPageError::NotHttps);
         }
 

@@ -5,7 +5,7 @@
 
 use std::time::SystemTime;
 
-use otty_agents::{Limits, PartNeed, SourceError, SourceFailure};
+use otty_agents::{Limits, PartNeed, SourceFailure};
 
 use crate::last_good::LastGood;
 use crate::types::LimitsRead;
@@ -44,7 +44,10 @@ impl AccountLimits {
             return Vec::new();
         };
 
-        failures.iter().filter_map(need_of).collect()
+        failures
+            .iter()
+            .filter_map(|failure| failure.error().need())
+            .collect()
     }
 
     /// Take the result of a read that ended at `read_at`. An answer
@@ -78,18 +81,9 @@ impl Default for AccountLimits {
     }
 }
 
-/// The need of the part that gave `failure`, when its read waits for the
-/// user.
-fn need_of(failure: &SourceFailure) -> Option<&PartNeed> {
-    match failure.error() {
-        SourceError::NeedsUser(need) => Some(need.as_ref()),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use otty_agents::SourceId;
+    use otty_agents::{SourceError, SourceId};
 
     use super::*;
     use crate::testing::{at, five_hour_limits, limits_usage};

@@ -17,7 +17,7 @@ use std::path::Path;
 
 use otty_agents::{
     Account, AgentCommand, AgentEntry, AgentInstall, FormatChange, PartNeed,
-    PartNeedAction, ProfileStatus, ProviderId, SourceError, SourceFailure,
+    PartNeedAction, ProfileStatus, ProviderId, SourceError,
 };
 use otty_app_domain::folder_path::tilde_path;
 use otty_app_domain::web_page::WebPage;
@@ -133,8 +133,8 @@ fn account_part_needs(
     account: &Account,
 ) -> Vec<NeedViewModel> {
     let read = state.accounts().reads().of(account);
-    let usage = read.and_then(|read| need_in(read.failure()));
-    let bill = read.and_then(|read| need_in(read.bill().failure()));
+    let usage = read.and_then(|read| read.failure()?.need());
+    let bill = read.and_then(|read| read.bill().failure()?.need());
 
     let mut needs: Vec<&PartNeed> = Vec::new();
     for need in account.needs().iter().chain(usage).chain(bill) {
@@ -156,10 +156,7 @@ fn profile_part_need(
     shown: &ProfileState,
     shell: &str,
 ) -> Option<NeedViewModel> {
-    let otty_agents::ProfileStatus::NotLoggedIn(Some(need)) = shown.status()
-    else {
-        return None;
-    };
+    let need = shown.status().login_need()?;
 
     Some(part_need_view(need, shown.profile().name(), None, shell))
 }
@@ -264,14 +261,6 @@ fn page_button(page: &str) -> Option<NeedFixViewModel> {
     })
 }
 
-/// The need of a part in `failure`, when the read waits for the user.
-fn need_in(failure: Option<&SourceError>) -> Option<&PartNeed> {
-    match failure? {
-        SourceError::NeedsUser(need) => Some(need.as_ref()),
-        _ => None,
-    }
-}
-
 /// What the provider parts ask that belongs to no account, such as a
 /// login file a part does not understand, about the part's provider.
 fn found_needs(state: &AgentsState) -> Vec<NeedViewModel> {
@@ -297,9 +286,7 @@ fn account_plugin_failed_need(
     account: &Account,
 ) -> Option<NeedViewModel> {
     let own = state.accounts().reads().of(account)?;
-    let SourceError::PluginFailed(failure) = own.failure()? else {
-        return None;
-    };
+    let failure = own.failure()?.plugin_failure()?;
 
     let place = account_name(state.registry(), state.saved(), account);
     Some(plugin_failed_need(
@@ -312,20 +299,19 @@ fn account_plugin_failed_need(
 /// The needs of a profile whose sessions or tokens a plugin part could
 /// not read, one per kind.
 fn profile_plugin_failed_needs(shown: &ProfileState) -> Vec<NeedViewModel> {
-    let plugin_failure = |error: &SourceError| match error {
-        SourceError::PluginFailed(failure) => Some(failure.as_ref().clone()),
-        _ => None,
-    };
-    let in_failures = |failures: Option<&[SourceFailure]>| {
-        failures?
+    let sessions = shown.failures().and_then(|failures| {
+        failures
             .iter()
-            .find_map(|failure| plugin_failure(failure.error()))
-    };
+            .find_map(|failure| failure.error().plugin_failure())
+    });
 
     let found = [
-        (in_failures(shown.failures()), Key::AgentsPluginReadSessions),
+        (sessions, Key::AgentsPluginReadSessions),
         (
-            shown.spend().failure().and_then(plugin_failure),
+            shown
+                .spend()
+                .failure()
+                .and_then(SourceError::plugin_failure),
             Key::AgentsPluginReadTokens,
         ),
     ];
@@ -334,7 +320,7 @@ fn profile_plugin_failed_needs(shown: &ProfileState) -> Vec<NeedViewModel> {
     found
         .into_iter()
         .filter_map(|(failure, what)| {
-            Some(plugin_failed_need(place.clone(), &failure?, what))
+            Some(plugin_failed_need(place.clone(), failure?, what))
         })
         .collect()
 }

@@ -69,9 +69,7 @@ impl InstalledPlugin {
 
     /// The part `part`, if the plugin has it.
     pub fn part(&self, part: &PartRef) -> Option<&InstalledPart> {
-        self.parts
-            .iter()
-            .find(|installed| installed.part() == *part)
+        self.parts.iter().find(|installed| installed.part() == part)
     }
 
     /// "Official", "Community" or "Local".
@@ -81,9 +79,15 @@ impl InstalledPlugin {
 
     /// The SHA-256 of the installed `.wasm`.
     pub fn wasm_sha256(&self) -> Option<&str> {
+        self.recorded_hash(&self.tag, &self.wasm)
+    }
+
+    /// The SHA-256 recorded for the file `file` of the release tag `tag`;
+    /// `None` when OTTY recorded none for it.
+    pub fn recorded_hash(&self, tag: &str, file: &str) -> Option<&str> {
         self.hashes
-            .get(&self.tag)
-            .and_then(|hashes| hashes.get(&self.wasm))
+            .get(tag)
+            .and_then(|hashes| hashes.get(file))
             .map(String::as_str)
     }
 
@@ -167,7 +171,7 @@ impl InstalledPlugin {
         if let Some(installed) = self
             .parts
             .iter_mut()
-            .find(|installed| installed.part() == *part)
+            .find(|installed| installed.part() == part)
         {
             installed.on = on;
         }
@@ -186,7 +190,7 @@ impl InstalledPlugin {
         let plugin = manifest.plugin();
         let mut parts = parts_of(manifest);
         for part in &mut parts {
-            if let Some(old_part) = self.part(&part.part()) {
+            if let Some(old_part) = self.part(part.part()) {
                 part.on = old_part.is_on();
             }
         }
@@ -203,19 +207,15 @@ impl InstalledPlugin {
 /// One part of an installed plugin.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstalledPart {
-    kind: PartKind,
-    id: String,
+    part: PartRef,
     on: bool,
     hosts: Vec<String>,
 }
 
 impl InstalledPart {
     /// The part's kind and id.
-    pub fn part(&self) -> PartRef {
-        match self.kind {
-            PartKind::Agent => PartRef::agent(&self.id),
-            PartKind::Provider => PartRef::provider(&self.id),
-        }
+    pub fn part(&self) -> &PartRef {
+        &self.part
     }
 
     /// Whether the part is on: only parts that are on fill the registry.
@@ -242,16 +242,16 @@ impl InstalledPart {
     ///     vec![String::from("example.com")],
     /// );
     ///
-    /// assert_eq!(part.part(), PartRef::provider("example-cloud"));
+    /// assert_eq!(part.part(), &PartRef::provider("example-cloud"));
     /// assert!(!part.is_on());
     /// ```
     pub fn new(kind: PartKind, id: &str, on: bool, hosts: Vec<String>) -> Self {
-        Self {
-            kind,
-            id: id.to_string(),
-            on,
-            hosts,
-        }
+        let part = match kind {
+            PartKind::Agent => PartRef::agent(id),
+            PartKind::Provider => PartRef::provider(id),
+        };
+
+        Self { part, on, hosts }
     }
 }
 
@@ -272,11 +272,67 @@ fn parts_of(manifest: &Manifest) -> Vec<InstalledPart> {
             };
 
             InstalledPart {
-                kind: part.kind(),
-                id: part.id().to_string(),
+                part,
                 on: true,
                 hosts,
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hashes(pairs: &[(&str, &str)]) -> FileHashes {
+        pairs
+            .iter()
+            .map(|(file, hash)| (file.to_string(), hash.to_string()))
+            .collect()
+    }
+
+    fn plugin() -> InstalledPlugin {
+        let version = PluginVersion::parse("0.2.0").expect("a version");
+        let recorded = BTreeMap::from([
+            (
+                "v0.1.0".to_string(),
+                hashes(&[("example.wasm", "old-wasm")]),
+            ),
+            (
+                "v0.2.0".to_string(),
+                hashes(&[("example.wasm", "new-wasm"), ("icon.svg", "icon")]),
+            ),
+        ]);
+
+        InstalledPlugin::from_saved(
+            "example",
+            "Example",
+            Source::Release {
+                url: "https://github.com/someone/example".into(),
+            },
+            version,
+            "v0.2.0",
+            "example.wasm",
+            recorded,
+            Vec::new(),
+        )
+    }
+
+    #[test]
+    fn the_hash_of_a_file_is_the_one_recorded_for_its_tag() {
+        let plugin = plugin();
+
+        assert_eq!(
+            plugin.recorded_hash("v0.1.0", "example.wasm"),
+            Some("old-wasm")
+        );
+        assert_eq!(plugin.recorded_hash("v0.2.0", "icon.svg"), Some("icon"));
+        assert_eq!(plugin.recorded_hash("v0.1.0", "icon.svg"), None);
+        assert_eq!(plugin.recorded_hash("v0.3.0", "example.wasm"), None);
+    }
+
+    #[test]
+    fn the_wasm_hash_is_the_one_of_the_installed_tag() {
+        assert_eq!(plugin().wasm_sha256(), Some("new-wasm"));
+    }
 }

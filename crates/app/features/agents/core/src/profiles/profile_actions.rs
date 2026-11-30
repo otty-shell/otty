@@ -1,7 +1,7 @@
 //! What the buttons of a profile do: log it in. Its removal is asked in
 //! the remove dialog.
 
-use otty_agents::{PartNeedAction, Profile, ProfileStatus};
+use otty_agents::Profile;
 
 use crate::event::AgentsOutcome;
 use crate::state::AgentsState;
@@ -15,16 +15,13 @@ pub(crate) fn log_in(
     profile: &Profile,
 ) -> Vec<AgentsOutcome> {
     let profiles = state.profiles();
-    if !profiles.can_start(profile) || !profiles.can_log_in(profile) {
+    if !profiles.can_start(profile) {
         return Vec::new();
     }
-    let Some(shown) = profiles.get(profile) else {
-        return Vec::new();
-    };
-    let ProfileStatus::NotLoggedIn(Some(need)) = shown.status() else {
-        return Vec::new();
-    };
-    let PartNeedAction::Run(command) = need.action() else {
+    let Some(command) = profiles
+        .get(profile)
+        .and_then(|shown| shown.status().login_command())
+    else {
         return Vec::new();
     };
 

@@ -50,9 +50,7 @@ fn saved_of(
     let elsewhere: Vec<String> = saved
         .own_logins()
         .iter()
-        .filter(|login| {
-            !is_plain_id(login.id()) || !is_plain_id(login.plugin())
-        })
+        .filter(|login| !login.has_plain_names())
         .map(|login| login.id().to_string())
         .collect();
     for id in elsewhere {
@@ -61,15 +59,6 @@ fn saved_of(
     }
 
     (saved, None)
-}
-
-/// Whether `id` can name a folder of the path of an own login: letters,
-/// digits, `-` and `_` only, not empty.
-fn is_plain_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.chars().all(|char| {
-            char.is_ascii_alphanumeric() || matches!(char, '-' | '_')
-        })
 }
 
 #[cfg(test)]

@@ -1,15 +1,15 @@
 //! The values of the plugin contracts turned into the values of this crate
 //! and back: a profile as a part is asked about it, and the tokens,
-//! times, providers and limits a part answers.
+//! times, providers, limits and money a part answers.
 
 use std::time::{Duration, SystemTime};
 
 use otty_agents::{
-    Billing, Credits, LimitWindow, Limits, Profile, ProviderRef, TokenCount,
-    UsageWindows, WindowId,
+    Billing, Credits, Dollars, LimitWindow, Limits, MoneyByKind, Profile,
+    ProviderRef, TokenCount, UsageWindows, WindowId,
 };
 use otty_plugin_host::agents::agent::{
-    Profile as PartProfile, ProviderRef as PartProviderRef,
+    PricedCost, Profile as PartProfile, ProviderRef as PartProviderRef,
     TokenCount as PartTokenCount,
 };
 use otty_plugin_host::agents::provider::{
@@ -39,6 +39,20 @@ pub(crate) fn time_of(millis: i64) -> SystemTime {
 pub(crate) fn tokens_of(tokens: &PartTokenCount) -> TokenCount {
     TokenCount::new(tokens.input, tokens.cached, tokens.output)
         .with_cache_written(tokens.cache_written)
+}
+
+/// Money at API prices a part counted, kind by kind, as OTTY keeps it.
+/// The total the part gives next to the kinds is their sum, which
+/// [`MoneyByKind::total`] makes again.
+pub(crate) fn money_by_kind(cost: &PricedCost) -> MoneyByKind {
+    let micro = Dollars::from_micro_dollars;
+
+    MoneyByKind::new(
+        micro(cost.input),
+        micro(cost.cache_written),
+        micro(cost.cached),
+        micro(cost.output),
+    )
 }
 
 /// The provider a part names: by id, or by the host of a key's server,

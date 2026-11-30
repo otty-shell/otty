@@ -38,10 +38,7 @@ impl ProfileSpend {
     /// How the agent changed the format of its files, when the latest count
     /// failed because of it (spec 2026-11-19, Decision 9).
     pub(crate) fn format_change(&self) -> Option<&FormatChange> {
-        match self.counts.failure() {
-            Some(SourceError::FormatChanged(change)) => Some(change.as_ref()),
-            _ => None,
-        }
+        self.counts.failure()?.format_change()
     }
 
     /// Whether the agent can count tokens. `false` once a count found it

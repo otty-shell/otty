@@ -7,6 +7,7 @@
 //! an estimate, not a bill: it is as old as the list's prices, and knows
 //! nothing of discounts or of the fast mode.
 
+use std::iter::Sum;
 use std::ops::Add;
 
 use crate::dollars::Dollars;
@@ -135,6 +136,24 @@ impl MoneyTotal {
         self.unpriced_requests
     }
 
+    /// Whether some of the money has a price: it costs something, or no
+    /// request of it went unpriced. Money of only unpriced requests has
+    /// none, and shows as unknown.
+    ///
+    /// ```
+    /// use otty_agents::{Dollars, MoneyTotal};
+    ///
+    /// let written = MoneyTotal::written(Dollars::from_micro_dollars(12));
+    ///
+    /// assert!(written.has_price());
+    /// assert!(MoneyTotal::default().has_price());
+    /// assert!(!MoneyTotal::unpriced(2).has_price());
+    /// assert!((written + MoneyTotal::unpriced(2)).has_price());
+    /// ```
+    pub fn has_price(&self) -> bool {
+        !self.cost().is_zero() || self.unpriced_requests == 0
+    }
+
     /// Whether the money is an estimate, shown with the mark "at API
     /// prices": a request was priced at API prices or had no price. Money
     /// made only of the cost the agent wrote, or of nothing spent, is
@@ -209,10 +228,7 @@ impl MoneyTotal {
     /// assert_eq!(total.unpriced_requests(), 2);
     /// ```
     pub fn of_models(models: &[ModelTokens]) -> Self {
-        models
-            .iter()
-            .map(ModelTokens::money)
-            .fold(Self::default(), |sum, model| sum + model)
+        models.iter().map(ModelTokens::money).sum()
     }
 
     /// The money of one answer of `tokens` that cost `cost` as its part
@@ -252,6 +268,13 @@ impl Add for MoneyTotal {
     }
 }
 
+impl Sum for MoneyTotal {
+    /// The totals added up; no total is no money.
+    fn sum<I: Iterator<Item = Self>>(totals: I) -> Self {
+        totals.fold(Self::default(), |sum, total| sum + total)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,9 +310,7 @@ mod tests {
             MoneyTotal::of_answer(None, tokens(10)),
         ];
 
-        let total = answers
-            .into_iter()
-            .fold(MoneyTotal::default(), |sum, answer| sum + answer);
+        let total: MoneyTotal = answers.into_iter().sum();
 
         assert_eq!(total.cost(), dollars(1_250));
         assert_eq!(total.unpriced_requests(), 1);

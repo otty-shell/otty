@@ -210,11 +210,11 @@ fn page(
         .iter()
         .map(|part| {
             let reference = part.part();
-            let is_paused = is_paused(state, id, &reference);
-            let name = plugin.part_name(&reference);
+            let is_paused = is_paused(state, id, reference);
+            let name = plugin.part_name(reference);
             PartRowViewModel {
-                kind: kind_text(&reference),
-                description: part_description(manifest, &reference),
+                kind: kind_text(reference),
+                description: part_description(manifest, reference),
                 is_on: part.is_on(),
                 health: PartHealthView::of(
                     part.is_on(),
@@ -223,9 +223,9 @@ fn page(
                 ),
                 is_paused,
                 name,
-                last_failure: last_failure(state, id, &reference)
+                last_failure: last_failure(state, id, reference)
                     .map(|last| last_failure_line(last, now)),
-                part: reference,
+                part: reference.clone(),
             }
         })
         .collect();

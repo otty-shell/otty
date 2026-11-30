@@ -55,7 +55,7 @@ disallowed-methods = [
     { path = "otty_agents::KeyRef::read", reason = "in otty, agents are read in otty-app-agents-io" },
     { path = "otty_agents::PriceSource::read", reason = "in otty, agents are read in otty-app-agents-io" },
     { path = "otty_agents::read_given_keys", reason = "in otty, agents are read in otty-app-agents-io" },
-    { path = "otty_agents::is_program_file", reason = "in otty, agents are read in otty-app-agents-io" },
+    { path = "otty_agents::ProgramPlace::find", reason = "in otty, agents are read in otty-app-agents-io" },
     # The reads through the agent and provider parts, in
     # otty-agents-plugins (issue 14 of that spec).
     { path = "otty_agents_plugins::read_bill", reason = "in otty, agents are read in otty-app-agents-io" },

@@ -14,13 +14,13 @@ use std::time::SystemTime;
 
 use otty_agents::{
     Account, AccountKind, AccountUsage, Agent, AgentCommand, AgentId, Amount,
-    ApiPrices, Balance, Bill, Billing, Dollars, ExtraUsage, FoundIn,
-    GivenSecret, KeyLimit, KeySecret, LaunchError, Limits, LogInWith,
-    MoneyByKind, OwnLogin, PartNeed, Profile, ProviderEntry, ProviderId,
-    SourceError, Unavailable, UsageWindows, agent_of, is_program_file,
+    ApiPrices, Balance, Bill, BillDays, Billing, ExtraUsage, FoundIn,
+    GivenSecret, KeyLimit, KeySecret, LaunchError, Limits, LogInWith, OwnLogin,
+    PartNeed, Profile, ProgramPlace, ProviderEntry, ProviderId, SourceError,
+    Unavailable, UsageWindows, agent_of,
 };
 use otty_plugin_host::PartHealth;
-use otty_plugin_host::agents::prices::{PriceList, PricedCost};
+use otty_plugin_host::agents::prices::PriceList;
 use otty_plugin_host::agents::provider::{
     Account as PartAccount, AccountKind as PartKind, AccountUsage as PartUsage,
     Bill as PartBill, DayRange, LoginFolder, Money,
@@ -29,11 +29,12 @@ use otty_plugin_manifest::PartRef;
 use otty_plugin_process::{CallBatch, CalledPart, GivenKey, RunningPlugin};
 use otty_plugin_types::PluginFailureKind;
 
-use crate::bill::BillDays;
+use crate::agent::program_places;
+use crate::bill::{bill_of, day_range};
 use crate::part_need::{called_part_need, command_to_start};
 use crate::price_list::price_list;
 use crate::sessions::read_error;
-use crate::values::{credits_of, limits_of};
+use crate::values::{credits_of, limits_of, money_by_kind};
 
 /// The name of the read of a part's accounts in reports.
 const READ_ACCOUNTS: &str = "accounts";
@@ -150,11 +151,10 @@ impl PluginProvider {
         let program = manifest_part.program().map(|name| OwnProgram {
             part: Arc::clone(&part),
             name: name.to_string(),
-            places: manifest_part
-                .program_places()
-                .iter()
-                .filter_map(|place| place.path_on(part.plugin().env()))
-                .collect(),
+            places: program_places(
+                manifest_part.program_places(),
+                part.plugin(),
+            ),
         });
 
         let health = part.health().clone();
@@ -180,21 +180,13 @@ impl PluginProvider {
         let Some(own) = &self.program else {
             return false;
         };
-        let plugin = own.part.plugin();
-        if is_found_by_name(&own.name) {
-            plugin.set_program_path(&own.name, None);
-            return true;
-        }
+        let place =
+            ProgramPlace::find(&own.name, &own.places, is_found_by_name);
 
-        let place = own
-            .places
-            .iter()
-            .find(|place| is_program_file(place))
-            .cloned();
-        let is_found = place.is_some();
-
-        plugin.set_program_path(&own.name, place);
-        is_found
+        own.part
+            .plugin()
+            .set_program_path(&own.name, place.start_path());
+        place.is_found()
     }
 
     /// The same provider with the SVG `icon` from the plugin's package.
@@ -208,8 +200,7 @@ impl PluginProvider {
     /// other account (spec 2026-11-23-accounts-apart-from-profiles,
     /// Decision 1).
     pub fn reads(&self, account: &Account) -> bool {
-        account.provider() == self.entry.id()
-            && account.plugin() == self.entry.part().plugin()
+        self.entry.is_part(account.plugin(), account.provider())
     }
 
     /// Whether the part made the own login `login`: only it reads that
@@ -326,10 +317,10 @@ impl PluginProvider {
         let read = self.calls.read_bill(
             &part_account(account),
             &given,
-            &days.range(),
+            &day_range(&days),
         )?;
 
-        Ok(days.bill_of(&read))
+        Ok(bill_of(&days, &read))
     }
 
     /// The agent's official login command the part gives for OTTY's own
@@ -630,18 +621,6 @@ fn balance_of(usage: &PartUsage) -> Balance {
         .with_credits(usage.credits.as_ref().map(credits_of))
 }
 
-/// Money at API prices the part counted, kind by kind, as OTTY keeps it.
-fn money_by_kind(cost: &PricedCost) -> MoneyByKind {
-    let micro = Dollars::from_micro_dollars;
-
-    MoneyByKind::new(
-        micro(cost.input),
-        micro(cost.cache_written),
-        micro(cost.cached),
-        micro(cost.output),
-    )
-}
-
 /// The limits of a subscription in `usage`: its windows with the extra
 /// usage it may buy, else its credits, with the plan `plan` and the time
 /// the usage was true.
@@ -683,7 +662,8 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use otty_agents::fixtures::given_secret;
-    use otty_agents::{Credits, ModelPrice, PriceTable};
+    use otty_agents::{Credits, Dollars, ModelPrice, MoneyByKind, PriceTable};
+    use otty_plugin_host::agents::prices::PricedCost;
 
     use super::*;
     #[cfg(unix)]

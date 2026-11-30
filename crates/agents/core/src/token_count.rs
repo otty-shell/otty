@@ -1,6 +1,7 @@
 //! A number of tokens: sent to the model, read from its cache and received
 //! from it.
 
+use std::iter::Sum;
 use std::ops::{Add, AddAssign, Sub};
 
 /// A number of tokens sent to the model, read from its cache, and received
@@ -127,6 +128,13 @@ impl AddAssign for TokenCount {
     }
 }
 
+impl Sum for TokenCount {
+    /// The counts added up part by part; no count is 0.
+    fn sum<I: Iterator<Item = Self>>(counts: I) -> Self {
+        counts.fold(Self::default(), |sum, count| sum + count)
+    }
+}
+
 impl Sub for TokenCount {
     type Output = Self;
 
@@ -156,6 +164,20 @@ mod tests {
 
         assert_eq!(count, TokenCount::new(11, 22, 33).with_cache_written(1));
         assert_eq!(count.total(), 66);
+    }
+
+    #[test]
+    fn counts_sum_up_part_by_part() {
+        let counts = [
+            TokenCount::new(1, 2, 3).with_cache_written(1),
+            TokenCount::new(10, 20, 30),
+        ];
+
+        let sum: TokenCount = counts.into_iter().sum();
+        let none: TokenCount = std::iter::empty().sum();
+
+        assert_eq!(sum, TokenCount::new(11, 22, 33).with_cache_written(1));
+        assert!(none.is_zero());
     }
 
     #[test]

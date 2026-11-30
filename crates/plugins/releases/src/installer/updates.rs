@@ -9,9 +9,7 @@ use otty_plugin_types::{
     Source, UpdateOutcome, UpdateReport,
 };
 
-use crate::installer::{
-    Installer, recorded_wasm_hash, remove_folder, version_folder,
-};
+use crate::installer::{Installer, remove_folder, version_folder};
 use crate::package::{self, hashes_of};
 
 /// How often the update check runs on its own.
@@ -170,7 +168,7 @@ impl Installer {
         self.put_in_place(package, &files)?;
 
         if let Some(record) = self.plugin_mut(id) {
-            record.switch_to(manifest, package.tag(), hashes.clone());
+            record.switch_to(manifest, package.tag(), hashes);
         }
         self.save()?;
 
@@ -181,8 +179,9 @@ impl Installer {
                 &old.version().to_string(),
             ));
         }
+        let new_hash = self.plugin(id).and_then(InstalledPlugin::wasm_sha256);
         if let Some(old_hash) = old.wasm_sha256()
-            && Some(old_hash) != recorded_wasm_hash(&hashes, manifest)
+            && Some(old_hash) != new_hash
         {
             self.forget_compiled(old_hash);
         }
@@ -202,13 +201,11 @@ fn check_same_files(
     if !matches!(package.source(), Source::Release { .. }) {
         return Ok(());
     }
-    let Some(recorded) = installed.hashes().get(package.tag()) else {
-        return Ok(());
-    };
-
-    let changed = hashes
-        .iter()
-        .any(|(name, hash)| recorded.get(name).is_some_and(|old| old != hash));
+    let changed = hashes.iter().any(|(name, hash)| {
+        installed
+            .recorded_hash(package.tag(), name)
+            .is_some_and(|old| old != hash)
+    });
     if changed {
         return Err(InstallError::ReleaseChanged {
             tag: package.tag().to_string(),

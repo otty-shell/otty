@@ -1,4 +1,4 @@
-use otty_agents::{OwnLogin, Registry};
+use otty_agents::{LogInWith, OwnLogin, ProviderEntry, Registry};
 use otty_app_domain::plugins::PluginsPlace;
 use otty_app_i18n::{self as i18n, Key};
 
@@ -136,19 +136,19 @@ pub(crate) fn can_continue(state: &AgentsState) -> bool {
 }
 
 /// "Log in with <agent>" of the part that made `login`, such as "Log in
-/// with Codex": the label of its choice and the title of its tab.
+/// with Codex": the label of its choice and the title of its tab. With
+/// that part gone, the agent is named by its id.
 pub(crate) fn log_in_label(registry: &Registry, login: &OwnLogin) -> String {
-    let name = registry
-        .providers()
-        .iter()
-        .filter(|entry| login.is_of(entry.part().plugin(), entry.id()))
-        .find_map(|entry| entry.log_in())
-        .map_or_else(
-            || login.agent().as_str().to_string(),
-            |with| with.name().to_string(),
-        );
+    let with = registry.maker_of(login).and_then(ProviderEntry::log_in);
+    let name = with.map_or(login.agent().as_str(), LogInWith::name);
 
-    i18n::filled(Key::TplAgentsLogInWith, &[("agent", &name)])
+    log_in_with(name)
+}
+
+/// "Log in with <agent>" for the agent named `agent`, such as "Log in with
+/// Codex".
+pub(crate) fn log_in_with(agent: &str) -> String {
+    i18n::filled(Key::TplAgentsLogInWith, &[("agent", agent)])
 }
 
 /// Pick the provider at `index` of the registry's providers, close the

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use crate::agent::{Agent, AgentId, agent_of};
 use crate::profile::{Profile, ProfileStatus};
-use crate::program_place::{ProgramPlace, find_program};
+use crate::program_place::ProgramPlace;
 
 /// What the user changed in the default profile of one agent. A part that
 /// is `None` keeps the default.
@@ -76,12 +76,11 @@ impl DefaultProfileChanges {
 /// The default profile's folder is the agent's default config folder,
 /// unless the user moved it. A default profile is left out when its
 /// folder does not exist and its program is not found either: then the
-/// agent is not installed. `is_program_found` says whether a program,
-/// given by its name, can be started; the app looks it up the way it
-/// starts it. A program it does not find is looked for at the agent's
-/// program places too (see [`find_program`]). An added profile of an agent
-/// not in `agents` is left out. It only looks: where a program is found
-/// is the app's to tell the agent.
+/// agent is not installed. `is_program_found` says whether the program of
+/// an agent, given by its id, was found, by its name or at one of the
+/// agent's program places, as the app found it with
+/// [`find_program`](crate::find_program). An added profile of an agent not
+/// in `agents` is left out.
 ///
 /// Each profile knows whether its folder is the agent's default folder, so
 /// its commands set the agent's config folder variable only when it is
@@ -95,7 +94,7 @@ impl DefaultProfileChanges {
 ///
 /// let agents = [codex_stand_in(Path::new("/no/such/home"))];
 ///
-/// let list = profiles(&agents, &[], &[], |program| program == "codex");
+/// let list = profiles(&agents, &[], &[], |agent| agent.as_str() == "codex");
 ///
 /// assert_eq!(list.len(), 1);
 /// assert_eq!(list[0].name(), "Codex");
@@ -104,7 +103,7 @@ pub fn profiles(
     agents: &[Box<dyn Agent>],
     default_changes: &[DefaultProfileChanges],
     added: &[Profile],
-    is_program_found: impl Fn(&str) -> bool,
+    is_program_found: impl Fn(&AgentId) -> bool,
 ) -> Vec<Profile> {
     let mut list = Vec::new();
 
@@ -117,7 +116,7 @@ pub fn profiles(
         };
 
         let is_installed = profile.config_dir().is_dir()
-            || find_program(agent.as_ref(), &is_program_found).is_found();
+            || is_program_found(agent.entry().id());
         if is_installed {
             list.push(profile);
         }
@@ -138,7 +137,7 @@ pub fn profiles(
 }
 
 /// The state of `profile` of `agent`, whose program is at `program`, as
-/// [`find_program`] found it. The app tells the agent where its program
+/// [`find_program`](crate::find_program) found it. The app tells the agent where its program
 /// is with [`Agent::start_program_from`] before it asks, so what the agent
 /// asks of the user, such as a login, starts the program from there (issue
 /// 32). A program found nowhere is "program not found". Then OTTY checks
@@ -219,8 +218,6 @@ mod tests {
 
     use super::*;
     use crate::command::AgentCommand;
-    #[cfg(unix)]
-    use crate::testing::write_program;
     use crate::testing::{
         MockAgent, TempDir, mock_entry, test_agents, write_file,
     };
@@ -234,7 +231,7 @@ mod tests {
         path.to_path_buf()
     }
 
-    fn no_program(_program: &str) -> bool {
+    fn no_program(_agent: &AgentId) -> bool {
         false
     }
 
@@ -261,7 +258,7 @@ mod tests {
         let temp = TempDir::new();
         let agents = test_agents(temp.path());
 
-        let list = profiles(&agents, &[], &[], |program| program == "codex");
+        let list = profiles(&agents, &[], &[], |agent| *agent == codex_id());
 
         assert_eq!(
             list,
@@ -476,8 +473,8 @@ mod tests {
         mock_profile_in(Path::new("/no/such/mock"))
     }
 
-    fn finds_mock(program: &str) -> bool {
-        program == "mock-agent"
+    fn finds_mock(agent: &AgentId) -> bool {
+        agent.as_str() == "mock"
     }
 
     /// The made-up agent's program, found by its name.
@@ -492,44 +489,6 @@ mod tests {
             profile_status(&agent, &mock_profile(), &ProgramPlace::Nowhere);
 
         assert_eq!(status, ProfileStatus::ProgramNotFound);
-    }
-
-    /// A made-up agent whose program `mock-agent` its installer puts at
-    /// one of `places`.
-    fn mock_with_places(places: Vec<PathBuf>) -> MockAgent {
-        let mut agent = MockAgent::new();
-        agent.expect_entry().return_const(
-            mock_entry("mock", "mock-agent").with_program_places(places),
-        );
-        agent
-    }
-
-    /// Issue 32: a default profile with no folder is shown when its
-    /// program is at a program place.
-    #[cfg(unix)]
-    #[test]
-    fn a_default_profile_with_no_folder_is_shown_when_its_program_is_at_a_place()
-     {
-        let temp = TempDir::new();
-        let home = make_dir(&temp.path().join("home"));
-        let place = temp.path().join("opt/mock/bin/mock-agent");
-        write_program(&place);
-        let mut agent = mock_with_places(vec![place]);
-        agent
-            .expect_default_config_dir()
-            .return_const(Some(home.join(".mock")));
-        let agents: Vec<Box<dyn Agent>> = vec![Box::new(agent)];
-
-        let list = profiles(&agents, &[], &[], no_program);
-
-        assert_eq!(
-            list,
-            [Profile::default_for(
-                AgentId::new("mock"),
-                "mock",
-                home.join(".mock")
-            )]
-        );
     }
 
     #[test]

@@ -37,10 +37,9 @@ pub(crate) fn profile_read_by(
         return read_by(entry.part());
     }
 
-    let off =
-        state.plugin_notes().off_parts.iter().find(|off| {
-            off.kind == PartKind::Agent && off.part == agent.as_str()
-        });
+    let off = state
+        .plugin_notes()
+        .off_part(PartKind::Agent, agent.as_str());
     match off {
         Some(off) => off_read_by(off),
         None => no_plugin(),
@@ -58,9 +57,9 @@ fn off_provider_part<'a>(
     state: &'a AgentsState,
     provider: &ProviderId,
 ) -> Option<&'a OffPart> {
-    state.plugin_notes().off_parts.iter().find(|off| {
-        off.kind == PartKind::Provider && off.part == provider.as_str()
-    })
+    state
+        .plugin_notes()
+        .off_part(PartKind::Provider, provider.as_str())
 }
 
 fn read_by(part: &PluginPart) -> FactViewModel {

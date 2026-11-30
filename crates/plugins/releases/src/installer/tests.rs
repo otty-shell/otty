@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime};
 use otty_plugin_host::PluginEngine;
 use otty_plugin_manifest::{PartRef, PluginVersion};
 use otty_plugin_types::{
-    CompilerError, DiskWork, InstallStep, InstalledPart, LoadError,
+    CompilerError, DiskWork, FileHashes, InstallStep, InstalledPart, LoadError,
     OFFICIAL_ORGANIZATION, Source, Trust, UpdateOutcome, UpdateReport,
 };
 

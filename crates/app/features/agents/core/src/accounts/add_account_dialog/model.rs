@@ -8,7 +8,7 @@
 use otty_agents::ProviderEntry;
 use otty_app_i18n::{self as i18n, Key};
 
-use super::reducer::can_continue;
+use super::reducer::{can_continue, log_in_with};
 use crate::command_line::agent_command_line;
 use crate::model::EntryIcon;
 use crate::state::AgentsState;
@@ -58,10 +58,7 @@ impl AddAccountDialogViewModel {
 
         let log_in = picked.and_then(ProviderEntry::log_in).map(|with| {
             LogInChoiceViewModel {
-                label: i18n::filled(
-                    Key::TplAgentsLogInWith,
-                    &[("agent", with.name())],
-                ),
+                label: log_in_with(with.name()),
                 text: dialog
                     .ready()
                     .and_then(|ready| {

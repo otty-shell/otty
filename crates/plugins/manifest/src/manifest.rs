@@ -18,6 +18,9 @@ use crate::part::{PartKind, PartRef, is_valid_id};
 use crate::plugin_page::is_plugin_page;
 use crate::version::PluginVersion;
 
+/// The manifest's file name in a release or a folder.
+pub const MANIFEST_FILE: &str = "otty-plugin.toml";
+
 /// A checked manifest, with the text it was read from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manifest {
@@ -181,6 +184,16 @@ impl Manifest {
         })?;
 
         Self::of_raw(&raw, text)
+    }
+
+    /// The manifest in the file bytes `bytes`, checked as a whole: the
+    /// file must be UTF-8 text.
+    pub fn parse_bytes(bytes: &[u8]) -> Result<Self, ManifestError> {
+        let text = std::str::from_utf8(bytes).map_err(|_| {
+            ManifestError::Shape("it is not UTF-8 text".to_string())
+        })?;
+
+        Self::parse(text)
     }
 
     /// The manifest `raw` as `toml` read it from `text`, checked as a
@@ -658,18 +671,9 @@ fn program_places(
 
 /// Checks that `host` is a lowercase host name such as `api.openai.com`.
 fn check_host(host: &str, part: &PartRef) -> Result<(), ManifestError> {
-    let label_ok = |label: &str| {
-        !label.is_empty()
-            && !label.starts_with('-')
-            && !label.ends_with('-')
-            && label.bytes().all(|byte| {
-                byte.is_ascii_lowercase()
-                    || byte.is_ascii_digit()
-                    || byte == b'-'
-            })
-    };
-
-    if host.split('.').all(label_ok) {
+    // Each label of a host in small letters has the rule of an id:
+    // letters, digits and dashes, with no dash at either end.
+    if host.split('.').all(is_valid_id) {
         return Ok(());
     }
 
@@ -736,6 +740,18 @@ mod tests {
 
     fn refusal(text: &str) -> ManifestError {
         Manifest::parse(text).expect_err("refused")
+    }
+
+    #[test]
+    fn a_manifest_file_is_read_as_utf8_text() {
+        let parsed = Manifest::parse_bytes(OPENAI_MANIFEST.as_bytes());
+        let not_text = Manifest::parse_bytes(&[0xff, 0xfe, 0x00]);
+
+        assert_eq!(parsed, Manifest::parse(OPENAI_MANIFEST));
+        assert_eq!(
+            not_text,
+            Err(ManifestError::Shape("it is not UTF-8 text".to_string()))
+        );
     }
 
     /// Issue 36: each part may say in one sentence what it does; a part

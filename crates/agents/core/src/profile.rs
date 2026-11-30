@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use crate::agent::AgentId;
-use crate::part_need::PartNeed;
+use crate::command::AgentCommand;
+use crate::part_need::{PartNeed, PartNeedAction};
 
 /// One agent together with one config folder and a name.
 ///
@@ -47,6 +48,18 @@ impl Profile {
     /// [`Agent::default_config_dir`]: crate::Agent::default_config_dir
     pub fn is_in_default_config_dir(&self) -> bool {
         self.is_in_default_config_dir
+    }
+
+    /// Whether `other` is this profile, maybe under another name: the same
+    /// agent with the same config folder, which no two profiles of an agent
+    /// share.
+    pub fn is_same_profile(&self, other: &Profile) -> bool {
+        self.is_at(&other.agent, &other.config_dir)
+    }
+
+    /// Whether this is the profile of `agent` in `config_dir`.
+    pub fn is_at(&self, agent: &AgentId, config_dir: &Path) -> bool {
+        self.agent == *agent && self.config_dir == config_dir
     }
 
     /// The profile of an agent in its default config folder.
@@ -156,4 +169,108 @@ pub enum ProfileStatus {
     /// The config folder does not exist. OTTY checks it itself, before it
     /// asks the agent: an empty folder exists.
     ConfigDirNotFound,
+}
+
+impl ProfileStatus {
+    /// What the agent part says to do to log in, while nobody is logged
+    /// in with the profile and the part told it.
+    pub fn login_need(&self) -> Option<&PartNeed> {
+        match self {
+            ProfileStatus::NotLoggedIn(Some(need)) => Some(need),
+            _ => None,
+        }
+    }
+
+    /// The command that logs the profile in: the one the login need runs.
+    /// A need that asks for something else, such as a key, gives none.
+    pub fn login_command(&self) -> Option<&AgentCommand> {
+        match self.login_need()?.action() {
+            PartNeedAction::Run(command) => Some(command),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use otty_plugin_types::PluginPart;
+
+    use super::*;
+
+    fn not_logged_in(action: PartNeedAction) -> ProfileStatus {
+        let part =
+            PluginPart::new("example", "Example", "0.1.0", "", "example-agent");
+        let need = PartNeed::new(part, "login", "Log in", "Log in.", action);
+
+        ProfileStatus::NotLoggedIn(Some(Box::new(need)))
+    }
+
+    fn coder_profile(name: &str, folder: &str) -> Profile {
+        Profile::added(AgentId::new("coder"), name, PathBuf::from(folder))
+    }
+
+    #[test]
+    fn a_renamed_profile_is_the_same_profile() {
+        let profile = coder_profile("Work", "/home/user/.coder-work");
+        let renamed = coder_profile("Job", "/home/user/.coder-work");
+
+        assert!(profile.is_same_profile(&renamed));
+    }
+
+    #[test]
+    fn another_folder_or_agent_is_another_profile() {
+        let profile = coder_profile("Work", "/home/user/.coder-work");
+        let other_folder = coder_profile("Work", "/home/user/.coder-home");
+        let other_agent = Profile::added(
+            AgentId::new("writer"),
+            "Work",
+            PathBuf::from("/home/user/.coder-work"),
+        );
+
+        assert!(!profile.is_same_profile(&other_folder));
+        assert!(!profile.is_same_profile(&other_agent));
+    }
+
+    #[test]
+    fn a_profile_is_at_its_agent_and_folder() {
+        let profile = coder_profile("Work", "/home/user/.coder-work");
+        let folder = Path::new("/home/user/.coder-work");
+
+        assert!(profile.is_at(&AgentId::new("coder"), folder));
+        assert!(!profile.is_at(&AgentId::new("writer"), folder));
+        assert!(
+            !profile.is_at(&AgentId::new("coder"), Path::new("/home/user"))
+        );
+    }
+
+    #[test]
+    fn a_profile_nobody_is_logged_in_with_tells_its_login_command() {
+        let login = AgentCommand::new("example-agent");
+        let status = not_logged_in(PartNeedAction::Run(login.clone()));
+
+        assert_eq!(status.login_need().map(PartNeed::id), Some("login"));
+        assert_eq!(status.login_command(), Some(&login));
+    }
+
+    #[test]
+    fn a_login_need_without_a_command_gives_no_login_command() {
+        let page = PartNeedAction::OpenPage("https://example.com".into());
+        let status = not_logged_in(page);
+
+        assert!(status.login_need().is_some());
+        assert_eq!(status.login_command(), None);
+    }
+
+    #[test]
+    fn other_statuses_give_no_login_need() {
+        for status in [
+            ProfileStatus::Connected,
+            ProfileStatus::NotLoggedIn(None),
+            ProfileStatus::ProgramNotFound,
+            ProfileStatus::ConfigDirNotFound,
+        ] {
+            assert_eq!(status.login_need(), None);
+            assert_eq!(status.login_command(), None);
+        }
+    }
 }

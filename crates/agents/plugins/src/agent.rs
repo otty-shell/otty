@@ -19,7 +19,9 @@ use otty_plugin_host::PartHealth;
 use otty_plugin_host::agents::agent::{
     Command as PartCommand, ProfilePlace, ProfileStatus as PartStatus,
 };
-use otty_plugin_manifest::{AgentPart, PartRef, ProgramInstall};
+use otty_plugin_manifest::{
+    PartRef, ProgramInstall, ProgramPlace as ManifestProgramPlace,
+};
 use otty_plugin_process::{CalledPart, RunningPlugin};
 
 use crate::part_need::{called_part_need, command_to_start};
@@ -77,7 +79,10 @@ impl PluginAgent {
             part.named().clone(),
         )
         .with_keyring_services(keyring_services)
-        .with_program_places(program_places(&manifest_part, part.plugin()));
+        .with_program_places(program_places(
+            manifest_part.program_places(),
+            part.plugin(),
+        ));
         let entry = match manifest_part.install() {
             Some(install) => entry.with_install(agent_install(install)),
             None => entry,
@@ -261,9 +266,13 @@ fn default_place(places: &[ProfilePlace]) -> Option<&ProfilePlace> {
     places.iter().find(|place| place.is_default)
 }
 
-/// The program places of `part` on the computer `plugin` sees.
-fn program_places(part: &AgentPart, plugin: &RunningPlugin) -> Vec<PathBuf> {
-    part.program_places()
+/// The program places `places` of a part's manifest on the computer
+/// `plugin` sees.
+pub(crate) fn program_places(
+    places: &[ManifestProgramPlace],
+    plugin: &RunningPlugin,
+) -> Vec<PathBuf> {
+    places
         .iter()
         .filter_map(|place| place.path_on(plugin.env()))
         .collect()

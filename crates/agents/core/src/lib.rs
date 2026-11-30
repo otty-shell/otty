@@ -159,7 +159,7 @@ pub use crate::agent::{
     Agent, AgentEntry, AgentId, AgentInstall, ConfigFolder, agent_of,
 };
 pub use crate::balance::{Amount, Balance, KeyLimit};
-pub use crate::bill::{Bill, DayCost};
+pub use crate::bill::{Bill, BillDays, DayCost};
 pub use crate::command::AgentCommand;
 pub use crate::config_dir::{
     CreateConfigDirError, create_config_dir, proposed_config_dir,
@@ -193,7 +193,7 @@ pub use crate::profile_check::{
 pub use crate::profile_list::{
     DefaultProfileChanges, profile_status, profiles,
 };
-pub use crate::program_place::{ProgramPlace, find_program, is_program_file};
+pub use crate::program_place::{ProgramPlace, find_program};
 pub use crate::project::{Project, ProjectSession, projects};
 pub use crate::provider::{LogInWith, ProviderEntry, ProviderId, ProviderRef};
 pub use crate::record_format::{FormatChange, RecordCounts, RecordFormat};

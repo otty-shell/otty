@@ -19,7 +19,7 @@ pub(crate) mod spend;
 use std::path::Path;
 use std::time::SystemTime;
 
-use otty_agents::{AgentId, PartNeedAction, Profile, ProfileStatus, Project};
+use otty_agents::{AgentId, Profile, Project};
 
 use self::profile_state::ProfileState;
 use crate::freshness::{ReadState, Which};
@@ -77,7 +77,7 @@ impl Profiles {
     pub(crate) fn get(&self, profile: &Profile) -> Option<&ProfileState> {
         self.shown
             .iter()
-            .find(|shown| is_same_profile(shown.profile(), profile))
+            .find(|shown| shown.profile().is_same_profile(profile))
     }
 
     /// The shown profile of `agent` named `name`.
@@ -139,13 +139,8 @@ impl Profiles {
     /// Whether `profile` can log in: nobody is logged in with it and the
     /// need its agent part gives runs a command, its login.
     pub(crate) fn can_log_in(&self, profile: &Profile) -> bool {
-        self.get(profile).is_some_and(|shown| {
-            matches!(
-                shown.status(),
-                ProfileStatus::NotLoggedIn(Some(need))
-                    if matches!(need.action(), PartNeedAction::Run(_))
-            )
-        })
+        self.get(profile)
+            .is_some_and(|shown| shown.status().login_command().is_some())
     }
 
     /// The profiles a new session can start with, in their order.
@@ -232,9 +227,9 @@ impl Profiles {
         {
             let mut shown =
                 ProfileState::new(profile, status).with_version(version);
-            let position = earlier.iter().position(|old| {
-                is_same_profile(old.profile(), shown.profile())
-            });
+            let position = earlier
+                .iter()
+                .position(|old| old.profile().is_same_profile(shown.profile()));
             if let Some(position) = position {
                 shown.take_reads_of(earlier.swap_remove(position));
             }
@@ -313,7 +308,7 @@ impl Profiles {
             .filter(|shown| {
                 let is_wanted = wanted
                     .iter()
-                    .any(|profile| is_same_profile(profile, shown.profile()));
+                    .any(|profile| profile.is_same_profile(shown.profile()));
                 is_wanted && shown.has_config_dir()
             })
             .filter_map(|shown| {
@@ -414,12 +409,5 @@ fn shown_mut<'a>(
 ) -> Option<&'a mut ProfileState> {
     shown
         .iter_mut()
-        .find(|shown| is_same_profile(shown.profile(), profile))
-}
-
-/// Whether `a` and `b` are the same profile: the same agent with the same
-/// config folder, which no two profiles of an agent share. Its name may
-/// differ after an edit.
-fn is_same_profile(a: &Profile, b: &Profile) -> bool {
-    a.agent() == b.agent() && a.config_dir() == b.config_dir()
+        .find(|shown| shown.profile().is_same_profile(profile))
 }

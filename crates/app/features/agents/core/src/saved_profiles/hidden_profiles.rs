@@ -40,7 +40,6 @@ impl HiddenProfile {
 
     /// Whether this is the entry of `profile`.
     pub(super) fn is_of(&self, profile: &Profile) -> bool {
-        *profile.agent() == self.agent
-            && profile.config_dir() == self.config_dir
+        profile.is_at(&self.agent, &self.config_dir)
     }
 }

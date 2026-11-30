@@ -68,6 +68,34 @@ pub enum SourceError {
     PluginFailed(Box<PluginFailure>),
 }
 
+impl SourceError {
+    /// What the plugin part asks the user to do, when the source waits for
+    /// the user.
+    pub fn need(&self) -> Option<&PartNeed> {
+        match self {
+            SourceError::NeedsUser(need) => Some(need),
+            _ => None,
+        }
+    }
+
+    /// How a plugin part failed, when it could not read.
+    pub fn plugin_failure(&self) -> Option<&PluginFailure> {
+        match self {
+            SourceError::PluginFailed(failure) => Some(failure),
+            _ => None,
+        }
+    }
+
+    /// How the agent changed the format of its files, when the source
+    /// failed because of it.
+    pub fn format_change(&self) -> Option<&FormatChange> {
+        match self {
+            SourceError::FormatChanged(change) => Some(change),
+            _ => None,
+        }
+    }
+}
+
 impl From<Box<PluginFailure>> for SourceError {
     fn from(failure: Box<PluginFailure>) -> Self {
         SourceError::PluginFailed(failure)
@@ -170,5 +198,51 @@ fn key_empty_text(reference: &KeyRef) -> String {
             format!("the key file {} is empty", path.display())
         },
         KeyRef::EnvVar(name) => format!("{name} is empty"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use otty_plugin_types::{PluginFailureKind, PluginPart};
+
+    use super::*;
+    use crate::fixtures::format_change;
+    use crate::part_need::PartNeedAction;
+
+    fn part() -> PluginPart {
+        PluginPart::new("example", "Example", "0.1.0", "", "example-agent")
+    }
+
+    fn need() -> PartNeed {
+        let page = PartNeedAction::OpenPage("https://example.com".into());
+        PartNeed::new(part(), "new-key", "New key", "Make one.", page)
+    }
+
+    fn plugin_failure() -> PluginFailure {
+        PluginFailure::new(part(), "read-spend", PluginFailureKind::TooSlow)
+    }
+
+    #[test]
+    fn an_error_tells_the_need_the_failure_or_the_format_change_it_holds() {
+        let needs_user = SourceError::NeedsUser(Box::new(need()));
+        let failed = SourceError::PluginFailed(Box::new(plugin_failure()));
+        let change = format_change(None, 40, 0);
+        let changed = SourceError::FormatChanged(Box::new(change.clone()));
+
+        assert_eq!(needs_user.need(), Some(&need()));
+        assert_eq!(failed.plugin_failure(), Some(&plugin_failure()));
+        assert_eq!(changed.format_change(), Some(&change));
+    }
+
+    #[test]
+    fn other_errors_hold_no_need_failure_or_format_change() {
+        let down = SourceError::Network(String::from("down"));
+        let needs_user = SourceError::NeedsUser(Box::new(need()));
+
+        assert_eq!(down.need(), None);
+        assert_eq!(down.plugin_failure(), None);
+        assert_eq!(down.format_change(), None);
+        assert_eq!(needs_user.plugin_failure(), None);
+        assert_eq!(needs_user.format_change(), None);
     }
 }
