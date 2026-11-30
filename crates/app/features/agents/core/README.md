@@ -6,9 +6,7 @@ the selected project, and "Continue" and "New session", which ask for a
 terminal tab that runs the agent in the project folder. Next to the
 profiles, and with no link to them, it shows the accounts the provider
 parts find, and Add account, which makes OTTY's own login with an agent's
-login command in a terminal tab. A command a plugin part asks for that its
-manifest does not allow opens no tab: it shows as a need on the page the
-press came from, with a notification that opens that page.
+login command in a terminal tab.
 
 It fills the left panel (the accounts, the profiles and the projects), the
 main area and the left side of the status bar. It must not read files or start programs

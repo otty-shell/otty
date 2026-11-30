@@ -19,8 +19,9 @@ pub(crate) struct QuickLaunchState {
     data: QuickLaunchFile,
     dirty: bool,
     persist_in_flight: bool,
-    /// Whether a save failed since the last good one; the user is told only
-    /// about the first.
+    /// Whether the last save failed, so the tree on screen is not saved.
+    /// The save is not tried again on ticks; the next edit saves the whole
+    /// tree. The user is told only about the first failure of a run.
     persist_failing: bool,
     selected_path: Option<NodePath>,
     hovered_path: Option<NodePath>,
@@ -114,12 +115,12 @@ impl QuickLaunchState {
         self.persist_failing = false;
     }
 
-    /// End a failed save; the next tick tries again. Return whether this is
-    /// the first failure since the last good save, the one to tell the user
-    /// about.
+    /// End a failed save. It is not tried again on ticks, which would fail
+    /// the same way (a second OTTY only reads state.db); the next edit
+    /// saves the whole tree. Return whether this is the first failure since
+    /// the last good save, the one to log and tell the user about.
     pub(crate) fn fail_persist(&mut self) -> bool {
         self.persist_in_flight = false;
-        self.dirty = true;
 
         let is_first = !self.persist_failing;
         self.persist_failing = true;

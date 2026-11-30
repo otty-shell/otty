@@ -4163,7 +4163,6 @@ dependencies = [
  "otty-ui-term",
  "serde_json",
  "shell-words",
- "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -4476,7 +4475,6 @@ dependencies = [
  "log",
  "otty-app-background",
  "otty-app-domain",
- "otty-app-i18n",
  "otty-app-login-shell",
  "otty-app-quick-launch",
  "otty-app-shell",
@@ -4680,7 +4678,6 @@ dependencies = [
  "otty-plugin-types",
  "semver",
  "serde",
- "serde_json",
  "sha2 0.11.1",
  "thiserror 2.0.18",
  "ureq",

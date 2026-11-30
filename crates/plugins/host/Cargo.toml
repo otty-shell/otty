@@ -38,7 +38,6 @@ sha2 = { version = "0.11.1", default-features = false }
 # The values of the contracts' calls and the errors of a call, which
 # cross from OTTY to the plugin process as JSON.
 serde = { workspace = true }
-serde_json = { workspace = true }
 thiserror = { workspace = true }
 # `http.send`: HTTPS with rustls, ring and the webpki roots, as otty-agents
 # sends its requests; no OpenSSL, no gzip.

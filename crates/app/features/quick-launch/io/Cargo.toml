@@ -24,7 +24,6 @@ log = { workspace = true }
 # of its own.
 otty-app-background = { path = "../../../background", version = "0.1.0" }
 otty-app-domain = { path = "../../../domain", version = "0.1.0" }
-otty-app-i18n = { path = "../../../i18n", version = "0.1.0" }
 otty-app-login-shell = { path = "../../../shell/login", version = "0.1.0" }
 otty-app-quick-launch = { path = "../core", version = "0.1.0" }
 otty-app-shell = { path = "../../../shell/integration", version = "0.1.0" }

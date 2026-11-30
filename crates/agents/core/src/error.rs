@@ -125,10 +125,6 @@ pub enum Unavailable {
     /// the profiles that use it.
     #[error("the account has no source of its own")]
     NoAccountSource,
-    /// The key of the account is no longer where OTTY found it, such as a
-    /// key taken out of the agent's file since.
-    #[error("the key is no longer where OTTY found it")]
-    KeyGone,
     /// The name of the variable of a key the user gave is not a variable
     /// name.
     /// The name is not kept: it may be the key typed in the wrong field.

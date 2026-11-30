@@ -51,8 +51,6 @@ otty-ui-term = { path = "../../ui/terminal", version = "0.1.0" }
 log = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["png"] }
 env_logger = "0.11"
-thiserror = { workspace = true }
-serde_json = { workspace = true }
 shell-words = "1.1.0"
 
 [target.'cfg(unix)'.dependencies]
@@ -65,6 +63,7 @@ jiff = { workspace = true }
 otty-app-agents = { path = "../features/agents/core", version = "0.1.0", features = ["test-ids"] }
 otty-app-testing = { path = "../testing", version = "0.1.0" }
 otty-libterm = { path = "../../libterm", version = "0.1.0" }
+serde_json = { workspace = true }
 otty-containers = { path = "../../containers", version = "0.1.0", features = ["fixtures"] }
 # `fixtures` gives a stand-in agent of an official plugin for the Agents
 # mode tests.

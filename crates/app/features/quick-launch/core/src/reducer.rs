@@ -203,11 +203,11 @@ fn reduce_intent(
             Vec::new()
         },
         PersistFailed(message) => {
-            log::warn!("quick launches save failed: {message}");
             if !state.fail_persist() {
                 return Vec::new();
             }
 
+            log::warn!("quick launches save failed: {message}");
             let text = i18n::with_error(Key::TplLaunchesSaveFailed, &message);
             vec![QuickLaunchOutcome::Failed(text)]
         },
@@ -1912,7 +1912,7 @@ mod tests {
         )
     }
 
-    /// The save tries again on every tick while it fails, so only the first
+    /// Each edit tries a new save while the saves fail, so only the first
     /// failure since the last good save tells the user; a good save starts
     /// over.
     #[test]
@@ -1941,7 +1941,6 @@ mod tests {
             [QuickLaunchOutcome::Failed(text)]
                 if *text == expected
         ));
-        assert!(state.is_dirty());
     }
 
     // -----------------------------------------------------------------------

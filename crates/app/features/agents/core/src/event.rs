@@ -550,16 +550,6 @@ pub enum AgentsOutcome {
     FocusNewSessionFolder,
     /// Tell the user about an error; the text is ready to show.
     Failed(String),
-    /// Tell the user about an error whose need shows at `place`, such as
-    /// a command a plugin part asked to run that its manifest does not
-    /// allow: a press on the notification opens that page (issue 01 of
-    /// spec 2026-11-25-agents-review).
-    FailedWithPlace {
-        /// The text, ready to show.
-        text: String,
-        /// The page of the profile or the account that shows the need.
-        place: AppPlace,
-    },
     /// Move the keyboard focus to the search field of the projects, whose
     /// id is [`PROJECT_SEARCH`](crate::PROJECT_SEARCH).
     FocusProjectSearch,

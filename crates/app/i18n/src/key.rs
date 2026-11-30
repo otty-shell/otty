@@ -900,10 +900,6 @@ pub enum Key {
     ButtonClose,
 
     // SSH secret dialog.
-    /// Dialog title when a private key needs its passphrase.
-    SecretPromptPassphraseTitle,
-    /// Dialog title when the server needs a password.
-    SecretPromptPasswordTitle,
     /// Shown when the typed passphrase did not unlock the key.
     SecretPromptWrongPassphrase,
     /// Shown when the server rejected the typed password.
@@ -1228,8 +1224,6 @@ pub enum Key {
     AgentsFolderCreate,
     /// Hint under the path of a new config folder.
     AgentsCreateFolderHint,
-    /// Check of the name of a profile: it is empty.
-    AgentsErrorEmptyName,
     /// Check of the name of a profile: another profile has it.
     AgentsErrorNameTaken,
     /// Check of the config folder of a profile: no path.
@@ -1692,8 +1686,6 @@ pub enum Key {
     TplAgentsAmountUsed,
     /// Reason a source can not be used: OTTY reads nothing of the account by itself.
     AgentsNoAccountSource,
-    /// Reason a source can not be used: the key is no longer where OTTY found it.
-    AgentsKeyGone,
     /// Item of the account and profile menus: OTTY stops reading it and it leaves the lists.
     AgentsHide,
     /// Item of the menu of a hidden account or profile that brings it back.
@@ -2120,7 +2112,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 972] = [
+    pub(super) const ALL: [Self; 968] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2535,8 +2527,6 @@ impl Key {
         Self::ButtonReset,
         Self::ButtonConnect,
         Self::ButtonClose,
-        Self::SecretPromptPassphraseTitle,
-        Self::SecretPromptPasswordTitle,
         Self::SecretPromptWrongPassphrase,
         Self::SecretPromptPasswordRejected,
         Self::SecretPromptPassphraseLabel,
@@ -2675,7 +2665,6 @@ impl Key {
         Self::AgentsFolderTyped,
         Self::AgentsFolderCreate,
         Self::AgentsCreateFolderHint,
-        Self::AgentsErrorEmptyName,
         Self::AgentsErrorNameTaken,
         Self::AgentsErrorFolderEmpty,
         Self::AgentsErrorFolderNotFull,
@@ -2903,7 +2892,6 @@ impl Key {
         Self::TplAgentsKeyUsedNoLimit,
         Self::TplAgentsAmountUsed,
         Self::AgentsNoAccountSource,
-        Self::AgentsKeyGone,
         Self::AgentsHide,
         Self::AgentsShowAgain,
         Self::AgentsOpenFolder,

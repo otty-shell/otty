@@ -51,11 +51,6 @@ impl Mode {
     /// Mode saved under `name`; `None` for a name this
     /// version does not know.
     pub fn from_storage_name(name: &str) -> Option<Self> {
-        // Files saved before the mode was renamed still say "docker".
-        if name == "docker" {
-            return Some(Self::Containers);
-        }
-
         Self::ALL
             .into_iter()
             .find(|mode| mode.storage_name() == name)
@@ -98,10 +93,5 @@ mod tests {
         assert_eq!(Mode::Plugins.storage_name(), "plugins");
         assert_eq!(Mode::from_storage_name("plugins"), Some(Mode::Plugins));
         assert_eq!(Mode::ALL.last(), Some(&Mode::Plugins));
-    }
-
-    #[test]
-    fn the_old_docker_name_still_reads_as_containers() {
-        assert_eq!(Mode::from_storage_name("docker"), Some(Mode::Containers));
     }
 }

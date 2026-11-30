@@ -91,7 +91,6 @@ pub(crate) fn unavailable_text(reason: &Unavailable) -> String {
         Unavailable::NoAccountSource => {
             i18n::t(Key::AgentsNoAccountSource).to_string()
         },
-        Unavailable::KeyGone => i18n::t(Key::AgentsKeyGone).to_string(),
         Unavailable::NoKeptPrices => {
             i18n::t(Key::AgentsNoKeptPrices).to_string()
         },

@@ -15,9 +15,9 @@ use std::time::SystemTime;
 use otty_agents::{
     Account, AccountKind, AccountUsage, Agent, AgentCommand, AgentId, Amount,
     ApiPrices, Balance, Bill, BillDays, Billing, ExtraUsage, FoundIn,
-    GivenSecret, KeyLimit, KeySecret, LaunchError, Limits, LogInWith, OwnLogin,
-    PartNeed, Profile, ProgramPlace, ProviderEntry, ProviderId, SourceError,
-    Unavailable, UsageWindows, agent_of,
+    GivenSecret, KeyLimit, LaunchError, Limits, LogInWith, OwnLogin, PartNeed,
+    Profile, ProgramPlace, ProviderEntry, ProviderId, SourceError, Unavailable,
+    UsageWindows, agent_of,
 };
 use otty_plugin_host::agents::prices::PriceList;
 use otty_plugin_host::agents::provider::{
@@ -281,7 +281,7 @@ impl PluginProvider {
             ));
         }
 
-        let given = given_keys(given)?;
+        let given = given_keys(given);
         let prices = price_list(prices);
         let usage = self.calls.read_usage(
             &part_account(account),
@@ -317,7 +317,7 @@ impl PluginProvider {
             return Err(SourceError::NotAvailable(Unavailable::NoBill));
         }
 
-        let given = given_keys(given)?;
+        let given = given_keys(given);
         let days = BillDays::up_to(now);
         let read = self.calls.read_bill(
             &part_account(account),
@@ -583,29 +583,16 @@ fn part_account(account: &Account) -> PartAccount {
 }
 
 /// Each key of `given`, a key OTTY read itself, with its slot, as the part
-/// gets it: as text, without the spaces around it. A blank key is gone.
-fn given_keys(given: &[GivenSecret]) -> Result<Vec<GivenKey>, SourceError> {
+/// gets it: as text. Reading the key already dropped the spaces around it
+/// and refused a blank one.
+fn given_keys(given: &[GivenSecret]) -> Vec<GivenKey> {
     given
         .iter()
-        .map(|given| {
-            let key = given_text(given.secret())?;
-
-            Ok(GivenKey {
-                slot: given.slot().to_string(),
-                key,
-            })
+        .map(|given| GivenKey {
+            slot: given.slot().to_string(),
+            key: given.secret().secret().to_string(),
         })
         .collect()
-}
-
-/// The text of `key` without the spaces around it; a blank key is gone.
-fn given_text(key: &KeySecret) -> Result<String, SourceError> {
-    let text = key.secret().trim();
-    if text.is_empty() {
-        return Err(SourceError::NotAvailable(Unavailable::KeyGone));
-    }
-
-    Ok(text.to_string())
 }
 
 /// What a key told in `usage`: the money left, the key's own limit, the
@@ -1103,7 +1090,7 @@ mod tests {
 
     /// Issue 20 and issue 02 of spec 2026-11-27-plugins-on-trust: the keys
     /// the user gave for the account reach the part's read with their
-    /// slots, as text, without the spaces around them.
+    /// slots, as text.
     #[test]
     fn the_given_keys_reach_the_read_with_their_slots() {
         let mut calls = MockProviderPartCalls::new();
@@ -1117,7 +1104,7 @@ mod tests {
             .returning(|_, _, _, _| Ok(nothing()));
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
-        let given = [given_secret("admin", " sk-made-up-admin-1\n")];
+        let given = [given_secret("admin", "sk-made-up-admin-1")];
 
         let usage = provider.read(&key(), &given, true, &prices());
 

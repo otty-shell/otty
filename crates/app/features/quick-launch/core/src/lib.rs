@@ -434,6 +434,35 @@ mod tests {
         assert_eq!(launches.subscription().units(), 0);
     }
 
+    /// Review 6: a save that failed, as in a second OTTY that only reads
+    /// state.db, is not tried again on every tick; the next edit saves the
+    /// whole tree again.
+    #[test]
+    fn given_failed_save_when_ticks_then_nothing_is_saved_until_next_edit() {
+        let mut launches = QuickLaunches::new(saved());
+        let servers = || QuickLaunchIntent::LaunchNode {
+            path: vec![String::from("servers")],
+        };
+        let _fold = launches.reduce(servers(), ctx());
+        let _save = launches.reduce(QuickLaunchIntent::Tick, ctx());
+        let _failed = launches.reduce(
+            QuickLaunchIntent::PersistFailed(String::from("read-only")),
+            ctx(),
+        );
+
+        let after_failure = launches.reduce(QuickLaunchIntent::Tick, ctx());
+        let period_after_failure = launches.tick_period();
+        let _unfold = launches.reduce(servers(), ctx());
+        let after_edit = launches.reduce(QuickLaunchIntent::Tick, ctx());
+
+        assert!(after_failure.is_empty());
+        assert_eq!(period_after_failure, None);
+        assert!(matches!(
+            after_edit.as_slice(),
+            [QuickLaunchOutcome::SaveLaunches(_)]
+        ));
+    }
+
     /// The section draws from the feature's own state; the frame's section
     /// state hides the rows of a closed section, and its title belongs to
     /// the frame.
