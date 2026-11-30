@@ -3,8 +3,7 @@
 //! are off, for "Read by: … (off)" and the need "<Part> of the <Plugin>
 //! plugin is off [Turn on]", and the parts of broken plugins, which get the broken plugin icon there.
 
-use otty_app_domain::plugins::{BrokenPart, OffPart, PartSide, PluginNotes};
-use otty_plugin_manifest::PartKind;
+use otty_app_domain::plugins::{BrokenPart, OffPart, PluginNotes};
 
 use crate::model::broken_reason;
 use crate::state::PluginsState;
@@ -20,7 +19,7 @@ pub(crate) fn notes(state: &PluginsState) -> PluginNotes {
                 plugin: installed.id().to_string(),
                 plugin_name: installed.name().to_string(),
                 version: installed.version().to_string(),
-                side: side_of(reference.kind()),
+                kind: reference.kind(),
                 part: reference.id().to_string(),
                 part_name: plugin.part_name(&reference),
             });
@@ -36,7 +35,7 @@ pub(crate) fn notes(state: &PluginsState) -> PluginNotes {
             installed.parts().iter().map(|part| BrokenPart {
                 plugin: installed.id().to_string(),
                 plugin_name: installed.name().to_string(),
-                side: side_of(part.part().kind()),
+                kind: part.part().kind(),
                 part: part.part().id().to_string(),
             })
         })
@@ -48,16 +47,9 @@ pub(crate) fn notes(state: &PluginsState) -> PluginNotes {
     }
 }
 
-/// Whether a part of `kind` serves an agent or a provider.
-fn side_of(kind: PartKind) -> PartSide {
-    match kind {
-        PartKind::Agent => PartSide::Agent,
-        PartKind::Provider => PartSide::Provider,
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use otty_plugin_manifest::PartKind;
     use otty_plugin_types::fixtures::with_part_on;
 
     use super::*;
@@ -79,7 +71,7 @@ mod tests {
                 plugin: String::from("example"),
                 plugin_name: String::from("Example"),
                 version: String::from("0.1.0"),
-                side: PartSide::Provider,
+                kind: PartKind::Provider,
                 part: String::from("example-cloud"),
                 part_name: String::from("Example Cloud"),
             }]
@@ -104,13 +96,13 @@ mod tests {
                 BrokenPart {
                     plugin: String::from("example"),
                     plugin_name: String::from("Example"),
-                    side: PartSide::Agent,
+                    kind: PartKind::Agent,
                     part: String::from("example-agent"),
                 },
                 BrokenPart {
                     plugin: String::from("example"),
                     plugin_name: String::from("Example"),
-                    side: PartSide::Provider,
+                    kind: PartKind::Provider,
                     part: String::from("example-cloud"),
                 },
             ]

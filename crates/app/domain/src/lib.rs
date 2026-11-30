@@ -6,7 +6,7 @@
 //! written: short, as a terminal prompt writes it, by its name, and with `~`
 //! for the home folder; and the order of text in a table, A to Z whatever
 //! the case; and the web page OTTY may open in the browser, and why it
-//! could not open.
+//! could not open; and a command written as one line for the user's shell.
 //!
 //! This crate has no iced, no I/O and no tokio, so the binary, every feature
 //! and every helper crate may depend on it. Of the plugin crates it uses

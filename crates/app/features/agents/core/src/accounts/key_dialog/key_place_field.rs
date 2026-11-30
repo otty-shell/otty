@@ -8,6 +8,7 @@ use std::path::Path;
 
 use otty_agents::KeyRef;
 use otty_app_i18n::{self as i18n, Key};
+use otty_plugin_manifest::is_variable_name;
 use thiserror::Error;
 
 use crate::folder_field::{PathProblem, full_path};
@@ -125,7 +126,7 @@ impl KeyPlaceField {
                 if name.is_empty() {
                     return Ok(None);
                 }
-                if !KeyRef::is_variable_name(name) {
+                if !is_variable_name(name) {
                     return Err(KeyPlaceProblem::VariableName);
                 }
 

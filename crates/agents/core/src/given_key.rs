@@ -12,6 +12,8 @@ use std::fs::File;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
+use otty_plugin_manifest::is_variable_name;
+
 use crate::error::{SourceError, Unavailable};
 
 /// The most bytes read of a key file: a key is far smaller, so a larger
@@ -42,26 +44,6 @@ pub enum KeyRef {
 }
 
 impl KeyRef {
-    /// Whether `name` can name an environment variable: ASCII letters,
-    /// digits and `_`, not starting with a digit. Only such a name is ever
-    /// put into a command of the user's shell.
-    ///
-    /// ```
-    /// use otty_agents::KeyRef;
-    ///
-    /// assert!(KeyRef::is_variable_name("EXAMPLE_KEY"));
-    /// assert!(!KeyRef::is_variable_name("KEY; echo"));
-    /// ```
-    pub fn is_variable_name(name: &str) -> bool {
-        let mut bytes = name.bytes();
-        let starts_well = bytes
-            .next()
-            .is_some_and(|first| first.is_ascii_alphabetic() || first == b'_');
-
-        starts_well
-            && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-    }
-
     /// The key, read from its file or its variable. `env_var` gives the
     /// value of a variable: the crate reads no environment itself.
     ///
@@ -80,7 +62,7 @@ impl KeyRef {
         let text = match self {
             Self::File(path) => self.read_file(path)?,
             Self::EnvVar(name) => {
-                if !Self::is_variable_name(name) {
+                if !is_variable_name(name) {
                     return Err(SourceError::NotAvailable(
                         Unavailable::KeyVariableNotValid,
                     ));
@@ -404,18 +386,6 @@ mod tests {
             empty,
             SourceError::NotAvailable(Unavailable::KeyEmpty(reference))
         );
-    }
-
-    #[test]
-    fn a_variable_name_is_letters_digits_and_underscores() {
-        assert!(KeyRef::is_variable_name("EXAMPLE_KEY"));
-        assert!(KeyRef::is_variable_name("_key2"));
-        assert!(!KeyRef::is_variable_name(""));
-        assert!(!KeyRef::is_variable_name("1KEY"));
-        assert!(!KeyRef::is_variable_name("KEY NAME"));
-        assert!(!KeyRef::is_variable_name("KEY;rm"));
-        assert!(!KeyRef::is_variable_name("$(KEY)"));
-        assert!(!KeyRef::is_variable_name("КЛЮЧ"));
     }
 
     #[test]

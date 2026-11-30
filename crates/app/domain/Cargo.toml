@@ -15,7 +15,8 @@ rust-version = { workspace = true }
 # The manifest and the record of an installed plugin, which Plugins mode
 # hands to the load into Agents mode: plain values with no engine, no
 # network and no disk code (issue 08 of spec
-# 2026-11-27-agents-review-followups).
+# 2026-11-27-agents-review-followups). The manifest also keeps the rule
+# of a variable name, which a command line for the user's shell checks.
 otty-plugin-manifest = { path = "../../plugins/manifest", version = "0.1.0" }
 otty-plugin-types = { path = "../../plugins/types", version = "0.1.0" }
 serde = { workspace = true }

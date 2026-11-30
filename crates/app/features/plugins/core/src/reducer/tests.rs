@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use iced::{Point, Size};
 use otty_app_domain::place::AppPlace;
 use otty_app_domain::web_page::{PageOpenError, WebPage, WebPageError};

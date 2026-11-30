@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use iced::Task;
-use iced::futures::channel::oneshot;
+use otty_app_background::wait_for_thread;
 use otty_app_domain::shell_session::shell_name;
 use otty_app_login_shell::LoginEnvironment;
 use otty_ui_term::settings::{LocalSessionOptions, SessionKind};
@@ -151,7 +151,7 @@ pub fn command_session(
     let args = args.to_vec();
     let env = env.to_vec();
 
-    let built = on_own_thread(move || {
+    let built = wait_for_thread(move || {
         direct_session(&login_env, &folder, &program, &args, &env)
     });
 
@@ -195,28 +195,6 @@ fn direct_session(
     SessionKind::from_local_options(options)
 }
 
-/// Run `work` on a thread of its own and wait for its answer without
-/// holding up the runtime. Not on the runtime's blocking pool: closing the
-/// runtime waits for that pool, so a shell stuck in its start files would
-/// keep the app from exiting.
-async fn on_own_thread<T: Send + 'static>(
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Option<T> {
-    let (sender, receiver) = oneshot::channel();
-
-    let thread = std::thread::Builder::new()
-        .name(String::from("otty-command-session"))
-        .spawn(move || {
-            let _ = sender.send(work());
-        });
-    if let Err(err) = thread {
-        log::warn!("no thread to build the session of a command: {err}");
-        return None;
-    }
-
-    receiver.await.ok()
-}
-
 #[cfg(test)]
 mod tests {
     #[cfg(unix)]
@@ -224,17 +202,11 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     #[cfg(unix)]
-    use iced::futures::StreamExt;
-    #[cfg(unix)]
-    use iced::futures::executor::block_on;
-    #[cfg(unix)]
-    use iced_test::runtime::Action;
-    #[cfg(unix)]
-    use iced_test::runtime::task::into_stream;
-    #[cfg(unix)]
     use otty_app_login_shell::marked_env;
     #[cfg(unix)]
     use otty_app_testing::scripts::{executable_script, fake_otty, fake_shell};
+    #[cfg(unix)]
+    use otty_app_testing::task::task_outputs;
     #[cfg(unix)]
     use otty_app_testing::temp_dir::TempDir;
     use otty_ui_term::settings::{LocalSessionOptions, SessionKind};
@@ -429,16 +401,8 @@ mod tests {
         let login_env = Arc::new(login_env_of(&folder, &[("PATH", "/bin")]));
 
         let task = command_session(&login_env, folder.path(), "sh", &[], &[]);
-        let stream = into_stream(task).expect("a task");
-        let actions: Vec<Action<SessionKind>> = block_on(stream.collect());
+        let sessions = task_outputs(task);
 
-        let sessions: Vec<SessionKind> = actions
-            .into_iter()
-            .filter_map(|action| match action {
-                Action::Output(session) => Some(session),
-                _ => None,
-            })
-            .collect();
         assert!(
             matches!(sessions.as_slice(), [SessionKind::Local(options)]
                 if options.program() == "/bin/sh"),

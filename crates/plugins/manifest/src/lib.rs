@@ -26,7 +26,7 @@ pub use crate::agent_program::{
     ProgramInstall, ProgramInstallError, ProgramPlace, ProgramPlaceError,
 };
 pub use crate::contract::{Contract, ContractVersion, known_versions};
-pub use crate::environment::Environment;
+pub use crate::environment::{Environment, is_variable_name};
 pub use crate::login_rule::LoginRule;
 pub use crate::manifest::{
     AgentPart, Manifest, ManifestError, ManifestPart, PluginInfo, ProviderPart,

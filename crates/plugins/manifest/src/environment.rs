@@ -83,13 +83,39 @@ impl Environment {
     }
 }
 
-/// Whether `name` can be an environment variable of a manifest: ASCII
-/// letters, digits and `_`, not starting with a digit.
-pub(crate) fn is_variable_name(name: &str) -> bool {
+/// Whether `name` can name an environment variable: ASCII letters, digits
+/// and `_`, not starting with a digit. A manifest names only such
+/// variables, and only such a name is ever put into a command of the
+/// user's shell, since every shell reads it as a variable.
+///
+/// ```
+/// use otty_plugin_manifest::is_variable_name;
+///
+/// assert!(is_variable_name("EXAMPLE_KEY"));
+/// assert!(!is_variable_name("KEY; echo"));
+/// ```
+pub fn is_variable_name(name: &str) -> bool {
     let mut bytes = name.bytes();
     let first_ok = bytes
         .next()
         .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_');
 
     first_ok && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_variable_name;
+
+    #[test]
+    fn a_variable_name_is_letters_digits_and_underscores() {
+        assert!(is_variable_name("EXAMPLE_KEY"));
+        assert!(is_variable_name("_key2"));
+        assert!(!is_variable_name(""));
+        assert!(!is_variable_name("1KEY"));
+        assert!(!is_variable_name("KEY NAME"));
+        assert!(!is_variable_name("KEY;rm"));
+        assert!(!is_variable_name("$(KEY)"));
+        assert!(!is_variable_name("КЛЮЧ"));
+    }
 }

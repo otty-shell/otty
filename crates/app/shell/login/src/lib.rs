@@ -11,7 +11,8 @@
 //! with no shell ([`DirectStart`]). A `ZDOTDIR` OTTY inherited that names
 //! one of its own folders is stale: neither the asked shell nor a program
 //! started directly gets it. [`is_executable_file`] tells whether a
-//! file can be run as a program, [`wait_with_limit`] waits for a program
+//! file can be run as a program, [`find_on_path`] finds the file a program
+//! runs on a `PATH`, [`wait_with_limit`] waits for a program
 //! with a time limit and [`output_with_limit`] runs one once within one.
 
 mod ask;
@@ -23,6 +24,6 @@ mod zdotdir;
 
 pub use login_env::{DirectStart, LoginEnvironment, this_binary};
 pub use print_env::{PRINT_ENV_FLAG, marked_env, print_env};
-pub use program_file::is_executable_file;
+pub use program_file::{find_on_path, is_executable_file};
 pub use wait::{output_with_limit, wait_with_limit};
 pub use zdotdir::Zdotdirs;

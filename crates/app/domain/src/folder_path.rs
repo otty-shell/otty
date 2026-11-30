@@ -222,6 +222,26 @@ pub fn expand_home(text: &str, home: &Path) -> Option<PathBuf> {
     Some(home.join(rest))
 }
 
+/// The path the user typed as `text`: written from the home folder `home`,
+/// it is expanded as [`expand_home`] does; any other text is the path as
+/// typed, such as `/srv` or `work`.
+///
+/// # Example
+///
+/// ```
+/// use std::path::{Path, PathBuf};
+///
+/// use otty_app_domain::folder_path::typed_path;
+///
+/// let home = Path::new("/home/user");
+///
+/// assert_eq!(typed_path("~/work", home), PathBuf::from("/home/user/work"));
+/// assert_eq!(typed_path("/srv", home), PathBuf::from("/srv"));
+/// ```
+pub fn typed_path(text: &str, home: &Path) -> PathBuf {
+    expand_home(text, home).unwrap_or_else(|| PathBuf::from(text))
+}
+
 /// Whether `text` is written from the home folder: `~` alone or `~/` and
 /// the rest, which [`expand_home`] turns into a full path.
 ///
@@ -476,5 +496,19 @@ mod tests {
         }
         assert!(is_written_from_home("~"));
         assert!(is_written_from_home("~/src"));
+    }
+
+    #[test]
+    fn a_typed_path_is_expanded_from_home_or_kept_as_typed() {
+        let home = Path::new(HOME);
+
+        assert_eq!(
+            typed_path("~/work", home),
+            PathBuf::from("/home/user/work")
+        );
+        assert_eq!(typed_path("~", home), PathBuf::from(HOME));
+        assert_eq!(typed_path("/srv/data", home), PathBuf::from("/srv/data"));
+        assert_eq!(typed_path("work", home), PathBuf::from("work"));
+        assert_eq!(typed_path("~other/src", home), PathBuf::from("~other/src"));
     }
 }

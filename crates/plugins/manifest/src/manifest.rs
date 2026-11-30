@@ -412,14 +412,7 @@ impl AgentPart {
                 part: part.clone(),
                 problem,
             })?;
-        if let Some(name) = &raw.folder_env
-            && !is_variable_name(name)
-        {
-            return Err(ManifestError::BadPart {
-                part,
-                reason: format!("names `{name}`, which is not a variable name"),
-            });
-        }
+        check_folder_env(raw.folder_env.as_deref(), &part)?;
         if raw.keyring.iter().any(|service| service.trim().is_empty()) {
             return Err(ManifestError::BadPart {
                 part,
@@ -622,6 +615,26 @@ impl<'a> ManifestPart<'a> {
             ManifestPart::Provider(provider) => provider.icon(),
         }
     }
+}
+
+/// Checks that `folder_env`, the variable that moves a config folder,
+/// which an agent part or a `logins` entry of `part` may name, is a
+/// variable name.
+pub(crate) fn check_folder_env(
+    folder_env: Option<&str>,
+    part: &PartRef,
+) -> Result<(), ManifestError> {
+    let Some(name) = folder_env else {
+        return Ok(());
+    };
+    if is_variable_name(name) {
+        return Ok(());
+    }
+
+    Err(ManifestError::BadPart {
+        part: part.clone(),
+        reason: format!("names `{name}`, which is not a variable name"),
+    })
 }
 
 /// The program places `places` of `part`, checked.

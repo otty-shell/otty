@@ -4204,10 +4204,10 @@ dependencies = [
  "otty-agents",
  "otty-app-domain",
  "otty-app-i18n",
- "otty-app-shell",
  "otty-app-slots",
  "otty-app-testing",
  "otty-app-theme",
+ "otty-plugin-manifest",
  "otty-plugin-types",
  "otty-ui-kit",
  "thiserror 2.0.18",
@@ -4228,7 +4228,6 @@ dependencies = [
  "otty-app-domain",
  "otty-app-login-shell",
  "otty-app-plugin-host",
- "otty-app-shell",
  "otty-app-state",
  "otty-app-testing",
  "otty-plugin-manifest",
@@ -4242,8 +4241,8 @@ name = "otty-app-background"
 version = "0.1.0"
 dependencies = [
  "iced",
- "iced_test",
  "log",
+ "otty-app-testing",
 ]
 
 [[package]]
@@ -4529,13 +4528,12 @@ name = "otty-app-shell"
 version = "0.1.0"
 dependencies = [
  "iced",
- "iced_test",
  "log",
+ "otty-app-background",
  "otty-app-domain",
  "otty-app-login-shell",
  "otty-app-testing",
  "otty-ui-term",
- "thiserror 2.0.18",
 ]
 
 [[package]]

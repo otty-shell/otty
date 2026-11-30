@@ -5,8 +5,9 @@
 //! "no plugin".
 
 use otty_agents::{Account, AgentId, ProviderId};
-use otty_app_domain::plugins::{OffPart, PartSide};
+use otty_app_domain::plugins::OffPart;
 use otty_app_i18n::{self as i18n, Key};
+use otty_plugin_manifest::PartKind;
 use otty_plugin_types::PluginPart;
 
 use super::FactViewModel;
@@ -38,7 +39,7 @@ pub(crate) fn profile_read_by(
 
     let off =
         state.plugin_notes().off_parts.iter().find(|off| {
-            off.side == PartSide::Agent && off.part == agent.as_str()
+            off.kind == PartKind::Agent && off.part == agent.as_str()
         });
     match off {
         Some(off) => off_read_by(off),
@@ -58,7 +59,7 @@ fn off_provider_part<'a>(
     provider: &ProviderId,
 ) -> Option<&'a OffPart> {
     state.plugin_notes().off_parts.iter().find(|off| {
-        off.side == PartSide::Provider && off.part == provider.as_str()
+        off.kind == PartKind::Provider && off.part == provider.as_str()
     })
 }
 
@@ -108,7 +109,7 @@ mod tests {
             plugin: String::from("tealcloud"),
             plugin_name: String::from("Tealcloud"),
             version: String::from("0.2.0"),
-            side: PartSide::Provider,
+            kind: PartKind::Provider,
             part: String::from("tealcloud"),
             part_name: String::from("Tealcloud"),
         }

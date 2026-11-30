@@ -3,7 +3,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use otty_app_domain::folder_path::expand_home;
+use otty_app_domain::folder_path::typed_path;
 use thiserror::Error;
 
 /// What is wrong with a typed path.
@@ -30,7 +30,7 @@ pub(crate) fn full_path(
         return Err(PathProblem::Empty);
     }
 
-    let path = expand_home(text, home).unwrap_or_else(|| PathBuf::from(text));
+    let path = typed_path(text, home);
     if !path.is_absolute() {
         return Err(PathProblem::NotFull);
     }

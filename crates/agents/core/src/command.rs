@@ -1,5 +1,5 @@
 //! The command that starts an agent in a terminal tab. The app writes it
-//! as a line for the user's shell (`otty-app-shell`).
+//! as a line for the user's shell (`otty-app-domain`).
 
 /// A program with its arguments and environment variables.
 #[derive(Debug, Clone, PartialEq, Eq)]

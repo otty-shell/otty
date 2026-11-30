@@ -8,9 +8,9 @@ use std::fmt;
 
 use iced::widget::svg;
 use otty_agents::{Account, AgentId};
-use otty_app_domain::plugins::PartSide;
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::icons;
+use otty_plugin_manifest::PartKind;
 
 use crate::state::AgentsState;
 
@@ -77,7 +77,7 @@ impl fmt::Debug for EntryIcon {
 /// the first letter of its name.
 pub(crate) fn agent_icon(state: &AgentsState, id: &AgentId) -> EntryIcon {
     let Some(entry) = state.registry().agent(id) else {
-        return icon_without_entry(state, PartSide::Agent, id.as_str());
+        return icon_without_entry(state, PartKind::Agent, id.as_str());
     };
 
     EntryIcon::of(state.entry_icons().agent(entry), entry.name())
@@ -96,24 +96,24 @@ pub(crate) fn account_icon(
         Some(entry) => {
             EntryIcon::of(state.entry_icons().provider(entry), entry.name())
         },
-        None => icon_without_entry(state, PartSide::Provider, provider),
+        None => icon_without_entry(state, PartKind::Provider, provider),
     }
 }
 
-/// The icon of the agent or provider `id` of `side` that no registry entry
+/// The icon of the agent or provider `id` of `kind` that no registry entry
 /// names: the broken plugin icon when a part of a broken plugin would serve
 /// it, else the first letter of `id` (issue 17 of spec
 /// 2026-11-23-accounts-apart-from-profiles).
 fn icon_without_entry(
     state: &AgentsState,
-    side: PartSide,
+    kind: PartKind,
     id: &str,
 ) -> EntryIcon {
     let broken = state
         .plugin_notes()
         .broken_parts
         .iter()
-        .find(|part| part.side == side && part.part == id);
+        .find(|part| part.kind == kind && part.part == id);
 
     match broken {
         Some(part) => EntryIcon::Broken(part.plugin_name.clone()),
@@ -124,7 +124,7 @@ fn icon_without_entry(
 #[cfg(test)]
 mod tests {
     use otty_agents::AgentId;
-    use otty_app_domain::plugins::{BrokenPart, PartSide, PluginNotes};
+    use otty_app_domain::plugins::{BrokenPart, PluginNotes};
 
     use super::*;
     use crate::event::AgentsIntent;
@@ -146,19 +146,19 @@ mod tests {
     }
 
     /// The broken parts of the plugin `plugin`, named `name`: `parts`,
-    /// each its side and id.
+    /// each its kind and id.
     fn broken(
         plugin: &str,
         name: &str,
-        parts: &[(PartSide, &str)],
+        parts: &[(PartKind, &str)],
     ) -> PluginNotes {
         PluginNotes {
             broken_parts: parts
                 .iter()
-                .map(|(side, part)| BrokenPart {
+                .map(|(kind, part)| BrokenPart {
                     plugin: plugin.to_string(),
                     plugin_name: name.to_string(),
-                    side: *side,
+                    kind: *kind,
                     part: part.to_string(),
                 })
                 .collect(),
@@ -182,7 +182,7 @@ mod tests {
             AgentsIntent::PluginNotesChanged(broken(
                 "openai",
                 "OpenAI",
-                &[(PartSide::Agent, "codex"), (PartSide::Agent, "claude-code")],
+                &[(PartKind::Agent, "codex"), (PartKind::Agent, "claude-code")],
             )),
         );
 
@@ -216,7 +216,7 @@ mod tests {
             AgentsIntent::PluginNotesChanged(broken(
                 "tealcloud",
                 "Tealcloud",
-                &[(PartSide::Provider, "tealcloud")],
+                &[(PartKind::Provider, "tealcloud")],
             )),
         );
 

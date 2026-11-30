@@ -12,8 +12,9 @@ rust-version = { workspace = true }
 
 # A helper crate that starts threads, so it is not one of the plain helpers
 # of crates/app/clippy.toml: its own clippy.toml lets it start background
-# work. Only the io crates of the features depend on it (issue 08 of spec
-# 2026-11-27-agents-review-followups).
+# work. Only the io crates of the features and otty-app-shell, which builds
+# the session of a command on a thread of its own, depend on it (issue 08 of
+# spec 2026-11-27-agents-review-followups).
 [dependencies]
 # The task that waits for the thread, and the stream of its steps.
 iced = { workspace = true }
@@ -21,4 +22,4 @@ log = { workspace = true }
 
 [dev-dependencies]
 # Runs a task to its end in the tests.
-iced_test = "0.14"
+otty-app-testing = { path = "../testing", version = "0.1.0" }

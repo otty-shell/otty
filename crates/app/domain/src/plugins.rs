@@ -3,6 +3,8 @@
 //! where Plugins mode opens, the parts that are off and the parts of broken
 //! plugins.
 
+use otty_plugin_manifest::PartKind;
+
 /// Where Plugins mode opens: what it selects or which dialog it shows.
 ///
 /// # Examples
@@ -24,15 +26,6 @@ pub enum PluginsPlace {
     Plugin(String),
 }
 
-/// Whether a part serves an agent or a provider.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PartSide {
-    /// An agent part, such as Coder.
-    Agent,
-    /// A provider part, such as Example Cloud.
-    Provider,
-}
-
 /// A part of an installed plugin that is off: the account need "<Part> of
 /// the <Plugin> plugin is off [Turn on]" and "Read by: <Plugin> <version>
 /// (off)" name it. A plain bag of names.
@@ -45,7 +38,7 @@ pub struct OffPart {
     /// The plugin's installed version, such as `0.2.0`.
     pub version: String,
     /// Whether the part serves an agent or a provider.
-    pub side: PartSide,
+    pub kind: PartKind,
     /// The part id: the agent id or the provider id it serves.
     pub part: String,
     /// The part's name, such as "Example Cloud".
@@ -64,7 +57,7 @@ pub struct BrokenPart {
     /// The plugin's name, such as "OpenAI".
     pub plugin_name: String,
     /// Whether the part serves an agent or a provider.
-    pub side: PartSide,
+    pub kind: PartKind,
     /// The part id: the agent id or the provider id it serves.
     pub part: String,
 }

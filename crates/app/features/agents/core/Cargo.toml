@@ -20,14 +20,15 @@ rust-version = { workspace = true }
 # engine: the plugin parts are called in `otty-agents-plugins`, which this
 # crate must not depend on (a crate dependency limit in deny.toml).
 # `otty-plugin-types` names the plugin part a fact or a failure comes
-# from, and the kind of a failure; the crate depends on no other plugin
-# crate (a crate dependency limit in deny.toml). iced's `tokio` feature
+# from, and the kind of a failure; `otty-plugin-manifest` gives the kind of
+# a part and the rule of a variable name. Among the plugin crates the crate
+# depends on these two only, so it builds without wasmtime and the
+# installer (a crate dependency limit in deny.toml). iced's `tokio` feature
 # gives the timer of the limits, `iced::time::every`; it adds no crate.
 # `jiff` gives the dates and the user's time zone the dashboard writes its
 # times in; otty-app-agents-io reads the time zone and passes it in.
-# `otty-app-shell` writes a command as a line for the user's shell, which a
-# need and Add account show. `thiserror` gives the error types their text
-# for the log; the words the user reads are in `failure_text.rs`.
+# `thiserror` gives the error types their text for the log; the words the
+# user reads are in `failure_text.rs`.
 [dependencies]
 iced = { workspace = true, features = ["svg", "tokio"] }
 jiff = { workspace = true }
@@ -35,9 +36,9 @@ log = { workspace = true }
 otty-agents = { path = "../../../../agents/core", version = "0.1.0" }
 otty-app-domain = { path = "../../../domain", version = "0.1.0" }
 otty-app-i18n = { path = "../../../i18n", version = "0.1.0" }
-otty-app-shell = { path = "../../../shell/integration", version = "0.1.0" }
 otty-app-slots = { path = "../../../slots", version = "0.1.0" }
 otty-app-theme = { path = "../../../theme", version = "0.1.0" }
+otty-plugin-manifest = { path = "../../../../plugins/manifest", version = "0.1.0" }
 otty-plugin-types = { path = "../../../../plugins/types", version = "0.1.0" }
 otty-ui-kit = { path = "../../../../ui/kit", version = "0.1.0" }
 thiserror = { workspace = true }

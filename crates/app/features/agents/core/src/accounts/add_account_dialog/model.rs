@@ -7,9 +7,9 @@
 
 use otty_agents::ProviderEntry;
 use otty_app_i18n::{self as i18n, Key};
-use otty_app_shell::command_line;
 
 use super::reducer::can_continue;
+use crate::command_line::agent_command_line;
 use crate::model::EntryIcon;
 use crate::state::AgentsState;
 
@@ -65,14 +65,7 @@ impl AddAccountDialogViewModel {
                 text: dialog
                     .ready()
                     .and_then(|ready| {
-                        let command = ready.command();
-                        command_line(
-                            state.shell(),
-                            command.program(),
-                            command.args(),
-                            command.env(),
-                        )
-                        .ok()
+                        agent_command_line(state.shell(), ready.command()).ok()
                     })
                     .map(|line| {
                         i18n::filled(

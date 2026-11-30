@@ -14,7 +14,7 @@ use otty_app_domain::quick_launch::{
     CommandSpec, CustomCommand, NodePath, QuickLaunch, SshCommand,
 };
 use otty_app_i18n::{self as i18n, Key};
-use otty_app_login_shell::is_executable_file;
+use otty_app_login_shell::{find_on_path, is_executable_file};
 use otty_app_quick_launch::{
     LaunchRequest, QuickLaunchIntent, QuickLaunchSetupOutcome, SshSecretKind,
     SshSecretRequest,
@@ -434,18 +434,12 @@ fn find_program_path(program: &str) -> Result<PathBuf, LaunchError> {
         return validate_program_path(&path, &program);
     }
 
-    let paths: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|value| std::env::split_paths(&value).collect())
-        .unwrap_or_default();
+    let path = std::env::var_os("PATH");
 
-    for dir in paths {
-        let candidate = dir.join(&program);
-        if is_executable_file(&candidate) {
-            return Ok(candidate);
-        }
+    match find_on_path(path.as_deref(), Path::new("."), &program) {
+        Some(found) => Ok(found),
+        None => Err(LaunchError::ProgramNotFoundInPath(program)),
     }
-
-    Err(LaunchError::ProgramNotFoundInPath(program))
 }
 
 fn validate_program_path(

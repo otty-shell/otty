@@ -22,12 +22,12 @@ use otty_agents::{
 use otty_app_domain::folder_path::tilde_path;
 use otty_app_domain::web_page::WebPage;
 use otty_app_i18n::{self as i18n, Key};
-use otty_app_shell::command_line;
 use otty_plugin_types::PluginFailure;
 
 use super::time_text::date_time_text;
 use super::user_need::UserNeed;
 use crate::accounts::naming::account_name;
+use crate::command_line::agent_command_line;
 use crate::failure_text::source_error_text;
 use crate::keyring_dialog::parts_to_allow;
 use crate::need::NeedAction;
@@ -243,9 +243,7 @@ fn run_label(command: &AgentCommand) -> String {
 /// with a variable name a shell would read some other way is not written:
 /// the line is the part's text alone.
 fn run_line(text: &str, command: &AgentCommand, shell: &str) -> String {
-    let line =
-        command_line(shell, command.program(), command.args(), command.env());
-    let Ok(line) = line else {
+    let Ok(line) = agent_command_line(shell, command) else {
         return text.to_string();
     };
     let runs =
@@ -463,11 +461,8 @@ fn program_not_found_need(
             &[("program", program), ("places", &i18n::list(&places))],
         ),
     };
-    let command_text = command.and_then(|command| {
-        let shell = state.shell();
-        command_line(shell, command.program(), command.args(), command.env())
-            .ok()
-    });
+    let command_text = command
+        .and_then(|command| agent_command_line(state.shell(), command).ok());
     let line = match command_text {
         Some(command_text) => {
             let runs = i18n::filled(

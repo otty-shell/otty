@@ -3,9 +3,8 @@
 //! parts of its plugin whose profiles it finds its accounts in, and which
 //! of them Add account offers to log in with.
 
-use crate::environment::is_variable_name;
 use crate::manifest::raw::RawLogins;
-use crate::manifest::{AgentPart, ManifestError};
+use crate::manifest::{AgentPart, ManifestError, check_folder_env};
 use crate::part::PartRef;
 
 /// An agent part of the same plugin whose profiles a provider part reads
@@ -85,14 +84,7 @@ impl LoginRule {
                 ),
             });
         };
-        if let Some(name) = &raw.folder_env
-            && !is_variable_name(name)
-        {
-            return Err(ManifestError::BadPart {
-                part: part.clone(),
-                reason: format!("names `{name}`, which is not a variable name"),
-            });
-        }
+        check_folder_env(raw.folder_env.as_deref(), part)?;
 
         Ok(Self {
             agent: agent.id().to_string(),

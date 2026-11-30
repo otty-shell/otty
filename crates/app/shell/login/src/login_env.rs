@@ -10,6 +10,7 @@
 //! start a shell on every check.
 
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsStr;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -139,13 +140,13 @@ impl LoginEnvironment {
         let mut kept = folder_copy.lock();
 
         let vars = self.copy_in(&mut kept, folder);
-        let path = vars.get("PATH").map(String::as_str);
+        let path = vars.get("PATH").map(OsStr::new);
         if let Some(found) = find_on_path(path, folder, program) {
             return Some(found);
         }
 
         let vars = self.ask_again_if_due(&mut kept, folder)?;
-        find_on_path(vars.get("PATH").map(String::as_str), folder, program)
+        find_on_path(vars.get("PATH").map(OsStr::new), folder, program)
     }
 
     /// The value of the variable `name` in the copy of `folder`. When it

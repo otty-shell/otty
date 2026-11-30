@@ -6,9 +6,7 @@
 //! work reached, until the answer comes (issue 27 of spec
 //! 2026-11-23-accounts-apart-from-profiles).
 
-use std::path::{Path, PathBuf};
-
-use otty_app_domain::folder_path::expand_home;
+use otty_app_domain::folder_path::typed_path;
 use otty_app_domain::place::AppPlace;
 use otty_app_domain::plugin_load::{LoadFailure, PluginLoadFailure};
 use otty_app_domain::plugins::PluginsPlace;
@@ -308,7 +306,7 @@ fn find(state: &mut PluginsState) -> Vec<PluginsOutcome> {
             PluginsOutcome::FindRelease(url.trim().to_string())
         },
         Some(Dialog::AddFolder { folder }) if !folder.trim().is_empty() => {
-            PluginsOutcome::FindLocal(typed_folder(folder.trim(), state.home()))
+            PluginsOutcome::FindLocal(typed_path(folder.trim(), state.home()))
         },
         _ => return Vec::new(),
     };
@@ -601,11 +599,6 @@ fn page_opened(result: Result<(), PageOpenError>) -> Vec<PluginsOutcome> {
 /// The message of a page that could not open, for `error`.
 fn page_not_opened(error: &str) -> PluginsOutcome {
     PluginsOutcome::Failed(i18n::with_error(Key::TplLinkOpenFailed, error))
-}
-
-/// A folder as the user typed it, `~` standing for `home`.
-fn typed_folder(typed: &str, home: &Path) -> PathBuf {
-    expand_home(typed, home).unwrap_or_else(|| PathBuf::from(typed))
 }
 
 #[cfg(test)]

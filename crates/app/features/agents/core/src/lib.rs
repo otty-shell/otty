@@ -133,6 +133,7 @@
 //! ```
 
 mod accounts;
+mod command_line;
 mod ctx;
 mod event;
 mod failure_text;
@@ -176,6 +177,7 @@ pub use accounts::key_dialog::KeyDialogIntent;
 pub use accounts::key_dialog::key_place_field::KeyPlaceChoice;
 use accounts::naming::own_account_name;
 use accounts::{add_account_dialog, key_dialog};
+pub use command_line::agent_command_line;
 pub use ctx::AgentsCtx;
 pub use event::{
     AccountAction, AgentsIntent, AgentsOutcome, ProfileAction, SessionAction,

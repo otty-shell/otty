@@ -5,14 +5,13 @@
 //! file chooser on the session bus, and a `zenity` on the `PATH` that rfd
 //! starts it with, OTTY's own.
 
-use std::ffi::OsStr;
 use std::path::Path;
 use std::time::Duration;
 
 use iced::futures::FutureExt;
 use iced::futures::channel::oneshot;
 use iced::futures::future::{self, Either};
-use otty_app_login_shell::is_executable_file;
+use otty_app_login_shell::find_on_path;
 
 /// How long the portal may take to answer whether it has a file chooser.
 /// A bus that does not answer in time counts as no file chooser.
@@ -43,9 +42,11 @@ pub(crate) async fn has_portal_file_chooser() -> bool {
 }
 
 /// Whether `zenity`, rfd's fallback, can be run from OTTY's own `PATH`,
-/// which rfd starts it with.
+/// which rfd starts it with from OTTY's own folder.
 pub(crate) fn has_zenity() -> bool {
-    has_program_on(std::env::var_os("PATH").as_deref(), "zenity")
+    let path = std::env::var_os("PATH");
+
+    find_on_path(path.as_deref(), Path::new("."), "zenity").is_some()
 }
 
 /// Ask the portal for the `version` of its file chooser.
@@ -90,44 +91,4 @@ async fn timer(duration: Duration) {
     });
 
     let _ = wait.await;
-}
-
-/// Whether `program` can be run from a folder of the `PATH` value `path`.
-fn has_program_on(path: Option<&OsStr>, program: &str) -> bool {
-    let Some(path) = path else {
-        return false;
-    };
-
-    std::env::split_paths(path)
-        .any(|folder| is_executable_file(&Path::new(&folder).join(program)))
-}
-
-#[cfg(test)]
-mod tests {
-    use std::ffi::OsString;
-    use std::os::unix::fs::PermissionsExt;
-
-    use otty_app_testing::temp_dir::TempDir;
-
-    use super::*;
-
-    #[test]
-    fn a_program_is_found_only_in_a_folder_of_the_path_where_it_runs() {
-        let empty = TempDir::new("settings-dialog-path-empty");
-        let with = TempDir::new("settings-dialog-path-zenity");
-        let zenity = with.path().join("zenity");
-        std::fs::write(&zenity, "#!/bin/sh\n").expect("the file is written");
-        std::fs::set_permissions(
-            &zenity,
-            std::fs::Permissions::from_mode(0o755),
-        )
-        .expect("the mode is set");
-        let path =
-            std::env::join_paths([empty.path(), with.path()]).expect("a PATH");
-        let without = OsString::from(empty.path());
-
-        assert!(has_program_on(Some(&path), "zenity"));
-        assert!(!has_program_on(Some(&without), "zenity"));
-        assert!(!has_program_on(None, "zenity"));
-    }
 }

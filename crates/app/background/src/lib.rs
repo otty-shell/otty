@@ -151,28 +151,13 @@ pub async fn wait_for_thread<T: Send + 'static>(
 #[cfg(test)]
 mod tests {
     use iced::futures::executor::block_on;
-    use iced_test::runtime::Action;
-    use iced_test::runtime::task::into_stream;
+    use otty_app_testing::task::task_outputs;
 
     use super::*;
 
-    /// Every message `task` sends, in order.
-    fn sent<M: Send + 'static>(task: Task<M>) -> Vec<M> {
-        let stream = into_stream(task).expect("a task");
-        let actions: Vec<Action<M>> = block_on(stream.collect());
-
-        actions
-            .into_iter()
-            .filter_map(|action| match action {
-                Action::Output(message) => Some(message),
-                _ => None,
-            })
-            .collect()
-    }
-
     #[test]
     fn the_work_answers_with_what_it_gave() {
-        let answers = sent(on_own_thread(
+        let answers = task_outputs(on_own_thread(
             String::from("looking up a folder"),
             || true,
             || false,
@@ -184,7 +169,7 @@ mod tests {
 
     #[test]
     fn work_that_stops_without_an_answer_answers_with_the_stopped_value() {
-        let answers = sent(on_own_thread(
+        let answers = task_outputs(on_own_thread(
             String::from("looking up a folder"),
             || -> bool { panic!("the read breaks") },
             || false,
@@ -198,7 +183,7 @@ mod tests {
     /// a work reaches come in order, before its answer.
     #[test]
     fn the_steps_come_in_order_before_the_answer() {
-        let messages = sent(on_own_thread_with_steps(
+        let messages = task_outputs(on_own_thread_with_steps(
             String::from("installing"),
             |report| {
                 report("reading");
@@ -222,7 +207,7 @@ mod tests {
     #[test]
     fn a_work_with_steps_that_ends_without_an_answer_answers_what_stopped_gives()
      {
-        let messages = sent(on_own_thread_with_steps(
+        let messages = task_outputs(on_own_thread_with_steps(
             String::from("installing"),
             |_: StepReport<&str>| -> &str { panic!("the work broke") },
             |reached| format!("step: {reached}"),

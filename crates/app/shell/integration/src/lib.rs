@@ -16,15 +16,12 @@
 //! with the environment of the user's login shell
 //! ([`command_session`]), so a program installed by a version manager is
 //! found; how that environment is asked and kept is
-//! `otty-app-login-shell`'s. [`command_line`] writes such a command as one
-//! line for the user's shell, to show and copy it.
+//! `otty-app-login-shell`'s.
 
-mod command_line;
 mod integration;
 mod old_integration;
 mod session;
 
-pub use command_line::{BadVariableName, command_line};
 pub use integration::{
     integrate, integrated_shell_session, with_shell_integration,
     zsh_integration_folder,

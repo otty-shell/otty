@@ -15,8 +15,8 @@ rust-version = { workspace = true }
 # `otty-agents-plugins` read the profiles and the sessions through the
 # plugin process, `otty-app-login-shell` keeps the environment of the
 # user's login shell, whose `PATH` finds a program the way the agent tab
-# starts it and which gives the admin key variable, and `otty-app-shell`
-# writes a command as a line to copy. Its own clippy.toml has no I/O bans.
+# starts it and which gives the admin key variable. Its own clippy.toml has
+# no I/O bans.
 # The reads are blocking, so they run on a thread of their own.
 [dependencies]
 iced = { workspace = true }
@@ -37,7 +37,6 @@ otty-app-background = { path = "../../../background", version = "0.1.0" }
 otty-app-browser = { path = "../../../browser", version = "0.1.0" }
 otty-app-domain = { path = "../../../domain", version = "0.1.0" }
 otty-app-login-shell = { path = "../../../shell/login", version = "0.1.0" }
-otty-app-shell = { path = "../../../shell/integration", version = "0.1.0" }
 # What Agents mode keeps and the kept list prices, in OTTY's state database.
 otty-app-state = { path = "../../../state", version = "0.1.0" }
 # The parts of a plugin's manifest.

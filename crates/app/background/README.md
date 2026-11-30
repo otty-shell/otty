@@ -6,5 +6,5 @@ the work gave, or with a fallback answer when the thread could not start or
 ended without one. A work may also send the steps it reaches while it runs.
 
 It is a separate crate because the io crates of Agents mode and Plugins mode
-both need it and may not depend on each other, and the plain helper crates
-start no background work.
+and the shell helper `otty-app-shell` all need it and may not depend on each
+other, and the plain helper crates start no background work.
