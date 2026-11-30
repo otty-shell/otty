@@ -23,14 +23,14 @@ use otty_ui_term::settings::LocalSessionOptions;
 
 use crate::session::{ShellSession, shell_session_options};
 
-const OTTY_ZSH_SCRIPT: &str =
-    include_str!("../../../../assets/shell-integrations/otty.zsh");
-const OTTY_ZSHENV_SCRIPT: &str =
-    include_str!("../../../../assets/shell-integrations/otty-zshenv.zsh");
-const OTTY_BASH_SCRIPT: &str =
-    include_str!("../../../../assets/shell-integrations/otty.bash");
-const OTTY_BASH_START_SCRIPT: &str =
-    include_str!("../../../../assets/shell-integrations/otty-start.bash");
+const ZSH_HOOKS_SCRIPT: &str =
+    include_str!("../../../../assets/shell-integrations/zsh/zsh-hooks.zsh");
+const ZSH_START_SCRIPT: &str =
+    include_str!("../../../../assets/shell-integrations/zsh/zsh-start.zsh");
+const BASH_HOOKS_SCRIPT: &str =
+    include_str!("../../../../assets/shell-integrations/bash/bash-hooks.bash");
+const BASH_START_SCRIPT: &str =
+    include_str!("../../../../assets/shell-integrations/bash/bash-start.bash");
 
 /// The variable that tells the zsh `.zshenv` of OTTY the user's own
 /// `ZDOTDIR`; without it, the user had none.
@@ -159,8 +159,8 @@ fn zsh_integration(
     zdotdirs: &Zdotdirs,
 ) -> std::io::Result<LocalSessionOptions> {
     fs::create_dir_all(folder)?;
-    write_if_changed(&folder.join(".zshenv"), OTTY_ZSHENV_SCRIPT)?;
-    write_if_changed(&folder.join("otty.zsh"), OTTY_ZSH_SCRIPT)?;
+    write_if_changed(&folder.join(".zshenv"), ZSH_START_SCRIPT)?;
+    write_if_changed(&folder.join("zsh-hooks.zsh"), ZSH_HOOKS_SCRIPT)?;
 
     let options = options
         .with_args(vec![String::from("-l")])
@@ -183,9 +183,9 @@ fn bash_integration(
     own_var: &impl Fn(&str) -> Option<String>,
 ) -> std::io::Result<LocalSessionOptions> {
     fs::create_dir_all(folder)?;
-    let start_path = folder.join("otty-start.bash");
-    write_if_changed(&start_path, OTTY_BASH_START_SCRIPT)?;
-    write_if_changed(&folder.join("otty.bash"), OTTY_BASH_SCRIPT)?;
+    let start_path = folder.join("bash-start.bash");
+    write_if_changed(&start_path, BASH_START_SCRIPT)?;
+    write_if_changed(&folder.join("bash-hooks.bash"), BASH_HOOKS_SCRIPT)?;
 
     let options = options
         .with_args(vec![String::from("--posix"), String::from("-l")])
@@ -269,7 +269,7 @@ mod tests {
 
         let zsh_folder = dir.path().join("zsh");
         assert_eq!(files_in(dir.path()), ["zsh"]);
-        assert_eq!(files_in(&zsh_folder), [".zshenv", "otty.zsh"]);
+        assert_eq!(files_in(&zsh_folder), [".zshenv", "zsh-hooks.zsh"]);
         assert_eq!(options.program(), "/bin/zsh");
         assert_eq!(options.args(), ["-l"]);
         assert_eq!(
@@ -355,14 +355,17 @@ mod tests {
 
         let bash_folder = dir.path().join("bash");
         assert_eq!(files_in(dir.path()), ["bash"]);
-        assert_eq!(files_in(&bash_folder), ["otty-start.bash", "otty.bash"]);
+        assert_eq!(
+            files_in(&bash_folder),
+            ["bash-hooks.bash", "bash-start.bash"]
+        );
         assert_eq!(options.program(), "/bin/bash");
         assert_eq!(options.args(), ["--posix", "-l"]);
         assert_eq!(
             options.envs().get("ENV"),
             Some(
                 &bash_folder
-                    .join("otty-start.bash")
+                    .join("bash-start.bash")
                     .to_string_lossy()
                     .to_string()
             ),
@@ -408,7 +411,7 @@ mod tests {
             options.envs().get("ZDOTDIR"),
             Some(&temp_dir.path().join("zsh").to_string_lossy().to_string()),
         );
-        assert!(temp_dir.path().join("zsh").join("otty.zsh").exists());
+        assert!(temp_dir.path().join("zsh").join("zsh-hooks.zsh").exists());
     }
 
     #[cfg(unix)]
@@ -670,7 +673,7 @@ mod tests {
             assert_eq!(files_in(&place.integration), ["zsh"]);
             assert_eq!(
                 files_in(&place.integration.join("zsh")),
-                [".zshenv", "otty.zsh"]
+                [".zshenv", "zsh-hooks.zsh"]
             );
         }
 
@@ -737,7 +740,7 @@ mod tests {
             assert_eq!(files_in(&place.integration), ["bash"]);
             assert_eq!(
                 files_in(&place.integration.join("bash")),
-                ["otty-start.bash", "otty.bash"]
+                ["bash-hooks.bash", "bash-start.bash"]
             );
         }
 

@@ -6,7 +6,7 @@
 # ENV naming this file. A login bash ignores `--rcfile`, and a bash in
 # POSIX mode reads only the file ENV names, so this file is the first one
 # bash reads. It does what bash would have done itself, then loads the
-# OTTY hooks (otty.bash, next to this file):
+# OTTY hooks (bash-hooks.bash, next to this file):
 #
 # 1. It unsets ENV, or puts back the user's own (OTTY_BASH_ENV), so no
 #    shell started from the tab reads this file.
@@ -18,7 +18,7 @@
 #    system bashrc and ~/.bashrc.
 # 4. It loads the hooks.
 
-builtin declare _otty_hooks="${ENV%/*}/otty.bash"
+builtin declare _otty_hooks="${ENV%/*}/bash-hooks.bash"
 
 builtin unset ENV
 if [[ -n ${OTTY_BASH_ENV+set} ]]; then

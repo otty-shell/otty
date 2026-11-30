@@ -11,7 +11,7 @@
 #    from their normal place, and nothing started from the tab sees
 #    OTTY's folder.
 # 2. It reads the user's own .zshenv.
-# 3. In an interactive shell it loads the OTTY hooks (otty.zsh, next to
+# 3. In an interactive shell it loads the OTTY hooks (zsh-hooks.zsh, next to
 #    this file) at the first prompt, after the user's .zshrc and .zlogin.
 
 builtin typeset -g _otty_integration_dir=$ZDOTDIR
@@ -39,8 +39,8 @@ fi
       add-zsh-hook -d precmd _otty_load_hooks
       builtin unfunction _otty_load_hooks
 
-      if [[ -r $_otty_integration_dir/otty.zsh ]]; then
-        builtin source -- "$_otty_integration_dir/otty.zsh"
+      if [[ -r $_otty_integration_dir/zsh-hooks.zsh ]]; then
+        builtin source -- "$_otty_integration_dir/zsh-hooks.zsh"
         (( ${+functions[_otty_precmd]} )) && _otty_precmd
       fi
       builtin unset _otty_integration_dir
