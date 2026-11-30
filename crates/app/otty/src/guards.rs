@@ -196,9 +196,9 @@ pub(crate) enum MenuGuard {
 /// that one, with one press; a trigger of the menu on top goes to its
 /// feature, which opens its other menu there or closes the same one (see
 /// [`menu_opened_by`]). The bell and the palette button close their own
-/// menu. A pointer move, a window control and what a
-/// terminal reports leave the menus open. A shortcut, a tab press and
-/// Settings close them and run. Other keys do nothing; any other press,
+/// menu. A pointer move, a window button and what a
+/// terminal reports leave the menus open. A shortcut, a tab press,
+/// Settings and a press on the empty header close them and run. Other keys do nothing; any other press,
 /// on a pane or in the Launches tree too, and one no widget takes
 /// ([`AppEvent::PressedAway`]), only closes them. A right press on a pane
 /// or in the tree sends only the trigger of its menu.
@@ -212,6 +212,12 @@ pub(crate) fn context_menu_guard(top: Overlay, event: &AppEvent) -> MenuGuard {
             _ if opened == top => Allow,
             _ => DismissAndRun,
         };
+    }
+    // A press on the empty header is a press outside the menu: it closes
+    // the menus and still reaches the header, so a drag or a double click
+    // there works.
+    if matches!(event, AppEvent::TitleBar(TitleBarIntent::PressTitleBar)) {
+        return DismissAndRun;
     }
     if keeps_menus_open(event) {
         return Allow;
@@ -2346,6 +2352,56 @@ mod tests {
         }
     }
 
+    /// A new app, an opener of a menu on it and the menu it opens.
+    type OpenMenu = (fn() -> App, Opener, Overlay);
+
+    /// Every menu of the app that a test can open, each on the app it
+    /// opens on.
+    const EVERY_MENU: [OpenMenu; 9] = [
+        (app, open_notification_list, Overlay::NotificationsList),
+        (app, open_palette, Overlay::Palette),
+        (app, open_modes_menu, Overlay::ModesMenu),
+        (app, open_header_menu, Overlay::HeaderMenu),
+        (app, open_pane_menu, Overlay::TerminalContextMenu),
+        (app, open_launch_menu, Overlay::LaunchContextMenu),
+        (app, open_files_menu, Overlay::FilesContextMenu),
+        (
+            containers_app_with_lists,
+            open_row_menu,
+            Overlay::ContainersRowMenu,
+        ),
+        (
+            agents_app_with_a_profile,
+            open_agents_menu,
+            Overlay::Agents(AgentsOverlay::Menu),
+        ),
+    ];
+
+    /// Review 6: a press on the empty header is a press outside the open
+    /// menu, so it closes the menus, the palette too. The press still
+    /// reaches the header, so the window drag starts on the next move and a
+    /// double click still maximizes it.
+    #[test]
+    fn a_press_on_the_header_closes_the_menus_and_still_starts_a_drag() {
+        let press = AppEvent::TitleBar(TitleBarIntent::PressTitleBar);
+
+        for (make, open, menu) in EVERY_MENU {
+            let mut app = make();
+            open(&mut app);
+            let opened = top_overlay(&app);
+
+            let _ = crate::update::update_input(&mut app, press.clone());
+
+            assert_eq!(opened, Some(menu));
+            assert_eq!(top_overlay(&app), None, "{menu:?}");
+            assert!(app.title_bar.is_title_bar_pressed(), "{menu:?}");
+        }
+        assert_eq!(
+            context_menu_guard(Overlay::PluginsMenu, &press),
+            MenuGuard::DismissAndRun
+        );
+    }
+
     /// The cross of a toast under a menu is a click outside the menu: it
     /// only closes the menu.
     #[test]
@@ -2950,6 +3006,43 @@ mod tests {
 
             assert_eq!(kept, Some(dialog), "a press on the title keeps it");
             assert_ne!(top_overlay(window.app()), Some(dialog), "{dialog:?}");
+        }
+    }
+
+    /// The middle of the close button of the window, at the right end of
+    /// the header of a window of the simulator's default size.
+    const CLOSE_WINDOW: iced::Point = iced::Point::new(
+        1024.0
+            - otty_ui_kit::spacing::SPACE_2
+            - otty_ui_kit::size::CONTROL_MD / 2.0,
+        otty_ui_kit::size::TITLEBAR / 2.0,
+    );
+
+    /// Review 6: the dimmed area of a dialog lies in the main area only, as
+    /// that of Settings does, so a press on the close button of the window
+    /// reaches it and does not cancel the dialog.
+    #[test]
+    fn the_window_buttons_stay_usable_under_mode_dialogs() {
+        for (make, open, dialog) in EVERY_DIALOG {
+            let mut app = make();
+            open(&mut app);
+            let mut ui = iced_test::simulator(crate::view::view(&app));
+
+            ui.point_at(CLOSE_WINDOW);
+            let _ = ui.simulate(iced_test::simulator::click());
+            let events: Vec<AppEvent> = ui.into_messages().collect();
+            for event in events.iter().cloned() {
+                let _ = crate::update::update_input(&mut app, event);
+            }
+
+            assert!(
+                events.iter().any(|event| matches!(
+                    event,
+                    AppEvent::TitleBar(TitleBarIntent::CloseWindow)
+                )),
+                "{dialog:?}: {events:?}"
+            );
+            assert_eq!(top_overlay(&app), Some(dialog), "{dialog:?}");
         }
     }
 }

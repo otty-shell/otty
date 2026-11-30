@@ -214,8 +214,8 @@ fn row_content<'a, Message: 'a>(
 #[cfg(test)]
 mod tests {
     use iced::keyboard::key::Named;
-    use iced::widget::{Space, button, column, container, text};
-    use iced::{Length, Point};
+    use iced::widget::{Space, button, column, container, mouse_area, text};
+    use iced::{Event, Length, Point, mouse};
     use iced_test::{Simulator, simulator};
 
     use super::*;
@@ -269,7 +269,9 @@ mod tests {
         search
     }
 
-    /// The field over a button, as the suggestions float over a table.
+    /// The field over a button, as the suggestions float over a table. A
+    /// right or a middle press on the button sends `Under` too, as a row
+    /// of a table opens its menu.
     fn view<'a>(
         search: &'a TagSearch,
         schema: &TagSchema,
@@ -288,10 +290,14 @@ mod tests {
                 .on_action(Message::Search)
             )
             .width(300),
-            button(text("under"))
-                .width(300)
-                .height(200)
-                .on_press(Message::Under),
+            mouse_area(
+                button(text("under"))
+                    .width(300)
+                    .height(200)
+                    .on_press(Message::Under)
+            )
+            .on_right_press(Message::Under)
+            .on_middle_press(Message::Under),
         ]
         .into()
     }
@@ -824,6 +830,32 @@ mod tests {
             messages,
             vec![Message::Search(TagSearchAction::Close), Message::Under]
         );
+    }
+
+    /// Review 6: a right or a middle press outside closes the list too,
+    /// and still reaches what is there, so a right press on a row opens
+    /// its menu with one press.
+    #[test]
+    fn a_right_or_middle_press_outside_closes_the_list() {
+        for pressed in [mouse::Button::Right, mouse::Button::Middle] {
+            let search = typed("status:");
+            let schema = schema();
+            let mut ui = simulator(view(&search, &schema));
+            let under = ui.find("under").expect("button should show").bounds();
+
+            ui.point_at(Point::new(under.center_x(), under.y + 190.0));
+            let _ = ui.simulate([
+                Event::Mouse(mouse::Event::ButtonPressed(pressed)),
+                Event::Mouse(mouse::Event::ButtonReleased(pressed)),
+            ]);
+
+            let messages: Vec<Message> = ui.into_messages().collect();
+            assert_eq!(
+                messages,
+                vec![Message::Search(TagSearchAction::Close), Message::Under],
+                "{pressed:?}"
+            );
+        }
     }
 
     #[test]

@@ -1022,12 +1022,14 @@ mod tests {
         assert!(app.settings.is_open());
     }
 
+    /// A window button and a move over the header leave the palette open.
+    /// A press on the empty header closes it, as every menu (see
+    /// `a_press_on_the_header_closes_the_menus_and_still_starts_a_drag`).
     #[test]
     fn a_window_button_leaves_the_palette_open() {
         let presses = [
             TitleBarIntent::MinimizeWindow,
             TitleBarIntent::ToggleMaximize,
-            TitleBarIntent::PressTitleBar,
             TitleBarIntent::MoveOnTitleBar,
             TitleBarIntent::ReleaseTitleBar,
         ];

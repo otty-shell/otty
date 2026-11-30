@@ -4,10 +4,12 @@
 //! and the row menu and the dialogs as the mode overlays.
 
 use iced::Element;
-use otty_app_slots::{MainArea, Overlays, RightPanel, StatusBar as _};
+use otty_app_slots::{
+    MainArea, OverlayKind, Overlays, RightPanel, StatusBar as _,
+};
 use otty_app_theme::theme::ThemeProps;
 
-use super::{bar_with_sessions, overlay_layer};
+use super::{bar_with_sessions, over_main_area, overlay_layer};
 use crate::app::App;
 use crate::message::AppEvent;
 
@@ -59,16 +61,23 @@ pub(crate) fn status_bar<'a>(
 
 /// Overlays of Containers mode: the row menu, the confirmation dialog or the
 /// create dialog, whichever is on top. The row menu opens at the pointer in
-/// window coordinates, so they lie over the whole window.
+/// window coordinates, so it lies over the whole window; a dialog lies in
+/// the main area, so the window buttons stay usable under it.
 pub(crate) fn overlays<'a>(
     app: &'a App,
     theme: ThemeProps<'a>,
 ) -> Vec<Element<'a, AppEvent>> {
-    app.containers
-        .overlay(theme)
-        .map(|overlay| overlay_layer(overlay, AppEvent::Containers))
-        .into_iter()
-        .collect()
+    let Some(overlay) = app.containers.overlay(theme) else {
+        return Vec::new();
+    };
+
+    let kind = overlay.kind();
+    let layer = overlay_layer(overlay, AppEvent::Containers);
+    if kind == OverlayKind::Dialog {
+        return vec![over_main_area(layer)];
+    }
+
+    vec![layer]
 }
 
 #[cfg(test)]

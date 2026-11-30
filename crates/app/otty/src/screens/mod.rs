@@ -47,9 +47,9 @@ pub(crate) fn overlay_layer<'a, Message: 'a>(
 }
 
 /// The overlays of Agents mode or Plugins mode: `overlay`, the one on top,
-/// its messages turned into app events by `to_event`. A dialog lies over
-/// the whole window; a menu opens at the pointer in the main area, where
-/// the pointer is measured.
+/// its messages turned into app events by `to_event`. A dialog lies in the
+/// main area, so the window buttons stay usable under it; a menu opens at
+/// the pointer in the main area, where the pointer is measured.
 pub(crate) fn mode_overlays<'a, Message: 'a>(
     overlay: Option<Overlay<'a, Message>>,
     to_event: impl Fn(Message) -> AppEvent + 'a,
@@ -61,7 +61,7 @@ pub(crate) fn mode_overlays<'a, Message: 'a>(
     let kind = overlay.kind();
     let content = overlay_layer(overlay, to_event);
     if kind == OverlayKind::Dialog {
-        return vec![content];
+        return vec![over_main_area(content)];
     }
 
     // The menu layer covers the main area, so it reports where the pointer

@@ -102,6 +102,13 @@ deny = [
     { crate = "otty-app-shell", wrappers = ["otty-app-quick-launch-io", "otty"] },
     { crate = "otty-app-login-shell", wrappers = ["otty-app-shell", "otty-app-agents-io", "otty-app-quick-launch-io", "otty-app-settings-io", "otty-app-plugin-host", "otty"] },
 
+    # Opening a page in the user's browser starts the system's opener, and
+    # a work in the background starts a thread: both are I/O, so only the
+    # io crates and the shell helper use them, never a core crate. A core
+    # crate asks for a page or a slow work with an outcome.
+    { crate = "otty-app-browser", wrappers = ["otty-app-agents-io", "otty-app-containers-io", "otty-app-plugins-io"] },
+    { crate = "otty-app-background", wrappers = ["otty-app-agents-io", "otty-app-plugins-io", "otty-app-shell"] },
+
     # The system's own file dialogs (issue 09 of spec
     # 2026-11-27-plugins-on-trust): only Export and Import of the Settings
     # dialog ask for a file, in the settings io crate. A feature asks for a

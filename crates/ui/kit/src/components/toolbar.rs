@@ -250,7 +250,7 @@ fn buttons_width(count: usize) -> f32 {
 #[cfg(test)]
 mod tests {
     use iced::widget::{Space, container};
-    use iced::{Point, Size, keyboard};
+    use iced::{Event, Point, Size, keyboard, mouse};
     use iced_test::{Simulator, simulator};
 
     use super::*;
@@ -476,5 +476,24 @@ mod tests {
         assert!(ui.find("Prune").is_err(), "a second ⋯ press closes");
 
         assert_eq!(ui.into_messages().count(), 0);
+    }
+
+    /// Review 6: a right or a middle press outside closes the menu, as a
+    /// left press there does.
+    #[test]
+    fn given_open_menu_when_right_pressed_outside_then_it_closes() {
+        for pressed in [mouse::Button::Right, mouse::Button::Middle] {
+            let mut ui = simulator(toolbar(NARROW, true));
+
+            click_at(&mut ui, button_center(NARROW, 0));
+            ui.point_at(Point::new(10.0, BUTTON / 2.0));
+            let _ = ui.simulate([
+                Event::Mouse(mouse::Event::ButtonPressed(pressed)),
+                Event::Mouse(mouse::Event::ButtonReleased(pressed)),
+            ]);
+
+            assert!(ui.find("Prune").is_err(), "{pressed:?} press closes");
+            assert_eq!(ui.into_messages().count(), 0);
+        }
     }
 }

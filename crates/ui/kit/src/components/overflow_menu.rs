@@ -341,7 +341,8 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer>
         );
 
         match event {
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+            // A press of any button outside closes the menu.
+            Event::Mouse(mouse::Event::ButtonPressed(_))
                 if !cursor.is_over(bounds) =>
             {
                 shell.capture_event();

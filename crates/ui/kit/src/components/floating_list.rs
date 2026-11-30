@@ -379,10 +379,9 @@ impl<Message: Clone> overlay::Overlay<Message, Theme, Renderer>
             &bounds,
         );
 
-        if !matches!(
-            event,
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-        ) {
+        // A press of any button outside closes the list, as platform menus
+        // do: a right press on a row also opens the menu of the row.
+        if !matches!(event, Event::Mouse(mouse::Event::ButtonPressed(_))) {
             return;
         }
 
