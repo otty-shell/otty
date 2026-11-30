@@ -5,7 +5,7 @@
 //! `otty-agents` gives the reasons as data; this module writes them. Text
 //! that came from outside, such as the system's reason a file could not be
 //! read, is put in as it came. The errors of the files Agents mode keeps,
-//! `agents.json` and the folders of new profiles and own logins, are
+//! the saved profiles and the folders of new profiles and own logins, are
 //! written here too.
 
 use std::path::Path;
@@ -85,8 +85,8 @@ pub(crate) fn unavailable_text(reason: &Unavailable) -> String {
             i18n::t(Key::AgentsNoAccountSource).to_string()
         },
         Unavailable::KeyGone => i18n::t(Key::AgentsKeyGone).to_string(),
-        Unavailable::NoKeptPriceFile => {
-            i18n::t(Key::AgentsNoKeptPriceFile).to_string()
+        Unavailable::NoKeptPrices => {
+            i18n::t(Key::AgentsNoKeptPrices).to_string()
         },
         Unavailable::NoSessionFile(session) => i18n::filled(
             Key::TplAgentsNoSessionFile,
@@ -144,7 +144,7 @@ pub(crate) fn named_failure(name: &str, reason: &str) -> String {
     )
 }
 
-/// Why `agents.json` could not be read or written, such as "I/O error:
+/// Why the saved profiles could not be read or written, such as "I/O error:
 /// Permission denied".
 pub(crate) fn saved_file_error_text(error: &SavedFileError) -> String {
     let (prefix, reason) = match error {
@@ -274,7 +274,7 @@ mod tests {
             not_available(Unavailable::KeyEmpty(key_file)),
             not_available(Unavailable::KeyEmpty(key_variable)),
             not_available(Unavailable::KeyVariableNotValid),
-            not_available(Unavailable::NoKeptPriceFile),
+            not_available(Unavailable::NoKeptPrices),
             not_available(Unavailable::NoSessionFile(SessionId::new("a1"))),
             not_available(Unavailable::NoSessionFiles),
             not_available(Unavailable::NotAFolder(path.clone())),

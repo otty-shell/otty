@@ -1,4 +1,4 @@
-//! How the save of `agents.json` a dialog waits for goes: the profile
+//! How the save of the saved profiles a dialog waits for goes: the profile
 //! dialog, the Rename dialog and the key dialog stay open while their save
 //! is on its way, close once it answers, and show why when it failed.
 

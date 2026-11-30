@@ -3,7 +3,7 @@
 //! that reads the bill of an organization: named by the part's label, with
 //! its hint and its page, and where the key is kept, a file or an
 //! environment variable. OTTY saves only the path or the variable name in
-//! `agents.json`, for the account under the part's slot, never the key.
+//! the saved profiles, for the account under the part's slot, never the key.
 //! The dialog waits for the save, and a failed save shows in it.
 
 mod event;

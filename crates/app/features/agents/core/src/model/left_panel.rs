@@ -57,7 +57,7 @@ pub(crate) struct AccountsSectionViewModel<'a> {
     pub(crate) all: Option<AllRowViewModel>,
     /// The accounts, in the order of the profiles they were found in.
     pub(crate) accounts: Vec<AccountRowViewModel<'a>>,
-    /// Whether `+` (Add account) acts: `agents.json` was read, so OTTY's
+    /// Whether `+` (Add account) acts: the saved profiles were read, so OTTY's
     /// own login can be saved.
     pub(crate) can_add: bool,
     /// The text in place of the rows while the profiles are read for the

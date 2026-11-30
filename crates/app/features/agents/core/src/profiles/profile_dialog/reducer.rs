@@ -118,9 +118,9 @@ fn pick_agent(state: &mut AgentsState, agent: AgentId) {
     }
 }
 
-/// Press Add or Save: the new content of `agents.json` is saved, with the
+/// Press Add or Save: the new content of the saved profiles is saved, with the
 /// new folder created first when asked. Nothing happens while a check
-/// fails, and nothing is written over an `agents.json` that could not be
+/// fails, and nothing is written over saved profiles that could not be
 /// read.
 fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     let home = state.env().home();
@@ -136,7 +136,7 @@ fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
         return Vec::new();
     }
 
-    // An `agents.json` that could not be read shows in the dialog, before
+    // Saved profiles that could not be read show in the dialog, before
     // the agent of an edited profile is checked.
     let is_unread = state.saved().is_none();
     let is_agent_unknown = dialog
@@ -224,7 +224,7 @@ mod tests {
     use crate::types::{FolderAsker, FolderQuery};
 
     /// Agents mode with the default Claude Code and Codex profiles and an
-    /// empty `agents.json`.
+    /// empty saved profiles.
     fn two_defaults() -> AgentsState {
         with_saved_profiles(
             &[(claude(), connected()), (codex(), connected())],
@@ -586,7 +586,7 @@ mod tests {
     }
 
     /// Issue 07 of spec 2026-11-27-agents-review-followups: the profile a
-    /// dialog adds shows in `agents.json` at once, before its save
+    /// dialog adds shows in the saved profiles at once, before its save
     /// answers, so another change right after it keeps the profile.
     #[test]
     fn an_added_profile_shows_at_once_so_the_next_change_keeps_it() {

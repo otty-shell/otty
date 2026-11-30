@@ -251,7 +251,7 @@ pub enum AgentsIntent {
     /// for its folder for Log in again, or why it could not.
     LogInAgainPrepared(PreparedOwnLogin),
     /// The plugin with this id was removed in Plugins mode, and its own
-    /// login folders with it: everything `agents.json` keeps for it
+    /// login folders with it: everything the saved profiles keep for it
     /// leaves, its accounts with the keys the user gave them, its own
     /// logins and its keyring allowance, and it may not read the keyring
     /// any more (issue 13 of spec 2026-11-23-accounts-apart-from-profiles;
@@ -262,10 +262,10 @@ pub enum AgentsIntent {
     EditProfile(Profile),
     /// The profile dialog was used.
     Dialog(ProfileDialogIntent),
-    /// `agents.json` was written, or why it was not.
+    /// The saved profiles were written, or why it was not.
     ProfilesSaved(Result<(), SaveError>),
     /// Done, the cross or Esc of the Found by OTTY report: close it and
-    /// remember in `agents.json` that it was shown.
+    /// remember in the saved profiles that it was shown.
     CloseFoundReport,
     /// The button of a need in the Found by OTTY report was pressed: close
     /// the report and do what the need asks.
@@ -359,7 +359,7 @@ impl AgentsIntent {
 /// What the agents feature reports to the binary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentsOutcome {
-    /// Read `agents.json`, find the profiles and check each one; answer
+    /// Read the saved profiles, find the profiles and check each one; answer
     /// [`AgentsIntent::ProfilesLoaded`], or
     /// [`AgentsIntent::ProfilesReadStopped`] when the read stops before it
     /// answers.
@@ -407,11 +407,11 @@ pub enum AgentsOutcome {
         may_start_programs: bool,
     },
     /// Read the list prices of the money at API prices: the LiteLLM price
-    /// table, fetched at most once a day, or its kept copy. With
+    /// table, fetched at most once a day, or its kept prices. With
     /// `fetch_again` the table is fetched even within the day, because the
     /// latest fetch failed. Answer [`AgentsIntent::PricesLoaded`].
     LoadPrices {
-        /// Fetch the table even when the kept copy is less than a day
+        /// Fetch the table even when the kept prices are less than a day
         /// old.
         fetch_again: bool,
     },
@@ -538,10 +538,10 @@ pub enum AgentsOutcome {
     /// as the config folder of a profile. Nothing is started in it.
     ShowInFiles(PathBuf),
     /// Create the folder `create_dir` when there is one, then write `saved`
-    /// to `agents.json`; answer [`AgentsIntent::ProfilesSaved`]. A config
+    /// to the saved profiles; answer [`AgentsIntent::ProfilesSaved`]. A config
     /// folder is never deleted.
     SaveProfiles {
-        /// The whole new content of `agents.json`.
+        /// The whole new content of the saved profiles.
         saved: SavedProfiles,
         /// The config folder of a new profile to create first.
         create_dir: Option<PathBuf>,
@@ -604,7 +604,7 @@ pub enum AccountAction {
     /// folder.
     LogInAgain,
     /// Ask, then remove OTTY's own login of the account: its folder and
-    /// its entry in `agents.json`.
+    /// its entry in the saved profiles.
     Remove,
     /// Open the usage page of the account at its provider in the browser.
     OpenUsagePage,

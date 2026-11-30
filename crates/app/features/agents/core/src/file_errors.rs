@@ -1,5 +1,5 @@
 //! Why the files Agents mode keeps could not be read or written, as data:
-//! `agents.json`, the config folder of a new profile and the folder of
+//! the saved profiles, the config folder of a new profile and the folder of
 //! OTTY's own login. `otty-app-agents-io` gives them back with its answers;
 //! the feature writes them in the user's language (`failure_text.rs`).
 //! The reason the system gave, such as "Permission denied", is kept as it
@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
-/// Why `agents.json` could not be read or written.
+/// Why the saved profiles could not be read or written.
 ///
 /// # Example
 ///
@@ -27,11 +27,11 @@ use thiserror::Error;
 pub enum SavedFileError {
     /// The file or its folder could not be read or written, with the
     /// system's reason.
-    #[error("agents.json could not be read or written: {0}")]
+    #[error("the saved profiles could not be read or written: {0}")]
     Io(String),
-    /// The file is not the layout of `agents.json`, or the profiles can
+    /// The saved profiles are not the layout OTTY writes, or they can
     /// not be written as text, with what the JSON reader said.
-    #[error("agents.json is not the layout OTTY writes: {0}")]
+    #[error("the saved profiles are not the layout OTTY writes: {0}")]
     Json(String),
 }
 
@@ -65,7 +65,7 @@ pub enum SaveError {
         /// The system's reason.
         reason: String,
     },
-    /// `agents.json` could not be written.
+    /// The saved profiles could not be written.
     #[error(transparent)]
     File(#[from] SavedFileError),
     /// The save stopped before it answered.

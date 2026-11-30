@@ -17,7 +17,7 @@ pub(crate) struct KeyringDialogViewModel {
 
 impl KeyringDialogViewModel {
     /// Build the dialog; `None` while it is closed, or before
-    /// `agents.json` is read.
+    /// the saved profiles are read.
     pub(crate) fn from_state(state: &AgentsState) -> Option<Self> {
         if !state.is_keyring_dialog_open() {
             return None;

@@ -76,7 +76,7 @@ impl SourceFailure {
 
 /// Takes the attempts in order until one answers: the walk of the prices
 /// of a [`PriceSource`](crate::PriceSource), from the LiteLLM price table,
-/// then from its kept copy.
+/// then from its kept prices.
 ///
 /// `attempts` is lazy: a source is asked only when its attempt is taken, so
 /// the sources after the one that answered are never asked.

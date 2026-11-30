@@ -59,7 +59,7 @@ pub(crate) fn folder_removed(
 }
 
 /// No account in the folder of `login`: its entry goes from
-/// `agents.json`, its folder is removed, and the user is told.
+/// the saved profiles, its folder is removed, and the user is told.
 fn no_login(state: &mut AgentsState, login: OwnLogin) -> Vec<AgentsOutcome> {
     let mut outcomes: Vec<AgentsOutcome> = state
         .change_saved(|_, saved| saved.without_own_login(login.id()))

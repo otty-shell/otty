@@ -1,4 +1,4 @@
-//! The user's own choices for the accounts in `agents.json` (spec
+//! The user's own choices for the accounts in the saved profiles (spec
 //! 2026-11-19, Decision 7): a name, whether the account is hidden, and
 //! where the keys the user gave for it are kept. They are kept by the
 //! account's plugin and id (spec 2026-11-23-accounts-apart-from-profiles,

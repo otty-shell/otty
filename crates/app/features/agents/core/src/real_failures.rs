@@ -1,7 +1,7 @@
 //! The real failures of Agents mode and telling each of them once (spec
 //! Decision 10).
 //!
-//! A real failure is one that is not an expected state: `agents.json` that
+//! A real failure is one that is not an expected state: the saved profiles that
 //! can not be read, a config or session folder that is there but can not
 //! be read, a provider part that could not read the usage of an account
 //! from an answer OTTY does not expect (the agent probably changed), and a
@@ -12,7 +12,7 @@
 //! Each answer of a read is checked: a problem that is there and was not
 //! told yet is told, as [`AgentsOutcome::Failed`]; a problem that is gone is
 //! forgotten, so it is told again when it comes back. A failed save of
-//! `agents.json` is not here: it answers the user's own press every time.
+//! the saved profiles are not here: it answers the user's own press every time.
 
 use otty_agents::{AccountKey, Profile, SourceError, SourceFailure, SourceId};
 use otty_app_i18n::{self as i18n, Key};
@@ -63,7 +63,7 @@ pub(crate) struct Check {
 /// A real failure, by what failed and for which profile or account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Problem {
-    /// `agents.json` could not be read.
+    /// The saved profiles could not be read.
     ProfilesFileUnreadable,
     /// A config or session folder of the profile is there but could not
     /// be read.
@@ -71,12 +71,12 @@ enum Problem {
     /// The provider part of the account could not read its usage from
     /// an answer OTTY does not expect.
     UsageChanged(AccountKey),
-    /// The LiteLLM price table or its kept copy is broken or not what OTTY
+    /// The LiteLLM price table or its kept prices are broken or not what OTTY
     /// expects.
     PricesUnreadable,
 }
 
-/// The check of a read of the profiles that could not read `agents.json`
+/// The check of a read of the profiles that could not read the saved profiles
 /// because of `problem`; `None` when it could.
 pub(crate) fn profiles(problem: Option<&SavedFileError>) -> Check {
     let text = problem.map(|problem| {

@@ -24,7 +24,7 @@
 //! screen, Refresh reads everything again and the accounts are read every
 //! five minutes; opening the mode reads again only what is older than that
 //! (spec Decision 10). What was read stays on screen until a new answer
-//! takes its place, so a later read never brings the spinner back. A real failure, such as an `agents.json` that can
+//! takes its place, so a later read never brings the spinner back. A real failure, such as saved profiles that can
 //! not be read, is reported once as [`AgentsOutcome::Failed`] until it goes
 //! away.
 //!
@@ -383,9 +383,9 @@ impl Agents {
         }
     }
 
-    /// Return how many of OTTY's own logins `agents.json` keeps for each
+    /// Return how many of OTTY's own logins the saved profiles keep for each
     /// plugin, by plugin id: the Remove dialog of Plugins mode says how
-    /// many go with a plugin. None before `agents.json` is read.
+    /// many go with a plugin. None before the saved profiles are read.
     pub fn own_logins_by_plugin(&self) -> BTreeMap<String, usize> {
         let mut counts = BTreeMap::new();
         let Some(saved) = self.state.saved() else {
@@ -685,7 +685,7 @@ mod tests {
 
     /// Issue 13 of spec 2026-11-23-accounts-apart-from-profiles: Plugins
     /// mode is told how many own logins each plugin made, from
-    /// `agents.json`, none before it is read.
+    /// the saved profiles, none before it is read.
     #[test]
     fn the_own_logins_are_counted_by_plugin() {
         let login = |id: &str, plugin: &str| {

@@ -13,7 +13,7 @@ use otty_plugin_types::{
 };
 
 /// One installed plugin as the mode lists it: its record in
-/// `plugins.json`, the manifest of its installed version or why it can not
+/// the records of the installer, the manifest of its installed version or why it can not
 /// be read, the folder of that version and the icons of its parts. The io
 /// crate reads them; the load into Agents mode takes the manifest and the
 /// icons from it, so they are read once.
@@ -31,7 +31,7 @@ impl ListedPlugin {
         self.installed.id()
     }
 
-    /// The record of the plugin in `plugins.json`.
+    /// The record of the plugin the installer keeps.
     pub fn installed(&self) -> &InstalledPlugin {
         &self.installed
     }

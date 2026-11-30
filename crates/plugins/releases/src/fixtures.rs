@@ -11,7 +11,7 @@ use otty_plugin_types::{InstalledPlugin, Source};
 
 use crate::package::{MANIFEST_FILE, hashes_of};
 
-/// The plugin in the folder `folder` as `plugins.json` records it after
+/// The plugin in the folder `folder` as the installer records it after
 /// an install of that folder: from the folder, all its parts on, with the
 /// SHA-256 of its manifest and its `.wasm`, so
 /// [`InstalledFiles::read`](crate::InstalledFiles::read) reads it.

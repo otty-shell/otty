@@ -337,7 +337,7 @@ pub struct AgentPart {
 }
 
 impl AgentPart {
-    /// The agent id, saved in `agents.json`; it never changes.
+    /// The agent id, saved in the saved profiles; it never changes.
     pub fn id(&self) -> &str {
         &self.id
     }

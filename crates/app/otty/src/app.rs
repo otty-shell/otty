@@ -1,6 +1,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use iced::{Element, Size, Subscription, Task, Theme};
 use otty_agents::{AgentEnv, Registry};
@@ -52,20 +53,17 @@ pub(crate) struct App {
     /// The user's home folder, read from `HOME` at start. Terminal tabs
     /// get it when they open and write folders inside it as `~`.
     pub(crate) home: Option<PathBuf>,
-    /// The folder of the app's files (`~/.config/otty`): the installed
-    /// plugins and what Agents mode keeps, until they move into the state
-    /// database too. It is found once at start and given to every read and
-    /// write of those files.
+    /// The folder older OTTY kept its files in (`~/.config/otty`). OTTY
+    /// keeps nothing there any more: it is known only to remove the shell
+    /// integration an older OTTY wrote there and to tell its folder from a
+    /// `ZDOTDIR` the user set. It is found once at start.
     pub(crate) config_dir: PathBuf,
-    /// What OTTY remembers in `state.db` of its data folder: the settings,
-    /// the launches and the pinned modes. It is opened once at start,
-    /// before the first frame, and the io crates read and write it in the
-    /// background.
+    /// Everything OTTY remembers, in `state.db` of its data folder: the
+    /// settings, the launches, the pinned modes, the installed plugins,
+    /// what Agents mode keeps and the list prices. It is opened once at
+    /// start, before the first frame, and the io crates read and write it
+    /// in the background.
     pub(crate) store: Arc<Store>,
-    /// OTTY's cache folder (`~/.cache/otty`): the kept price table of
-    /// Agents mode and the folder its hidden terminals run in. It is found
-    /// once at start, next to `config_dir`.
-    pub(crate) cache_dir: PathBuf,
     /// The folder of the OTTY shell integration in OTTY's data folder
     /// (`~/.local/share/otty/shell-integration`): the zsh and bash scripts
     /// new shell tabs and quick launches of a plain shell start with. Only
@@ -161,8 +159,13 @@ impl App {
         // open (owner, decision B of issue 01 of spec
         // 2026-11-27-plugins-on-trust): Agents mode shows that it looks for
         // agents until their parts join its readers.
-        let plugin_io =
-            PluginIo::in_folders(&config_dir, &cache_dir, &data_dir, &shell);
+        let plugin_io = PluginIo::in_folders(
+            &config_dir,
+            &cache_dir,
+            &data_dir,
+            &store,
+            &shell,
+        );
         // The plugins write their texts in the language of the interface,
         // which the plugin process gives them at every call.
         plugin_io
@@ -177,7 +180,6 @@ impl App {
             home,
             default_shell,
             config_dir,
-            cache_dir,
             data_dir,
             store,
             Arc::from(Vec::new()),
@@ -211,7 +213,7 @@ impl App {
     /// Build the window state from what was read at start: the saved
     /// settings (the theme, the shell new terminals start, ...), the pinned
     /// modes, the saved launches, the home folder, the system shell, the
-    /// config, cache and data folders, the open state database `store`
+    /// old config folder and the data folder, the open state database `store`
     /// they were read from, the agents OTTY knows, the registry that
     /// names the agents and their providers, and what the agents look at
     /// in the environment. It reads nothing from disk.
@@ -228,7 +230,6 @@ impl App {
         home: Option<PathBuf>,
         default_shell: String,
         config_dir: PathBuf,
-        cache_dir: PathBuf,
         data_dir: PathBuf,
         store: Arc<Store>,
         agents: AgentList,
@@ -239,8 +240,7 @@ impl App {
     ) -> Self {
         let mut theme_manager = ThemeManager::new();
         theme_manager.set_theme(saved.theme());
-        let plugins_folder =
-            otty_app_plugins_io::places(&config_dir, &data_dir).plugins_folder;
+        let plugins_folder = otty_app_plugins_io::plugins_folder(&data_dir);
         let shell_integration_dir = shell_integration_dir(&data_dir);
         // The startup work writes the shell integration files and replaces
         // this session before the first tab can open.
@@ -271,7 +271,6 @@ impl App {
             home,
             config_dir,
             store,
-            cache_dir,
             shell_integration_dir,
             plugins_folder: plugins_folder.clone(),
             screen_size,
@@ -389,11 +388,13 @@ impl PluginIo {
     /// when a plugin is first needed: its compiled plugins in `cache_dir`,
     /// starting the programs of plugins with the environment of the user's
     /// login shell `shell`, which it asks for on its own; the installed
-    /// plugins in `data_dir`, recorded in `plugins.json` of `config_dir`.
+    /// plugins in `data_dir`, recorded in `store`. `config_dir` is the
+    /// folder an older OTTY gave as `ZDOTDIR`.
     pub(crate) fn in_folders(
         config_dir: &Path,
         cache_dir: &Path,
         data_dir: &Path,
+        store: &Arc<Store>,
         shell: &str,
     ) -> Self {
         let binary = plugin_host_binary();
@@ -405,11 +406,11 @@ impl PluginIo {
             &otty_zdotdirs(config_dir, data_dir),
         );
         let process = PluginProcess::new(command, setup);
+        // The store keeps the records of the installed plugins.
+        let records: Arc<Store> = Arc::clone(store);
 
-        let installer = SharedInstaller::open(
-            otty_app_plugins_io::places(config_dir, data_dir),
-            process.clone(),
-        );
+        let installer =
+            SharedInstaller::open(data_dir, records, process.clone());
         let watch = PluginsWatch::new(process.health());
 
         Self {
@@ -439,7 +440,8 @@ fn home_or_temp(home: Option<&Path>) -> PathBuf {
     home.map_or_else(std::env::temp_dir, Path::to_path_buf)
 }
 
-/// Return the folder of the app's files: `.config/otty` in `home`.
+/// Return the folder an older OTTY kept its files in: `.config/otty` in
+/// `home`.
 fn config_dir(home: &Path) -> PathBuf {
     home.join(".config").join("otty")
 }
@@ -522,7 +524,8 @@ fn open_store(data_dir: &Path) -> (Arc<Store>, Option<StateError>) {
 
 /// The text that tells the user about the open of the state database: it
 /// could not be opened (`open_error`), or its `notice`, a database of a
-/// newer OTTY or a damaged one moved aside. `None` when all went well.
+/// newer OTTY or a damaged one moved aside, with the data back from the
+/// copy of the last clean exit or new. `None` when all went well.
 fn state_problem(
     notice: Option<&OpenNotice>,
     open_error: Option<&StateError>,
@@ -536,7 +539,22 @@ fn state_problem(
         OpenNotice::MadeByNewerOtty { .. } => {
             Some(i18n::t(Key::StateMadeByNewerOtty).to_string())
         },
-        OpenNotice::MovedAside { broken, reason } => {
+        OpenNotice::MovedAside {
+            broken,
+            reason,
+            restored: Some(made_at),
+        } => {
+            let path = broken.display().to_string();
+            let elapsed = SystemTime::now()
+                .duration_since(*made_at)
+                .unwrap_or_default();
+            let age = i18n::time_ago(elapsed);
+            Some(i18n::filled(
+                Key::TplStateRestoredFromBackup,
+                &[("path", &path), ("age", &age), ("error", reason)],
+            ))
+        },
+        OpenNotice::MovedAside { broken, reason, .. } => {
             let path = broken.display().to_string();
             Some(i18n::filled(
                 Key::TplStateMovedAside,
@@ -588,11 +606,10 @@ mod tests {
         assert!(ui.find("Could not read the pinned modes").is_ok());
     }
 
-    /// Every file the app reads and writes (the installed plugins, what
-    /// Agents mode keeps) lies in its config folder, the kept files of
-    /// Agents mode in its cache folder, and the shell integration in its
-    /// data folder. A test app keeps them under the system temp folder, so
-    /// no test reads or writes the files of the user running it.
+    /// The folders of the app (the old config folder, the cache folder,
+    /// the plugins and the shell integration in the data folder) of a test
+    /// app lie under the system temp folder, so no test reads or writes
+    /// the files of the user running it.
     #[test]
     fn a_test_app_keeps_its_files_under_the_temp_folder() {
         let app = app();
@@ -601,8 +618,6 @@ mod tests {
 
         assert!(app.config_dir.starts_with(std::env::temp_dir()));
         assert_ne!(app.config_dir, config_dir(&files_home));
-        assert!(app.cache_dir.starts_with(std::env::temp_dir()));
-        assert_ne!(app.cache_dir, cache_dir(&files_home));
         assert!(app.plugins_folder.starts_with(std::env::temp_dir()));
         assert!(app.shell_integration_dir.starts_with(std::env::temp_dir()));
     }

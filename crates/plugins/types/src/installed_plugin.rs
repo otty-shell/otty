@@ -1,4 +1,4 @@
-//! One installed plugin as `plugins.json` records it (spec
+//! One installed plugin as the installer records it (spec
 //! 2026-11-19-agent-plugins, "Install and update flow", step 6): from
 //! where, with which file hashes, and which parts are on. The installer
 //! reads and writes the file; this is its record.

@@ -48,7 +48,7 @@ impl Accounts {
     }
 
     /// The accounts the provider parts found that the user did not hide in
-    /// `saved`, the content of `agents.json`, in the order the parts gave
+    /// `saved`, the content of the saved profiles, in the order the parts gave
     /// them.
     pub(crate) fn shown(&self, saved: Option<&SavedProfiles>) -> Vec<&Account> {
         self.all()
@@ -81,7 +81,7 @@ impl Accounts {
 
     /// Take `found`, the accounts a read of the profiles found. An account
     /// keeps what was read of it while the keys given for it are the same
-    /// in `earlier`, the content of `agents.json` before the read, and in
+    /// in `earlier`, the content of the saved profiles before the read, and in
     /// `saved`, its content now.
     pub(crate) fn apply_found(
         &mut self,
@@ -94,7 +94,7 @@ impl Accounts {
     }
 
     /// Forget what was read of each account whose given keys in `saved`,
-    /// the content of `agents.json` now, are not the ones `earlier`, its
+    /// the content of the saved profiles now, are not the ones `earlier`, its
     /// content before, held: another key reads other usage, or the bill of
     /// another organization.
     pub(crate) fn forget_reads_with_other_keys(
@@ -207,7 +207,7 @@ impl Accounts {
 }
 
 /// Whether the user hid `account` in `saved`, the content of
-/// `agents.json`.
+/// the saved profiles.
 pub(crate) fn is_hidden(
     saved: Option<&SavedProfiles>,
     account: &Account,
@@ -216,7 +216,7 @@ pub(crate) fn is_hidden(
 }
 
 /// The keys the user gave in `saved` for `account` after needs of plugin
-/// parts asked for them; none while `agents.json` is not read.
+/// parts asked for them; none while the saved profiles are not read.
 pub(crate) fn given_keys_of<'a>(
     saved: Option<&'a SavedProfiles>,
     account: &Account,

@@ -1,12 +1,12 @@
-//! The content of `agents.json`: the profiles the user added, what they
+//! What Agents mode keeps: the profiles the user added, what they
 //! changed in the default profiles, the user's names and hidden accounts,
 //! the hidden profiles, where the keys the user gave for the accounts are
 //! kept, OTTY's own logins, and two choices of the mode: that the Found by
 //! OTTY report was shown, and which plugins may read the system keyring
 //! (spec Decisions 1 and 7; spec 2026-11-19-agent-plugins, issue 20).
 //!
-//! It holds names and paths only, never a secret. The text of the file and
-//! reading and writing it are the job of `otty-app-agents-io`. A default
+//! It holds names and paths only, never a secret. `otty-app-agents-io`
+//! reads and writes it in OTTY's state database (`otty-app-state`). A default
 //! profile is kept under its agent's id with only the parts the user
 //! changed; an account by the plugin whose provider part found it and the
 //! part's id of the account (spec 2026-11-23-accounts-apart-from-profiles,
@@ -23,13 +23,14 @@
 //! itself is never kept. The id is the part's own, which it keeps the
 //! same between reads, so the choices survive a renewed token.
 //!
-//! The entries of an agent or a plugin no entry of the registry names,
-//! such as one that is off or failed to load, are kept as they are, so
-//! they come back when the plugin does (spec 2026-11-19-agent-plugins,
-//! "`agents.json`"). Removing a plugin forgets what is kept for it: its
+//! The entries of an agent or an installed plugin no entry of the registry
+//! names, such as one that is off or failed to load, are kept as they are,
+//! so they come back when the plugin does (spec 2026-11-19-agent-plugins).
+//! Removing a plugin forgets what is kept for it: the store removes its
 //! accounts with the places of the keys the user gave them, its own logins
-//! and its keyring allowance, so a plugin installed later under the same
-//! id starts with nothing (issue 07 of spec 2026-11-25-agents-review).
+//! and its keyring allowance with the plugin, and the mode reads again, so
+//! a plugin installed later under the same id starts with nothing (issue
+//! 07 of spec 2026-11-25-agents-review).
 
 mod hidden_profiles;
 mod saved_accounts;
@@ -44,7 +45,7 @@ use otty_agents::{
 pub use self::hidden_profiles::HiddenProfile;
 pub use self::saved_accounts::SavedAccount;
 
-/// The content of `agents.json`: the profiles the user added, what they
+/// What Agents mode keeps: the profiles the user added, what they
 /// changed in the default profiles, the user's names and hidden accounts,
 /// the hidden profiles, where the keys the user gave for the accounts are
 /// kept, and OTTY's own logins.
@@ -275,43 +276,6 @@ impl SavedProfiles {
         self
     }
 
-    /// The same content without anything kept for the plugin `plugin`, as
-    /// after the user removed it: its accounts, with their names, Hide and
-    /// the places of the keys the user gave them, its own logins, whose
-    /// folders went with the plugin, and its keyring allowance (issue 13
-    /// of spec 2026-11-23-accounts-apart-from-profiles; issue 07 of spec
-    /// 2026-11-25-agents-review). The keys stay where they are: only
-    /// their places are forgotten.
-    ///
-    /// ```
-    /// use otty_agents::{Account, AccountKind, KeyRef, ProviderId};
-    /// use otty_app_agents::SavedProfiles;
-    ///
-    /// let organization = Account::new(
-    ///     "example",
-    ///     ProviderId::new("example-cloud"),
-    ///     "org:made-up",
-    ///     "Made-up org",
-    ///     AccountKind::Organization,
-    ///     Vec::new(),
-    /// );
-    /// let key = KeyRef::EnvVar("EXAMPLE_ORG_KEY".into());
-    /// let saved = SavedProfiles::default()
-    ///     .with_given_key_of(&organization, "admin", Some(key))
-    ///     .with_keyring_allowed_for("example");
-    ///
-    /// let removed = saved.without_plugin("example");
-    ///
-    /// assert!(removed.given_keys_of(&organization).is_empty());
-    /// assert!(!removed.is_keyring_allowed_for("example"));
-    /// ```
-    pub fn without_plugin(mut self, plugin: &str) -> Self {
-        self.accounts.retain(|saved| saved.key.plugin() != plugin);
-        self.own_logins.retain(|login| login.plugin() != plugin);
-        self.keyring_plugins.retain(|allowed| allowed != plugin);
-        self
-    }
-
     /// The same content with one more profile the user added.
     pub fn with_added(mut self, profile: Profile) -> Self {
         self.added.push(profile);
@@ -502,7 +466,7 @@ impl SavedProfiles {
 mod tests {
     use std::path::PathBuf;
 
-    use otty_agents::{AccountKind, ProviderId};
+    use otty_agents::ProviderId;
 
     use super::*;
     use crate::testing::made_up_organization as organization;
@@ -649,66 +613,6 @@ mod tests {
         );
     }
 
-    /// Issue 07 of spec 2026-11-25-agents-review: removing a plugin
-    /// forgets everything OTTY keeps for it: its accounts with their
-    /// names, Hide and the places of the keys the user gave them, its own
-    /// logins and its keyring allowance. The entries of other plugins and
-    /// the profiles stay.
-    #[test]
-    fn a_removed_plugin_leaves_nothing_of_its_own_in_the_file() {
-        let of_plugin = |plugin: &str, id: &str| {
-            Account::new(
-                plugin,
-                ProviderId::new("anthropic"),
-                id,
-                "dev@example.com",
-                AccountKind::Organization,
-                Vec::new(),
-            )
-        };
-        let own_login = |plugin: &str, id: &str| {
-            OwnLogin::new(id, plugin, ProviderId::new("anthropic"), claude_id())
-        };
-        let admin_key = || Some(KeyRef::EnvVar(String::from("ORG_KEY")));
-        let others = || {
-            content()
-                .with_account_name(
-                    &of_plugin("other", "org:a"),
-                    Some(String::from("Acme")),
-                )
-                .with_given_key_of(
-                    &of_plugin("other", "org:b"),
-                    "admin",
-                    admin_key(),
-                )
-                .with_own_login(own_login("other", "c3"))
-                .with_keyring_allowed_for("other")
-        };
-        let saved = others()
-            .with_given_key_of(
-                &of_plugin("anthropic", "org:a"),
-                "admin",
-                admin_key(),
-            )
-            .with_account_name(
-                &of_plugin("anthropic", "org:b"),
-                Some(String::from("Home")),
-            )
-            .with_account_hidden(&of_plugin("anthropic", "org:c"), true)
-            .with_own_login(own_login("anthropic", "a1"))
-            .with_keyring_allowed_for("anthropic");
-
-        let removed = saved.without_plugin("anthropic");
-
-        assert_eq!(removed, others());
-        assert!(
-            removed
-                .given_keys_of(&of_plugin("anthropic", "org:a"))
-                .is_empty()
-        );
-        assert!(!removed.is_keyring_allowed_for("anthropic"));
-    }
-
     #[test]
     fn an_added_profile_is_replaced_in_its_place() {
         let edited = Profile::added(
@@ -789,26 +693,6 @@ mod tests {
             ProviderId::new("openai"),
             AgentId::new("codex"),
         )
-    }
-
-    /// Issue 13: a removed plugin takes its own logins with it, so their
-    /// entries leave; the own logins of other plugins stay.
-    #[test]
-    fn forgetting_the_own_logins_of_a_plugin_keeps_the_others() {
-        let claude = OwnLogin::new(
-            "b2",
-            "anthropic",
-            ProviderId::new("anthropic"),
-            AgentId::new("claude-code"),
-        );
-        let saved = SavedProfiles::default()
-            .with_own_login(codex_login("6f0c1e2a"))
-            .with_own_login(claude.clone())
-            .with_own_login(codex_login("7a1d2b3c"));
-
-        let forgotten = saved.without_plugin("openai");
-
-        assert_eq!(forgotten.own_logins(), [claude]);
     }
 
     #[test]

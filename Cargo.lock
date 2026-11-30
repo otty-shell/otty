@@ -4219,14 +4219,12 @@ dependencies = [
  "otty-app-login-shell",
  "otty-app-plugin-host",
  "otty-app-shell",
+ "otty-app-state",
  "otty-app-testing",
  "otty-plugin-manifest",
  "otty-plugin-process",
  "otty-plugin-releases",
  "otty-plugin-types",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -4429,10 +4427,12 @@ version = "0.1.0"
 dependencies = [
  "iced",
  "log",
+ "mockall",
  "otty-app-background",
  "otty-app-browser",
  "otty-app-domain",
  "otty-app-plugins",
+ "otty-app-state",
  "otty-app-testing",
  "otty-plugin-host",
  "otty-plugin-manifest",

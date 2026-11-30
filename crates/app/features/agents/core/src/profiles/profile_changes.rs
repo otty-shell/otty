@@ -1,4 +1,4 @@
-//! The new content of `agents.json` after a change of a profile: added,
+//! The new content of the saved profiles after a change of a profile: added,
 //! edited or removed. A removal only drops the entry: the config folder
 //! stays on disk.
 

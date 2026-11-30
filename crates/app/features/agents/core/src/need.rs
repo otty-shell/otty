@@ -270,7 +270,7 @@ mod tests {
     }
 
     /// The report never opens or closes from a page: closing it saves
-    /// `agents.json`, and a page has nothing to save.
+    /// the saved profiles, and a page has nothing to save.
     #[test]
     fn a_need_on_a_page_leaves_the_found_report_as_it_is() {
         let mut state = with_saved_profiles(

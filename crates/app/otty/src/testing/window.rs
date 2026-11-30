@@ -376,10 +376,13 @@ fn app_with_terminal(
     let config_dir = test_config_dir();
     let cache_dir = test_home().join(".cache").join("otty");
     let data_dir = test_home().join(".local").join("share").join("otty");
+    // No test app opens a file: what it saves is kept in memory.
+    let store = std::sync::Arc::new(otty_app_state::Store::in_memory());
     let plugin_io = PluginIo::in_folders(
         &config_dir,
         &cache_dir,
         &data_dir,
+        &store,
         TEST_SHELL_PATH,
     );
 
@@ -390,10 +393,8 @@ fn app_with_terminal(
         None,
         String::from(TEST_SHELL_PATH),
         config_dir,
-        cache_dir,
         data_dir,
-        // No test app opens a file: what it saves is kept in memory.
-        std::sync::Arc::new(otty_app_state::Store::in_memory()),
+        store,
         std::sync::Arc::from(test_agents()),
         std::sync::Arc::new(test_registry()),
         otty_agents::AgentEnv::new(test_home()),

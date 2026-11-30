@@ -1,5 +1,6 @@
-//! The I/O of Plugins mode: the installed plugins in `plugins.json`
-//! and everything that changes them, through `otty-plugin-releases`.
+//! The I/O of Plugins mode: the installed plugins, kept in OTTY's state
+//! database, and everything that changes them, through
+//! `otty-plugin-releases`.
 //!
 //! [`SharedInstaller::open`] opens the installed plugins at start and
 //! [`SharedInstaller::plugins`] lists them for the mode. Every other
@@ -26,7 +27,7 @@ mod watch;
 mod work;
 
 pub use browser::open_page;
-pub use installed::{SharedInstaller, places};
+pub use installed::{SharedInstaller, plugins_folder};
 pub use watch::PluginsWatch;
 pub use work::{
     check_update, check_updates_if_due, find_local, find_release, install,

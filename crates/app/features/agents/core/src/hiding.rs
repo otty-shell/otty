@@ -1,5 +1,5 @@
 //! Hidden accounts and profiles (spec 2026-11-19, Decision 7). Hide of a
-//! menu saves the account or the profile hidden in `agents.json`, Show
+//! menu saves the account or the profile hidden in the saved profiles, Show
 //! again saves it shown, and the "⋯" of All accounts and All profiles
 //! lists the hidden ones, marked hidden, or not. OTTY does not read what
 //! is hidden (`profiles/` and `accounts/`), and it leaves the lists, the

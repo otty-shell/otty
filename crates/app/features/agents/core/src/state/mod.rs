@@ -37,7 +37,7 @@ use crate::types::{AgentList, AgentReaders};
 use crate::usage::UsageChoice;
 
 /// The state of Agents mode: what was read (the profiles, the accounts,
-/// `agents.json`, the list prices and the time zone, in `read_data.rs`),
+/// the saved profiles, the list prices and the time zone, in `read_data.rs`),
 /// what is selected, the open dialogs, the menus and sections of the
 /// screen, whether the hidden accounts and profiles are listed, what the
 /// start of OTTY waits for, and the real failures already told.

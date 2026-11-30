@@ -184,7 +184,7 @@ impl Profiles {
         self.reads.start()
     }
 
-    /// Start a read of the profiles after `agents.json` changed; `false`
+    /// Start a read of the profiles after the saved profiles changed; `false`
     /// when one is on its way: it may have read the file before the change,
     /// so another read follows it.
     pub(crate) fn start_reload(&mut self) -> bool {
@@ -255,7 +255,7 @@ impl Profiles {
         to_read
     }
 
-    /// Hide each shown profile `saved`, the new content of `agents.json`,
+    /// Hide each shown profile `saved`, the new content of the saved profiles,
     /// hides: it leaves the shown ones with what was read of it, and its
     /// sessions leave the projects. A profile it shows again is read with
     /// the next read of the profiles.

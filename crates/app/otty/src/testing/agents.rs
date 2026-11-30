@@ -76,7 +76,7 @@ pub(crate) fn codex_profile() -> Profile {
 }
 
 /// The news that `profiles` were read, each with its state, and an
-/// `agents.json` that says the Found by OTTY report was shown, so it does
+/// the saved profiles that say the Found by OTTY report was shown, so it does
 /// not open over the tests.
 pub(crate) fn profiles_loaded(
     profiles: Vec<(Profile, ProfileStatus)>,
@@ -88,14 +88,14 @@ pub(crate) fn profiles_loaded(
 }
 
 /// The news that `profiles` were read on the first start: an empty
-/// `agents.json`, so the Found by OTTY report opens.
+/// the saved profiles, so the Found by OTTY report opens.
 pub(crate) fn first_start_profiles_loaded(
     profiles: Vec<(Profile, ProfileStatus)>,
 ) -> AgentsIntent {
     loaded(profiles, otty_app_agents::SavedProfiles::default())
 }
 
-/// The news that no profile was read, with `saved` in `agents.json`.
+/// The news that no profile was read, with `saved` in the saved profiles.
 pub(crate) fn saved_loaded(
     saved: otty_app_agents::SavedProfiles,
 ) -> AgentsIntent {
@@ -167,7 +167,7 @@ pub(crate) fn show_codex_with_a_session(app: &mut App) {
 }
 
 /// The news that `profiles` were read, each with its state, and `saved`
-/// in `agents.json`.
+/// in the saved profiles.
 fn loaded(
     profiles: Vec<(Profile, ProfileStatus)>,
     saved: otty_app_agents::SavedProfiles,

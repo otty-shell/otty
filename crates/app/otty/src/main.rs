@@ -23,11 +23,14 @@ mod testing;
 mod update;
 mod view;
 
+use std::sync::{Arc, OnceLock};
+
 use env_logger::Env;
 use iced::{Size, window};
 use image::ImageFormat;
 use otty_app_login_shell::PRINT_ENV_FLAG;
 use otty_app_plugin_host::PLUGIN_HOST_FLAG;
+use otty_app_state::Store;
 use otty_app_theme::icons::APP_ICON_DATA;
 
 use crate::app::{App, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
@@ -62,7 +65,19 @@ fn main() -> iced::Result {
         }
     }
 
-    let app = iced::application(App::new, App::update, App::view)
+    // The state store the window opened, kept for the copy at a clean
+    // exit, which comes after the window is gone.
+    let opened_store: Arc<OnceLock<Arc<Store>>> = Arc::default();
+    let boot = {
+        let opened_store = Arc::clone(&opened_store);
+        move || {
+            let (app, task) = App::new();
+            opened_store.get_or_init(|| Arc::clone(&app.store));
+            (app, task)
+        }
+    };
+
+    let app = iced::application(boot, App::update, App::view)
         .title(App::title)
         .theme(App::theme)
         .antialiasing(true)
@@ -89,8 +104,24 @@ fn main() -> iced::Result {
 
     otty_ui_kit::fonts::register_variable_cjk_faces();
 
-    otty_ui_kit::fonts::all_bytes()
+    let ran = otty_ui_kit::fonts::all_bytes()
         .into_iter()
         .fold(app, |app, bytes| app.font(bytes))
-        .run()
+        .run();
+
+    keep_state_backup(&opened_store);
+    ran
+}
+
+/// Keep a copy of OTTY's state next to it at a clean exit, so a database
+/// found damaged at a later start comes back from it. A copy that fails
+/// keeps the one before and is only logged.
+fn keep_state_backup(opened_store: &OnceLock<Arc<Store>>) {
+    let Some(store) = opened_store.get() else {
+        return;
+    };
+
+    if let Err(error) = store.keep_backup() {
+        log::warn!("the copy of OTTY's state was not kept: {error}");
+    }
 }

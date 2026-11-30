@@ -12,7 +12,7 @@ use otty_app_i18n::{self as i18n, Key};
 use crate::saved_profiles::SavedProfiles;
 
 /// The name of `account`: the one the user gave it in `saved`, the
-/// content of `agents.json`, else its own ([`own_account_name`]), with
+/// content of the saved profiles, else its own ([`own_account_name`]), with
 /// the name of its provider from `registry`.
 pub(crate) fn account_name(
     registry: &Registry,

@@ -163,8 +163,8 @@ impl InstallError {
     /// let error = std::io::Error::other("no space left");
     ///
     /// assert_eq!(
-    ///     InstallError::disk(DiskWork::WritePluginsFile, &error).to_string(),
-    ///     "OTTY could not write plugins.json: no space left"
+    ///     InstallError::disk(DiskWork::SaveInstalledPlugins, &error).to_string(),
+    ///     "OTTY could not save the installed plugins: no space left"
     /// );
     /// ```
     pub fn disk(doing: DiskWork, error: &std::io::Error) -> Self {
@@ -179,10 +179,10 @@ impl InstallError {
 /// read or written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DiskWork {
-    /// Reading `plugins.json`.
-    ReadPluginsFile,
-    /// Writing `plugins.json`.
-    WritePluginsFile,
+    /// Reading the installed plugins that OTTY keeps.
+    ReadInstalledPlugins,
+    /// Saving the installed plugins that OTTY keeps.
+    SaveInstalledPlugins,
     /// Opening the folder of a plugin installed from a folder.
     OpenFolder,
     /// Creating the folder the new files of a plugin are written to.
@@ -201,8 +201,12 @@ impl fmt::Display for DiskWork {
     /// The work in English, as the log writes it after "OTTY could not".
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ReadPluginsFile => formatter.write_str("read plugins.json"),
-            Self::WritePluginsFile => formatter.write_str("write plugins.json"),
+            Self::ReadInstalledPlugins => {
+                formatter.write_str("read the installed plugins")
+            },
+            Self::SaveInstalledPlugins => {
+                formatter.write_str("save the installed plugins")
+            },
             Self::OpenFolder => formatter.write_str("open the folder"),
             Self::CreatePluginFolder => {
                 formatter.write_str("create the plugin folder")

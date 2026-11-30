@@ -83,7 +83,7 @@ pub(crate) fn can_submit(state: &AgentsState) -> bool {
 }
 
 /// Save the typed place as the key given for the account under the
-/// part's slot: the new content of `agents.json` shows at once and is
+/// part's slot: the new content of the saved profiles shows at once and is
 /// written, and the account is read again with it, so its earlier read
 /// and its need go.
 fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {

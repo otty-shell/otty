@@ -18,8 +18,7 @@ rust-version = { workspace = true }
 [dependencies]
 # The manifest of a plugin, its parts and its versions.
 otty-plugin-manifest = { path = "../manifest", version = "0.1.0" }
-# `plugins.json` keeps the installed plugins as JSON, and the errors of
-# the engine cross the plugin process as JSON.
+# The errors of the engine cross the plugin process as JSON.
 serde = { workspace = true }
 thiserror = { workspace = true }
 

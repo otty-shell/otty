@@ -47,7 +47,7 @@ use otty_plugin_types::{InstalledFilesError, InstalledPlugin};
 pub struct PartsToLoad {
     /// The folder of the installed version.
     pub folder: PathBuf,
-    /// The record of the plugin in `plugins.json`, with the hashes its
+    /// The record of the plugin the installer keeps, with the hashes its
     /// files must have to load.
     pub plugin: InstalledPlugin,
     /// The parts that are on; the others are not loaded.

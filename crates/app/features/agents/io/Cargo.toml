@@ -2,7 +2,7 @@
 name = "otty-app-agents-io"
 homepage = "https://otty.run"
 repository = "https://github.com/otty-shell/otty"
-description = "I/O of the OTTY app Agents mode: agents.json, finding the agents' programs and reading their sessions, limits, tokens spent and list prices"
+description = "I/O of the OTTY app Agents mode: the saved profiles, finding the agents' programs and reading their sessions, limits, tokens spent and list prices"
 readme = "README.md"
 authors = ["Ilya Shvyryalkin <ilyashvy@gmail.com>"]
 version = "0.1.0"
@@ -38,6 +38,8 @@ otty-app-browser = { path = "../../../browser", version = "0.1.0" }
 otty-app-domain = { path = "../../../domain", version = "0.1.0" }
 otty-app-login-shell = { path = "../../../login-shell", version = "0.1.0" }
 otty-app-shell = { path = "../../../shell", version = "0.1.0" }
+# What Agents mode keeps and the kept list prices, in OTTY's state database.
+otty-app-state = { path = "../../../state", version = "0.1.0" }
 # The parts of a plugin's manifest.
 otty-plugin-manifest = { path = "../../../../plugins/manifest", version = "0.1.0" }
 # The plain values of a plugin part and of the installed plugins.
@@ -46,19 +48,11 @@ otty-plugin-types = { path = "../../../../plugins/types", version = "0.1.0" }
 # engine is set up.
 otty-plugin-process = { path = "../../../../plugins/process", version = "0.1.0" }
 # Reads the `.wasm` of each installed plugin checked against the hash
-# `plugins.json` recorded, so a plugin whose files changed outside OTTY is
+# recorded at its install, so a plugin whose files changed outside OTTY is
 # not loaded; Plugins mode read and checked its manifest (issue 23 of spec
 # 2026-11-25-agents-review).
 otty-plugin-releases = { path = "../../../../plugins/releases", version = "0.1.0" }
-# The text of `agents.json`: its layout, read and written as JSON.
-serde = { workspace = true }
-serde_json = { workspace = true }
-# The errors of reading and writing `agents.json`, with their text for the
-# log; the feature writes what the user is told.
-thiserror = { workspace = true }
-
-# `fixtures` tells where the price source keeps its copy, in the test
-# build only.
+# `fixtures` gives made-up LiteLLM prices, in the test build only.
 [dev-dependencies]
 otty-agents = { path = "../../../../agents", version = "0.1.0", features = ["fixtures"] }
 otty-app-testing = { path = "../../../testing", version = "0.1.0" }

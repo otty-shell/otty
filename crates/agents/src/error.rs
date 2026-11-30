@@ -107,8 +107,8 @@ pub enum Unavailable {
     #[error("the name of the key variable is not valid")]
     KeyVariableNotValid,
     /// No copy of the price table was kept yet.
-    #[error("no kept price file")]
-    NoKeptPriceFile,
+    #[error("no kept prices")]
+    NoKeptPrices,
     /// No session file has the session.
     #[error("no session file of {}", .0.as_str())]
     NoSessionFile(SessionId),

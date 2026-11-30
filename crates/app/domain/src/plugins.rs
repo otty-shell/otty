@@ -58,7 +58,7 @@ pub struct OffPart {
 /// installed version can not be read, or the plugin failed to load, so no
 /// part of it serves. Agents mode draws the broken plugin icon for what it
 /// serves (issue 17 of spec 2026-11-23-accounts-apart-from-profiles). A
-/// plain bag of names, from `plugins.json`.
+/// plain bag of names, from the records of the installed plugins.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrokenPart {
     /// The plugin id, such as `openai`.

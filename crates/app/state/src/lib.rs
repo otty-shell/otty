@@ -27,10 +27,12 @@
 //! ```
 
 mod app_values;
+mod backup;
 mod error;
 mod migrations;
 mod opening;
 mod pinned_modes;
+mod plugin_records;
 mod plugins;
 mod prices;
 mod quick_launches;

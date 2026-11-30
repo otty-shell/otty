@@ -76,7 +76,7 @@ pub(crate) fn prepared(
 }
 
 /// Once the folder of the own login is made: close the dialog, save the
-/// own login in `agents.json` and run its login command in a tab the
+/// own login in the saved profiles and run its login command in a tab the
 /// feature watches. A folder that could not be made stays in the dialog
 /// with why.
 pub(crate) fn folder_made(
@@ -125,7 +125,7 @@ pub(crate) fn folder_made(
 }
 
 /// Whether Continue acts: the picked part gave its login command, no
-/// folder is being made, and `agents.json` was read, so the own login can
+/// folder is being made, and the saved profiles were read, so the own login can
 /// be saved.
 pub(crate) fn can_continue(state: &AgentsState) -> bool {
     let Some(dialog) = state.add_account() else {
@@ -230,7 +230,7 @@ mod tests {
         reduce_all(state, AgentsIntent::AddAccount(intent))
     }
 
-    /// Agents mode with Claude Code read and `agents.json` read.
+    /// Agents mode with Claude Code read and the saved profiles read.
     fn agents_mode() -> AgentsState {
         with_saved_profiles(
             &[(claude(), connected())],
@@ -371,7 +371,7 @@ mod tests {
     }
 
     /// Decision 6: once the folder is there, the own login is saved in
-    /// `agents.json` and its login command runs in a tab the feature
+    /// the saved profiles and its login command runs in a tab the feature
     /// watches, with the folder variable of the part.
     #[test]
     fn a_made_folder_saves_the_own_login_and_opens_its_login_tab() {

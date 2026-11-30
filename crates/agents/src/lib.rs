@@ -12,7 +12,7 @@
 //!
 //! [`profiles`] gives the list of profiles to show: the default profile of
 //! each agent with the changes the user saved, and the profiles the user
-//! added; the app keeps both in `agents.json`. OTTY looks for no other
+//! added; the app keeps both in the saved profiles. OTTY looks for no other
 //! folder of an agent (spec 2026-11-23, Decision 4). [`find_program`] tells
 //! where an agent's program is, its name or one of its program places,
 //! and the app tells the agent with [`Agent::start_program_from`]. An agent
@@ -74,7 +74,7 @@
 //! whose login expired ([`Account::needs`]), or a read that waits for the
 //! user ([`SourceError::NeedsUser`]). A key a part asks for is a
 //! [`GivenKey`]: OTTY keeps only its [`KeyRef`], the file or the variable
-//! that holds it, which the app saves for the account in `agents.json`,
+//! that holds it, which the app saves for the account in the saved profiles,
 //! and gives it to the part's next reads under its slot.
 //!
 //! Every command a part returns for a terminal tab the user sees, the
@@ -182,7 +182,7 @@ pub use crate::own_login::{OwnLogin, is_own_login_folder};
 pub use crate::part_need::{KeyAsk, PartNeed, PartNeedAction};
 pub use crate::percent::Percent;
 pub use crate::prices::api_prices::ApiPrices;
-pub use crate::prices::price_source::{FetchedPrices, PriceSource};
+pub use crate::prices::price_source::{FetchedPrices, KeptPrices, PriceSource};
 pub use crate::prices::price_table::{
     LongPromptPrice, ModelPrice, PriceTable, TokenPrices,
 };

@@ -125,8 +125,12 @@ pub(crate) fn trust_note(trust: Trust) -> &'static str {
 /// Why OTTY could not do `doing` on the disk, with the system's `reason`.
 fn disk_error_text(doing: &DiskWork, reason: &str) -> String {
     let key = match doing {
-        DiskWork::ReadPluginsFile => Key::TplPluginsDiskReadPluginsFile,
-        DiskWork::WritePluginsFile => Key::TplPluginsDiskWritePluginsFile,
+        DiskWork::ReadInstalledPlugins => {
+            Key::TplPluginsDiskReadInstalledPlugins
+        },
+        DiskWork::SaveInstalledPlugins => {
+            Key::TplPluginsDiskSaveInstalledPlugins
+        },
         DiskWork::OpenFolder => Key::TplPluginsDiskOpenFolder,
         DiskWork::CreatePluginFolder => Key::TplPluginsDiskCreatePluginFolder,
         DiskWork::WritePluginFiles => Key::TplPluginsDiskWritePluginFiles,
@@ -187,8 +191,8 @@ mod tests {
     fn a_disk_error_names_what_otty_was_doing_and_why() {
         let reason = String::from("disk full");
         let works = [
-            DiskWork::ReadPluginsFile,
-            DiskWork::WritePluginsFile,
+            DiskWork::ReadInstalledPlugins,
+            DiskWork::SaveInstalledPlugins,
             DiskWork::OpenFolder,
             DiskWork::CreatePluginFolder,
             DiskWork::WritePluginFiles,
@@ -223,10 +227,10 @@ mod tests {
 
         assert_eq!(
             error_text(&InstallError::Disk {
-                doing: DiskWork::WritePluginsFile,
+                doing: DiskWork::SaveInstalledPlugins,
                 reason: String::from("disk full"),
             }),
-            "OTTY не смог записать plugins.json: disk full"
+            "OTTY не смог сохранить установленные плагины: disk full"
         );
         assert_eq!(
             error_text(&InstallError::NotRegularFile(String::from("/x.svg"))),

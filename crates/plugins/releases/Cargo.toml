@@ -26,7 +26,7 @@ otty-plugin-manifest = { path = "../manifest", version = "0.1.0" }
 # install plan, the steps of an install and the report of an update check.
 otty-plugin-types = { path = "../types", version = "0.1.0" }
 serde = { workspace = true }
-# The GitHub releases list and `plugins.json`.
+# The GitHub releases list.
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 # The GitHub REST API and the release downloads, with no login. The version

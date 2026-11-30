@@ -1,7 +1,7 @@
-//! Test-only values shared by the tests of this crate: temporary folders,
-//! the built example test plugin of `otty-plugin-host`, a
-//! made-up GitHub behind a mocked [`HttpClient`] and a compiler that
-//! accepts every plugin.
+//! Test-only values shared by the tests of this crate: temporary folders
+//! with the plugin records kept for them, the built example test plugin of
+//! `otty-plugin-host`, a made-up GitHub behind a mocked [`HttpClient`] and a
+//! compiler that accepts every plugin.
 
 use std::collections::BTreeMap;
 use std::io::Cursor;
@@ -9,15 +9,17 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use mockall::mock;
 use otty_plugin_manifest::{Contract, ContractVersion, PartRef};
 use otty_plugin_types::{
-    CompilerError, ContractError, InstallError, InstallStep, LoadError,
+    CompilerError, ContractError, InstallError, InstallStep, InstalledPlugin,
+    LoadError, PluginRecords,
 };
 use serde_json::json;
 
 use crate::compiler::MockPluginCompiler;
 use crate::http::{HttpBody, HttpError, MockHttpClient, REPORT_EVERY};
-use crate::installer::{Installer, Places};
+use crate::installer::Installer;
 use crate::package::MANIFEST_FILE;
 
 /// The built example test plugin of `otty-plugin-host`, as an installed
@@ -34,14 +36,84 @@ type Bodies = BTreeMap<String, Result<Vec<u8>, HttpError>>;
 /// The steps an installer reported, in order.
 pub(crate) type Steps = Arc<Mutex<Vec<InstallStep>>>;
 
-/// A folder of its own for one test, removed when dropped.
+mock! {
+    /// The plugin records of the app's state store.
+    pub(crate) Records {}
+
+    impl PluginRecords for Records {
+        fn load(&self) -> Result<Vec<InstalledPlugin>, InstallError>;
+        fn save(&self, plugins: &[InstalledPlugin]) -> Result<(), InstallError>;
+        fn last_update_check(&self) -> Result<Option<u64>, InstallError>;
+        fn save_last_update_check(&self, seconds: u64) -> Result<(), InstallError>;
+    }
+}
+
+/// What the installers of one test kept, as the app's store keeps it
+/// between runs: an installer opened again reads what one saved.
+#[derive(Clone, Default)]
+pub(crate) struct KeptRecords {
+    plugins: Arc<Mutex<Vec<InstalledPlugin>>>,
+    last_update_check: Arc<Mutex<Option<u64>>>,
+}
+
+impl KeptRecords {
+    /// The installed plugins kept so far.
+    pub(crate) fn plugins(&self) -> Vec<InstalledPlugin> {
+        self.plugins
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// A mock of the records that reads and keeps these.
+    pub(crate) fn mock(&self) -> MockRecords {
+        let mut records = MockRecords::new();
+
+        let kept = self.clone();
+        records.expect_load().returning(move || Ok(kept.plugins()));
+        let kept = self.clone();
+        records.expect_save().returning(move |plugins| {
+            *kept.plugins.lock().unwrap_or_else(PoisonError::into_inner) =
+                plugins.to_vec();
+            Ok(())
+        });
+        let kept = self.clone();
+        records.expect_last_update_check().returning(move || {
+            Ok(*kept
+                .last_update_check
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner))
+        });
+        let kept = self.clone();
+        records
+            .expect_save_last_update_check()
+            .returning(move |seconds| {
+                *kept
+                    .last_update_check
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner) = Some(seconds);
+                Ok(())
+            });
+
+        records
+    }
+}
+
+/// A folder of its own for one test, removed when dropped, with the plugin
+/// records kept for the installers of the test.
 pub(crate) struct TempDir {
     path: PathBuf,
+    records: KeptRecords,
 }
 
 impl TempDir {
     pub(crate) fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The plugin records kept for this folder.
+    pub(crate) fn kept(&self) -> &KeptRecords {
+        &self.records
     }
 
     pub(crate) fn new() -> Self {
@@ -52,7 +124,15 @@ impl TempDir {
 
         std::fs::create_dir_all(&path).expect("create test dir");
 
-        Self { path }
+        Self {
+            path,
+            records: KeptRecords::default(),
+        }
+    }
+
+    /// The plugin records of an installer in this folder.
+    pub(crate) fn records(&self) -> Arc<dyn PluginRecords> {
+        Arc::new(self.records.mock())
     }
 }
 
@@ -335,19 +415,20 @@ pub(crate) fn accepting_compiler() -> MockPluginCompiler {
     compiler
 }
 
-/// The places of an installer inside `folder`.
-pub(crate) fn places_in(folder: &Path) -> Places {
-    Places {
-        plugins_folder: folder.join("data/plugins"),
-        plugins_file: folder.join("config/plugins.json"),
-    }
+/// The folder of the installed plugins of an installer inside `folder`.
+pub(crate) fn plugins_folder_in(folder: &Path) -> PathBuf {
+    folder.join("data/plugins")
 }
 
-/// An installer inside `folder` that talks to `github` and accepts every
-/// plugin.
-pub(crate) fn test_installer(folder: &Path, github: &FakeGithub) -> Installer {
+/// An installer inside `folder`, with its records, that talks to `github`
+/// and accepts every plugin.
+pub(crate) fn test_installer(
+    folder: &TempDir,
+    github: &FakeGithub,
+) -> Installer {
     Installer::open(
-        places_in(folder),
+        plugins_folder_in(folder.path()),
+        folder.records(),
         Box::new(github.client()),
         Box::new(accepting_compiler()),
     )

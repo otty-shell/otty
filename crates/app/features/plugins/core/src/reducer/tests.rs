@@ -38,7 +38,7 @@ fn reduce(
 }
 
 /// The reducer as [`reduce`], with OTTY's own logins `own_logins` in
-/// `agents.json`, each as its plugin and how many it made.
+/// the saved profiles, each as its plugin and how many it made.
 fn reduce_with_own_logins(
     state: &mut PluginsState,
     intent: PluginsIntent,
@@ -431,7 +431,7 @@ fn a_failed_switch_says_why_on_the_page() {
     let outcomes = reduce(
         &mut state,
         PluginsIntent::Changed(Err(InstallError::Disk {
-            doing: DiskWork::WritePluginsFile,
+            doing: DiskWork::SaveInstalledPlugins,
             reason: String::from("disk full"),
         })),
     );
@@ -439,7 +439,7 @@ fn a_failed_switch_says_why_on_the_page() {
     assert!(outcomes.is_empty());
     assert_eq!(
         state.error(),
-        Some("OTTY could not write plugins.json: disk full")
+        Some("OTTY could not save the installed plugins: disk full")
     );
 }
 
@@ -1086,7 +1086,7 @@ fn the_remove_dialog_names_no_own_logins_when_there_are_none() {
 }
 
 /// Issue 13: once the plugin is removed, the binary is told, so the own
-/// login entries of the plugin leave `agents.json`. A failed removal
+/// login entries of the plugin leave the saved profiles. A failed removal
 /// tells nothing.
 #[test]
 fn a_removed_plugin_is_told_once_it_is_gone() {

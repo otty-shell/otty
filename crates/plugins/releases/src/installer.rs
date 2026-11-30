@@ -7,75 +7,72 @@ pub(crate) mod updates;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use otty_plugin_manifest::{Manifest, PartRef};
 use otty_plugin_types::{
     DiskWork, FileHashes, InstallError, InstallPlan, InstallStep,
-    InstalledPlugin, RepositoryUrl,
+    InstalledPlugin, PluginRecords, RepositoryUrl,
 };
 
 use crate::choose::{Picked, list_releases, pick_release};
 use crate::compiler::PluginCompiler;
 use crate::http::HttpClient;
 use crate::package::{self, hashes_of, sha256_hex};
-use crate::plugins_file::PluginsFile;
-
-/// Where the installed plugins live on disk.
-///
-/// A plain parameter bag: the app passes its folders in, and tests pass
-/// temporary ones, so nothing here reads the user's real folders.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Places {
-    /// `~/.local/share/otty/plugins/`: one folder per plugin and version.
-    pub plugins_folder: PathBuf,
-    /// `~/.config/otty/plugins.json`.
-    pub plugins_file: PathBuf,
-}
 
 /// The installed plugins and everything that changes them. Each change is
-/// written to `plugins.json` before it returns.
+/// kept in the plugin records before it returns.
 pub struct Installer {
-    places: Places,
+    /// `~/.local/share/otty/plugins/`: one folder per plugin and version.
+    plugins_folder: PathBuf,
+    records: Arc<dyn PluginRecords>,
     http: Box<dyn HttpClient>,
     compiler: Box<dyn PluginCompiler>,
-    file: PluginsFile,
+    plugins: Vec<InstalledPlugin>,
+    /// When the last daily update check ran, in seconds since 1970.
+    last_update_check: Option<u64>,
     report: Box<dyn Fn(InstallStep) + Send>,
 }
 
 impl Installer {
     /// The installed plugins.
     pub fn plugins(&self) -> &[InstalledPlugin] {
-        &self.file.plugins
+        &self.plugins
     }
 
     /// The installed plugin `id`.
     pub fn plugin(&self, id: &str) -> Option<&InstalledPlugin> {
-        self.file.plugin(id)
+        self.plugins.iter().find(|plugin| plugin.id() == id)
     }
 
     /// The folder that holds the files of the installed version of
     /// `plugin`: `<plugins folder>/<id>/<version>/`.
     pub fn folder_of(&self, plugin: &InstalledPlugin) -> PathBuf {
         version_folder(
-            &self.places.plugins_folder,
+            &self.plugins_folder,
             plugin.id(),
             &plugin.version().to_string(),
         )
     }
 
-    /// The installed plugins as `plugins.json` at `places` records them.
+    /// The installed plugins as `records` keep them, with their files in
+    /// `plugins_folder`, such as `~/.local/share/otty/plugins/`.
     pub fn open(
-        places: Places,
+        plugins_folder: PathBuf,
+        records: Arc<dyn PluginRecords>,
         http: Box<dyn HttpClient>,
         compiler: Box<dyn PluginCompiler>,
     ) -> Result<Self, InstallError> {
-        let file = PluginsFile::load(&places.plugins_file)?;
+        let plugins = records.load()?;
+        let last_update_check = records.last_update_check()?;
 
         Ok(Self {
-            places,
+            plugins_folder,
+            records,
             http,
             compiler,
-            file,
+            plugins,
+            last_update_check,
             report: Box::new(no_report),
         })
     }
@@ -151,7 +148,7 @@ impl Installer {
         part: &PartRef,
         on: bool,
     ) -> Result<(), InstallError> {
-        let Some(plugin) = self.file.plugin(plugin_id) else {
+        let Some(plugin) = self.plugin(plugin_id) else {
             return Err(InstallError::NotInstalled(plugin_id.to_string()));
         };
         if plugin.part(part).is_none() {
@@ -161,7 +158,7 @@ impl Installer {
             });
         }
 
-        if let Some(plugin) = self.file.plugin_mut(plugin_id) {
+        if let Some(plugin) = self.plugin_mut(plugin_id) {
             plugin.set_part_on(part, on);
         }
 
@@ -169,11 +166,10 @@ impl Installer {
     }
 
     /// Removes the plugin `plugin_id`: its record, its folder and its
-    /// compiled copy. `agents.json` is not touched here: the app tells
-    /// Agents mode, which forgets what it keeps for the plugin.
+    /// compiled copy. The records drop what Agents mode keeps for it with
+    /// its record; the app tells Agents mode, which reads it again.
     pub fn remove(&mut self, plugin_id: &str) -> Result<(), InstallError> {
         let Some(index) = self
-            .file
             .plugins
             .iter()
             .position(|plugin| plugin.id() == plugin_id)
@@ -181,10 +177,10 @@ impl Installer {
             return Err(InstallError::NotInstalled(plugin_id.to_string()));
         };
 
-        let removed = self.file.plugins.remove(index);
+        let removed = self.plugins.remove(index);
         self.save()?;
 
-        remove_folder(&self.places.plugins_folder.join(plugin_id));
+        remove_folder(&self.plugins_folder.join(plugin_id));
         if let Some(hash) = removed.wasm_sha256() {
             self.forget_compiled(hash);
         }
@@ -251,7 +247,7 @@ impl Installer {
         &self,
         package: &InstallPlan,
     ) -> Result<(), InstallError> {
-        let Some(installed) = self.file.plugin(package.id()) else {
+        let Some(installed) = self.plugin(package.id()) else {
             return Ok(());
         };
 
@@ -281,7 +277,7 @@ impl Installer {
             package.tag(),
         );
         plugin.record_hashes(package.tag(), hashes);
-        self.file.plugins.push(plugin);
+        self.plugins.push(plugin);
 
         self.save()
     }
@@ -295,10 +291,10 @@ impl Installer {
         files: &BTreeMap<String, Vec<u8>>,
     ) -> Result<(), InstallError> {
         let manifest = package.manifest();
-        let plugin_folder = self.places.plugins_folder.join(package.id());
+        let plugin_folder = self.plugins_folder.join(package.id());
         let staging = plugin_folder.join(".staging");
         let target = version_folder(
-            &self.places.plugins_folder,
+            &self.plugins_folder,
             package.id(),
             &manifest.plugin().version().to_string(),
         );
@@ -348,8 +344,14 @@ impl Installer {
         }
     }
 
+    /// The installed plugin `id`, to change.
+    fn plugin_mut(&mut self, id: &str) -> Option<&mut InstalledPlugin> {
+        self.plugins.iter_mut().find(|plugin| plugin.id() == id)
+    }
+
+    /// Keep the installed plugins in the records.
     fn save(&self) -> Result<(), InstallError> {
-        self.file.save(&self.places.plugins_file)
+        self.records.save(&self.plugins)
     }
 }
 

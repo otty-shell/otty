@@ -103,7 +103,7 @@ impl Delivery for AgentsIntent {
                 app.agents.known_agents(),
                 &app.plugin_providers,
                 app.agents.env(),
-                &app.config_dir,
+                &app.store,
                 &app.plugins_folder,
                 &app.login_env,
             )
@@ -210,7 +210,7 @@ impl Delivery for AgentsIntent {
             )
             .map(AppEvent::Agents),
             AgentsOutcome::LoadPrices { fetch_again } => {
-                agents_io::load_prices(&app.cache_dir, fetch_again)
+                agents_io::load_prices(&app.store, fetch_again)
                     .map(AppEvent::Agents)
             },
             AgentsOutcome::LoadSessionStats { profile, session } => {
@@ -288,7 +288,7 @@ impl Delivery for AgentsIntent {
                 deliver(app, ExplorerIntent::SyncRoot { cwd: folder }),
             ]),
             AgentsOutcome::SaveProfiles { saved, create_dir } => {
-                agents_io::save_profiles(&app.config_dir, saved, create_dir)
+                agents_io::save_profiles(&app.store, saved, create_dir)
                     .map(AppEvent::Agents)
             },
             AgentsOutcome::LookUpFolder(query) => {
@@ -979,12 +979,14 @@ mod tests {
 
         let _ = AgentsIntent::read(
             &mut app,
-            AgentsOutcome::Failed(String::from("Could not read agents.json")),
+            AgentsOutcome::Failed(String::from(
+                "Could not read the agent profiles",
+            )),
         );
 
         assert_eq!(app.notifications.unseen_count(), 1);
         let mut ui = simulator(crate::view::view(&app));
-        assert!(ui.find("Could not read agents.json").is_ok());
+        assert!(ui.find("Could not read the agent profiles").is_ok());
     }
 
     /// The search field takes the keyboard when it opens, and a menu of the

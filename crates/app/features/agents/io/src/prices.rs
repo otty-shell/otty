@@ -1,54 +1,79 @@
 //! The read of the list prices of the money at API prices (spec Decision 16):
-//! the LiteLLM price table, fetched at most once a day, or its copy kept in
-//! OTTY's cache folder. The fetch is a request over the network, so it runs
-//! on a thread of its own.
+//! the LiteLLM price table, fetched at most once a day, or the prices of
+//! its last good fetch, kept in OTTY's state database. The fetch is a
+//! request over the network, so it runs on a thread of its own.
 
-use std::path::Path;
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use iced::Task;
-use otty_agents::PriceSource;
+use otty_agents::{FetchedPrices, KeptPrices, PriceSource, SourceError};
 use otty_app_agents::{AgentsIntent, LoadedPrices};
 use otty_app_background::on_own_thread;
+use otty_app_state::{STATE_FILE, Store};
 
 use crate::background::failed_because_stopped;
 
-/// The folder of the kept price table in OTTY's cache folder.
-const PRICES_FOLDER: &str = "prices";
+/// The prices of the last good fetch, kept in OTTY's state store.
+struct StoredPrices {
+    store: Arc<Store>,
+}
 
-/// Read the list prices in the background, keeping the price table in
-/// `prices` under `cache_dir` (`~/.cache/otty/prices`). The table is
-/// fetched when the kept copy is a day old or missing, or with
-/// `fetch_again`; the request sends nothing about the user. The answer
-/// comes back as [`AgentsIntent::PricesLoaded`].
+/// The kept prices of the price source, read from and kept in the store.
+impl KeptPrices for StoredPrices {
+    fn kept(&self) -> Result<Option<FetchedPrices>, SourceError> {
+        self.store
+            .read_prices()
+            .map_err(|error| SourceError::Unreadable {
+                path: PathBuf::from(STATE_FILE),
+                detail: format!("{error}"),
+            })
+    }
+
+    fn keep(&self, prices: &FetchedPrices) {
+        if let Err(error) = self.store.write_prices(prices) {
+            log::warn!("the fetched list prices were not kept: {error}");
+        }
+    }
+}
+
+/// Read the list prices in the background, keeping the prices of each new
+/// fetch in `store`. The table is fetched when the kept prices are a day
+/// old or missing, or with `fetch_again`; the request sends nothing about
+/// the user. The answer comes back as [`AgentsIntent::PricesLoaded`].
 ///
 /// # Example
 ///
 /// ```
-/// use std::path::Path;
+/// use std::sync::Arc;
 ///
-/// let read = otty_app_agents_io::load_prices(
-///     Path::new("/home/user/.cache/otty"),
-///     false,
-/// );
+/// use otty_app_state::Store;
+///
+/// let read =
+///     otty_app_agents_io::load_prices(&Arc::new(Store::in_memory()), false);
 ///
 /// assert_eq!(read.units(), 1);
 /// ```
-pub fn load_prices(cache_dir: &Path, fetch_again: bool) -> Task<AgentsIntent> {
-    let kept_dir = cache_dir.join(PRICES_FOLDER);
+pub fn load_prices(
+    store: &Arc<Store>,
+    fetch_again: bool,
+) -> Task<AgentsIntent> {
+    let kept = StoredPrices {
+        store: Arc::clone(store),
+    };
 
     on_own_thread(
         String::from("reading the list prices"),
-        move || read_prices(&kept_dir, fetch_again),
+        move || read_prices(kept, fetch_again),
         stopped_prices,
         AgentsIntent::PricesLoaded,
     )
 }
 
-/// The prices from the LiteLLM price table or its copy kept in
-/// `kept_dir`.
-fn read_prices(kept_dir: &Path, fetch_again: bool) -> LoadedPrices {
-    let source = PriceSource::new(kept_dir);
+/// Read the list prices now, with the kept prices `kept`.
+fn read_prices(kept: StoredPrices, fetch_again: bool) -> LoadedPrices {
+    let source = PriceSource::new(Box::new(kept));
 
     LoadedPrices {
         prices: source.read(SystemTime::now(), fetch_again),
@@ -56,9 +81,6 @@ fn read_prices(kept_dir: &Path, fetch_again: bool) -> LoadedPrices {
     }
 }
 
-/// What a read of the list prices that stopped before it ended gives:
-/// each price source failed because the read stopped, so the prices read
-/// before stay and the user sees why.
 fn stopped_prices() -> LoadedPrices {
     LoadedPrices {
         prices: Err(failed_because_stopped(&PriceSource::SOURCES)),
@@ -70,25 +92,23 @@ fn stopped_prices() -> LoadedPrices {
 mod tests {
     use otty_agents::{SourceFailure, SourceId};
     use otty_app_testing::task::task_outputs;
-    use otty_app_testing::temp_dir::TempDir;
 
     use super::*;
     use crate::background::read_stopped;
 
-    /// A made-up price file with one model.
-    const PRICES: &str = r#"{"gpt-5": {"input_cost_per_token": 1.25e-06, "output_cost_per_token": 1e-05, "litellm_provider": "openai"}}"#;
+    const PRICES: &[u8] = br#"{"gpt-5": {"input_cost_per_token": 1.25e-06, "output_cost_per_token": 1e-05, "litellm_provider": "openai"}}"#;
 
-    /// A kept copy written just now is used: nothing is fetched, so the
-    /// test never reaches the network.
+    /// Prices kept from a fetch of today are used, with no request.
     #[test]
-    fn the_read_runs_in_the_background_and_uses_the_kept_copy_of_today() {
-        let cache = TempDir::new("agents-prices-kept");
-        let kept_dir = cache.path().join(PRICES_FOLDER);
-        let kept_file = otty_agents::fixtures::kept_price_file(&kept_dir);
-        std::fs::create_dir_all(&kept_dir).expect("the prices folder");
-        std::fs::write(&kept_file, PRICES).expect("the kept copy");
+    fn the_read_runs_in_the_background_and_uses_the_kept_prices_of_today() {
+        let store = Arc::new(Store::in_memory());
+        let today = FetchedPrices::new(
+            otty_agents::fixtures::litellm_table(PRICES),
+            SystemTime::now(),
+        );
+        store.write_prices(&today).expect("the prices are kept");
 
-        let answers = task_outputs(load_prices(cache.path(), false));
+        let answers = task_outputs(load_prices(&store, false));
 
         assert!(
             matches!(
@@ -99,6 +119,24 @@ mod tests {
             ),
             "{answers:?}"
         );
+    }
+
+    /// A new fetch is kept in the store for the next read.
+    #[test]
+    fn a_new_fetch_is_kept_in_the_store() {
+        let store = Arc::new(Store::in_memory());
+        let kept = StoredPrices {
+            store: Arc::clone(&store),
+        };
+        let fetched = FetchedPrices::new(
+            otty_agents::fixtures::litellm_table(PRICES),
+            SystemTime::UNIX_EPOCH,
+        );
+
+        kept.keep(&fetched);
+
+        assert_eq!(kept.kept(), Ok(Some(fetched.clone())));
+        assert_eq!(store.read_prices().ok().flatten(), Some(fetched));
     }
 
     #[test]

@@ -1,9 +1,9 @@
 //! The I/O of Agents mode: reading the profiles, the sessions and the
-//! usage of the accounts, and writing `agents.json`.
+//! usage of the accounts, and saving the profiles in OTTY's state database.
 //!
 //! The agents feature says what to read; this crate reads it on a thread of
 //! its own and answers with an [`AgentsIntent`](otty_app_agents::AgentsIntent).
-//! [`load_profiles`] reads `agents.json` next to `modes.json`, finds the
+//! [`load_profiles`] reads the saved profiles from the store, finds the
 //! default profile of each agent and checks each profile: its program is
 //! looked up on the `PATH` of the user's login shell, the way the agent tab
 //! starts it. With the profiles it asks each provider part for the accounts it
@@ -22,8 +22,8 @@
 //! provider's server, or start the agent's program and read its screen in
 //! a hidden terminal, only while Agents mode is on screen.
 //! [`load_prices`] reads the list prices of the money at API prices: the
-//! LiteLLM price table, fetched at most once a day and kept in OTTY's cache
-//! folder.
+//! LiteLLM price table, fetched at most once a day, its prices kept in
+//! OTTY's state database.
 //! [`load_session_stats`] and [`load_project_stats`] read the statistics of
 //! a session or of a project folder from the agents' session files.
 //! [`launch`] asks an agent for the command that starts or continues a
@@ -31,7 +31,7 @@
 //! [`load_version`] asks an agent's program for its version with
 //! `--version`, which the feature asks for only while the mode is on
 //! screen. [`save_profiles`] creates the folder of a new profile and writes
-//! `agents.json`; it never deletes a folder. [`copy_command`] and [`copy_text`] put the command that
+//! the saved profiles; it never deletes a folder. [`copy_command`] and [`copy_text`] put the command that
 //! continues a session or its id on the clipboard. [`look_up_folder`]
 //! tells the folder field of the New session and profile dialogs whether
 //! its typed folder is there and which folders it may stand for.
@@ -66,8 +66,8 @@ mod plugin_language;
 mod plugin_parts;
 mod plugin_readers;
 mod prices;
-mod profiles_file;
 mod save;
+mod saved;
 mod spend;
 mod stats;
 #[cfg(test)]

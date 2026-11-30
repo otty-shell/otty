@@ -1,7 +1,7 @@
 //! The store: the one connection to `state.db` for the whole run, behind a
 //! `Mutex`, and one read and one write for each group of tables.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use otty_agents::FetchedPrices;
@@ -17,12 +17,16 @@ use crate::error::StateError;
 use crate::migrations::MIGRATIONS;
 use crate::opening::{self, OpenNotice};
 use crate::{
-    app_values, pinned_modes, plugins, prices, quick_launches, saved_profiles,
-    settings,
+    app_values, backup, pinned_modes, plugins, prices, quick_launches,
+    saved_profiles, settings,
 };
 
 /// The name of the database file in the app's data folder.
 pub const STATE_FILE: &str = "state.db";
+/// The name of the copy of the database kept at each clean exit, next to
+/// it.
+#[cfg(test)]
+const BACKUP_FILE: &str = "state.db.backup";
 
 /// Everything OTTY remembers, in `state.db`. The binary opens it once at
 /// start and hands it to the io crates; two writes queue on its lock
@@ -46,6 +50,8 @@ pub const STATE_FILE: &str = "state.db";
 #[derive(Debug)]
 pub struct Store {
     connection: Mutex<Connection>,
+    /// The database file; `None` for a database in memory.
+    file: Option<PathBuf>,
     is_read_only: bool,
     notice: Option<OpenNotice>,
 }
@@ -95,9 +101,28 @@ impl Store {
 
         Self {
             connection: Mutex::new(opened.connection),
+            file: None,
             is_read_only: opened.is_read_only,
             notice: opened.notice,
         }
+    }
+
+    /// Keep a copy of the database next to it, `state.db.backup`, in
+    /// place of the copy kept before, as the binary does at a clean exit:
+    /// a database found damaged at a later open comes back from it. A copy
+    /// that fails keeps the one before. A database of a newer OTTY, which
+    /// this one only reads, and one in memory get no copy. It takes a few
+    /// milliseconds at the size of OTTY's state.
+    pub fn keep_backup(&self) -> Result<(), StateError> {
+        let Some(file) = &self.file else {
+            return Ok(());
+        };
+        if self.is_read_only {
+            return Ok(());
+        }
+
+        let connection = self.lock();
+        backup::keep(&connection, file)
     }
 
     /// The saved settings, with `default_shell` for a setting that is
@@ -220,10 +245,12 @@ impl Store {
         data_dir: &Path,
         migrations: &Migrations<'_>,
     ) -> Result<Self, StateError> {
-        let opened = opening::open(&data_dir.join(STATE_FILE), migrations)?;
+        let file = data_dir.join(STATE_FILE);
+        let opened = opening::open(&file, migrations)?;
 
         Ok(Self {
             connection: Mutex::new(opened.connection),
+            file: Some(file),
             is_read_only: opened.is_read_only,
             notice: opened.notice,
         })
@@ -446,9 +473,13 @@ mod tests {
             .expect("the settings are read")
             .into_parts();
 
-        let Some(OpenNotice::MovedAside { broken, .. }) = store.notice() else {
+        let Some(OpenNotice::MovedAside {
+            broken, restored, ..
+        }) = store.notice()
+        else {
             panic!("the user should be told: {:?}", store.notice());
         };
+        assert_eq!(*restored, None, "no copy was kept, so the data is new");
         let broken_name = broken
             .file_name()
             .and_then(|name| name.to_str())
@@ -461,6 +492,143 @@ mod tests {
         );
         assert!(saved.is_ok(), "{saved:?}");
         assert_eq!(settings.terminal_shell(), "/bin/zsh");
+    }
+
+    /// The shell saved in the database file at `path`.
+    fn shell_in(path: &Path) -> String {
+        Connection::open(path)
+            .and_then(|connection| {
+                connection.query_row(
+                    "SELECT value FROM setting WHERE key = 'terminal.shell'",
+                    [],
+                    |row| row.get(0),
+                )
+            })
+            .expect("the shell is read")
+    }
+
+    /// A clean exit keeps a copy of the database next to it, in place of
+    /// the copy of the exit before.
+    #[test]
+    fn a_clean_exit_keeps_a_copy_in_place_of_the_last_one() {
+        let folder = TempDir::new("state-backup");
+        let backup = folder.path().join(BACKUP_FILE);
+        let store = store_in(&folder);
+        store
+            .write_settings(&settings_with("/bin/zsh"))
+            .expect("the settings are saved");
+
+        store.keep_backup().expect("the first copy is kept");
+        let first = shell_in(&backup);
+        store
+            .write_settings(&settings_with("/bin/fish"))
+            .expect("the settings are saved");
+        store.keep_backup().expect("the second copy is kept");
+
+        assert_eq!(first, "\"/bin/zsh\"");
+        assert_eq!(shell_in(&backup), "\"/bin/fish\"");
+        assert!(!folder.path().join("state.db.backup.tmp").exists());
+    }
+
+    /// A copy that can not be made keeps the copy made before.
+    #[test]
+    fn a_failed_copy_keeps_the_last_one() {
+        let folder = TempDir::new("state-backup-failed");
+        let backup = folder.path().join(BACKUP_FILE);
+        let store = store_in(&folder);
+        store
+            .write_settings(&settings_with("/bin/zsh"))
+            .expect("the settings are saved");
+        store.keep_backup().expect("the first copy is kept");
+        store
+            .write_settings(&settings_with("/bin/fish"))
+            .expect("the settings are saved");
+        // A folder stands where the copy is written first.
+        fs::create_dir(folder.path().join("state.db.backup.tmp"))
+            .expect("a folder in the way");
+
+        let failed = store.keep_backup();
+
+        assert!(failed.is_err(), "{failed:?}");
+        assert_eq!(shell_in(&backup), "\"/bin/zsh\"");
+    }
+
+    /// No copy is kept of a database of a newer OTTY, which this one only
+    /// reads, or of a database in memory.
+    #[test]
+    fn no_copy_is_kept_of_a_read_only_or_a_memory_database() {
+        let folder = TempDir::new("state-backup-none");
+        let path = folder.path().join(STATE_FILE);
+        store_in(&folder);
+        Connection::open(&path)
+            .and_then(|connection| {
+                connection.pragma_update(None, "user_version", 7)
+            })
+            .expect("a newer OTTY moved the version on");
+        let read_only = store_in(&folder);
+
+        let kept = (read_only.keep_backup(), Store::in_memory().keep_backup());
+
+        assert!(read_only.is_read_only());
+        assert!(matches!(kept, (Ok(()), Ok(()))), "{kept:?}");
+        assert!(!folder.path().join(BACKUP_FILE).exists());
+    }
+
+    /// A damaged database with a good copy of the last clean exit opens
+    /// with the copy's rows, and the user is told the data came back from
+    /// it.
+    #[test]
+    fn a_damaged_database_comes_back_from_a_good_copy() {
+        let folder = TempDir::new("state-restore");
+        let path = folder.path().join(STATE_FILE);
+        let store = store_in(&folder);
+        store
+            .write_settings(&settings_with("/bin/zsh"))
+            .expect("the settings are saved");
+        store.keep_backup().expect("the copy is kept");
+        drop(store);
+        fs::write(&path, "this is no database, only some text ".repeat(50))
+            .expect("the damaged file is written");
+
+        let store = store_in(&folder);
+        let (settings, _) = store
+            .read_settings("/bin/sh")
+            .expect("the settings are read")
+            .into_parts();
+
+        let made_at = fs::metadata(folder.path().join(BACKUP_FILE))
+            .and_then(|metadata| metadata.modified())
+            .expect("the copy is still there");
+        assert!(matches!(
+            store.notice(),
+            Some(OpenNotice::MovedAside { restored: Some(at), .. }) if *at == made_at
+        ));
+        assert_eq!(settings.terminal_shell(), "/bin/zsh");
+        assert!(!store.is_read_only());
+    }
+
+    /// A damaged database whose copy is damaged too gives a new empty
+    /// database.
+    #[test]
+    fn a_damaged_database_with_a_damaged_copy_starts_empty() {
+        let folder = TempDir::new("state-restore-damaged");
+        let damaged = "this is no database, only some text ".repeat(50);
+        fs::write(folder.path().join(STATE_FILE), &damaged)
+            .expect("the damaged file is written");
+        fs::write(folder.path().join(BACKUP_FILE), &damaged)
+            .expect("the damaged copy is written");
+
+        let store = store_in(&folder);
+        let (_, status) = store
+            .read_settings("/bin/sh")
+            .expect("the settings are read")
+            .into_parts();
+
+        assert!(matches!(
+            store.notice(),
+            Some(OpenNotice::MovedAside { restored: None, .. })
+        ));
+        assert!(matches!(status, SettingsLoadStatus::Missing));
     }
 
     /// A later step runs on a database with rows: a copy of the database

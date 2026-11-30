@@ -3,7 +3,7 @@ use crate::need::{self, NeedAction};
 use crate::state::AgentsState;
 
 /// Open the report after a read of the profiles when it was never shown:
-/// an agent part of a plugin is on, `agents.json` was read and does not
+/// an agent part of a plugin is on, the saved profiles were read and do not
 /// say it was shown, the read found a profile, and the report did not open
 /// before in this run.
 pub(crate) fn open_on_first_start(state: &mut AgentsState) {
@@ -19,7 +19,7 @@ pub(crate) fn open_on_first_start(state: &mut AgentsState) {
     }
 }
 
-/// Close the report and save in `agents.json` that it was shown, unless
+/// Close the report and save in the saved profiles that it was shown, unless
 /// the file says so already: the user opened it again. Nothing happens
 /// while it is closed.
 pub(crate) fn close(state: &mut AgentsState) -> Vec<AgentsOutcome> {
@@ -82,7 +82,7 @@ mod tests {
     }
 
     /// Issue 28: on a start with no agent part there is nothing to read,
-    /// so the report waits for a start that has one, and `agents.json`
+    /// so the report waits for a start that has one, and the saved profiles
     /// does not say it was shown.
     #[test]
     fn the_report_waits_for_an_agent_part() {
@@ -120,7 +120,7 @@ mod tests {
         let mut state = with_saved_profiles(&[], SavedProfiles::default());
         let none_found = state.is_found_report_open();
 
-        // The read of a broken `agents.json` hands on no content.
+        // The read of saved profiles that could not be read hands on no content.
         let AgentsIntent::ProfilesLoaded(mut broken) =
             profiles_loaded_with_problem(
                 &[(claude(), connected())],

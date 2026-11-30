@@ -1073,9 +1073,13 @@ pub enum Key {
     /// OTTY: this one only reads it, and nothing changed is kept.
     StateMadeByNewerOtty,
     /// Notification at start when OTTY's saved data was damaged: it was
-    /// moved aside and OTTY starts anew with the defaults. Placeholders:
-    /// `{path}`, `{error}`.
+    /// moved aside and, with no good copy of the last clean exit, OTTY starts
+    /// anew with the defaults. Placeholders: `{path}`, `{error}`.
     TplStateMovedAside,
+    /// Notification at start when OTTY's saved data was damaged: it was
+    /// moved aside and the copy of the last clean exit, made `{age}`, such
+    /// as "2 h ago", was used. Placeholders: `{path}`, `{age}`, `{error}`.
+    TplStateRestoredFromBackup,
     /// Notification at start when OTTY's saved data could not be opened:
     /// OTTY runs with the defaults and keeps nothing after it closes.
     /// Placeholder: `{error}`.
@@ -1161,7 +1165,7 @@ pub enum Key {
     AgentsStatusOneSession,
     /// Status bar count of agent sessions. Placeholder: `{count}`.
     TplAgentsStatusSessions,
-    /// Toast when `agents.json` could not be read. Placeholder: `{error}`.
+    /// Toast when the saved agent profiles could not be read. Placeholder: `{error}`.
     TplAgentsProfilesReadFailed,
     /// Toast when a config or session folder of a profile is there but
     /// could not be read. Placeholders: `{name}`, the profile; `{error}`,
@@ -1204,7 +1208,7 @@ pub enum Key {
     AgentsErrorFolderTaken,
     /// The profiles could not be saved. Placeholder: `{error}`.
     TplAgentsSaveFailed,
-    /// Why a change of the profiles is not saved: `agents.json` could not be read.
+    /// Why a change of the profiles is not saved: the saved profiles could not be read.
     AgentsSavedFileUnread,
     /// Title of the dialog that asks before a profile is removed. Placeholder: `{name}`.
     TplAgentsRemoveTitle,
@@ -1398,7 +1402,7 @@ pub enum Key {
     AgentsNumberLimits,
     /// Number of the dashboard a source gives: the money of an API key profile.
     AgentsNumberMoney,
-    /// Notification: the LiteLLM price table or its kept copy is broken or not what OTTY expects. Placeholder: `{error}`.
+    /// Notification: the LiteLLM price table or its kept prices are broken or not what OTTY expects. Placeholder: `{error}`.
     TplAgentsPricesUnreadable,
     /// Item of the menu of a session that opens its statistics.
     AgentsShowStatistics,
@@ -1608,7 +1612,7 @@ pub enum Key {
     /// Why the bill is not available: the variable of the admin key is empty. Placeholder: `{name}`.
     TplAgentsVariableEmpty,
     /// Why the kept prices are not available: no copy was kept yet.
-    AgentsNoKeptPriceFile,
+    AgentsNoKeptPrices,
     /// Why the statistics of a session are not available: no file has it. Placeholder: `{id}`.
     TplAgentsNoSessionFile,
     /// Why the limits are not available: the agent wrote no session file yet.
@@ -2048,10 +2052,12 @@ pub enum Key {
     PluginsCopyReport,
     /// Tooltip of the button that clears the search of the plugins.
     PluginsSearchClear,
-    /// OTTY could not read `plugins.json`: `{error}` is the reason the system gave.
-    TplPluginsDiskReadPluginsFile,
-    /// OTTY could not write `plugins.json`, with the reason `{error}`.
-    TplPluginsDiskWritePluginsFile,
+    /// OTTY could not read the installed plugins it keeps: `{error}` is
+    /// the reason.
+    TplPluginsDiskReadInstalledPlugins,
+    /// OTTY could not save the installed plugins it keeps, with the reason
+    /// `{error}`.
+    TplPluginsDiskSaveInstalledPlugins,
     /// OTTY could not open the folder of a local plugin, with the reason
     /// `{error}`.
     TplPluginsDiskOpenFolder,
@@ -2078,7 +2084,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 955] = [
+    pub(super) const ALL: [Self; 956] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2566,6 +2572,7 @@ impl Key {
         Self::TplPinnedModesReadFailed,
         Self::StateMadeByNewerOtty,
         Self::TplStateMovedAside,
+        Self::TplStateRestoredFromBackup,
         Self::TplStateOpenFailed,
         Self::TplFilesDeleteTitle,
         Self::TplFilesChangeFailed,
@@ -2820,7 +2827,7 @@ impl Key {
         Self::AgentsKeyVariableNotValid,
         Self::TplAgentsVariableNotSet,
         Self::TplAgentsVariableEmpty,
-        Self::AgentsNoKeptPriceFile,
+        Self::AgentsNoKeptPrices,
         Self::TplAgentsNoSessionFile,
         Self::AgentsNoSessionFiles,
         Self::TplAgentsNotAFolder,
@@ -3025,8 +3032,8 @@ impl Key {
         Self::TplPluginsFailureReason,
         Self::PluginsCopyReport,
         Self::PluginsSearchClear,
-        Self::TplPluginsDiskReadPluginsFile,
-        Self::TplPluginsDiskWritePluginsFile,
+        Self::TplPluginsDiskReadInstalledPlugins,
+        Self::TplPluginsDiskSaveInstalledPlugins,
         Self::TplPluginsDiskOpenFolder,
         Self::TplPluginsDiskCreatePluginFolder,
         Self::TplPluginsDiskWritePluginFiles,

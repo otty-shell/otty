@@ -21,7 +21,7 @@ impl Installer {
     /// Whether a day has passed since the last update check of
     /// [`Installer::check_updates`].
     pub fn is_update_check_due(&self, now: SystemTime) -> bool {
-        let Some(last) = self.file.last_update_check else {
+        let Some(last) = self.last_update_check else {
             return true;
         };
 
@@ -32,13 +32,13 @@ impl Installer {
     /// checked with [`Installer::check_update`]. Local plugins are left
     /// out.
     pub fn check_updates(&mut self, now: SystemTime) -> Vec<UpdateReport> {
-        self.file.last_update_check = Some(seconds_of(now));
-        if let Err(error) = self.save() {
+        let seconds = seconds_of(now);
+        self.last_update_check = Some(seconds);
+        if let Err(error) = self.records.save_last_update_check(seconds) {
             log::warn!("the time of the update check was not kept: {error}");
         }
 
         let ids: Vec<String> = self
-            .file
             .plugins
             .iter()
             .filter(|plugin| matches!(plugin.source(), Source::Release { .. }))
@@ -75,7 +75,7 @@ impl Installer {
         &mut self,
         plugin_id: &str,
     ) -> Result<UpdateOutcome, InstallError> {
-        let Some(installed) = self.file.plugin(plugin_id) else {
+        let Some(installed) = self.plugin(plugin_id) else {
             return Err(InstallError::NotInstalled(plugin_id.to_string()));
         };
         let Source::Local { folder } = installed.source() else {
@@ -96,7 +96,7 @@ impl Installer {
         &mut self,
         plugin_id: &str,
     ) -> Result<UpdateOutcome, InstallError> {
-        let Some(installed) = self.file.plugin(plugin_id) else {
+        let Some(installed) = self.plugin(plugin_id) else {
             return Err(InstallError::NotInstalled(plugin_id.to_string()));
         };
         let Source::Release { url } = installed.source() else {
@@ -116,7 +116,7 @@ impl Installer {
         plugin_id: &str,
     ) -> Result<(Option<InstallPlan>, Option<SkippedRelease>), InstallError>
     {
-        let Some(installed) = self.file.plugin(plugin_id) else {
+        let Some(installed) = self.plugin(plugin_id) else {
             return Err(InstallError::NotInstalled(plugin_id.to_string()));
         };
         let Source::Release { url } = installed.source() else {
@@ -135,7 +135,7 @@ impl Installer {
         plugin_id: &str,
         package: &InstallPlan,
     ) -> Result<UpdateOutcome, InstallError> {
-        let Some(installed) = self.file.plugin(plugin_id) else {
+        let Some(installed) = self.plugin(plugin_id) else {
             return Err(InstallError::NotInstalled(plugin_id.to_string()));
         };
         if package.id() != installed.id() {
@@ -159,7 +159,7 @@ impl Installer {
     /// copy. Parts keep their on or off state; a new part is on.
     fn switch_to(&mut self, package: &InstallPlan) -> Result<(), InstallError> {
         let id = package.id();
-        let Some(old) = self.file.plugin(id).cloned() else {
+        let Some(old) = self.plugin(id).cloned() else {
             return Err(InstallError::NotInstalled(id.to_string()));
         };
         let manifest = package.manifest();
@@ -169,14 +169,14 @@ impl Installer {
         check_same_files(&old, package, &hashes)?;
         self.put_in_place(package, &files)?;
 
-        if let Some(record) = self.file.plugin_mut(id) {
+        if let Some(record) = self.plugin_mut(id) {
             record.switch_to(manifest, package.tag(), hashes.clone());
         }
         self.save()?;
 
         if old.version() != manifest.plugin().version() {
             remove_folder(&version_folder(
-                &self.places.plugins_folder,
+                &self.plugins_folder,
                 id,
                 &old.version().to_string(),
             ));

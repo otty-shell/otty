@@ -1,13 +1,10 @@
 //! Values for the tests of the crates that use this one, behind the
-//! `fixtures` feature: the answer of a walk over made-up sources, the
-//! file a price source keeps its copy in, made-up LiteLLM prices, a change
-//! of the format of the session files, also one a plugin part saw, a key
-//! given for a read, and stand-ins for the agents the official plugins
-//! read.
+//! `fixtures` feature: the answer of a walk over made-up sources, made-up
+//! LiteLLM prices, a change of the format of the session files, also one a
+//! plugin part saw, a key given for a read, and stand-ins for the agents
+//! the official plugins read.
 
 pub(crate) mod stand_in;
-
-use std::path::{Path, PathBuf};
 
 use otty_plugin_types::PluginPart;
 
@@ -17,6 +14,7 @@ use crate::error::SourceError;
 use crate::given_key::GivenSecret;
 use crate::part_need::{KeyAsk, PartNeed, PartNeedAction};
 use crate::prices::litellm::read_litellm;
+#[cfg(doc)]
 use crate::prices::price_source::PriceSource;
 use crate::prices::price_table::PriceTable;
 use crate::record_format::{
@@ -40,7 +38,7 @@ use crate::walk::{Answer, SourceFailure, walk};
 ///     ),
 ///     (SourceId::KeptPrices, Ok(42)),
 /// ])
-/// .expect("the kept file answers");
+/// .expect("the kept prices answer");
 ///
 /// assert_eq!(answer.source(), SourceId::KeptPrices);
 /// assert_eq!(answer.earlier_failures().len(), 1);
@@ -49,22 +47,6 @@ pub fn walked<T>(
     answers: impl IntoIterator<Item = (SourceId, Result<T, SourceError>)>,
 ) -> Result<Answer<T>, Vec<SourceFailure>> {
     walk(answers.into_iter())
-}
-
-/// The file a [`PriceSource`] that keeps its copy in `kept_dir` keeps the
-/// last good price file in.
-///
-/// ```
-/// use std::path::Path;
-///
-/// use otty_agents::fixtures::kept_price_file;
-///
-/// assert!(
-///     kept_price_file(Path::new("/tmp/prices")).starts_with("/tmp/prices")
-/// );
-/// ```
-pub fn kept_price_file(kept_dir: &Path) -> PathBuf {
-    PriceSource::new(kept_dir).kept_file()
 }
 
 /// The prices of `json`, made-up rows in the layout of the LiteLLM price

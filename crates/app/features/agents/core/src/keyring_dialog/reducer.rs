@@ -59,7 +59,7 @@ pub(crate) fn open_dialog(state: &mut AgentsState) {
 }
 
 /// Allow of the keyring dialog: save the allowance of the plugins whose
-/// parts the dialog named in `agents.json` and let the allowed plugins
+/// parts the dialog named in the saved profiles and let the allowed plugins
 /// read the keyring at once.
 pub(crate) fn allow(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     state.set_keyring_dialog_open(false);
@@ -433,8 +433,9 @@ mod tests {
     /// Issue 07 of spec 2026-11-25-agents-review: removing a plugin takes
     /// the keyring back from it at once, also with Agents mode away, as
     /// it is while the user removes it in Plugins mode. Its allowance
-    /// leaves `agents.json`, so a plugin installed later under its id is
-    /// asked again and reads nothing before.
+    /// left the store with the plugin, so the mode reads again, and a
+    /// plugin installed later under its id is asked again and reads
+    /// nothing before.
     #[test]
     fn a_removed_plugin_loses_the_keyring_and_its_id_is_asked_again() {
         let mut state = on_screen(registry_with_keyring_part(), allowed());
@@ -452,19 +453,20 @@ mod tests {
 
         assert_eq!(
             removed,
-            vec![
-                AgentsOutcome::AllowPluginKeyring(Vec::new()),
-                saved(report_shown())
-            ]
+            // A read is on its way, so the read again follows it.
+            vec![AgentsOutcome::AllowPluginKeyring(Vec::new())]
         );
-        assert!(keyring_given(&reinstalled).is_empty(), "{reinstalled:?}");
+        assert!(
+            keyring_given(&reinstalled).iter().all(Vec::is_empty),
+            "{reinstalled:?}"
+        );
         assert_eq!(
             keyring_need_actions(&state),
             [Some(NeedAction::AllowKeyring)]
         );
     }
 
-    /// `agents.json` could not be read, so the allowance could not be
+    /// The saved profiles could not be read, so the allowance could not be
     /// saved: the user is not asked.
     #[test]
     fn with_an_unread_agents_json_the_keyring_is_not_asked_about() {

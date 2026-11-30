@@ -80,7 +80,7 @@ pub(crate) fn close_after_save(state: &mut AgentsState) {
     }
 }
 
-/// Save the name typed: the new content of `agents.json` shows at once
+/// Save the name typed: the new content of the saved profiles shows at once
 /// and is written. A profile name another profile has stays in the dialog
 /// with why.
 fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
@@ -92,7 +92,7 @@ fn submit(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     }
 
     // Save is off with no name, so a name of a profile that can not be
-    // saved is one another profile has. An `agents.json` that could not
+    // saved is one another profile has. Saved profiles that could not
     // be read is told first.
     let is_name_taken = match dialog.target() {
         RenameTarget::Profile(profile) => {

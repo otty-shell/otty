@@ -1,12 +1,12 @@
 //! What Agents mode read, as the state keeps it: the profiles, the
-//! accounts apart from them, what `agents.json` held, the list prices of
+//! accounts apart from them, what the saved profiles held, the list prices of
 //! the money at API prices and the user's time zone (spec Decisions 5, 9,
 //! 10 and 16). A read of the profiles brings the profiles, the accounts
-//! and `agents.json` at once, and new list prices or keys change what the
+//! and the saved profiles at once, and new list prices or keys change what the
 //! profiles and the accounts want read, so the changes that touch more
 //! than one of them live here.
 //!
-//! A change of `agents.json` the user makes shows at once and is then
+//! A change of the saved profiles the user makes shows at once and is then
 //! written ([`AgentsState::change_saved`]); nothing is written over a file
 //! that could not be read. Once the save answers, the dialog that waited
 //! for it closes, or shows why it failed, and the profiles are read again
@@ -43,7 +43,7 @@ impl AgentsState {
         &self.accounts
     }
 
-    /// What `agents.json` held at the last read; `None` when it could not
+    /// What the saved profiles held at the last read; `None` when it could not
     /// be read.
     pub(crate) fn saved(&self) -> Option<&SavedProfiles> {
         self.saved.as_ref()
@@ -70,26 +70,26 @@ impl AgentsState {
         self.time_zone.as_ref()
     }
 
-    /// Whether the user hid `account`, as `agents.json` holds it.
+    /// Whether the user hid `account`, as the saved profiles hold it.
     pub(crate) fn is_account_hidden(&self, account: &Account) -> bool {
         accounts::is_hidden(self.saved(), account)
     }
 
-    /// Whether the user hid `profile`, as `agents.json` holds it.
+    /// Whether the user hid `profile`, as the saved profiles hold it.
     pub(crate) fn is_profile_hidden(&self, profile: &Profile) -> bool {
         self.saved()
             .is_some_and(|saved| saved.is_profile_hidden(profile))
     }
 
     /// The keys the user gave for `account` after needs of plugin parts
-    /// asked for them; none while `agents.json` is not read.
+    /// asked for them; none while the saved profiles are not read.
     pub(crate) fn given_keys_of(&self, account: &Account) -> &[GivenKey] {
         accounts::given_keys_of(self.saved(), account)
     }
 
-    /// OTTY's own logins `account` was found in, as `agents.json` keeps
+    /// OTTY's own logins `account` was found in, as the saved profiles keep
     /// them: made by the part that found the account. None before
-    /// `agents.json` is read.
+    /// the saved profiles are read.
     pub(crate) fn own_logins_of<'a>(
         &'a self,
         account: &'a Account,
@@ -120,7 +120,7 @@ impl AgentsState {
         &mut self.accounts
     }
 
-    /// Take the profiles, the accounts and the content of `agents.json`
+    /// Take the profiles, the accounts and the content of the saved profiles
     /// that were read and return the profiles whose sessions to read. A
     /// profile that was shown before keeps its sessions and its tokens
     /// until they are read again; an account keeps what was read of it
@@ -149,7 +149,7 @@ impl AgentsState {
         to_read
     }
 
-    /// Change `agents.json` as the user chose: `change` gets the state and
+    /// Change the saved profiles as the user chose: `change` gets the state and
     /// the content read, and gives the new content, which shows at once
     /// and is written by the outcome returned. `None` when the file could
     /// not be read: nothing changes, and nothing is written over it.
@@ -280,7 +280,7 @@ impl AgentsState {
         )
     }
 
-    /// Take `saved`, the new content of `agents.json`, before it is
+    /// Take `saved`, the new content of the saved profiles, before it is
     /// written, so the choice shows at once. A shown profile it hides
     /// leaves the shown ones with what was read of it, and its sessions
     /// leave the projects; a profile it shows again is read with the next
@@ -314,7 +314,7 @@ impl AgentsState {
     }
 }
 
-/// Take the answer of a save of `agents.json`. The dialog that waited for
+/// Take the answer of a save of the saved profiles. The dialog that waited for
 /// it closes, and the profile it named is selected; a failure stays in
 /// the dialog that waits, or is told when none waits. After a save the
 /// profiles are read again.
@@ -343,7 +343,7 @@ pub(crate) fn save_answered(
     vec![AgentsOutcome::LoadProfiles]
 }
 
-/// The notice that a change is not saved: `agents.json` could not be read.
+/// The notice that a change is not saved: the saved profiles could not be read.
 pub(crate) fn unread_file() -> AgentsOutcome {
     AgentsOutcome::Failed(i18n::t(Key::AgentsSavedFileUnread).to_string())
 }

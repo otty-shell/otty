@@ -9,7 +9,7 @@
 //!
 //! The folder belongs to the plugin that made the login: it sits next to
 //! the plugin's version folders, so an update of the plugin keeps it and
-//! removing the plugin removes it. `agents.json` keeps each own login by
+//! removing the plugin removes it. The saved profiles keep each own login by
 //! its id, the plugin, the provider part and the agent part; the folder is
 //! always found from the plugin and the id.
 

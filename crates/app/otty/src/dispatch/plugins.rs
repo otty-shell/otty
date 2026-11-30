@@ -57,7 +57,7 @@ impl Delivery for PluginsIntent {
             PluginsOutcome::Remove(plugin) => {
                 plugins_io::remove(installer, plugin).map(AppEvent::Plugins)
             },
-            // Agents mode forgets everything `agents.json` keeps for the
+            // Agents mode forgets everything the saved profiles keep for the
             // plugin, its own logins, accounts, given keys and keyring
             // allowance, and takes the keyring back from it (issue 13 of
             // spec 2026-11-23-accounts-apart-from-profiles; issue 07 of
@@ -265,14 +265,18 @@ mod tests {
 
     /// Issue 13 of spec 2026-11-23-accounts-apart-from-profiles: Plugins
     /// mode is told how many own logins each plugin made, and once a
-    /// plugin is removed its own logins leave Agents mode and
-    /// `agents.json`.
+    /// plugin is removed (the installer saved the plugins without it, so
+    /// the store dropped its rows), Agents mode reads again and its own
+    /// logins are gone.
     #[test]
     fn a_removed_plugin_takes_its_own_logins_out_of_agents_mode() {
         use std::collections::BTreeMap;
 
         use otty_agents::{AgentId, OwnLogin, ProviderId};
         use otty_app_agents::SavedProfiles;
+        use otty_app_testing::task::task_outputs;
+        use otty_plugin_types::Source;
+        use otty_plugin_types::fixtures::{example_manifest, installed};
 
         use crate::testing::agents::saved_loaded;
 
@@ -284,29 +288,51 @@ mod tests {
                 AgentId::new("coder"),
             )
         };
+        let source = |name: &str| Source::Release {
+            url: format!("https://github.com/someone/{name}"),
+        };
+        let example = installed(&example_manifest("0.1.0"), source("example"));
+        let other_manifest = example_manifest("0.1.0").replacen(
+            "id = \"example\"",
+            "id = \"other\"",
+            1,
+        );
+        let other = installed(&other_manifest, source("other"));
         let saved = SavedProfiles::default()
             .with_found_report_shown()
-            .with_own_login(login("a1", "openai"))
-            .with_own_login(login("b2", "anthropic"));
+            .with_own_login(login("a1", "example"))
+            .with_own_login(login("b2", "other"));
         let mut app = app();
+        app.store
+            .write_plugins(&[example, other.clone()])
+            .expect("the plugins are saved");
+        app.store
+            .write_saved_profiles(&saved)
+            .expect("the profiles are saved");
         let _ = deliver(&mut app, saved_loaded(saved));
         let (_, asked) = PluginsIntent::parts(&mut app);
 
-        let _ = PluginsIntent::read(
+        app.store
+            .write_plugins(&[other])
+            .expect("the plugin is removed");
+        let reread = PluginsIntent::read(
             &mut app,
-            PluginsOutcome::Removed(String::from("openai")),
+            PluginsOutcome::Removed(String::from("example")),
         );
+        for answer in task_outputs(reread) {
+            let _ = super::super::dispatch(&mut app, answer);
+        }
 
         assert_eq!(
             asked.own_logins,
             BTreeMap::from([
-                (String::from("anthropic"), 1),
-                (String::from("openai"), 1),
+                (String::from("example"), 1),
+                (String::from("other"), 1),
             ])
         );
         assert_eq!(
             app.agents.own_logins_by_plugin(),
-            BTreeMap::from([(String::from("anthropic"), 1)])
+            BTreeMap::from([(String::from("other"), 1)])
         );
     }
 

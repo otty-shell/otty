@@ -109,7 +109,7 @@ impl Registry {
 
     /// The readers of `agents` whose entry is in the registry, in their
     /// order: the profiles of any other agent leave the lists, while what
-    /// `agents.json` keeps for them stays.
+    /// the saved profiles keep for them stays.
     pub fn listed_agents(
         &self,
         agents: Vec<Box<dyn Agent>>,

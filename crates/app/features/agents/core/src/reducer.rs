@@ -72,7 +72,7 @@ pub(super) fn reduce(
             let mut outcomes = state.told_mut().tell(check);
 
             let to_read = state.apply_profiles(loaded);
-            // A read must follow when `agents.json` changed during this
+            // A read must follow when the saved profiles changed during this
             // one, which may have read it before: a profile just saved and
             // selected may be missing from it, so the selection waits.
             let is_reload_wanted = state.profiles_mut().take_reload_wanted();

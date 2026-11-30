@@ -280,14 +280,15 @@ fn on_own_thread<T: Send + 'static>(
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+    use std::sync::Arc;
 
+    use otty_app_state::Store;
     use otty_app_testing::task::task_outputs;
     use otty_app_testing::temp_dir::TempDir;
     use otty_plugin_process::fixtures::in_thread_process;
     use otty_plugin_types::InstalledFilesError;
 
     use super::*;
-    use crate::installed::places;
 
     /// The answer of `task`: the last intent it sends.
     fn run(task: Task<PluginsIntent>) -> PluginsIntent {
@@ -352,13 +353,21 @@ mod tests {
             .join("../../../../plugins/host/tests/fixtures/example")
     }
 
-    fn shared_in(folder: &TempDir) -> SharedInstaller {
+    /// The installed plugins of a test in `folder`, kept in `store`.
+    fn shared_with(folder: &TempDir, store: &Arc<Store>) -> SharedInstaller {
         let process = in_thread_process(&folder.path().join("cache"));
 
         SharedInstaller::open(
-            places(&folder.path().join("config"), &folder.path().join("data")),
+            &folder.path().join("data"),
+            Arc::clone(store) as Arc<dyn otty_plugin_types::PluginRecords>,
             process,
         )
+    }
+
+    /// The installed plugins of a test in `folder`, kept in a store in
+    /// memory.
+    fn shared_in(folder: &TempDir) -> SharedInstaller {
+        shared_with(folder, &Arc::new(Store::in_memory()))
     }
 
     /// Issue 09: Add plugin from folder finds the template plugin, the
@@ -406,11 +415,12 @@ mod tests {
 
     /// Issue 28: OTTY carries no plugin, so a first start has none; a
     /// plugin the user installs is there on the next start, read back
-    /// from `plugins.json`.
+    /// from the store.
     #[test]
     fn a_first_start_has_no_plugin_and_an_installed_one_stays() {
         let folder = TempDir::new("plugins-io-next-start");
-        let first_start = shared_in(&folder);
+        let store = Arc::new(Store::in_memory());
+        let first_start = shared_with(&folder, &store);
         let before = first_start.plugins();
 
         let PluginsIntent::Found(Ok(plan)) =
@@ -420,7 +430,7 @@ mod tests {
         };
         let installed = run(install(&first_start, *plan));
         drop(first_start);
-        let next_start = shared_in(&folder).plugins();
+        let next_start = shared_with(&folder, &store).plugins();
 
         assert!(before.is_empty());
         assert!(matches!(installed, PluginsIntent::Changed(Ok(_))));

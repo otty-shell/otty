@@ -40,7 +40,7 @@ pub fn example_manifest(version: &str) -> String {
     lines.join("\n") + "\n"
 }
 
-/// The plugin of `manifest` as `plugins.json` records it, installed from
+/// The plugin of `manifest` as the installer records it, installed from
 /// `source`, all its parts on.
 ///
 /// ```

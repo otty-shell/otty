@@ -89,7 +89,7 @@ mod tests {
     }
 
     /// Issue 17 of spec 2026-11-23-accounts-apart-from-profiles: each part
-    /// of a broken plugin is noted, from `plugins.json`, so Agents mode
+    /// of a broken plugin is noted, from the records of the installed plugins, so Agents mode
     /// draws the broken plugin icon for it; a healthy plugin has none.
     #[test]
     fn the_parts_of_a_broken_plugin_are_noted() {

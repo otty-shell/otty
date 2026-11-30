@@ -13,7 +13,7 @@ rust-version = { workspace = true }
 # A feature crate: helper crates, otty-ui-* and libraries only. No other
 # feature, no binary, no io crate and no tokio. The bans of
 # crates/app/features/clippy.toml apply: otty-app-agents-io reads
-# agents.json, finds the agents' programs and reads the sessions.
+# the saved profiles, finds the agents' programs and reads the sessions.
 # `otty-agents` gives the data types and the command that starts an agent;
 # the feature calls none of its reads. Since issue 14 of spec
 # 2026-11-27-agents-review-followups `otty-agents` builds without the

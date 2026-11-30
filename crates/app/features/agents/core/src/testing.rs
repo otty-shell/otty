@@ -409,7 +409,7 @@ pub(crate) fn profiles_loaded(
 }
 
 /// The answer of a profiles read that found `profiles` and `saved` in
-/// `agents.json`.
+/// the saved profiles.
 pub(crate) fn profiles_loaded_from(
     profiles: &[(Profile, ProfileStatus)],
     saved: SavedProfiles,
@@ -428,7 +428,7 @@ pub(crate) fn fresh_profiles_loaded(
 }
 
 /// The answer of a profiles read that found `profiles` and could not read
-/// `agents.json` because the JSON reader said `problem`, when there is
+/// the saved profiles because the JSON reader said `problem`, when there is
 /// one.
 pub(crate) fn profiles_loaded_with_problem(
     profiles: &[(Profile, ProfileStatus)],
@@ -813,7 +813,7 @@ pub(crate) fn with_own_login_in(
     state
 }
 
-/// [`with_own_login_in`] with nothing else in `agents.json`.
+/// [`with_own_login_in`] with nothing else in the saved profiles.
 pub(crate) fn with_own_login(accounts: Vec<Account>) -> AgentsState {
     with_own_login_in(accounts, SavedProfiles::default())
 }
@@ -825,7 +825,7 @@ pub(crate) fn given_key() -> GivenKey {
     GivenKey::new("admin", KeyRef::EnvVar(String::from("ANTHROPIC_ORG_KEY")))
 }
 
-/// What `agents.json` holds with the [`given_key`] of the
+/// What the saved profiles hold with the [`given_key`] of the
 /// [`organization`].
 pub(crate) fn saved_with_given_key() -> SavedProfiles {
     let given = given_key();
@@ -861,7 +861,7 @@ pub(crate) fn with_accounts_in(
 
 /// The answer of a profiles read that found `profiles`, each with the
 /// accounts a provider part found in its folder, and `saved` in
-/// `agents.json`. An account given for two profiles is one account found
+/// the saved profiles. An account given for two profiles is one account found
 /// in both folders, as its part tells it.
 pub(crate) fn profiles_with_accounts_loaded(
     profiles: &[(Profile, ProfileStatus, Vec<Account>)],
@@ -902,7 +902,7 @@ pub(crate) fn profiles_with_accounts_loaded(
 
 /// The answer of a profiles read that found `profiles`, each with the
 /// accounts found in it, the profiles the user hid, `hidden`, which were
-/// not read, and `saved` in `agents.json`.
+/// not read, and `saved` in the saved profiles.
 pub(crate) fn profiles_with_hidden_loaded(
     profiles: &[(Profile, ProfileStatus, Vec<Account>)],
     hidden: &[Profile],
@@ -1058,7 +1058,7 @@ pub(crate) fn estimated_money() -> ShownMoney {
 
 /// What a walk over the price sources gave: the sources of `failures`
 /// failed in order, then `prices` answered, from LiteLLM when nothing
-/// failed before, else from the kept file.
+/// failed before, else from the kept prices.
 pub(crate) fn prices_answer(
     failures: &[(SourceId, SourceError)],
     prices: Option<FetchedPrices>,
@@ -1183,7 +1183,7 @@ pub(crate) fn right_click() -> [iced::Event; 2] {
 }
 
 /// What a profiles read long ago found: `profiles`, each with the version
-/// [`SESSION_VERSION`] from its sessions, and `saved` in `agents.json`.
+/// [`SESSION_VERSION`] from its sessions, and `saved` in the saved profiles.
 pub(crate) fn loaded_profiles(
     profiles: &[(Profile, ProfileStatus)],
     saved: SavedProfiles,
@@ -1249,7 +1249,7 @@ pub(crate) fn text_at(
     ui.find(label).expect("the text should show").bounds()
 }
 
-/// The outcome that writes `saved` to `agents.json`.
+/// The outcome that writes `saved` to the saved profiles.
 pub(crate) fn save(saved: SavedProfiles) -> AgentsOutcome {
     AgentsOutcome::SaveProfiles {
         saved,
@@ -1391,7 +1391,7 @@ pub(crate) fn reduce_launched(
     answer_launches(state, outcomes)
 }
 
-/// A save of `agents.json` that failed: the disk is full.
+/// A save of the saved profiles that failed: the disk is full.
 pub(crate) fn disk_full() -> SaveError {
     SaveError::File(SavedFileError::Io(String::from("disk full")))
 }

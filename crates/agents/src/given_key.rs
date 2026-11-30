@@ -2,7 +2,7 @@
 //! a key a plugin part asked for with a need, given under the part's slot
 //! (spec 2026-11-19-agent-plugins, issue 20).
 //!
-//! OTTY never stores the key: `agents.json` holds only the path of the file
+//! OTTY never stores the key: the saved profiles hold only the path of the file
 //! that holds it, or the name of the environment variable. The key is read
 //! right before the part reads the account and dropped right after the
 //! request.

@@ -2,7 +2,7 @@
 name = "otty-app-plugins-io"
 homepage = "https://otty.run"
 repository = "https://github.com/otty-shell/otty"
-description = "I/O of the OTTY app Plugins mode: plugins.json, installs, updates and removes through otty-plugin-releases"
+description = "I/O of the OTTY app Plugins mode: the installed plugins, installs, updates and removes through otty-plugin-releases"
 readme = "README.md"
 authors = ["Ilya Shvyryalkin <ilyashvy@gmail.com>"]
 version = "0.1.0"
@@ -13,7 +13,8 @@ rust-version = { workspace = true }
 # The I/O crate of Plugins mode: it depends on its feature (for the
 # Intent) and on what the I/O needs, never on another feature.
 # `otty-plugin-releases` finds, downloads, checks and keeps the plugins and
-# writes `plugins.json`. It keeps the live handles of what runs and sends
+# records them through the plugin records it is given: OTTY's state store,
+# which the binary hands over. It keeps the live handles of what runs and sends
 # the mode snapshots of them. Its own clippy.toml has no I/O bans. The work
 # is blocking, so it runs on a thread of its own.
 [dependencies]
@@ -37,6 +38,10 @@ otty-plugin-releases = { path = "../../../../plugins/releases", version = "0.1.0
 otty-plugin-types = { path = "../../../../plugins/types", version = "0.1.0" }
 
 [dev-dependencies]
+# Plugin records that can not be read, as a mock.
+mockall = { workspace = true }
+# The installed plugins of the tests, kept in a state store in memory.
+otty-app-state = { path = "../../../state", version = "0.1.0" }
 otty-app-testing = { path = "../../../testing", version = "0.1.0" }
 # The log and the health of a part, and with `fixtures` the health of a
 # paused part.

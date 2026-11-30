@@ -9,6 +9,7 @@ use std::{fmt, fs};
 use rusqlite::{Connection, OpenFlags};
 use rusqlite_migration::Migrations;
 
+use crate::backup;
 use crate::error::StateError;
 use crate::migrations::{self, Steps};
 
@@ -37,13 +38,17 @@ pub enum OpenNotice {
         /// The last schema version this OTTY knows.
         known: usize,
     },
-    /// The file was no SQLite database or was damaged: it was moved aside
-    /// and a new database was made, so what it held is gone from OTTY.
+    /// The file was no SQLite database or was damaged: it was moved aside,
+    /// and the data came back from the copy of the last clean exit, or,
+    /// with no good copy, a new empty database was made.
     MovedAside {
         /// Where the old file is now.
         broken: PathBuf,
         /// What was wrong with it.
         reason: String,
+        /// When the copy the data came back from was made; `None` when a
+        /// new empty database was made.
+        restored: Option<SystemTime>,
     },
 }
 
@@ -55,7 +60,16 @@ impl fmt::Display for OpenNotice {
                 "the state database has schema version {version}, made by a newer OTTY \
                  that knows more than version {known}; it is only read"
             ),
-            Self::MovedAside { broken, reason } => write!(
+            Self::MovedAside {
+                broken,
+                reason,
+                restored: Some(_),
+            } => write!(
+                f,
+                "the state database was damaged ({reason}); it was moved to {} and the copy of the last clean exit was used",
+                broken.display()
+            ),
+            Self::MovedAside { broken, reason, .. } => write!(
                 f,
                 "the state database was damaged ({reason}); it was moved to {} and a new one was made",
                 broken.display()
@@ -75,8 +89,9 @@ pub(crate) struct Opened {
 }
 
 /// Open the database `file` with the schema steps `migrations`. A file
-/// that is no database or is damaged is moved aside, once, and a new one
-/// made in its place.
+/// that is no database or is damaged is moved aside, once, and the copy of
+/// the last clean exit takes its place, or a new one when there is no good
+/// copy.
 pub(crate) fn open(
     file: &Path,
     migrations: &Migrations<'_>,
@@ -92,15 +107,17 @@ pub(crate) fn open(
         Err(error) if error.is_damage() => {
             let broken = move_aside(file, SystemTime::now())?;
             log::warn!(
-                "{}: {error}; moved to {} and made anew",
+                "{}: {error}; moved to {}",
                 file.display(),
                 broken.display()
             );
+            let restored = restored_from_backup(file);
 
             let mut opened = open_writable(file, migrations)?;
             opened.notice = Some(OpenNotice::MovedAside {
                 broken,
                 reason: format!("{error}"),
+                restored,
             });
             Ok(opened)
         },
@@ -191,7 +208,9 @@ fn open_read_only(
 
 /// The schema version of the database, after SQLite's own quick check of
 /// the whole file. A file that is no database fails at the first read.
-fn checked_version(connection: &Connection) -> Result<usize, StateError> {
+pub(crate) fn checked_version(
+    connection: &Connection,
+) -> Result<usize, StateError> {
     let version: i64 =
         connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
 
@@ -205,6 +224,27 @@ fn checked_version(connection: &Connection) -> Result<usize, StateError> {
 
     usize::try_from(version)
         .map_err(|_| StateError::Damaged(format!("schema version {version}")))
+}
+
+/// Put the copy of the last clean exit in place of the damaged `file`
+/// that was moved aside, and give the time the copy was made; `None` when
+/// there is no good copy or it could not be put there, so a new empty
+/// database is made.
+fn restored_from_backup(file: &Path) -> Option<SystemTime> {
+    match backup::restore(file) {
+        Ok(restored) => restored,
+        Err(error) => {
+            log::warn!(
+                "the copy of {} was not put back: {error}",
+                file.display()
+            );
+            // A copy that stopped halfway must not be opened as the data.
+            if let Err(left) = fs::remove_file(file) {
+                log::warn!("{}: {left}", file.display());
+            }
+            None
+        },
+    }
 }
 
 /// Move the damaged `file`, with its WAL files, to
@@ -228,7 +268,7 @@ fn move_aside(file: &Path, now: SystemTime) -> Result<PathBuf, StateError> {
 }
 
 /// `path` with `suffix` after its name, as SQLite names its WAL files.
-fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+pub(crate) fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_os_string();
     name.push(suffix);
 

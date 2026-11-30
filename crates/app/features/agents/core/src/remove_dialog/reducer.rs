@@ -26,7 +26,7 @@ pub(crate) fn open_for_own_login(state: &mut AgentsState, account: Account) {
     state.ask_removal(Removal::OwnLogin(account));
 }
 
-/// Remove what the user confirmed; the change of `agents.json` shows at
+/// Remove what the user confirmed; the change of the saved profiles shows at
 /// once. Nothing happens while no removal is asked about.
 pub(crate) fn confirm(state: &mut AgentsState) -> Vec<AgentsOutcome> {
     match state.take_removal() {
@@ -41,7 +41,7 @@ pub(crate) fn cancel(state: &mut AgentsState) {
     let _ = state.take_removal();
 }
 
-/// Remove `profile` from `agents.json`. Its config folder and its sessions
+/// Remove `profile` from the saved profiles. Its config folder and its sessions
 /// stay on disk.
 fn remove_profile(
     state: &mut AgentsState,
@@ -53,7 +53,7 @@ fn remove_profile(
     vec![save.unwrap_or_else(unread_file)]
 }
 
-/// Remove the own logins of `account`: their entries leave `agents.json`
+/// Remove the own logins of `account`: their entries leave the saved profiles
 /// and their folders are deleted. Nothing else goes, and the save reads
 /// the accounts again.
 fn remove_own_login(
@@ -118,7 +118,7 @@ mod tests {
 
     /// Issue 07 of spec 2026-11-27-agents-review-followups: a removal
     /// shows in the state at once, before its save answers, as every other
-    /// change of `agents.json` does, so a second removal right after it
+    /// change of the saved profiles does, so a second removal right after it
     /// does not bring the first profile back.
     #[test]
     fn a_removal_shows_at_once_so_the_next_one_keeps_it() {

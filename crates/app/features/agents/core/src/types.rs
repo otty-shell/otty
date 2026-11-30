@@ -66,10 +66,10 @@ pub struct LoadedProfiles {
     /// their own plugins, and their needs that belong to no account (spec
     /// 2026-11-23-accounts-apart-from-profiles, Decision 5).
     pub accounts: FoundAccounts,
-    /// What `agents.json` holds; `None` when it could not be read, so the
+    /// What the saved profiles hold; `None` when it could not be read, so the
     /// feature does not write over it.
     pub saved: Option<SavedProfiles>,
-    /// Why `agents.json` could not be read; the profiles are then the
+    /// Why the saved profiles could not be read; the profiles are then the
     /// defaults.
     pub problem: Option<SavedFileError>,
     /// The user's time zone, read with the profiles, before any limits;
@@ -230,7 +230,7 @@ pub struct CheckedOwnLogin {
 #[derive(Debug, Clone, PartialEq)]
 pub struct LoadedPrices {
     /// The prices with the source that answered, the LiteLLM price table
-    /// or its kept copy, or the failure of each source.
+    /// or its kept prices, or the failure of each source.
     pub prices: Result<Answer<FetchedPrices>, Vec<SourceFailure>>,
     /// When the read ended.
     pub read_at: SystemTime,

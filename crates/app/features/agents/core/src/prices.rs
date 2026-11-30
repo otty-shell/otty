@@ -1,6 +1,6 @@
 //! The list prices of the money at API prices as Agents mode read them (spec
 //! Decision 16): the LiteLLM price table, fetched at most once a day, or
-//! its kept copy. One read serves every profile.
+//! its kept prices. One read serves every profile.
 
 use std::time::SystemTime;
 
@@ -186,7 +186,7 @@ mod tests {
                     (SourceId::LiteLlmPrices, network()),
                     (
                         SourceId::KeptPrices,
-                        SourceError::NotAvailable(Unavailable::NoKeptPriceFile),
+                        SourceError::NotAvailable(Unavailable::NoKeptPrices),
                     ),
                 ],
                 None,
@@ -198,7 +198,7 @@ mod tests {
             assert!(prices.is_wanted(Which::Every, at(1_001)));
             assert!(prices.fetch_again());
         }
-        assert!(kept.table().is_some(), "the kept file gave prices");
+        assert!(kept.table().is_some(), "the kept prices answered");
         assert!(!has_failed(&kept));
         assert!(has_failed(&none));
         assert_eq!(none.table(), None);

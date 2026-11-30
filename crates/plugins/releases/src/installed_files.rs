@@ -1,7 +1,7 @@
 //! The files of an installed plugin, read back at every load (issue 23
 //! of spec 2026-11-25-agents-review): its manifest and its `.wasm` must be
-//! the very files OTTY installed, by the SHA-256 it recorded in
-//! `plugins.json` for the installed tag. Plugins mode lists the manifest
+//! the very files OTTY installed, by the SHA-256 it recorded with the
+//! record of the plugin for the installed tag. Plugins mode lists the manifest
 //! read here and hands it on to the load, which reads only the `.wasm`
 //! again here; Agents mode loads the plugin from those bytes, so nothing
 //! reads a file again after its check.
@@ -167,7 +167,7 @@ mod tests {
         local: &TempDir,
     ) -> (Installer, PathBuf) {
         write_folder(local.path(), &example_files("0.1.0"));
-        let mut installer = test_installer(data.path(), &FakeGithub::new());
+        let mut installer = test_installer(data, &FakeGithub::new());
         let plan = installer.find_local(local.path()).expect("a plan");
         installer.install(&plan).expect("installed");
 

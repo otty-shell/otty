@@ -379,7 +379,7 @@ fn plugin_failed_need(
 
 /// The need of the system keyring (spec 2026-11-19, Decision 8), while a
 /// plugin part that is on declares an entry of it, the user has not
-/// allowed its plugin to read it and `agents.json` can keep the answer:
+/// allowed its plugin to read it and the saved profiles can keep the answer:
 /// Allow keyring. It names the parts of the plugins not allowed yet
 /// (issue 07 of spec 2026-11-25-agents-review).
 fn keyring_need(state: &AgentsState) -> Option<NeedViewModel> {

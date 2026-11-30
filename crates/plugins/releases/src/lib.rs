@@ -12,7 +12,8 @@
 //! or copies the files,
 //! checks their size, the icons and the `.wasm`, keeps them in
 //! `<plugins folder>/<id>/<version>/`, compiles the plugin into the cache
-//! and records it in `plugins.json`.
+//! and keeps its record through [`PluginRecords`](otty_plugin_types::PluginRecords),
+//! which the app's state store implements.
 //!
 //! [`Installer::check_updates`] runs once a day and
 //! [`Installer::check_update`] on demand: a newer release installs on its
@@ -42,13 +43,12 @@ mod icon;
 mod installed_files;
 mod installer;
 mod package;
-mod plugins_file;
 #[cfg(test)]
 mod testing;
 
 pub use crate::compiler::PluginCompiler;
 pub use crate::http::{HttpBody, HttpClient, HttpError, UreqClient};
 pub use crate::installed_files::InstalledFiles;
+pub use crate::installer::Installer;
 pub use crate::installer::updates::UPDATE_CHECK_EVERY;
-pub use crate::installer::{Installer, Places};
 pub use crate::package::{MANIFEST_FILE, MAX_WASM_BYTES};

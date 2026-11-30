@@ -15,18 +15,19 @@ use otty_agents::{
 use otty_agents_plugins::PluginProvider;
 use otty_app_agents::{
     AgentList, AgentsIntent, LoadedProfile, LoadedProfiles, LoadedSessions,
-    SessionsRead,
+    SavedFileError, SavedProfiles, SessionsRead,
 };
 use otty_app_background::on_own_thread;
 use otty_app_login_shell::LoginEnvironment;
+use otty_app_state::Store;
 
 use crate::background::failed_because_stopped;
 use crate::plugin_parts::ProviderList;
-use crate::profiles_file::read_saved;
+use crate::saved::read_saved;
 use crate::time_zone::user_time_zone;
 
-/// Read the profiles in the background: the saved ones in `agents.json` in
-/// `config_dir` and the default profile of each of `agents`, each with its
+/// Read the profiles in the background: the saved ones in `store` and the
+/// default profile of each of `agents`, each with its
 /// state, and the accounts each provider part of `providers` finds in the
 /// shown profiles of its own plugin and in the folders of its own logins
 /// in the folder of the installed plugins `plugins_folder`. A program is
@@ -45,6 +46,7 @@ use crate::time_zone::user_time_zone;
 /// use otty_agents::AgentEnv;
 /// use otty_app_agents::AgentList;
 /// use otty_app_login_shell::LoginEnvironment;
+/// use otty_app_state::Store;
 ///
 /// let agents: AgentList = Arc::from(Vec::new());
 /// let providers: otty_app_agents_io::ProviderList = Arc::from(Vec::new());
@@ -57,7 +59,7 @@ use crate::time_zone::user_time_zone;
 ///     &agents,
 ///     &providers,
 ///     &AgentEnv::new(PathBuf::from("/home/user")),
-///     Path::new("/home/user/.config/otty"),
+///     &Arc::new(Store::in_memory()),
 ///     Path::new("/home/user/.local/share/otty/plugins"),
 ///     &login_env,
 /// );
@@ -68,25 +70,27 @@ pub fn load_profiles(
     agents: &AgentList,
     providers: &ProviderList,
     env: &AgentEnv,
-    config_dir: &Path,
+    store: &Arc<Store>,
     plugins_folder: &Path,
     login_env: &Arc<LoginEnvironment>,
 ) -> Task<AgentsIntent> {
     let agents = Arc::clone(agents);
     let providers = Arc::clone(providers);
     let env = env.clone();
-    let config_dir = config_dir.to_path_buf();
+    let store = Arc::clone(store);
     let plugins_folder = plugins_folder.to_path_buf();
     let login_env = Arc::clone(login_env);
 
     on_own_thread(
         String::from("reading the agent profiles"),
         move || {
+            let (saved, problem) = read_saved(&store);
             let loaded = read_profiles(
                 &agents,
                 &providers,
                 &env,
-                &config_dir,
+                saved,
+                problem,
                 &plugins_folder,
                 &login_env,
             );
@@ -117,7 +121,9 @@ pub fn load_sessions(
     )
 }
 
-/// The profiles to show, each with its state, the accounts the provider
+/// The profiles to show of what Agents mode kept, `saved`, or of no
+/// changes when it could not be read (`problem`), each with its state, the
+/// accounts the provider
 /// parts of `providers` find in them (spec
 /// 2026-11-23-accounts-apart-from-profiles, Decision 5), the profiles the
 /// user hid, which are not checked and whose files are not read, and the
@@ -131,11 +137,11 @@ fn read_profiles(
     agents: &[Box<dyn Agent>],
     providers: &[PluginProvider],
     env: &AgentEnv,
-    config_dir: &Path,
+    saved: SavedProfiles,
+    problem: Option<SavedFileError>,
     plugins_folder: &Path,
     login_env: &LoginEnvironment,
 ) -> LoadedProfiles {
-    let (saved, problem) = read_saved(config_dir);
     let is_found = |program: &str| {
         login_env.find_program(login_env.home(), program).is_some()
     };
@@ -277,7 +283,11 @@ fn missing_folders(sessions: &[AgentSession]) -> Vec<PathBuf> {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use otty_agents::{AgentId, ProfileStatus, SourceFailure};
+    use otty_agents::{
+        AgentId, DefaultProfileChanges, OwnLogin, ProfileStatus, ProviderId,
+        SourceFailure,
+    };
+    use otty_app_agents::HiddenProfile;
     use otty_app_testing::task::task_outputs;
     use otty_app_testing::temp_dir::TempDir;
 
@@ -320,13 +330,16 @@ mod tests {
         );
     }
 
-    /// The entry of `agents.json` that adds the profile `name` of the
-    /// example agent in `folder`.
-    fn added(name: &str, folder: &Path) -> String {
-        format!(
-            r#"{{"agent":"{EXAMPLE_AGENT}","name":"{name}","config_dir":"{}"}}"#,
-            folder.display()
-        )
+    /// The profile `name` of the example agent the user added in `folder`.
+    fn added(name: &str, folder: &Path) -> Profile {
+        Profile::added(AgentId::new(EXAMPLE_AGENT), name, folder.to_path_buf())
+    }
+
+    /// What Agents mode kept: the profiles `added`.
+    fn with_added(added: Vec<Profile>) -> SavedProfiles {
+        added
+            .into_iter()
+            .fold(SavedProfiles::default(), SavedProfiles::with_added)
     }
 
     fn statuses(loaded: &LoadedProfiles) -> Vec<(&str, &ProfileStatus)> {
@@ -355,7 +368,8 @@ mod tests {
             &agents_with_example(home.path()),
             &[],
             &env,
-            home.path(),
+            SavedProfiles::default(),
+            None,
             home.path(),
             &login_env(&home, true),
         );
@@ -395,7 +409,8 @@ mod tests {
             &agents_with_example(home.path()),
             &[],
             &env,
-            home.path(),
+            SavedProfiles::default(),
+            None,
             home.path(),
             &finds,
         );
@@ -403,7 +418,8 @@ mod tests {
             &agents_with_example(home.path()),
             &[],
             &env,
-            home.path(),
+            SavedProfiles::default(),
+            None,
             home.path(),
             &finds_nothing,
         );
@@ -411,7 +427,8 @@ mod tests {
             &agents_with_example(empty_home.path()),
             &[],
             &empty_env,
-            empty_home.path(),
+            SavedProfiles::default(),
+            None,
             empty_home.path(),
             &finds,
         );
@@ -444,7 +461,6 @@ mod tests {
     #[test]
     fn only_the_default_and_the_added_folders_are_profiles() {
         let home = TempDir::new("agents-read-versions");
-        let config_dir = home.path().join("otty");
         write(&home.path().join(".example-agent/auth.json"), LOGIN);
         let work = home.path().join(".example-agent-work");
         write(&work.join("state.json"), r#"{"last_version": "1.4.2"}"#);
@@ -456,19 +472,17 @@ mod tests {
             &agents,
             &[],
             &env,
-            &config_dir,
+            SavedProfiles::default(),
+            None,
             home.path(),
             &prints_a_version,
-        );
-        write(
-            &config_dir.join("agents.json"),
-            &format!(r#"{{"added_profiles":[{}]}}"#, added("Work", &work)),
         );
         let after = read_profiles(
             &agents,
             &[],
             &env,
-            &config_dir,
+            with_added(vec![added("Work", &work)]),
+            None,
             home.path(),
             &prints_a_version,
         );
@@ -498,18 +512,15 @@ mod tests {
     }
 
     #[test]
-    fn saved_profiles_are_read_from_agents_json_in_the_config_folder() {
+    fn the_saved_changes_and_added_profiles_are_the_profiles() {
         let home = TempDir::new("agents-read-saved");
-        let config_dir = home.path().join("otty");
         let work = home.path().join(".example-agent-work");
         write(&work.join("state.json"), "{}");
-        write(
-            &config_dir.join("agents.json"),
-            &format!(
-                r#"{{"default_profiles":{{"{EXAMPLE_AGENT}":{{"name":"Example (Home)"}}}},"added_profiles":[{}]}}"#,
-                added("Example (Work)", &work)
-            ),
-        );
+        let saved = with_added(vec![added("Example (Work)", &work)])
+            .with_default_changes(
+                DefaultProfileChanges::new(AgentId::new(EXAMPLE_AGENT))
+                    .with_name("Example (Home)"),
+            );
         let env = AgentEnv::new(home.path().to_path_buf());
         let finds = login_env(&home, true);
 
@@ -517,7 +528,8 @@ mod tests {
             &agents_with_example(home.path()),
             &[],
             &env,
-            &config_dir,
+            saved,
+            None,
             home.path(),
             &finds,
         );
@@ -559,16 +571,13 @@ mod tests {
     fn an_empty_added_folder_needs_what_its_agent_says_and_only_a_missing_one_is_not_found()
      {
         let home = TempDir::new("agents-read-empty");
-        let config_dir = home.path().join("otty");
         let new = home.path().join(".example-agent-new");
         let gone = home.path().join(".example-agent-gone");
         std::fs::create_dir_all(&new).expect("the empty folder");
-        let profiles =
-            [added("Example (New)", &new), added("Example (Gone)", &gone)];
-        write(
-            &config_dir.join("agents.json"),
-            &format!(r#"{{"added_profiles":[{}]}}"#, profiles.join(",")),
-        );
+        let saved = with_added(vec![
+            added("Example (New)", &new),
+            added("Example (Gone)", &gone),
+        ]);
         let env = AgentEnv::new(home.path().to_path_buf());
         let finds = login_env(&home, true);
 
@@ -576,7 +585,8 @@ mod tests {
             &agents_with_example(home.path()),
             &[],
             &env,
-            &config_dir,
+            saved,
+            None,
             home.path(),
             &finds,
         );
@@ -608,19 +618,15 @@ mod tests {
     #[test]
     fn a_hidden_profile_comes_apart_and_is_not_checked() {
         let home = TempDir::new("agents-read-hidden");
-        let config_dir = home.path().join("otty");
         let default = home.path().join(".example-agent");
         write(&default.join("auth.json"), LOGIN);
         let work = home.path().join(".example-agent-work");
         write(&work.join("auth.json"), LOGIN);
-        write(
-            &config_dir.join("agents.json"),
-            &format!(
-                r#"{{"hidden_profiles":[{{"agent":"{EXAMPLE_AGENT}","config_dir":"{}"}}],"added_profiles":[{}]}}"#,
-                default.display(),
-                added("Example (Work)", &work)
-            ),
-        );
+        let saved = with_added(vec![added("Example (Work)", &work)])
+            .with_hidden_profile(HiddenProfile::new(
+                AgentId::new(EXAMPLE_AGENT),
+                default.clone(),
+            ));
         let env = AgentEnv::new(home.path().to_path_buf());
         let finds = login_env(&home, true);
 
@@ -628,7 +634,8 @@ mod tests {
             &agents_with_example(home.path()),
             &[],
             &env,
-            &config_dir,
+            saved,
+            None,
             home.path(),
             &finds,
         );
@@ -644,63 +651,16 @@ mod tests {
         assert_eq!(hidden, ["Example Agent"]);
     }
 
-    #[test]
-    fn an_old_agents_json_with_hidden_and_a_program_shows_the_profiles_found_by_name()
-     {
-        let home = TempDir::new("agents-read-old");
-        let config_dir = home.path().join("otty");
-        let work = home.path().join(".example-agent-work");
-        write(&work.join("state.json"), "{}");
-        write(
-            &config_dir.join("agents.json"),
-            &format!(
-                r#"{{"default_profiles":{{"{EXAMPLE_AGENT}":{{"hidden":true,"program":"/no/such/example-agent"}}}},"added_profiles":[{{"agent":"{EXAMPLE_AGENT}","name":"Example (Work)","config_dir":"{}","program":"/no/such/example-agent","hidden":true}}]}}"#,
-                work.display()
-            ),
-        );
-        let env = AgentEnv::new(home.path().to_path_buf());
-        let finds = login_env(&home, true);
-
-        let loaded = read_profiles(
-            &agents_with_example(home.path()),
-            &[],
-            &env,
-            &config_dir,
-            home.path(),
-            &finds,
-        );
-
-        let statuses = statuses(&loaded);
-        assert_eq!(
-            statuses[0],
-            ("Example Agent", &ProfileStatus::ConfigDirNotFound)
-        );
-        assert_eq!(statuses[1].0, "Example (Work)");
-        assert!(
-            matches!(statuses[1].1, ProfileStatus::NotLoggedIn(Some(_))),
-            "{statuses:?}"
-        );
-        assert_eq!(loaded.problem, None);
-    }
-
     /// Spec 2026-11-23-accounts-apart-from-profiles, Decision 5: the
     /// provider part of a plugin finds the accounts in the shown profiles
     /// of its own agent part, wherever the user added them.
     #[test]
     fn the_provider_parts_find_the_accounts_in_the_shown_profiles() {
         let home = TempDir::new("agents-read-accounts");
-        let config_dir = home.path().join("otty");
         let work = home.path().join(".example-agent-work");
         write(
             &work.join("auth.json"),
             r#"{"api_key": "ex-made-up-key-0002", "email": "dev@work.example.com"}"#,
-        );
-        write(
-            &config_dir.join("agents.json"),
-            &format!(
-                r#"{{"added_profiles":[{}]}}"#,
-                added("Example (Work)", &work)
-            ),
         );
         let env = AgentEnv::new(home.path().to_path_buf());
         let finds = login_env(&home, true);
@@ -709,7 +669,8 @@ mod tests {
             &agents_with_example(home.path()),
             &providers_with_example(home.path()),
             &env,
-            &config_dir,
+            with_added(vec![added("Example (Work)", &work)]),
+            None,
             home.path(),
             &finds,
         );
@@ -726,7 +687,7 @@ mod tests {
             .collect();
         assert_eq!(in_work.len(), 1, "{:?}", loaded.accounts);
         assert_eq!(in_work[0].plugin(), "example");
-        assert!(loaded.saved.is_some(), "the file was read");
+        assert!(loaded.saved.is_some(), "the saved profiles were read");
     }
 
     /// Spec 2026-11-23-accounts-apart-from-profiles, Decision 6 and issue
@@ -736,7 +697,6 @@ mod tests {
     #[test]
     fn an_own_login_gives_its_account_and_is_never_a_profile() {
         let home = TempDir::new("agents-read-own-login");
-        let config_dir = home.path().join("otty");
         let plugins_folder = home.path().join("data").join("plugins");
         let own = plugins_folder
             .join("example")
@@ -747,12 +707,12 @@ mod tests {
             r#"{"api_key": "ex-made-up-key-0003", "email": "own@example.com"}"#,
         );
         write_session(&own, "a", Path::new("/work"));
-        write(
-            &config_dir.join("agents.json"),
-            &format!(
-                r#"{{"own_logins":[{{"id":"6f0c1e2a","plugin":"example","provider":"example-cloud","agent":"{EXAMPLE_AGENT}"}}]}}"#
-            ),
-        );
+        let saved = SavedProfiles::default().with_own_login(OwnLogin::new(
+            "6f0c1e2a",
+            "example",
+            ProviderId::new("example-cloud"),
+            AgentId::new(EXAMPLE_AGENT),
+        ));
         let env = AgentEnv::new(home.path().to_path_buf());
         let finds = login_env(&home, true);
 
@@ -760,7 +720,8 @@ mod tests {
             &agents_with_example(home.path()),
             &providers_with_example(home.path()),
             &env,
-            &config_dir,
+            saved,
+            None,
             &plugins_folder,
             &finds,
         );
@@ -787,9 +748,9 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_agents_json_is_told_and_the_defaults_are_used() {
+    fn saved_profiles_that_can_not_be_read_are_told_and_the_defaults_are_used()
+    {
         let home = TempDir::new("agents-read-broken");
-        write(&home.path().join("agents.json"), "{ not json");
         std::fs::create_dir_all(home.path().join(".example-agent"))
             .expect("folder");
         let env = AgentEnv::new(home.path().to_path_buf());
@@ -799,7 +760,8 @@ mod tests {
             &agents_with_example(home.path()),
             &[],
             &env,
-            home.path(),
+            SavedProfiles::default(),
+            Some(SavedFileError::Io(String::from("database is locked"))),
             home.path(),
             &finds_nothing,
         );
@@ -811,14 +773,10 @@ mod tests {
     #[test]
     fn the_saved_content_comes_with_the_profiles_unless_it_was_broken() {
         let home = TempDir::new("agents-read-content");
-        write(
-            &home.path().join("agents.json"),
-            &format!(
-                r#"{{"default_profiles":{{"{EXAMPLE_AGENT}":{{"name":"Example (Home)"}}}}}}"#
-            ),
+        let saved = SavedProfiles::default().with_default_changes(
+            DefaultProfileChanges::new(AgentId::new(EXAMPLE_AGENT))
+                .with_name("Example (Home)"),
         );
-        let broken = TempDir::new("agents-read-content-broken");
-        write(&broken.path().join("agents.json"), "{ not json");
         let env = AgentEnv::new(home.path().to_path_buf());
         let finds = login_env(&home, true);
 
@@ -826,7 +784,8 @@ mod tests {
             &agents_with_example(home.path()),
             &[],
             &env,
-            home.path(),
+            saved,
+            None,
             home.path(),
             &finds,
         );
@@ -834,12 +793,13 @@ mod tests {
             &agents_with_example(home.path()),
             &[],
             &env,
-            broken.path(),
+            SavedProfiles::default(),
+            Some(SavedFileError::Io(String::from("database is locked"))),
             home.path(),
             &finds,
         );
 
-        let saved = loaded.saved.expect("the file was read");
+        let saved = loaded.saved.expect("the saved profiles were read");
         assert!(
             saved
                 .default_changes_of(&AgentId::new(EXAMPLE_AGENT))
@@ -911,7 +871,7 @@ mod tests {
             &agents,
             &providers,
             &env,
-            home.path(),
+            &Arc::new(Store::in_memory()),
             home.path(),
             &finds_nothing,
         ));

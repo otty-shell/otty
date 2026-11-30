@@ -4,7 +4,7 @@
 //! the agent's login command pointed at its folder and runs it in a
 //! terminal tab the feature watches, so the accounts and their usage
 //! are read again once it closes. Remove asks first, then forgets the own
-//! login in `agents.json` and deletes its folder, never a profile folder.
+//! login in the saved profiles and deletes its folder, never a profile folder.
 //! The account's name and Hide stay, and the next read shows the account
 //! again when the plugin still finds it in a profile. What a removed
 //! plugin leaves behind is forgotten in `removed_plugin.rs`.
@@ -51,7 +51,7 @@ pub(crate) fn log_in_again_prepared(
 }
 
 /// The removal of the folder of `login`, with the config folders of the
-/// profiles OTTY shows and of those `agents.json` adds: the io crate keeps
+/// profiles OTTY shows and of those the saved profiles add: the io crate keeps
 /// the folder when one of them really leads into it, through a link (issue
 /// 09 of spec 2026-11-25-agents-review).
 pub(crate) fn remove_own_login_folder(
@@ -254,9 +254,9 @@ mod tests {
 
     /// Issue 09: a confirmed Remove deletes only the own login's folder and
     /// its `own_logins` entry. The added profile, the account's name and
-    /// its Hide stay in `agents.json`, as for a removed plugin. Issue 09 of
+    /// its Hide stay in the saved profiles, as for a removed plugin. Issue 09 of
     /// spec 2026-11-25-agents-review: the removal names the folders of the
-    /// shown profiles and of those `agents.json` adds, so the io crate
+    /// shown profiles and of those the saved profiles add, so the io crate
     /// keeps a folder one of them leads into.
     #[test]
     fn a_confirmed_remove_deletes_the_own_folder_and_entry_only() {

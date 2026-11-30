@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime};
 use otty_plugin_host::PluginEngine;
 use otty_plugin_manifest::{PartRef, PluginVersion};
 use otty_plugin_types::{
-    CompilerError, InstallStep, InstalledPart, LoadError,
+    CompilerError, DiskWork, InstallStep, InstalledPart, LoadError,
     OFFICIAL_ORGANIZATION, Source, Trust, UpdateOutcome, UpdateReport,
 };
 
@@ -11,9 +11,10 @@ use super::*;
 use crate::compiler::MockPluginCompiler;
 use crate::package::{MANIFEST_FILE, sha256_hex};
 use crate::testing::{
-    FakeGithub, FakeRelease, TempDir, agent_only_wasm, download_steps,
-    example_files, needs_agent_0_2, no_provider_contract_error, places_in,
-    rebuilt_wasm, recorded, step_recorder, test_installer, write_folder,
+    FakeGithub, FakeRelease, MockRecords, TempDir, accepting_compiler,
+    agent_only_wasm, download_steps, example_files, needs_agent_0_2,
+    no_provider_contract_error, plugins_folder_in, rebuilt_wasm, recorded,
+    step_recorder, test_installer, write_folder,
 };
 
 const REPO: &str = "someone/otty-plugin-example";
@@ -95,11 +96,11 @@ fn write_own_login(file: &Path) {
 }
 
 #[test]
-fn a_release_installs_into_its_version_folder_and_plugins_json() {
+fn a_release_installs_into_its_version_folder_and_is_recorded() {
     let folder = TempDir::new();
     let github = FakeGithub::new();
     github.publish(REPO, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
 
     let plan = installer.find_release(&url(REPO), false).expect("a plan");
     installer.install(&plan).expect("installed");
@@ -114,8 +115,9 @@ fn a_release_installs_into_its_version_folder_and_plugins_json() {
     let wasm = std::fs::read(files.join("example.wasm")).expect("the wasm");
     assert_eq!(plugin.wasm_sha256(), Some(sha256_hex(&wasm).as_str()));
     assert_eq!(plugin.hashes()["v0.1.0"].len(), 4);
-    let reopened = test_installer(folder.path(), &github);
+    let reopened = test_installer(&folder, &github);
     assert_eq!(reopened.plugins(), installer.plugins());
+    assert_eq!(folder.kept().plugins(), installer.plugins());
 }
 
 #[test]
@@ -124,7 +126,7 @@ fn official_follows_the_one_constant() {
     let github = FakeGithub::new();
     let official = format!("{OFFICIAL_ORGANIZATION}/otty-plugin-example");
     github.publish(&official, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
-    let installer = test_installer(folder.path(), &github);
+    let installer = test_installer(&folder, &github);
 
     let plan = installer
         .find_release(&url(&official), false)
@@ -138,7 +140,7 @@ fn a_repository_with_no_semver_release_is_refused() {
     let folder = TempDir::new();
     let github = FakeGithub::new();
     github.publish(REPO, vec![FakeRelease::example("latest", "0.1.0")]);
-    let installer = test_installer(folder.path(), &github);
+    let installer = test_installer(&folder, &github);
 
     let error = installer
         .find_release(&url(REPO), false)
@@ -158,7 +160,7 @@ fn a_repository_whose_releases_all_need_a_newer_otty_names_the_contract() {
         REPO,
         vec![needs_agent_0_2(FakeRelease::example("v0.2.0", "0.2.0"))],
     );
-    let installer = test_installer(folder.path(), &github);
+    let installer = test_installer(&folder, &github);
 
     let error = installer
         .find_release(&url(REPO), false)
@@ -176,7 +178,7 @@ fn a_plugin_id_taken_by_another_repository_is_refused_naming_it() {
     let github = FakeGithub::new();
     github.publish(REPO, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
     github.publish(FORK, vec![FakeRelease::example("v0.3.0", "0.3.0")]);
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
     install_from(&mut installer, REPO);
 
     let taken = installer
@@ -202,7 +204,7 @@ fn a_plugin_that_serves_what_another_serves_installs_with_every_part_on() {
     let github = FakeGithub::new();
     github.publish(REPO, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
     github.publish(FORK, vec![fork_release("v0.1.0", "0.1.0")]);
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
     install_from(&mut installer, REPO);
 
     install_from(&mut installer, FORK);
@@ -220,7 +222,7 @@ fn turning_a_part_on_leaves_the_parts_of_other_plugins_as_they_are() {
     let github = FakeGithub::new();
     github.publish(REPO, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
     github.publish(FORK, vec![fork_release("v0.1.0", "0.1.0")]);
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
     install_from(&mut installer, REPO);
     install_from(&mut installer, FORK);
 
@@ -240,7 +242,7 @@ fn a_part_turned_off_stays_off_after_reopening() {
     let folder = TempDir::new();
     let github = FakeGithub::new();
     github.publish(REPO, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
     install_from(&mut installer, REPO);
 
     installer
@@ -249,7 +251,7 @@ fn a_part_turned_off_stays_off_after_reopening() {
     let missing =
         installer.set_part_on("example", &PartRef::agent("nope"), false);
 
-    let reopened = test_installer(folder.path(), &github);
+    let reopened = test_installer(&folder, &github);
     assert!(!part_is_on(&reopened, "example", &agent()));
     assert!(matches!(missing, Err(InstallError::NoSuchPart { .. })));
 }
@@ -268,7 +270,8 @@ fn remove_deletes_the_folder_and_the_compiled_copy() {
         .times(1)
         .returning(|_| Ok(()));
     let mut installer = Installer::open(
-        places_in(folder.path()),
+        plugins_folder_in(folder.path()),
+        folder.records(),
         Box::new(github.client()),
         Box::new(compiler),
     )
@@ -280,7 +283,7 @@ fn remove_deletes_the_folder_and_the_compiled_copy() {
 
     assert!(installer.plugins().is_empty());
     assert!(!folder.path().join("data/plugins/example").exists());
-    assert!(test_installer(folder.path(), &github).plugins().is_empty());
+    assert!(test_installer(&folder, &github).plugins().is_empty());
 }
 
 /// Issue 13 of spec 2026-11-23-accounts-apart-from-profiles: OTTY's own
@@ -291,7 +294,7 @@ fn remove_deletes_the_own_logins_of_the_plugin_too() {
     let folder = TempDir::new();
     let github = FakeGithub::new();
     github.publish(REPO, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
     install_from(&mut installer, REPO);
     let own_login = own_login_file(folder.path(), "example");
     write_own_login(&own_login);
@@ -310,7 +313,7 @@ fn an_update_keeps_the_own_logins_of_the_plugin() {
     let folder = TempDir::new();
     let github = FakeGithub::new();
     github.publish(REPO, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
     install_from(&mut installer, REPO);
     let own_login = own_login_file(folder.path(), "example");
     write_own_login(&own_login);
@@ -344,7 +347,7 @@ fn a_reload_keeps_the_own_logins_of_the_plugin() {
     let github = FakeGithub::new();
     let local = TempDir::new();
     write_folder(local.path(), &example_files("0.1.0"));
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
     let plan = installer.find_local(local.path()).expect("a plan");
     installer.install(&plan).expect("installed");
     let own_login = own_login_file(folder.path(), "example");
@@ -368,7 +371,7 @@ fn removing_a_plugin_leaves_a_part_turned_off_by_hand_off() {
     let github = FakeGithub::new();
     github.publish(REPO, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
     github.publish(FORK, vec![fork_release("v0.1.0", "0.1.0")]);
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
     install_from(&mut installer, REPO);
     install_from(&mut installer, FORK);
     installer
@@ -392,7 +395,7 @@ fn an_update_that_adds_a_part_another_plugin_serves_turns_it_on() {
         vec![agent_only(FakeRelease::example("v0.1.0", "0.1.0"))],
     );
     github.publish(FORK, vec![fork_release("v0.1.0", "0.1.0")]);
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
     install_from(&mut installer, REPO);
     install_from(&mut installer, FORK);
     github.publish(
@@ -430,7 +433,8 @@ fn an_update_installs_on_its_own() {
         .times(1)
         .returning(|_| Ok(()));
     let mut installer = Installer::open(
-        places_in(folder.path()),
+        plugins_folder_in(folder.path()),
+        folder.records(),
         Box::new(github.client()),
         Box::new(compiler),
     )
@@ -481,7 +485,7 @@ fn an_update_with_a_new_part_installs_without_asking() {
         REPO,
         vec![agent_only(FakeRelease::example("v0.1.0", "0.1.0"))],
     );
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
     install_from(&mut installer, REPO);
     github.publish(
         REPO,
@@ -506,7 +510,7 @@ fn a_newer_release_that_needs_a_newer_otty_is_reported_and_skipped() {
     let folder = TempDir::new();
     let github = FakeGithub::new();
     github.publish(REPO, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
     install_from(&mut installer, REPO);
     github.publish(
         REPO,
@@ -531,7 +535,7 @@ fn a_changed_manifest_of_an_installed_tag_is_refused() {
     let folder = TempDir::new();
     let github = FakeGithub::new();
     github.publish(REPO, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
     install_from(&mut installer, REPO);
     github.publish(
         REPO,
@@ -557,10 +561,10 @@ fn a_changed_asset_of_a_recorded_tag_is_refused() {
     let folder = TempDir::new();
     let github = FakeGithub::new();
     github.publish(REPO, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
     install_from(&mut installer, REPO);
     // OTTY recorded v0.2.0 with another `.wasm` before.
-    installer.file.plugins[0].record_hashes(
+    installer.plugins[0].record_hashes(
         "v0.2.0",
         FileHashes::from([(
             "example.wasm".to_string(),
@@ -595,7 +599,7 @@ fn the_daily_check_runs_once_a_day_and_leaves_local_plugins_out() {
     github.publish(FORK, vec![fork_release("v0.1.0", "0.1.0")]);
     let local = TempDir::new();
     write_folder(local.path(), &example_files("0.1.0"));
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
     install_from(&mut installer, FORK);
     let plan = installer.find_local(local.path()).expect("a plan");
     installer.install(&plan).expect("installed");
@@ -618,13 +622,86 @@ fn the_daily_check_runs_once_a_day_and_leaves_local_plugins_out() {
     );
 }
 
+/// The time of the daily check is kept with the records, so the next
+/// start does not check again within the day.
+#[test]
+fn the_time_of_the_update_check_is_kept_for_the_next_start() {
+    let folder = TempDir::new();
+    let github = FakeGithub::new();
+    let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+    let mut installer = test_installer(&folder, &github);
+
+    let _reports = installer.check_updates(now);
+    let reopened = test_installer(&folder, &github);
+
+    assert!(!reopened.is_update_check_due(now + Duration::from_secs(3600)));
+    assert!(reopened.is_update_check_due(now + Duration::from_secs(25 * 3600)));
+}
+
+/// Records that can not be read open no installer: the app refuses every
+/// change instead of writing over what is kept.
+#[test]
+fn records_that_can_not_be_read_open_no_installer() {
+    let folder = TempDir::new();
+    let github = FakeGithub::new();
+    let unreadable = InstallError::Disk {
+        doing: DiskWork::ReadInstalledPlugins,
+        reason: String::from("database is locked"),
+    };
+    let mut records = MockRecords::new();
+    let answer = unreadable.clone();
+    records.expect_load().returning(move || Err(answer.clone()));
+    records.expect_last_update_check().returning(|| Ok(None));
+    records.expect_save().never();
+
+    let opened = Installer::open(
+        plugins_folder_in(folder.path()),
+        std::sync::Arc::new(records),
+        Box::new(github.client()),
+        Box::new(accepting_compiler()),
+    );
+
+    assert_eq!(opened.err(), Some(unreadable));
+}
+
+/// A change whose records can not be saved answers why.
+#[test]
+fn a_change_that_can_not_be_saved_answers_why() {
+    let folder = TempDir::new();
+    let github = FakeGithub::new();
+    github.publish(REPO, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
+    let full = InstallError::Disk {
+        doing: DiskWork::SaveInstalledPlugins,
+        reason: String::from("disk full"),
+    };
+    let mut records = MockRecords::new();
+    records.expect_load().returning(|| Ok(Vec::new()));
+    records.expect_last_update_check().returning(|| Ok(None));
+    let answer = full.clone();
+    records
+        .expect_save()
+        .returning(move |_| Err(answer.clone()));
+    let mut installer = Installer::open(
+        plugins_folder_in(folder.path()),
+        std::sync::Arc::new(records),
+        Box::new(github.client()),
+        Box::new(accepting_compiler()),
+    )
+    .expect("an installer");
+    let plan = installer.find_release(&url(REPO), false).expect("a plan");
+
+    let installed = installer.install(&plan);
+
+    assert_eq!(installed, Err(full));
+}
+
 #[test]
 fn a_local_plugin_installs_from_a_folder_and_reload_picks_up_a_rebuilt_wasm() {
     let folder = TempDir::new();
     let github = FakeGithub::new();
     let local = TempDir::new();
     write_folder(local.path(), &example_files("0.1.0"));
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
 
     let plan = installer.find_local(local.path()).expect("a plan");
     installer.install(&plan).expect("installed");
@@ -655,7 +732,7 @@ fn reload_of_a_local_plugin_takes_the_new_copy() {
     let github = FakeGithub::new();
     let local = TempDir::new();
     write_folder(local.path(), &example_files("0.1.0"));
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
     let plan = installer.find_local(local.path()).expect("a plan");
     installer.install(&plan).expect("installed");
     let manifest = template_with("name = \"Example\"", "name = \"Changed\"");
@@ -687,7 +764,7 @@ fn reinstall_puts_the_newest_release_in_place_of_a_broken_copy() {
     let folder = TempDir::new();
     let github = FakeGithub::new();
     github.publish(REPO, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
     install_from(&mut installer, REPO);
     installer
         .set_part_on("example", &agent(), false)
@@ -731,7 +808,7 @@ fn reinstall_of_a_local_plugin_reads_its_folder_again() {
     let github = FakeGithub::new();
     let local = TempDir::new();
     write_folder(local.path(), &example_files("0.1.0"));
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
     let plan = installer.find_local(local.path()).expect("a plan");
     installer.install(&plan).expect("installed");
     write_folder(local.path(), &example_files("0.1.1"));
@@ -753,7 +830,7 @@ fn a_local_plugin_is_never_updated_on_its_own() {
     let github = FakeGithub::new();
     let local = TempDir::new();
     write_folder(local.path(), &example_files("0.1.0"));
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
     let plan = installer.find_local(local.path()).expect("a plan");
     installer.install(&plan).expect("installed");
     write_folder(local.path(), &example_files("0.2.0"));
@@ -775,7 +852,7 @@ fn a_release_reports_its_steps_in_order_with_the_bytes_of_each_download() {
     let folder = TempDir::new();
     let github = FakeGithub::new();
     github.publish(REPO, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
     let (report, steps) = step_recorder();
 
     installer.with_steps(report, |installer| {
@@ -803,7 +880,7 @@ fn a_folder_reports_its_steps_in_order() {
     let github = FakeGithub::new();
     let local = TempDir::new();
     write_folder(local.path(), &example_files("0.1.0"));
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
     let (report, steps) = step_recorder();
 
     installer.with_steps(report, |installer| {
@@ -831,7 +908,7 @@ fn a_reinstall_reports_its_steps_and_a_failed_compile_ends_them() {
     let folder = TempDir::new();
     let github = FakeGithub::new();
     github.publish(REPO, vec![FakeRelease::example("v0.1.0", "0.1.0")]);
-    let mut installer = test_installer(folder.path(), &github);
+    let mut installer = test_installer(&folder, &github);
     install_from(&mut installer, REPO);
     let mut refusing = MockPluginCompiler::new();
     refusing.expect_compile().returning(|_, _| {
@@ -841,7 +918,8 @@ fn a_reinstall_reports_its_steps_and_a_failed_compile_ends_them() {
     });
     refusing.expect_remove_compiled().returning(|_| Ok(()));
     let mut broken = Installer::open(
-        places_in(folder.path()),
+        plugins_folder_in(folder.path()),
+        folder.records(),
         Box::new(github.client()),
         Box::new(refusing),
     )
@@ -871,7 +949,8 @@ fn the_real_engine_compiles_the_template_and_a_wasm_that_does_not_serve_a_part_i
     let cache = folder.path().join("cache");
     let engine = PluginEngine::new(cache.clone()).expect("an engine");
     let mut installer = Installer::open(
-        places_in(folder.path()),
+        plugins_folder_in(folder.path()),
+        folder.records(),
         Box::new(github.client()),
         Box::new(engine),
     )

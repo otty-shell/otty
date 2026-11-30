@@ -4,7 +4,7 @@
 //! whose manifest offers "Log in with <agent>" makes OTTY's own login:
 //! when the provider is picked, the part is asked for the agent's login
 //! command for a new own login's folder, and Continue makes that empty
-//! folder, saves the own login in `agents.json` and runs the command in a
+//! folder, saves the own login in the saved profiles and runs the command in a
 //! terminal tab the feature watches (`login_tabs.rs`). OTTY never handles
 //! a password or a login flow itself. "Paste a key" is shown off, it comes
 //! later (Decision 10). With no provider part on, the dialog offers Plugins

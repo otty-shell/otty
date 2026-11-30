@@ -1,5 +1,5 @@
 //! The list prices of the models: the LiteLLM price table, fetched over
-//! HTTPS at most once a day or read from its kept copy, and the prices the
+//! HTTPS at most once a day or the prices of its last good fetch, and the prices the
 //! agent parts price their answers at (spec Decision 16; spec
 //! 2026-11-23-accounts-apart-from-profiles, Decision 3).
 

@@ -265,7 +265,7 @@ mod tests {
     }
 
     /// The answer of a profiles read just now that found `profiles`, each
-    /// with the accounts found in it, and `saved` in `agents.json`.
+    /// with the accounts found in it, and `saved` in the saved profiles.
     fn fresh_accounts_loaded(
         profiles: &[(
             otty_agents::Profile,
@@ -538,7 +538,7 @@ mod tests {
     }
 
     /// A read of the prices at `read_at` whose fetch failed, and the kept
-    /// file gave the prices fetched at `kept_at`, or no kept file.
+    /// prices fetched at `kept_at`, or none.
     fn failed_fetch(
         read_at: SystemTime,
         kept_at: Option<SystemTime>,
@@ -556,7 +556,7 @@ mod tests {
                     down,
                     (
                         SourceId::KeptPrices,
-                        SourceError::NotAvailable(Unavailable::NoKeptPriceFile),
+                        SourceError::NotAvailable(Unavailable::NoKeptPrices),
                     ),
                 ],
                 None,
