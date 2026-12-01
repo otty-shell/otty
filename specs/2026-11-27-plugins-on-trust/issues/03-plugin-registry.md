@@ -129,10 +129,11 @@ The checks and the build of `registry.json` are the crate
 `otty-plugin-registry` in OTTY (`crates/plugins/registry`, owner,
 2026-12-01), so OTTY and the registry share one rule for the manifest,
 the contracts and the format of `registry.json`; OTTY reads the catalog
-with its types (issue 10). The workflows install it from a pinned OTTY
-commit (`cargo install --git https://github.com/otty-shell/otty --rev
-<commit> otty-plugin-registry`) and do the git, build and GitHub steps
-themselves. Its commands and the formats of `SHA256SUMS` and `CONTRACTS`
+with its types (issue 10). The workflows install it from the commit OTTY's
+`main` branch is at when they run (`cargo install --git
+https://github.com/otty-shell/otty --rev <commit of main>
+otty-plugin-registry`; owner, 2026-12-01: no OTTY commit is pinned in the
+registry) and do the git, build and GitHub steps themselves. Its commands and the formats of `SHA256SUMS` and `CONTRACTS`
 are in its README.
 
 Decided while building it:

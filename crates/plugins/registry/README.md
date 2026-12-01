@@ -1,9 +1,9 @@
 # otty-plugin-registry
 
 The tool of the plugin registry, the repository `otty-shell/plugins`
-(ADR 0002, point 2). Its workflows install it with `cargo install --git
-https://github.com/otty-shell/otty --rev <commit> otty-plugin-registry`
-and call it to check a pull request, to collect the files of a built
+(ADR 0002, point 2). Its workflows install it from the commit OTTY's `main`
+branch is at (`cargo install --git https://github.com/otty-shell/otty
+--rev <commit of main> otty-plugin-registry`) and call it to check a pull request, to collect the files of a built
 version and to build `registry.json`. It lives in OTTY so that OTTY and
 the registry follow one rule for the manifest, the contracts a `.wasm`
 exports and the format of `registry.json`, which OTTY reads with this

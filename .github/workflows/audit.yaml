@@ -2,9 +2,22 @@ name: Security Audit
 
 on:
   pull_request:
+    # cargo-deny checks the dependencies, so only a change of the Cargo
+    # files or of deny.toml runs it; the daily run checks the rest.
+    paths:
+    - '**/Cargo.toml'
+    - 'Cargo.lock'
+    - 'deny.toml'
+    - '.github/workflows/audit.yaml'
   push:
     branches:
       - main
+    # The same list as for pull requests.
+    paths:
+    - '**/Cargo.toml'
+    - 'Cargo.lock'
+    - 'deny.toml'
+    - '.github/workflows/audit.yaml'
   schedule:
     - cron: '0 2 * * *'
 

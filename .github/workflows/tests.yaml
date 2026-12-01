@@ -2,9 +2,37 @@ name: Tests
 
 on:
   pull_request:
+    # Only a change that can reach the app runs the tests: the crates
+    # (not their Markdown), the assets they include, and the Cargo and
+    # Rust configuration. Documentation, specs and the rest do not.
+    paths:
+    - 'crates/**'
+    - '!crates/**/*.md'
+    - 'assets/**'
+    - 'Cargo.toml'
+    - 'Cargo.lock'
+    - 'rust-toolchain.toml'
+    - 'rustfmt.toml'
+    - 'clippy.toml'
+    - 'deny.toml'
+    - '.cargo/**'
+    - '.github/workflows/tests.yaml'
   push:
     branches:
     - main
+    # The same list as for pull requests.
+    paths:
+    - 'crates/**'
+    - '!crates/**/*.md'
+    - 'assets/**'
+    - 'Cargo.toml'
+    - 'Cargo.lock'
+    - 'rust-toolchain.toml'
+    - 'rustfmt.toml'
+    - 'clippy.toml'
+    - 'deny.toml'
+    - '.cargo/**'
+    - '.github/workflows/tests.yaml'
 
 # A new push to a pull request cancels the older run of the same pull request.
 concurrency:

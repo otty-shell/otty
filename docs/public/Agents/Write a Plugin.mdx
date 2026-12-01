@@ -75,12 +75,12 @@ agent and a made-up provider:
 | `*.svg`                          | One icon per part.                                                       |
 | `.github/workflows/check.yml`    | Tests and builds the plugin on every push; it releases nothing.          |
 
-The SDK is not on crates.io yet. The template takes it from the `agents` branch of the OTTY
+The SDK is not on crates.io yet. The template takes it from the `main` branch of the OTTY
 repository; once OTTY tags a release with it, depend on that tag instead:
 
 ```toml
 [dependencies]
-otty-plugin-sdk = { git = "https://github.com/otty-shell/otty", branch = "agents" }
+otty-plugin-sdk = { git = "https://github.com/otty-shell/otty", branch = "main" }
 # or, once OTTY tags a release with the SDK:
 # otty-plugin-sdk = { git = "https://github.com/otty-shell/otty", tag = "<OTTY release tag>" }
 ```
@@ -200,7 +200,7 @@ and hidden terminals the plugin starts. The plugin still names the program by it
 
 When OTTY finds the program nowhere, the profile says "program not found", names the program and
 where OTTY looked. `[agents.agent.install]` says how to install it: `command` is a program and its
-arguments that OTTY runs in a terminal tab the user sees, behind the button "Install <agent>", and
+arguments that OTTY runs in a terminal tab the user sees, behind the button "Install" with the agent's name, and
 the line shows the command; `page` is an `https` page, shown as a second button, or as the only one
 when there is no command. Give at least one of them; with no `install` table there is no button.
 After the install tab closes, OTTY reads the profiles again.
