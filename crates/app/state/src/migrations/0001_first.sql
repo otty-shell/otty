@@ -64,8 +64,7 @@ CREATE TABLE pinned_mode (
 CREATE TABLE plugin (
     id          TEXT PRIMARY KEY,      -- 'anthropic'
     name        TEXT NOT NULL,
-    source_kind TEXT NOT NULL CHECK (source_kind IN ('release', 'local')),
-                                       -- 'release': a release of the registry
+    source_kind TEXT NOT NULL CHECK (source_kind IN ('registry', 'local')),
     source      TEXT NOT NULL,         -- repository URL or local folder
     version     TEXT NOT NULL,
     tag         TEXT NOT NULL,

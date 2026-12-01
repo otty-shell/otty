@@ -98,9 +98,8 @@ fn write_plugin(
 ) -> Result<(), StateError> {
     let (source_kind, source) = match plugin.source() {
         Source::Local { folder } => ("local", path_text(folder)?),
-        // A plugin of the registry comes from a release of the registry,
-        // `<id>-v<version>`; `source` keeps its repository.
-        Source::Registry { repository } => ("release", repository.as_str()),
+        // `source` keeps the repository of a plugin of the registry.
+        Source::Registry { repository } => ("registry", repository.as_str()),
     };
     let id = plugin.id();
 
@@ -299,6 +298,26 @@ mod tests {
         let read = store.read_plugins().expect("the plugins are read");
 
         assert_eq!(read, installed);
+    }
+
+    #[test]
+    fn a_plugin_of_the_registry_is_kept_as_registry() {
+        let folder = TempDir::new("state-plugins-kind");
+        let store = store_in(&folder);
+
+        store
+            .write_plugins(&[plugin("anthropic")])
+            .expect("the plugin is saved");
+        let kind: String = store
+            .connection()
+            .query_row(
+                "SELECT source_kind FROM plugin WHERE id = 'anthropic'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("the kind is read");
+
+        assert_eq!(kind, "registry");
     }
 
     #[test]

@@ -78,8 +78,9 @@ authors. Install from a link that is not in the registry is removed
   - the kept catalog is the raw `registry.json` in `state.db`
     (`app_value` `plugins.catalog` and `plugins.catalog_read_at`), next to
     the installed records, so a blocked version stays blocked offline;
-  - the stored source kind of a registry plugin is still `'release'`, so
-    an existing `state.db` keeps working (open: rename to `'registry'`);
+  - the stored source kind of a registry plugin is `'registry'` (owner,
+    2026-12-01: `0001_first.sql` edited, the old `state.db` is deleted
+    once);
   - Check for updates uses the catalog in memory; Plugins mode opening,
     Add plugin opening and the daily check refresh it, at most once an
     hour;
