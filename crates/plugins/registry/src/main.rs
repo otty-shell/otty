@@ -124,12 +124,17 @@ fn check_change_command(args: &[String]) -> Result<String, CommandError> {
     };
     let added = check_change(old.as_ref(), &new)?;
 
+    let repository = new.repository();
     Ok(added
         .iter()
+        .filter(|version| version.blocked().is_none())
         .map(|version| {
             let commit = version.commit();
+            let previous = new
+                .previous_of(version.version())
+                .map_or("-", |previous| previous.commit());
             let version = version.version();
-            format!("{version} {commit}\n")
+            format!("{id} {version} {commit} {repository} {previous}\n")
         })
         .collect())
 }

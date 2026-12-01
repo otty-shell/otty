@@ -22,7 +22,9 @@ otty-plugin-registry index --plugins <plugins folder> --releases <folder of rele
 otty-plugin-registry lock-diff --old <Cargo.lock> --new <Cargo.lock>
 ```
 
-`check-change` prints `<version> <commit>` for each new version,
+`check-change` prints `<id> <version> <commit> <repository> <previous>`
+for each new version that is not blocked, where `<previous>` is the commit
+of the newest older version to compare with, or `-` for the first one;
 `unreleased` prints `<id> <version> <commit> <repository>` for each version
 with no release yet, and `lock-diff` prints Markdown lines for the pull
 request comment. `collect` writes the manifest, the `.wasm`, the icons,

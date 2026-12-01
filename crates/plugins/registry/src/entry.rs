@@ -67,6 +67,15 @@ impl Entry {
             })
     }
 
+    /// The newest listed version older than `version`: the code a reviewer
+    /// compares `version` with. `None` for the first version.
+    pub fn previous_of(&self, version: &Version) -> Option<&EntryVersion> {
+        self.versions
+            .iter()
+            .filter(|listed| listed.version() < version)
+            .max_by(|left, right| left.version().cmp(right.version()))
+    }
+
     /// The author file at `path`, whose file name is the plugin id.
     pub fn read(path: &Path) -> Result<Self, EntryError> {
         let is_entry = path
@@ -505,5 +514,24 @@ mod tests {
 
         let ids: Vec<&str> = entries.iter().map(Entry::id).collect();
         assert_eq!(ids, ["alpha", "zeta"]);
+    }
+
+    #[test]
+    fn the_previous_version_is_the_newest_older_one_in_any_order() {
+        let entry = crate::testing::entry(&[
+            ("0.3.0", crate::testing::COMMIT_C),
+            ("0.1.0", COMMIT_A),
+            ("0.2.0", crate::testing::COMMIT_B),
+        ]);
+        let version = |text: &str| Version::parse(text).expect("semver");
+
+        let previous = entry.previous_of(&version("0.3.0"));
+        let first = entry.previous_of(&version("0.1.0"));
+
+        assert_eq!(
+            previous.map(EntryVersion::commit),
+            Some(crate::testing::COMMIT_B)
+        );
+        assert_eq!(first, None);
     }
 }
