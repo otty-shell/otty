@@ -19,6 +19,7 @@ use otty_agents::{
     Profile, ProgramPlace, ProviderEntry, ProviderId, SourceError, Unavailable,
     UsageWindows, agent_of,
 };
+use otty_plugin_host::agents::agent::{HostError, ReadError};
 use otty_plugin_host::agents::prices::PriceList;
 use otty_plugin_host::agents::provider::{
     Account as PartAccount, AccountKind as PartKind, AccountUsage as PartUsage,
@@ -63,7 +64,9 @@ pub(crate) trait ProviderPartCalls: Send + Sync {
     /// The usage of `account`, read in its folders with the keys of
     /// `given` under their slots. The read starts the programs and hidden
     /// terminals the part declares only when `starts_programs`, and the
-    /// part may price tokens at `prices` while it reads.
+    /// part may price tokens at `prices` while it reads. A read that starts
+    /// none, which the host refused as `not-allowed`, gives usage with
+    /// nothing in it.
     fn read_usage(
         &self,
         account: &PartAccount,
@@ -460,7 +463,7 @@ impl ProviderPartCalls for PartCalls {
             false => self.part.read_starting_nothing(READ_USAGE, read)?,
         };
 
-        answer.map_err(|error| {
+        usage_read_now(answer, starts_programs).map_err(|error| {
             let not_supported =
                 SourceError::NotAvailable(Unavailable::NoAccountSource);
 
@@ -655,6 +658,39 @@ fn subscription_limits(usage: &PartUsage, plan: Option<String>) -> Limits {
 /// An amount of money the part read; `None` when it is not a number.
 fn amount_of(money: &Money) -> Option<Amount> {
     Amount::new(money.amount, &money.currency)
+}
+
+/// The part's `answer` to a read of usage as OTTY takes it. In a read that
+/// starts no programs, a refusal of the host as `not-allowed`, such as of
+/// a hidden terminal while Agents mode is away, means nothing to read now:
+/// it gives usage with nothing in it, so the account waits for the next
+/// read on screen, which starts them. Any other answer stays as it is.
+// A `ReadError` may hold a need, a record the contract can not box.
+#[allow(clippy::result_large_err)]
+fn usage_read_now(
+    answer: Result<PartUsage, ReadError>,
+    starts_programs: bool,
+) -> Result<PartUsage, ReadError> {
+    match (answer, starts_programs) {
+        (Err(ReadError::Host(HostError::NotAllowed(_))), false) => {
+            Ok(no_usage())
+        },
+        (answer, _) => answer,
+    }
+}
+
+/// Usage with nothing in it: no window, no credits and no money.
+fn no_usage() -> PartUsage {
+    PartUsage {
+        windows: Vec::new(),
+        credits: None,
+        extra_usage: None,
+        left: None,
+        key_limit: None,
+        spent_this_month: None,
+        plan: None,
+        recorded_at_ms: None,
+    }
 }
 
 #[cfg(test)]
@@ -1379,5 +1415,48 @@ mod tests {
             .expect("the provider part");
 
         assert!(!provider.find_program(|_| true));
+    }
+
+    /// The refusal of the host while Agents mode is away: it starts no
+    /// hidden terminal for plugins then.
+    // A `ReadError` may hold a need, a record the contract can not box.
+    #[allow(clippy::result_large_err)]
+    fn refused() -> Result<PartUsage, ReadError> {
+        Err(ReadError::Host(HostError::NotAllowed(
+            "this OTTY starts no hidden terminals for plugins now".to_string(),
+        )))
+    }
+
+    /// A part that reads by a hidden terminal, which the host refused in a
+    /// read that starts no programs, has nothing to give yet: the read
+    /// gives usage with nothing in it, so the account waits for the next
+    /// read on screen, which starts the terminal.
+    #[test]
+    fn a_read_in_the_background_the_host_refused_gives_nothing() {
+        let usage = usage_read_now(refused(), false);
+
+        assert_eq!(usage, Ok(nothing()));
+    }
+
+    /// A read on screen may start programs, so a refusal there stays the
+    /// error it is.
+    #[test]
+    fn a_read_on_screen_the_host_refused_stays_an_error() {
+        let usage = usage_read_now(refused(), true);
+
+        assert_eq!(usage, refused());
+    }
+
+    /// Only a refusal is nothing to read now: a read in the background
+    /// that failed stays a failure.
+    #[test]
+    fn a_read_in_the_background_that_failed_stays_an_error() {
+        let failed = ReadError::Host(HostError::Failed(
+            "the terminal closed".to_string(),
+        ));
+
+        let usage = usage_read_now(Err(failed.clone()), false);
+
+        assert_eq!(usage, Err(failed));
     }
 }

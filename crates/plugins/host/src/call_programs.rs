@@ -152,10 +152,13 @@ impl CallPrograms {
         self.talks.stop_one(talk.0);
     }
 
+    /// The starter the app gave the host. A call batch without one is
+    /// refused as the contract's `not-allowed`: OTTY starts no programs
+    /// now, such as in a read while Agents mode is away.
     fn starter(&self) -> Result<Arc<dyn StartProgram>, OperationError> {
         self.starter.clone().ok_or_else(|| {
-            OperationError::Failed(
-                "this OTTY starts no programs for plugins".to_string(),
+            OperationError::NotAllowed(
+                "this OTTY starts no programs for plugins now".to_string(),
             )
         })
     }
@@ -383,8 +386,10 @@ mod tests {
         );
     }
 
+    /// The contract's `not-allowed`: OTTY does not start a program now,
+    /// such as in a read while Agents mode is away.
     #[test]
-    fn no_starter_starts_nothing() {
+    fn no_starter_refuses_a_program_as_not_allowed() {
         let mut programs =
             CallPrograms::new(None, Arc::new(ProgramPaths::default()));
 
@@ -397,8 +402,8 @@ mod tests {
 
         assert_same(
             output,
-            Err(OperationError::Failed(
-                "this OTTY starts no programs for plugins".to_string(),
+            Err(OperationError::NotAllowed(
+                "this OTTY starts no programs for plugins now".to_string(),
             )),
         );
     }

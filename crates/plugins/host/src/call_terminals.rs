@@ -180,11 +180,13 @@ struct Terminal {
     screen: String,
 }
 
-/// What a part that asks for a hidden terminal gets when the app gave the
-/// host none.
+/// What a part that asks for a hidden terminal, or for their working
+/// folders, gets when the app gave the host no starter: the contract's
+/// `not-allowed`, since OTTY starts no hidden terminals now, such as in a
+/// read while Agents mode is away. It is no failure of the part.
 fn no_starter() -> OperationError {
-    OperationError::Failed(
-        "this OTTY starts no hidden terminals for plugins".to_string(),
+    OperationError::NotAllowed(
+        "this OTTY starts no hidden terminals for plugins now".to_string(),
     )
 }
 
@@ -417,14 +419,35 @@ mod tests {
         );
     }
 
+    /// The contract's `not-allowed`: OTTY does not start a hidden terminal
+    /// now, such as in a read while Agents mode is away. It is no failure
+    /// of the part or of the computer.
     #[test]
-    fn no_starter_starts_no_terminal() {
+    fn no_starter_refuses_a_terminal_as_not_allowed() {
         let mut terminals =
             CallTerminals::new(None, Arc::new(ProgramPaths::default()));
 
         let terminal =
             terminals.start("stand-in", &strings(&["tui"]), &[], 100, 40);
 
-        assert!(matches!(terminal, Err(OperationError::Failed(_))));
+        assert!(matches!(terminal, Err(OperationError::NotAllowed(_))));
+    }
+
+    /// The working folders of hidden terminals are refused as
+    /// `not-allowed` too: a part asks for them before it starts one.
+    #[test]
+    fn no_starter_refuses_the_working_folders_as_not_allowed() {
+        let terminals =
+            CallTerminals::new(None, Arc::new(ProgramPaths::default()));
+
+        let folders = terminals.working_folders();
+
+        assert_same(
+            folders,
+            Err(OperationError::NotAllowed(
+                "this OTTY starts no hidden terminals for plugins now"
+                    .to_string(),
+            )),
+        );
     }
 }

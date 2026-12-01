@@ -100,6 +100,7 @@ mod tests {
 
     use otty_plugin_manifest::PartRef;
 
+    use crate::agents::agent::{HostError, ReadError};
     use crate::engine::PluginEngine;
     use crate::terminal::{
         MockRunningTerminal, MockStartTerminal, ScreenOutput,
@@ -195,7 +196,13 @@ mod tests {
         let mut on_screen = plugin.start_calls(&part).expect("a listed part");
         let on_screen = reading_by_way(&mut on_screen, FOLDER, "terminal");
 
-        assert!(away.answer().is_err(), "{away:?}");
+        assert!(
+            matches!(
+                away.answer(),
+                Err(ReadError::Host(HostError::NotAllowed(_)))
+            ),
+            "{away:?}"
+        );
         assert!(!away.is_slow());
         assert!(on_screen.answer().is_ok(), "{on_screen:?}");
         assert!(on_screen.is_slow());

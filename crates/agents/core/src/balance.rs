@@ -133,6 +133,25 @@ impl Balance {
         self.credits.as_ref()
     }
 
+    /// Whether the balance tells nothing: no money left, no key limit, no
+    /// money spent and no credits, what a provider part answers when it
+    /// has no way to read them now (spec 2026-11-19-agent-plugins, issue
+    /// 29).
+    ///
+    /// ```
+    /// use otty_agents::{Amount, Balance};
+    ///
+    /// assert!(Balance::new(None, None).is_nothing());
+    /// assert!(!Balance::new(Amount::new(110.0, "CNY"), None).is_nothing());
+    /// ```
+    pub fn is_nothing(&self) -> bool {
+        self.left.is_none()
+            && self.key_limit.is_none()
+            && self.spent_this_month.is_none()
+            && self.spent_by_kind.is_none()
+            && self.credits.is_none()
+    }
+
     /// A balance of the money left and the limit of the key.
     pub fn new(left: Option<Amount>, key_limit: Option<KeyLimit>) -> Self {
         Self {
@@ -196,5 +215,25 @@ mod tests {
 
         assert_eq!(amount.currency(), "USD");
         assert_eq!(amount.value(), 1.5);
+    }
+
+    /// A balance that tells no money left, no key limit, no money spent
+    /// and no credits is nothing, as a provider part answers when it has
+    /// no way to read it; any one of them makes it something.
+    #[test]
+    fn a_balance_that_tells_nothing_is_nothing() {
+        let nothing = Balance::new(None, None);
+        let left = Balance::new(Amount::new(110.0, "CNY"), None);
+        let spent = Balance::new(None, None)
+            .with_spent_this_month(Amount::new(4.2, "USD"));
+        let key_limit = Balance::new(
+            None,
+            Amount::new(1.0, "USD").map(|used| KeyLimit::new(used, None)),
+        );
+
+        assert!(nothing.is_nothing());
+        assert!(!left.is_nothing());
+        assert!(!spent.is_nothing());
+        assert!(!key_limit.is_nothing());
     }
 }
