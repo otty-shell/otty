@@ -17,6 +17,9 @@ use otty_plugin_types::{InstallError, InstalledPlugin, PluginRecords};
 
 /// The folder of the data folder that holds the installed plugins.
 const PLUGINS_FOLDER: &str = "plugins";
+/// The folder of the cache folder that keeps the icons of the tiles of
+/// the catalog.
+const CATALOG_ICONS_FOLDER: &str = "catalog-icons";
 
 /// The installed plugins and everything that changes them, shared by the
 /// work that runs on threads of its own; one change runs at a time. When
@@ -30,29 +33,39 @@ pub struct SharedInstaller {
 impl SharedInstaller {
     /// The installed plugins as `records` keep them, such as OTTY's state
     /// store, with their files in the data folder `data_dir`, and the last
-    /// catalog of the registry `records` keep. The installer reaches the
+    /// catalog of the registry `records` keep, the icons of its tiles in
+    /// the cache folder `cache_dir`. The installer reaches the
     /// registry with OTTY's client and checks and compiles plugins in the
     /// plugin process `process` (issue 01 of spec
     /// 2026-11-27-plugins-on-trust), so a plugin that crashes the compiler
     /// takes down that process only.
     pub fn open(
         data_dir: &Path,
+        cache_dir: &Path,
         records: Arc<dyn PluginRecords>,
         process: PluginProcess,
     ) -> Self {
-        Self::open_with(data_dir, records, process, Box::new(UreqClient::new()))
+        Self::open_with(
+            data_dir,
+            cache_dir,
+            records,
+            process,
+            Box::new(UreqClient::new()),
+        )
     }
 
     /// The installed plugins as [`SharedInstaller::open`] opens them, with
     /// the requests made by `http`: the tests give one with no network.
     pub(crate) fn open_with(
         data_dir: &Path,
+        cache_dir: &Path,
         records: Arc<dyn PluginRecords>,
         process: PluginProcess,
         http: Box<dyn HttpClient>,
     ) -> Self {
         let opened = Installer::open(
             plugins_folder(data_dir),
+            cache_dir.join(CATALOG_ICONS_FOLDER),
             records,
             http,
             Box::new(ProcessCompiler { process }),
@@ -227,6 +240,7 @@ mod tests {
 
         let shared = SharedInstaller::open(
             &folder.path().join("data"),
+            &folder.path().join("cache"),
             Arc::new(records),
             process,
         );

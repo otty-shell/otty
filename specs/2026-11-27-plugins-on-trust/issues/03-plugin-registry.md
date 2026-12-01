@@ -107,7 +107,8 @@ repository and the releases.
           "version": "0.2.1",
           "contracts": { "agents.agent": "0.1", "agents.provider": "0.1", "language": "0.1" },
           "commit": "9f1c…",
-          "files": { "otty-plugin.toml": "ab12…", "anthropic.wasm": "cd34…", "anthropic.svg": "ef56…" }
+          "files": { "otty-plugin.toml": "ab12…", "anthropic.wasm": "cd34…", "anthropic.svg": "ef56…" },
+          "icon": "anthropic.svg"
         }
       ]
     }
@@ -116,7 +117,11 @@ repository and the releases.
 ```
 
 `official` is true for a repository under `otty-shell`. A file of a
-version is at `{download}/{id}-v{version}/{name}`.
+version is at `{download}/{id}-v{version}/{name}`. `icon` (optional) is
+the icon of the plugin's first part, agents first, the rule OTTY shows an
+installed plugin by; it is written only when it is one of the version's
+`files`. The Pages job downloads `otty-plugin.toml` of each release with
+`SHA256SUMS` and `CONTRACTS`, and `index` reads the icon from it.
 
 ## The tool
 
@@ -161,3 +166,7 @@ releases and Pages (source: GitHub Actions) and sets the branch rules.
   the files in the registry's own immutable releases, `registry.json` on
   GitHub Pages, no signature, `blocked` as the kill switch. Install from a
   link that is not in the registry is removed (issue 10).
+- 2026-12-01 (owner): the catalog shows each plugin's logo. Each version
+  names its `icon`; OTTY downloads it from the release with the catalog,
+  checks its SHA-256 and the icon rules, and keeps it in its cache by its
+  hash. No plugin needs a new version.

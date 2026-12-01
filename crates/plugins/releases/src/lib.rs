@@ -9,7 +9,9 @@
 //! [`Installer::refresh_catalog`] reads `registry.json` at most once an
 //! hour and keeps it in the plugin records, so the next start knows which
 //! versions are blocked even with no network; [`Installer::catalog`] lists
-//! it for the Add plugin dialog and [`Installer::mark_of`] says whether an
+//! it for the Add plugin dialog, each tile with the icon the catalog names,
+//! downloaded with the catalog, checked and kept in OTTY's cache by its
+//! SHA-256, and [`Installer::mark_of`] says whether an
 //! installed version is yanked or blocked. The newest version that is not
 //! a pre-release, not yanked or blocked, and whose contracts this OTTY
 //! knows is the one installed; each of its files must have the SHA-256 the
@@ -45,6 +47,7 @@
 //! or the Reload that put them there, or the plugin is not loaded.
 
 mod catalog;
+mod catalog_icons;
 mod choose;
 mod compiler;
 mod download;

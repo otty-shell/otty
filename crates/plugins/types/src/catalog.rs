@@ -72,13 +72,14 @@ pub enum CatalogFreshness {
 }
 
 /// One plugin of the catalog: its id, its name and description from its
-/// manifest, and whether it is official.
+/// manifest, whether it is official, and its icon when OTTY has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogEntry {
     id: String,
     name: String,
     description: String,
     trust: Trust,
+    icon: Option<Vec<u8>>,
 }
 
 impl CatalogEntry {
@@ -102,15 +103,40 @@ impl CatalogEntry {
         self.trust
     }
 
+    /// The SVG of the icon the registry names for it, downloaded from its
+    /// release and checked; `None` when OTTY does not have it, and its
+    /// tile shows the first letter of its name.
+    pub fn icon(&self) -> Option<&[u8]> {
+        self.icon.as_deref()
+    }
+
     /// The plugin `id` named `name`, which `description` describes, of
-    /// `trust`.
+    /// `trust`, with no icon.
     pub fn new(id: &str, name: &str, description: &str, trust: Trust) -> Self {
         Self {
             id: id.to_string(),
             name: name.to_string(),
             description: description.to_string(),
             trust,
+            icon: None,
         }
+    }
+
+    /// The same plugin with the SVG `icon` as its icon.
+    ///
+    /// ```
+    /// use otty_plugin_types::{CatalogEntry, Trust};
+    ///
+    /// let entry =
+    ///     CatalogEntry::new("kimi", "Kimi", "Kimi in OTTY.", Trust::Community)
+    ///         .with_icon(b"<svg/>".to_vec());
+    ///
+    /// assert_eq!(entry.icon(), Some(b"<svg/>".as_slice()));
+    /// ```
+    pub fn with_icon(mut self, icon: Vec<u8>) -> Self {
+        self.icon = Some(icon);
+
+        self
     }
 }
 

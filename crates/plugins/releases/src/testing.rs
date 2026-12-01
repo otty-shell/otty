@@ -207,9 +207,18 @@ impl Drop for TempDir {
 pub(crate) struct FakeRegistry {
     bodies: Arc<Mutex<Bodies>>,
     plugins: Arc<Mutex<BTreeMap<String, RegistryPlugin>>>,
+    requested: Arc<Mutex<Vec<String>>>,
 }
 
 impl FakeRegistry {
+    /// Every address the clients made from it asked for, in order.
+    pub(crate) fn requested(&self) -> Vec<String> {
+        self.requested
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     pub(crate) fn new() -> Self {
         Self::default()
     }
@@ -310,9 +319,14 @@ impl FakeRegistry {
     /// length; unknown addresses are not found.
     pub(crate) fn client(&self) -> MockHttpClient {
         let bodies = Arc::clone(&self.bodies);
+        let requested = Arc::clone(&self.requested);
         let mut client = MockHttpClient::new();
 
         client.expect_get().returning(move |url| {
+            requested
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(url.to_string());
             let bodies = bodies.lock().unwrap_or_else(PoisonError::into_inner);
             match bodies.get(url) {
                 Some(Ok(body)) => Ok(HttpBody::new(
@@ -329,8 +343,8 @@ impl FakeRegistry {
 }
 
 /// One made-up version of the registry: its files, the contracts the
-/// catalog lists for it, its marks, and any file served in other bytes
-/// than the catalog's hash says.
+/// catalog lists for it, its marks, whether the catalog names its icon,
+/// and any file served in other bytes than the catalog's hash says.
 pub(crate) struct FakeVersion {
     name: String,
     version: String,
@@ -338,6 +352,7 @@ pub(crate) struct FakeVersion {
     contracts: Option<BTreeMap<String, ContractVersion>>,
     yanked: Option<String>,
     blocked: Option<String>,
+    names_icon: bool,
     served: BTreeMap<String, Vec<u8>>,
 }
 
@@ -351,8 +366,17 @@ impl FakeVersion {
             contracts: None,
             yanked: None,
             blocked: None,
+            names_icon: true,
             served: BTreeMap::new(),
         }
+    }
+
+    /// The same version as a catalog written before versions named their
+    /// icon lists it: with no `icon`.
+    pub(crate) fn without_icon(mut self) -> Self {
+        self.names_icon = false;
+
+        self
     }
 
     /// The same version, the catalog naming the plugin `name`.
@@ -436,7 +460,17 @@ impl FakeVersion {
             .clone()
             .unwrap_or_else(|| self.listed_contracts());
 
+        let manifest = self
+            .files
+            .get(MANIFEST_FILE)
+            .and_then(|bytes| Manifest::parse_bytes(bytes).ok());
+        let icon = manifest
+            .as_ref()
+            .and_then(Manifest::icon)
+            .filter(|_| self.names_icon);
+
         RegistryVersion::new(number.semver(), "c0ffee", contracts, hashes)
+            .with_icon(icon)
             .with_marks(self.yanked.as_deref(), self.blocked.as_deref())
     }
 
@@ -589,6 +623,11 @@ pub(crate) fn plugins_folder_in(folder: &Path) -> PathBuf {
     folder.join("data/plugins")
 }
 
+/// The folder of the kept icons of the catalog inside `folder`.
+pub(crate) fn icons_folder_in(folder: &Path) -> PathBuf {
+    folder.join("cache/catalog-icons")
+}
+
 /// `hours` hours after the start of a test, in seconds since 1970.
 pub(crate) fn hours(hours: u64) -> u64 {
     START + hours * 60 * 60
@@ -609,6 +648,7 @@ pub(crate) fn open_installer(
 ) -> Installer {
     let mut installer = Installer::open(
         plugins_folder_in(folder.path()),
+        icons_folder_in(folder.path()),
         folder.records(),
         Box::new(registry.client()),
         compiler,

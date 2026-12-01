@@ -78,16 +78,19 @@ impl Installer {
     /// The installed plugins as `records` keep them, with their files in
     /// `plugins_folder`, such as `~/.local/share/otty/plugins/`, and the
     /// last catalog of the registry `records` keep, so a blocked version
-    /// is known before the catalog is read again.
+    /// is known before the catalog is read again. The icons of the tiles
+    /// of the catalog are kept in `icons_folder`, a folder of OTTY's
+    /// cache such as `~/.cache/otty/catalog-icons/`.
     pub fn open(
         plugins_folder: PathBuf,
+        icons_folder: PathBuf,
         records: Arc<dyn PluginRecords>,
         http: Box<dyn HttpClient>,
         compiler: Box<dyn PluginCompiler>,
     ) -> Result<Self, InstallError> {
         let plugins = records.load()?;
         let last_update_check = records.last_update_check()?;
-        let catalog = Catalog::kept(records.as_ref());
+        let catalog = Catalog::kept(records.as_ref(), icons_folder);
 
         Ok(Self {
             plugins_folder,
@@ -411,7 +414,7 @@ mod tests {
     use crate::testing::{
         FakeRegistry, FakeVersion, MockRecords, TempDir, accepting_compiler,
         agent, agent_only_wasm, at, example_files, fork_version,
-        install_from_catalog, needs_agent_0_2_error,
+        icons_folder_in, install_from_catalog, needs_agent_0_2_error,
         no_provider_contract_error, open_installer, part_is_on,
         plugins_folder_in, provider, test_installer, write_folder,
     };
@@ -817,6 +820,7 @@ mod tests {
 
         let opened = Installer::open(
             plugins_folder_in(folder.path()),
+            icons_folder_in(folder.path()),
             Arc::new(records),
             Box::new(registry.client()),
             Box::new(accepting_compiler()),
@@ -846,6 +850,7 @@ mod tests {
             .returning(move |_| Err(answer.clone()));
         let mut installer = Installer::open(
             plugins_folder_in(folder.path()),
+            icons_folder_in(folder.path()),
             Arc::new(records),
             Box::new(registry.client()),
             Box::new(accepting_compiler()),

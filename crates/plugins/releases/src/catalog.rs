@@ -5,7 +5,9 @@
 //! knows which versions are blocked even with no network. With no network
 //! the kept one stays and the listing says it could not be refreshed. It
 //! is read with the types of `otty-plugin-registry`, which writes it.
+//! Each read also brings the icons of its tiles (`catalog_icons.rs`).
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use otty_plugin_registry::{Registry, RegistryError, RegistryPlugin};
@@ -15,6 +17,7 @@ use otty_plugin_types::{
     VersionMark,
 };
 
+use crate::catalog_icons::CatalogIcons;
 use crate::choose::pick_version;
 use crate::http::{HttpClient, HttpError};
 
@@ -23,10 +26,11 @@ pub(crate) const READ_EVERY: Duration = Duration::from_secs(60 * 60);
 /// The largest catalog OTTY reads.
 const MAX_CATALOG_BYTES: u64 = 8 * 1024 * 1024;
 
-/// The catalog the installer works with: the last one read, when it was
-/// last tried, and whether that try failed.
+/// The catalog the installer works with: the last one read, the icons of
+/// its tiles, when it was last tried, and whether that try failed.
 pub(crate) struct Catalog {
     registry: Option<Registry>,
+    icons: CatalogIcons,
     last_try: Option<u64>,
     is_stale: bool,
 }
@@ -42,9 +46,13 @@ impl Catalog {
         self.registry.as_ref()?.plugins().get(id)
     }
 
-    /// The catalog `records` keep from the last read, as at start. One
-    /// that can not be read is left out, with a warning in the log.
-    pub(crate) fn kept(records: &dyn PluginRecords) -> Self {
+    /// The catalog `records` keep from the last read, as at start, with
+    /// the icons of its tiles kept in `icons_folder`. One that can not be
+    /// read is left out, with a warning in the log.
+    pub(crate) fn kept(
+        records: &dyn PluginRecords,
+        icons_folder: PathBuf,
+    ) -> Self {
         let kept = match records.kept_catalog() {
             Ok(kept) => kept,
             Err(error) => {
@@ -59,10 +67,15 @@ impl Catalog {
                 })
                 .ok()
         });
+        let mut icons = CatalogIcons::new(icons_folder);
+        if let Some(registry) = &registry {
+            icons.read_kept(registry);
+        }
 
         Self {
             last_try: registry.as_ref().and(kept.map(|kept| kept.read_at())),
             registry,
+            icons,
             is_stale: false,
         }
     }
@@ -89,9 +102,9 @@ impl Catalog {
 
     /// Reads the catalog at once, at `now` seconds since 1970, and keeps
     /// it in `records`: the reads the user asks for, Add plugin and Check
-    /// for updates. A catalog that can not be read, such as with no
-    /// network or a broken one, leaves the one read before in place and
-    /// marks it stale.
+    /// for updates. The icons of its tiles come with it. A catalog that
+    /// can not be read, such as with no network or a broken one, leaves
+    /// the one read before in place, with its icons, and marks it stale.
     pub(crate) fn read_now(
         &mut self,
         http: &dyn HttpClient,
@@ -115,6 +128,7 @@ impl Catalog {
         {
             log::warn!("the plugin catalog was not kept: {error}");
         }
+        self.icons.fetch(http, &registry);
         self.registry = Some(registry);
         self.is_stale = false;
     }
@@ -135,12 +149,16 @@ impl Catalog {
                 } else {
                     Trust::Community
                 };
-                CatalogEntry::new(
+                let entry = CatalogEntry::new(
                     id,
                     plugin.name(),
                     plugin.description(),
                     trust,
-                )
+                );
+                match self.icons.of(id) {
+                    Some(icon) => entry.with_icon(icon.to_vec()),
+                    None => entry,
+                }
             })
             .collect();
         entries.sort_by_key(|entry| {
@@ -228,19 +246,28 @@ fn read_catalog(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{FakeRegistry, FakeVersion, KeptRecords, hours};
+    use crate::testing::{
+        FakeRegistry, FakeVersion, TempDir, example_files, hours,
+        icons_folder_in,
+    };
 
     const REPO: &str = "someone/otty-plugin-example";
 
-    /// The catalog `kept` keeps, read at `now` from `registry`.
+    /// The catalog the records of `folder` keep, as at start, with the
+    /// icons kept in `folder`.
+    fn opened(folder: &TempDir) -> Catalog {
+        Catalog::kept(&folder.kept().mock(), icons_folder_in(folder.path()))
+    }
+
+    /// The catalog the records of `folder` keep, read at `now` from
+    /// `registry`.
     fn refreshed(
         registry: &FakeRegistry,
-        kept: &KeptRecords,
+        folder: &TempDir,
         now: u64,
     ) -> Catalog {
-        let records = kept.mock();
-        let mut catalog = Catalog::kept(&records);
-        catalog.refresh(&registry.client(), &records, now);
+        let mut catalog = opened(folder);
+        catalog.refresh(&registry.client(), &folder.kept().mock(), now);
 
         catalog
     }
@@ -263,9 +290,9 @@ mod tests {
             "otty-shell/anthropic-plugin",
             vec![FakeVersion::example("0.1.0").named("Anthropic")],
         );
-        let kept = KeptRecords::default();
+        let folder = TempDir::new();
 
-        let catalog = refreshed(&registry, &kept, hours(0));
+        let catalog = refreshed(&registry, &folder, hours(0));
 
         let listing = catalog.listing();
         assert_eq!(names(&catalog), ["Anthropic", "Example"]);
@@ -273,7 +300,10 @@ mod tests {
         assert_eq!(listing.entries()[1].trust(), Trust::Community);
         assert_eq!(listing.freshness(), CatalogFreshness::Fresh);
         assert_eq!(
-            kept.catalog().map(|catalog| catalog.text().to_string()),
+            folder
+                .kept()
+                .catalog()
+                .map(|catalog| catalog.text().to_string()),
             Some(registry.catalog_text())
         );
     }
@@ -284,16 +314,20 @@ mod tests {
     fn a_broken_catalog_keeps_the_one_read_before() {
         let registry = FakeRegistry::new();
         registry.publish("example", REPO, vec![FakeVersion::example("0.1.0")]);
-        let kept = KeptRecords::default();
-        let good = refreshed(&registry, &kept, hours(0));
+        let folder = TempDir::new();
+        let good = refreshed(&registry, &folder, hours(0));
         let missing_field =
             registry.catalog_text().replace("\"official\": false,", "");
 
         for broken in [String::from("{ not json"), missing_field] {
             registry.serve_catalog(&broken);
 
-            let mut catalog = Catalog::kept(&kept.mock());
-            catalog.refresh(&registry.client(), &kept.mock(), hours(2));
+            let mut catalog = opened(&folder);
+            catalog.refresh(
+                &registry.client(),
+                &folder.kept().mock(),
+                hours(2),
+            );
 
             assert_eq!(names(&catalog), names(&good), "{broken}");
             assert_eq!(
@@ -308,7 +342,9 @@ mod tests {
         let registry = FakeRegistry::new();
         registry.go_offline();
 
-        let catalog = refreshed(&registry, &KeptRecords::default(), hours(0));
+        let folder = TempDir::new();
+
+        let catalog = refreshed(&registry, &folder, hours(0));
 
         assert_eq!(catalog.listing(), CatalogListing::missing());
         assert!(catalog.registry().is_none());
@@ -320,16 +356,24 @@ mod tests {
     fn the_catalog_is_read_at_most_once_an_hour() {
         let registry = FakeRegistry::new();
         registry.publish("example", REPO, vec![FakeVersion::example("0.1.0")]);
-        let kept = KeptRecords::default();
-        let mut catalog = refreshed(&registry, &kept, hours(0));
+        let folder = TempDir::new();
+        let mut catalog = refreshed(&registry, &folder, hours(0));
         registry.publish("other", REPO, vec![FakeVersion::example("0.1.0")]);
 
-        catalog.refresh(&registry.client(), &kept.mock(), hours(0) + 1800);
+        catalog.refresh(
+            &registry.client(),
+            &folder.kept().mock(),
+            hours(0) + 1800,
+        );
         let within_the_hour = catalog.plugin("other").is_some();
-        let mut restarted = Catalog::kept(&kept.mock());
-        restarted.refresh(&registry.client(), &kept.mock(), hours(0) + 1800);
+        let mut restarted = opened(&folder);
+        restarted.refresh(
+            &registry.client(),
+            &folder.kept().mock(),
+            hours(0) + 1800,
+        );
         let after_a_start = restarted.plugin("other").is_some();
-        catalog.refresh(&registry.client(), &kept.mock(), hours(1));
+        catalog.refresh(&registry.client(), &folder.kept().mock(), hours(1));
 
         assert!(!within_the_hour);
         assert!(!after_a_start);
@@ -342,12 +386,58 @@ mod tests {
     fn a_read_now_does_not_wait_for_the_hour() {
         let registry = FakeRegistry::new();
         registry.publish("example", REPO, vec![FakeVersion::example("0.1.0")]);
-        let kept = KeptRecords::default();
-        let mut catalog = refreshed(&registry, &kept, hours(0));
+        let folder = TempDir::new();
+        let mut catalog = refreshed(&registry, &folder, hours(0));
         registry.publish("other", REPO, vec![FakeVersion::example("0.1.0")]);
 
-        catalog.read_now(&registry.client(), &kept.mock(), hours(0) + 60);
+        catalog.read_now(
+            &registry.client(),
+            &folder.kept().mock(),
+            hours(0) + 60,
+        );
 
         assert!(catalog.plugin("other").is_some());
+    }
+
+    /// Each tile carries the icon of its plugin, downloaded with the
+    /// catalog; one of a catalog that names no icon has none, and the
+    /// plugin is still listed.
+    #[test]
+    fn the_tiles_carry_the_icons_the_catalog_names() {
+        let registry = FakeRegistry::new();
+        registry.publish("example", REPO, vec![FakeVersion::example("0.1.0")]);
+        registry.publish(
+            "plain",
+            REPO,
+            vec![FakeVersion::example("0.1.0").named("Plain").without_icon()],
+        );
+        let folder = TempDir::new();
+
+        let catalog = refreshed(&registry, &folder, hours(0));
+
+        let listing = catalog.listing();
+        let icon = example_files("0.1.0")["example-agent.svg"].clone();
+        assert_eq!(names(&catalog), ["Example", "Plain"]);
+        assert_eq!(listing.entries()[0].icon(), Some(icon.as_slice()));
+        assert_eq!(listing.entries()[1].icon(), None);
+    }
+
+    /// With no network the next start shows the kept catalog with the
+    /// icons kept with it.
+    #[test]
+    fn with_no_network_the_kept_icons_show() {
+        let registry = FakeRegistry::new();
+        registry.publish("example", REPO, vec![FakeVersion::example("0.1.0")]);
+        let folder = TempDir::new();
+        refreshed(&registry, &folder, hours(0));
+        registry.go_offline();
+
+        let mut restarted = opened(&folder);
+        restarted.read_now(&registry.client(), &folder.kept().mock(), hours(2));
+
+        let listing = restarted.listing();
+        let icon = example_files("0.1.0")["example-agent.svg"].clone();
+        assert_eq!(listing.freshness(), CatalogFreshness::NotRefreshed);
+        assert_eq!(listing.entries()[0].icon(), Some(icon.as_slice()));
     }
 }

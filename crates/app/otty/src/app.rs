@@ -394,7 +394,8 @@ impl PluginIo {
     /// when a plugin is first needed: its compiled plugins in `cache_dir`,
     /// starting the programs of plugins with the environment of the user's
     /// login shell `shell`, which it asks for on its own; the installed
-    /// plugins in `data_dir`, recorded in `store`. `config_dir` is the
+    /// plugins in `data_dir`, recorded in `store`, and the icons of the
+    /// catalog of the registry in `cache_dir`. `config_dir` is the
     /// folder an older OTTY gave as `ZDOTDIR`.
     pub(crate) fn in_folders(
         config_dir: &Path,
@@ -415,8 +416,12 @@ impl PluginIo {
         // The store keeps the records of the installed plugins.
         let records: Arc<Store> = Arc::clone(store);
 
-        let installer =
-            SharedInstaller::open(data_dir, records, process.clone());
+        let installer = SharedInstaller::open(
+            data_dir,
+            cache_dir,
+            records,
+            process.clone(),
+        );
         let watch = PluginsWatch::new(process.health());
 
         Self {

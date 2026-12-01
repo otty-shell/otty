@@ -1,9 +1,11 @@
 //! The catalog part of the Add plugin dialog (issue 10 of spec
 //! 2026-11-27-plugins-on-trust): one tile for each plugin of the catalog
 //! of the registry, with its name, its description from its manifest,
-//! "Official" or "Community", and whether it is installed; and a line when
+//! "Official" or "Community", its icon, and whether it is installed; and a
+//! line when
 //! the catalog is being read, could not be refreshed, or is missing.
 
+use iced::widget::svg;
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_types::{CatalogFreshness, Trust};
 
@@ -40,6 +42,9 @@ pub(crate) struct CatalogTileViewModel {
     pub(crate) is_trust_warn: bool,
     /// Whether a plugin with its id is installed: no Install then.
     pub(crate) is_installed: bool,
+    /// The icon the catalog brought for it, made once when the catalog
+    /// came, or `None` for a letter icon.
+    pub(crate) icon: Option<svg::Handle>,
 }
 
 /// The catalog part of the dialog of `state`.
@@ -69,6 +74,7 @@ pub(crate) fn catalog_part(state: &PluginsState) -> CatalogViewModel {
             trust: trust_text(entry.trust()),
             is_trust_warn: entry.trust() == Trust::Community,
             is_installed: state.plugin(entry.id()).is_some(),
+            icon: state.catalog_icon(entry.id()).cloned(),
         })
         .collect();
 
@@ -129,6 +135,7 @@ mod tests {
                     trust: i18n::t(Key::PluginsOfficial),
                     is_trust_warn: false,
                     is_installed: false,
+                    icon: None,
                 },
                 CatalogTileViewModel {
                     id: String::from("kimi"),
@@ -137,8 +144,31 @@ mod tests {
                     trust: i18n::t(Key::PluginsCommunity),
                     is_trust_warn: true,
                     is_installed: false,
+                    icon: None,
                 },
             ]
+        );
+    }
+
+    /// A tile shows the icon the catalog brought for its plugin, made once
+    /// when the catalog comes; a plugin with none shows its letter.
+    #[test]
+    fn a_tile_shows_the_icon_of_its_plugin() {
+        let mut state = PluginsState::new(Vec::new());
+        let plain = listing(CatalogFreshness::Fresh);
+        let mut entries = plain.entries().to_vec();
+        entries[0] = entries[0].clone().with_icon(b"<svg/>".to_vec());
+        state.set_catalog(CatalogListing::new(entries, plain.freshness()));
+
+        let icons: Vec<Option<svg::Handle>> = catalog_part(&state)
+            .tiles
+            .into_iter()
+            .map(|tile| tile.icon)
+            .collect();
+
+        assert_eq!(
+            icons,
+            [Some(svg::Handle::from_memory(b"<svg/>".as_slice())), None]
         );
     }
 

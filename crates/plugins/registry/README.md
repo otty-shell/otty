@@ -31,3 +31,14 @@ request comment. `collect` writes the manifest, the `.wasm`, the icons,
 `SHA256SUMS` and `CONTRACTS`: one line `<contract> <major>.<minor>` per
 contract the `.wasm` exports, such as `agents.agent 0.1`. A failure prints
 why and exits with 1.
+
+`index` reads three files from each release folder `<id>-v<version>`:
+`SHA256SUMS`, `CONTRACTS` and `otty-plugin.toml`, which must be the
+manifest `SHA256SUMS` lists; a release folder with no manifest is refused.
+From the manifest each version of `registry.json` gets an optional
+`icon`: the file name of the icon of the plugin's first part, agents
+first, the rule OTTY shows an installed plugin by
+(`Manifest::icon` in `otty-plugin-manifest`). It is written only when the
+version lists that file, so OTTY can download it from the release before
+an install and check it against its SHA-256. A catalog with no `icon`
+still reads.

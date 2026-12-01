@@ -424,6 +424,7 @@ mod tests {
 
         SharedInstaller::open_with(
             &folder.path().join("data"),
+            &folder.path().join("cache"),
             Arc::clone(store) as Arc<dyn otty_plugin_types::PluginRecords>,
             process,
             offline(),

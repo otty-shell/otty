@@ -87,6 +87,9 @@ pub(crate) struct PluginsState {
     /// The catalog of the registry as the io crate last listed it; `None`
     /// before its first answer.
     catalog: Option<CatalogListing>,
+    /// The icon of each plugin of the catalog that has one, by its id:
+    /// made once when the catalog comes, so a tile copies no SVG.
+    catalog_icons: HashMap<String, svg::Handle>,
     load_failures: BTreeMap<String, LoadFailure>,
     news: BTreeMap<String, PluginNews>,
     too_new: BTreeMap<String, String>,
@@ -123,6 +126,12 @@ impl PluginsState {
     /// The catalog of the registry, once the io crate listed it.
     pub(crate) fn catalog(&self) -> Option<&CatalogListing> {
         self.catalog.as_ref()
+    }
+
+    /// The icon of the plugin `id` of the catalog, when the catalog
+    /// brought one.
+    pub(crate) fn catalog_icon(&self, id: &str) -> Option<&svg::Handle> {
+        self.catalog_icons.get(id)
     }
 
     /// The installed plugins.
@@ -216,6 +225,7 @@ impl PluginsState {
             plugins,
             snapshot: PluginsSnapshot::default(),
             catalog: None,
+            catalog_icons: HashMap::new(),
             load_failures: BTreeMap::new(),
             news: BTreeMap::new(),
             too_new: BTreeMap::new(),
@@ -284,6 +294,7 @@ impl PluginsState {
 
     /// Keeps `catalog` as the catalog of the registry the dialog shows.
     pub(crate) fn set_catalog(&mut self, catalog: CatalogListing) {
+        self.catalog_icons = catalog_icons(&catalog);
         self.catalog = Some(catalog);
     }
 
@@ -406,6 +417,18 @@ fn plugin_icons(plugins: &[ListedPlugin]) -> HashMap<String, svg::Handle> {
         .filter_map(|plugin| {
             let icon = svg::Handle::from_memory(plugin.icon()?.to_vec());
             Some((plugin.id().to_string(), icon))
+        })
+        .collect()
+}
+
+/// The icon of each plugin of `catalog` that has one, by its id.
+fn catalog_icons(catalog: &CatalogListing) -> HashMap<String, svg::Handle> {
+    catalog
+        .entries()
+        .iter()
+        .filter_map(|entry| {
+            let icon = svg::Handle::from_memory(entry.icon()?.to_vec());
+            Some((entry.id().to_string(), icon))
         })
         .collect()
 }

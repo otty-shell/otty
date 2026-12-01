@@ -2,19 +2,24 @@
 //! already made (issue 03 of spec 2026-11-27-plugins-on-trust, "After the
 //! merge"). It keeps no state: everything comes from the files. A version
 //! whose release is not made yet is left out, so the catalog never names
-//! a file that is not there.
+//! a file that is not there. The icon of each version is read from the
+//! manifest its release keeps, by the rule OTTY shows an installed plugin
+//! by: the icon of its first part.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use otty_plugin_manifest::{MANIFEST_FILE, Manifest, ManifestError};
+use otty_plugin_types::MAX_MANIFEST_BYTES;
+
 use crate::entry::{Entry, EntryError, read_entries};
-use crate::files::{FileError, read_text, write};
+use crate::files::{FileError, read_limited, read_text, write};
 use crate::registry::{
     Registry, RegistryError, RegistryPlugin, RegistryVersion, release_tag,
 };
 use crate::release_files::{
     CONTRACTS_FILE, ReleaseFilesError, SHA256SUMS_FILE, parse_contracts,
-    parse_sha256_sums,
+    parse_sha256_sums, sha256_hex,
 };
 
 /// Why `registry.json` can not be built.
@@ -37,13 +42,30 @@ pub enum IndexError {
         /// What is broken.
         error: ReleaseFilesError,
     },
+    /// The manifest of a release is not the one its `SHA256SUMS` lists.
+    #[error(
+        "the release {tag}: {MANIFEST_FILE} is not the one {SHA256SUMS_FILE} lists"
+    )]
+    ManifestNotReleased {
+        /// The release.
+        tag: String,
+    },
+    /// The manifest of a release can not be read as a manifest.
+    #[error("the release {tag}: {error}")]
+    Manifest {
+        /// The release.
+        tag: String,
+        /// Why it can not be read.
+        error: ManifestError,
+    },
 }
 
 /// The catalog of every author file in the folder `plugins`, whose
 /// releases are the folders `<id>-v<version>` in `releases`, each holding
-/// `SHA256SUMS` and `CONTRACTS`, and whose files are under `download`. A
-/// version with no release folder is left out, and so is a plugin with
-/// no released version.
+/// `SHA256SUMS`, `CONTRACTS` and the manifest, and whose files are under
+/// `download`. A version with no release folder is left out, and so is a
+/// plugin with no released version; a release folder with no manifest is
+/// refused.
 pub fn build_index(
     plugins: &Path,
     releases: &Path,
@@ -108,6 +130,7 @@ fn released_versions(
         let contracts = read_text(&folder.join(CONTRACTS_FILE))?;
         let files = parse_sha256_sums(&sums).map_err(broken)?;
         let contracts = parse_contracts(&contracts).map_err(broken)?;
+        let manifest = released_manifest(&folder, &tag, &files)?;
 
         let released = RegistryVersion::new(
             version.version(),
@@ -115,6 +138,7 @@ fn released_versions(
             contracts,
             files,
         )
+        .with_icon(manifest.icon())
         .with_marks(version.yanked(), version.blocked());
         versions.push(released);
     }
@@ -122,21 +146,49 @@ fn released_versions(
     Ok(versions)
 }
 
+/// The manifest kept in the release folder `folder` of the release `tag`,
+/// which must be the one `files`, its `SHA256SUMS`, lists.
+fn released_manifest(
+    folder: &Path,
+    tag: &str,
+    files: &BTreeMap<String, String>,
+) -> Result<Manifest, IndexError> {
+    let bytes = read_limited(&folder.join(MANIFEST_FILE), MAX_MANIFEST_BYTES)?;
+
+    let listed = files.get(MANIFEST_FILE);
+    if listed.map(String::as_str) != Some(sha256_hex(&bytes).as_str()) {
+        return Err(IndexError::ManifestNotReleased {
+            tag: tag.to_string(),
+        });
+    }
+
+    Manifest::parse_bytes(&bytes).map_err(|error| IndexError::Manifest {
+        tag: tag.to_string(),
+        error,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::path::PathBuf;
 
     use semver::Version;
 
     use super::*;
-    use crate::testing::{COMMIT_A, COMMIT_B, COMMIT_C, TempDir, entry_text};
+    use crate::testing::{
+        COMMIT_A, COMMIT_B, COMMIT_C, EXAMPLE_VERSION, TempDir, entry_text,
+        example_folder,
+    };
 
     const DOWNLOAD: &str = "https://example.com/releases/download";
     const SUM: &str =
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
     /// A registry in `folder`: the example plugin's author file with
-    /// `versions` and a release folder for each of `released`.
+    /// `versions` and a release folder for each of `released`, holding the
+    /// example manifest of that version, its `.wasm` and its icons as
+    /// `SHA256SUMS` lists them, and `CONTRACTS`.
     fn registry(folder: &Path, versions: &[(&str, &str)], released: &[&str]) {
         let plugins = folder.join("plugins");
         fs::create_dir_all(&plugins).expect("create");
@@ -144,17 +196,47 @@ mod tests {
         fs::write(plugins.join("example.toml"), text).expect("write");
 
         for version in released {
-            let release =
-                folder.join("releases").join(format!("example-v{version}"));
+            let release = release_folder(folder, version);
             fs::create_dir_all(&release).expect("create");
-            fs::write(
-                release.join(SHA256SUMS_FILE),
-                format!("{SUM}  example.wasm\n"),
-            )
-            .expect("write");
+            let manifest = manifest_of(version);
+            fs::write(release.join(MANIFEST_FILE), &manifest).expect("write");
+            write_sums(
+                &release,
+                &manifest,
+                &["example.wasm", "example-agent.svg", "example-cloud.svg"],
+            );
             fs::write(release.join(CONTRACTS_FILE), "agents.agent 0.1\n")
                 .expect("write");
         }
+    }
+
+    /// The release folder of the version `version` in `folder`.
+    fn release_folder(folder: &Path, version: &str) -> PathBuf {
+        folder.join("releases").join(format!("example-v{version}"))
+    }
+
+    /// The example plugin's manifest with the version `version`.
+    fn manifest_of(version: &str) -> String {
+        let manifest = fs::read_to_string(example_folder().join(MANIFEST_FILE))
+            .expect("the example manifest");
+
+        manifest.replacen(
+            &format!("version = \"{EXAMPLE_VERSION}\""),
+            &format!("version = \"{version}\""),
+            1,
+        )
+    }
+
+    /// Writes `SHA256SUMS` in `release`: the hash of `manifest` and
+    /// [`SUM`] for each of `others`.
+    fn write_sums(release: &Path, manifest: &str, others: &[&str]) {
+        let mut sums =
+            format!("{}  {MANIFEST_FILE}\n", sha256_hex(manifest.as_bytes()));
+        for name in others {
+            sums.push_str(&format!("{SUM}  {name}\n"));
+        }
+
+        fs::write(release.join(SHA256SUMS_FILE), sums).expect("write");
     }
 
     fn built(folder: &Path) -> Result<Registry, IndexError> {
@@ -187,6 +269,87 @@ mod tests {
         assert_eq!(plugin.versions()[0].files()["example.wasm"], SUM);
         assert_eq!(plugin.versions()[2].yanked(), Some("a bug"));
         assert_eq!(plugin.versions()[0].commit(), COMMIT_C);
+    }
+
+    /// Each version names the icon of the first part of the manifest kept
+    /// in its release folder, the rule OTTY shows an installed plugin by.
+    #[test]
+    fn a_version_names_the_icon_of_its_first_part() {
+        let folder = TempDir::new();
+        registry(folder.path(), &[("0.1.0", COMMIT_A)], &["0.1.0"]);
+
+        let registry = built(folder.path()).expect("built");
+
+        let version = &registry.plugins()["example"].versions()[0];
+        assert_eq!(version.icon(), Some("example-agent.svg"));
+        assert!(
+            registry
+                .to_json()
+                .expect("json")
+                .contains("\"icon\": \"example-agent.svg\"")
+        );
+    }
+
+    /// An icon the release does not hold is not named: the catalog never
+    /// names a file that is not there.
+    #[test]
+    fn an_icon_the_release_does_not_hold_is_not_named() {
+        let folder = TempDir::new();
+        registry(folder.path(), &[("0.1.0", COMMIT_A)], &["0.1.0"]);
+        write_sums(
+            &release_folder(folder.path(), "0.1.0"),
+            &manifest_of("0.1.0"),
+            &["example.wasm", "example-cloud.svg"],
+        );
+
+        let registry = built(folder.path()).expect("built");
+
+        let version = &registry.plugins()["example"].versions()[0];
+        assert_eq!(version.icon(), None);
+        assert!(!registry.to_json().expect("json").contains("\"icon\""));
+    }
+
+    /// A release folder with no manifest is a mistake of the workflow that
+    /// downloads the releases: it shows, and no catalog is built.
+    #[test]
+    fn a_release_with_no_manifest_is_refused() {
+        let folder = TempDir::new();
+        registry(folder.path(), &[("0.1.0", COMMIT_A)], &["0.1.0"]);
+        fs::remove_file(
+            release_folder(folder.path(), "0.1.0").join(MANIFEST_FILE),
+        )
+        .expect("removed");
+
+        let error = built(folder.path()).expect_err("refused");
+
+        assert!(
+            matches!(&error, IndexError::File(FileError::Read { path, .. }) if path.ends_with(MANIFEST_FILE)),
+            "{error}"
+        );
+    }
+
+    /// The manifest of a release folder must be the one its `SHA256SUMS`
+    /// lists, and must be read as a manifest.
+    #[test]
+    fn a_manifest_that_is_not_the_released_one_is_refused() {
+        let folder = TempDir::new();
+        registry(folder.path(), &[("0.1.0", COMMIT_A)], &["0.1.0"]);
+        let release = release_folder(folder.path(), "0.1.0");
+        fs::write(release.join(MANIFEST_FILE), manifest_of("0.2.0"))
+            .expect("write");
+        let other = built(folder.path()).expect_err("refused");
+        write_sums(&release, "[plugin]", &["example.wasm"]);
+        fs::write(release.join(MANIFEST_FILE), "[plugin]").expect("write");
+        let broken = built(folder.path()).expect_err("refused");
+
+        assert!(
+            matches!(&other, IndexError::ManifestNotReleased { tag } if tag == "example-v0.1.0"),
+            "{other}"
+        );
+        assert!(
+            matches!(&broken, IndexError::Manifest { tag, .. } if tag == "example-v0.1.0"),
+            "{broken}"
+        );
     }
 
     #[test]
@@ -238,10 +401,7 @@ mod tests {
         let folder = TempDir::new();
         registry(folder.path(), &[("0.1.0", COMMIT_A)], &["0.1.0"]);
         fs::write(
-            folder
-                .path()
-                .join("releases/example-v0.1.0")
-                .join(SHA256SUMS_FILE),
+            release_folder(folder.path(), "0.1.0").join(SHA256SUMS_FILE),
             "broken\n",
         )
         .expect("write");

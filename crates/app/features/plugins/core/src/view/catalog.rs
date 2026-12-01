@@ -1,7 +1,8 @@
 //! The catalog part of the Add plugin dialog: a tile for each plugin of
-//! the catalog of the registry, a kit card with its letter icon, its name,
-//! "Official" or "Community", what it brings and Install, or a muted
-//! "Installed" (issue 28 of spec 2026-11-23-accounts-apart-from-profiles;
+//! the catalog of the registry, a kit card with its icon (the one the
+//! catalog brought, else its letter), its name, "Official" or
+//! "Community", what it brings and Install, or a muted "Installed"
+//! (issue 28 of spec 2026-11-23-accounts-apart-from-profiles;
 //! issue 10 of spec 2026-11-27-plugins-on-trust). The tiles share a row
 //! while they fit and wrap to one per row in a narrow dialog. A line over
 //! them says when the catalog is being read, could not be refreshed or is
@@ -10,9 +11,9 @@
 use iced::widget::{Column, Row, Space, column, responsive, row, text};
 use iced::{Alignment, Element, Length, Pixels};
 use otty_app_i18n::{self as i18n, Key};
+use otty_app_theme::plugin_icon::PluginIcon;
 use otty_ui_kit::components::button::{Button, ButtonKind, ButtonSize};
 use otty_ui_kit::components::card::Card;
-use otty_ui_kit::components::letter_icon::letter_icon;
 use otty_ui_kit::components::small_text::small_text;
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{fonts, spacing, typography};
@@ -24,7 +25,7 @@ use crate::model::{CatalogTileViewModel, CatalogViewModel};
 const TILE_MIN_WIDTH: f32 = 176.0;
 /// Gap between the tiles, across and down.
 const TILE_GAP: f32 = spacing::SPACE_3;
-/// Edge of the letter icon before the name.
+/// Edge of the icon before the name, the plugin's own or its letter.
 const ICON_EDGE: f32 = 20.0;
 
 /// The heading "Catalog", the line about the catalog, if any, and the
@@ -89,7 +90,7 @@ fn grid<'a>(
     rows.into()
 }
 
-/// One tile: the letter icon and the name, "Official" or "Community",
+/// One tile: the icon and the name, "Official" or "Community",
 /// what the plugin brings, then Install, or "Installed" when it is
 /// installed.
 fn tile<'a>(
@@ -103,12 +104,14 @@ fn tile<'a>(
         .line_height(Pixels(style.line_height()))
         .font(fonts::UI_SEMIBOLD)
         .color(palette.text_strong());
-    let title = row![
-        letter_icon(&vm.name, ICON_EDGE, palette.text_strong(), palette),
-        name
-    ]
-    .spacing(spacing::SPACE_2)
-    .align_y(Alignment::Center);
+    let icon = PluginIcon::new(vm.icon.clone(), &vm.name, false).view(
+        ICON_EDGE,
+        palette.text_strong(),
+        palette,
+    );
+    let title = row![icon, name]
+        .spacing(spacing::SPACE_2)
+        .align_y(Alignment::Center);
     let trust_color = if vm.is_trust_warn {
         palette.status_warn()
     } else {

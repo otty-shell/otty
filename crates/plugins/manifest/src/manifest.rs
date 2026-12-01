@@ -83,6 +83,43 @@ impl Manifest {
         agents.chain(providers).collect()
     }
 
+    /// The part whose icon stands for the whole plugin: its first part,
+    /// agents first. A checked manifest always has one.
+    pub fn icon_part(&self) -> Option<PartRef> {
+        self.parts().into_iter().next()
+    }
+
+    /// The file name of the icon that stands for the whole plugin, the
+    /// one of [`Manifest::icon_part`]: OTTY shows it for an installed
+    /// plugin, and the registry names it in its catalog, by this one rule.
+    ///
+    /// ```
+    /// use otty_plugin_manifest::Manifest;
+    ///
+    /// let manifest = Manifest::parse(
+    ///     r#"
+    ///     [plugin]
+    ///     id = "example"
+    ///     name = "Example"
+    ///     version = "0.1.0"
+    ///     wasm = "example.wasm"
+    ///
+    ///     [[agents.agent]]
+    ///     id = "example-agent"
+    ///     name = "Example agent"
+    ///     icon = "example.svg"
+    ///     "#,
+    /// )
+    /// .expect("a valid manifest");
+    ///
+    /// assert_eq!(manifest.icon(), Some("example.svg"));
+    /// ```
+    pub fn icon(&self) -> Option<&str> {
+        let part = self.icon_part()?;
+
+        self.part(&part).map(ManifestPart::icon)
+    }
+
     /// Whether the manifest lists the part `part`.
     ///
     /// ```
@@ -813,6 +850,28 @@ description = "Finds Codex profiles.""#,
         assert_eq!(provider.icon(), "openai.svg");
         assert!(manifest.part(&PartRef::provider("codex")).is_none());
         assert!(manifest.part(&PartRef::agent("gemini")).is_none());
+    }
+
+    /// The icon of a plugin is the one of its first part, agents first:
+    /// OTTY shows it for an installed plugin and the registry names it in
+    /// the catalog, by this one rule.
+    #[test]
+    fn the_icon_of_a_plugin_is_the_one_of_its_first_part() {
+        let agent_block = "[[agents.agent]]\nid = \"codex\"\nname = \
+                           \"Codex\"\nicon = \"codex.svg\"\nprogram = \
+                           \"codex\"\ntested_version = \"0.169.0\"\n";
+        let both = Manifest::parse(OPENAI_MANIFEST).expect("valid");
+        let provider_only =
+            Manifest::parse(&edited(OPENAI_MANIFEST, agent_block, ""))
+                .expect("valid");
+
+        assert_eq!(both.icon_part(), Some(PartRef::agent("codex")));
+        assert_eq!(both.icon(), Some("codex.svg"));
+        assert_eq!(
+            provider_only.icon_part(),
+            Some(PartRef::provider("openai"))
+        );
+        assert_eq!(provider_only.icon(), Some("openai.svg"));
     }
 
     /// Spec 2026-11-23-accounts-apart-from-profiles, Decision 5: a

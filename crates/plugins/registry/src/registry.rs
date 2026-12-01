@@ -154,6 +154,8 @@ pub struct RegistryVersion {
     commit: String,
     files: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     yanked: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     blocked: Option<String>,
@@ -180,6 +182,16 @@ impl RegistryVersion {
         &self.files
     }
 
+    /// The file name of the icon that stands for the plugin, one of
+    /// [`RegistryVersion::files`]: the icon of the first part of its
+    /// manifest. `None` for a catalog written before versions named their
+    /// icon, and for an icon the version does not list as a file.
+    pub fn icon(&self) -> Option<&str> {
+        self.icon
+            .as_deref()
+            .filter(|icon| self.files.contains_key(*icon))
+    }
+
     /// Why the version has a bug and OTTY does not install it.
     pub fn yanked(&self) -> Option<&str> {
         self.yanked.as_deref()
@@ -203,9 +215,20 @@ impl RegistryVersion {
             contracts,
             commit: commit.to_string(),
             files,
+            icon: None,
             yanked: None,
             blocked: None,
         }
+    }
+
+    /// The version with `icon` as the icon that stands for the plugin,
+    /// when it is one of its files; with no icon otherwise.
+    pub fn with_icon(mut self, icon: Option<&str>) -> Self {
+        self.icon = icon
+            .filter(|icon| self.files.contains_key(*icon))
+            .map(str::to_string);
+
+        self
     }
 
     /// The version marked yanked and blocked with the reasons given.
@@ -297,11 +320,12 @@ mod tests {
                 ("agents.agent".to_string(), ContractVersion::new(0, 1)),
                 ("language".to_string(), ContractVersion::new(0, 1)),
             ]),
-            BTreeMap::from([(
-                "anthropic.wasm".to_string(),
-                "cd34".to_string(),
-            )]),
-        );
+            BTreeMap::from([
+                ("anthropic.wasm".to_string(), "cd34".to_string()),
+                ("anthropic.svg".to_string(), "ef56".to_string()),
+            ]),
+        )
+        .with_icon(Some("anthropic.svg"));
         let yanked = RegistryVersion::new(
             &Version::new(0, 2, 0),
             COMMIT_A,
@@ -345,8 +369,10 @@ mod tests {
           }},
           "commit": "{COMMIT_A}",
           "files": {{
+            "anthropic.svg": "ef56",
             "anthropic.wasm": "cd34"
-          }}
+          }},
+          "icon": "anthropic.svg"
         }},
         {{
           "version": "0.2.0",
@@ -372,6 +398,44 @@ mod tests {
         let read = Registry::parse(&text).expect("read");
 
         assert_eq!(read, registry);
+    }
+
+    /// The icon must be one of the version's files: one the version does
+    /// not list is left out when written, and not given when read.
+    #[test]
+    fn an_icon_that_is_not_a_file_of_the_version_is_left_out() {
+        let version = anthropic().plugins()["anthropic"].versions()[0].clone();
+        let written = version.clone().with_icon(Some("other.svg"));
+        let text = anthropic()
+            .to_json()
+            .expect("written")
+            .replace("\"icon\": \"anthropic.svg\"", "\"icon\": \"other.svg\"");
+
+        let read = Registry::parse(&text).expect("read");
+
+        assert_eq!(version.icon(), Some("anthropic.svg"));
+        assert_eq!(written.icon(), None);
+        assert!(
+            !serde_json::to_string(&written)
+                .expect("json")
+                .contains("icon")
+        );
+        assert_eq!(read.plugins()["anthropic"].versions()[0].icon(), None);
+    }
+
+    /// The catalog published before versions named their icon reads, with
+    /// no icon.
+    #[test]
+    fn a_catalog_with_no_icon_is_read() {
+        let text = anthropic()
+            .to_json()
+            .expect("written")
+            .replace(",\n          \"icon\": \"anthropic.svg\"", "");
+
+        let read = Registry::parse(&text).expect("read");
+
+        assert!(!text.contains("\"icon\""));
+        assert_eq!(read.plugins()["anthropic"].versions()[0].icon(), None);
     }
 
     #[test]

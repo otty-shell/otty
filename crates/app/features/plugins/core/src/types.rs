@@ -75,7 +75,7 @@ impl ListedPlugin {
     /// The SVG of the icon of its first part, which the list and the page
     /// of the plugin show, when it can be read.
     pub fn icon(&self) -> Option<&[u8]> {
-        let first = self.manifest()?.parts().into_iter().next()?;
+        let first = self.manifest()?.icon_part()?;
 
         self.icons.get(&first).map(Vec::as_slice)
     }
