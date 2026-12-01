@@ -1,0 +1,51 @@
+[package]
+name = "otty-plugin-process"
+homepage = "https://otty.run"
+repository = "https://github.com/otty-shell/otty"
+description = "Runs every OTTY plugin in one plugin process and talks to it"
+readme = "README.md"
+authors = ["Ilya Shvyryalkin <ilyashvy@gmail.com>"]
+version = "0.1.0"
+license = "Apache-2.0"
+publish = false
+edition = { workspace = true }
+rust-version = { workspace = true }
+
+[dependencies]
+# The bytes of a plugin's `.wasm` and of its log in the JSON of a
+# message. The version and features otty-plugin-sdk uses, so no second
+# copy is built.
+base64 = { version = "0.23.1", default-features = false, features = ["std"] }
+log = { workspace = true }
+# The engine the process runs the plugins with, and the values of the
+# contracts' calls.
+otty-plugin-host = { path = "../host", version = "0.1.0" }
+# The manifest of a plugin, its parts and the environment of its calls.
+otty-plugin-manifest = { path = "../manifest", version = "0.1.0" }
+# The plain values of a part's health and of why the process stopped,
+# which Plugins mode shows.
+otty-plugin-types = { path = "../types", version = "0.1.0" }
+# The messages of the channel, JSON with a 4-byte length.
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+# Kills the plugin process with its whole process group, so the programs it
+# started go with it.
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["signal"] }
+
+[features]
+# `otty_plugin_process::fixtures`: a plugin process on threads of the
+# test's own process, for the tests of the crates that call real plugins.
+fixtures = []
+
+# The test child process of the restart tests: it speaks the channel with
+# made-up answers and ends, crashes or hangs when a call asks it to, so
+# the tests do not need the real plugins.
+[[bin]]
+name = "otty-plugin-test-child"
+path = "src/bin/otty-plugin-test-child.rs"
+test = false
+doc = false
+bench = false

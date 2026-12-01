@@ -9,6 +9,9 @@ pub(crate) struct InspectorCtx<'a> {
     pub(crate) is_on_screen: bool,
     /// The open tab; the parent keeps it.
     pub(crate) tab: InspectorTab,
+    /// Whether the list of the drop-down that holds the tabs in a narrow
+    /// panel is open; the parent keeps it with the tab.
+    pub(crate) is_tab_list_open: bool,
     /// Goes up whenever a list of any engine may have changed; the inspect
     /// tree is built again when it moves, because its links point into the
     /// lists.

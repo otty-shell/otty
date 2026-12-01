@@ -1,0 +1,161 @@
+//! The limits of one subscription, as the reads of its usage left them
+//! (spec Decision 5): the last good answer stays with its time when a
+//! later read fails. They belong to the account, never to a profile (spec
+//! 2026-11-23-accounts-apart-from-profiles, Decision 1).
+
+use std::time::SystemTime;
+
+use otty_agents::{Limits, PartNeed, SourceFailure};
+
+use crate::last_good::{KeptAnswer, LastGood};
+use crate::types::LimitsRead;
+
+/// The limits of one subscription: the last good answer and when it was
+/// read, why the latest read failed, and whether anything reads them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct AccountLimits {
+    answers: LastGood<Limits, Vec<SourceFailure>>,
+}
+
+impl AccountLimits {
+    /// The last answer of a part and when it was read; it stays when a
+    /// later read fails.
+    pub(crate) fn last_good(&self) -> Option<(&Limits, SystemTime)> {
+        self.answers.answer()
+    }
+
+    /// What the Limits block draws: nothing, why the reads failed while
+    /// none gave limits, or the last good limits with why the latest read
+    /// failed when it did.
+    pub(crate) fn kept(&self) -> KeptAnswer<'_, Limits, Vec<SourceFailure>> {
+        self.answers.kept()
+    }
+
+    /// Whether anything reads the limits. `false` once a read found that
+    /// no provider part reads them: the mode then draws no limits.
+    pub(crate) fn has_sources(&self) -> bool {
+        self.answers.has_reader()
+    }
+
+    /// What the provider part asks the user to do when it gave no limits
+    /// at the latest read, such as log in again (spec
+    /// 2026-11-19-agent-plugins, issue 20).
+    pub(crate) fn needs(&self) -> Vec<&PartNeed> {
+        let Some(failures) = self.answers.failure() else {
+            return Vec::new();
+        };
+
+        failures
+            .iter()
+            .filter_map(|failure| failure.error().need())
+            .collect()
+    }
+
+    /// Take the result of a read that ended at `read_at`. An answer
+    /// replaces the last good one. A failure keeps it and says why.
+    pub(crate) fn apply(&mut self, limits: LimitsRead, read_at: SystemTime) {
+        match limits {
+            LimitsRead::Answered(answer) => {
+                self.answers.answered(answer, read_at);
+            },
+            LimitsRead::Failed(failures) => self.answers.failed(failures),
+            LimitsRead::NoSources => self.answers.found_no_reader(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use otty_agents::{SourceError, SourceId};
+
+    use super::*;
+    use crate::testing::{at, five_hour_limits, limits_usage};
+
+    /// The limits the provider part answered with `percent` used.
+    fn from_provider(percent: f64) -> LimitsRead {
+        let otty_agents::AccountUsage::Limits(answer) =
+            limits_usage(five_hour_limits(percent))
+        else {
+            panic!("the part answers with limits");
+        };
+
+        LimitsRead::Answered(answer)
+    }
+
+    /// A read the provider part failed with `error`.
+    fn failed(error: SourceError) -> LimitsRead {
+        LimitsRead::Failed(vec![SourceFailure::new(
+            SourceId::ProviderPart,
+            error,
+        )])
+    }
+
+    #[test]
+    fn an_answer_is_kept_with_its_time() {
+        let mut limits = AccountLimits::default();
+        let answer = from_provider(42.0);
+
+        limits.apply(answer.clone(), at(10));
+
+        let LimitsRead::Answered(expected) = answer else {
+            panic!("the part answers");
+        };
+        assert_eq!(limits.last_good(), Some((&expected, at(10))));
+        assert_eq!(limits.answers.failure(), None);
+    }
+
+    #[test]
+    fn a_failure_keeps_the_last_good_answer_and_the_next_answer_clears_it() {
+        let mut limits = AccountLimits::default();
+        let good = from_provider(42.0);
+        let expired = failed(crate::testing::login_expired());
+
+        limits.apply(good.clone(), at(10));
+        limits.apply(expired.clone(), at(20));
+        let kept = limits
+            .last_good()
+            .map(|(answer, read_at)| (answer.clone(), read_at));
+        let failures = limits.answers.failure().cloned();
+        let needs = limits.needs().len();
+        limits.apply(from_provider(50.0), at(30));
+
+        let LimitsRead::Answered(good) = good else {
+            panic!("the part answers");
+        };
+        let LimitsRead::Failed(expired) = expired else {
+            panic!("the part fails");
+        };
+        assert_eq!(kept, Some((good, at(10))));
+        assert_eq!(failures, Some(expired));
+        assert_eq!(needs, 1, "the expired login asks the user");
+        assert_eq!(limits.answers.failure(), None);
+        assert_eq!(
+            limits.last_good().map(|(_, read_at)| read_at),
+            Some(at(30))
+        );
+        assert!(limits.has_sources());
+    }
+
+    /// Issue 20: the needs of the part show only while it gave no limits.
+    #[test]
+    fn only_a_part_that_waits_for_the_user_has_a_need() {
+        let mut limits = AccountLimits::default();
+
+        limits
+            .apply(failed(SourceError::Network(String::from("down"))), at(10));
+
+        assert!(limits.needs().is_empty());
+        assert!(AccountLimits::default().needs().is_empty());
+    }
+
+    #[test]
+    fn no_sources_means_nothing_reads_the_limits() {
+        let mut limits = AccountLimits::default();
+
+        limits.apply(LimitsRead::NoSources, at(10));
+
+        assert!(!limits.has_sources());
+        assert_eq!(limits.answers.failure(), None);
+        assert_eq!(limits.last_good(), None);
+    }
+}

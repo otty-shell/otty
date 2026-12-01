@@ -1,25 +1,32 @@
 #![forbid(clippy::disallowed_methods)]
 
+use std::path::PathBuf;
+
 use super::event::{SettingsIntent, SettingsOutcome};
+use super::imported_settings::ImportedSettings;
+use super::notice::SettingsNotice;
 use super::problem::SettingsProblem;
 use super::state::SettingsState;
-use super::types::{SettingsLoad, SettingsLoadStatus};
+use super::types::SettingsData;
 
 /// Reduce a settings intent into state changes and the outcomes the frame
-/// reads: reading and writing the file, applying saved settings, the
-/// keyboard and failures to tell.
+/// reads: reading and writing the saved settings, the export and the
+/// import, applying saved settings, the keyboard and what to tell.
 pub(super) fn reduce(
     state: &mut SettingsState,
     intent: SettingsIntent,
 ) -> Vec<SettingsOutcome> {
-    if state.is_saving() && changes_draft(&intent) {
+    let is_busy = state.is_saving() || state.is_transferring();
+    if is_busy && waits_while_busy(&intent) {
         return Vec::new();
     }
 
     match intent {
         SettingsIntent::Open => open(state),
         SettingsIntent::Close => close(state),
-        SettingsIntent::ReloadLoaded(load) => reload_loaded(state, load),
+        SettingsIntent::ReloadLoaded(settings) => {
+            reload_loaded(state, settings)
+        },
         SettingsIntent::ReloadFailed(message) => {
             log::warn!("settings read failed: {message}");
             vec![SettingsOutcome::Failed(SettingsProblem::ReadFailed(
@@ -46,6 +53,10 @@ pub(super) fn reduce(
             state.set_language(value);
             Vec::new()
         },
+        SettingsIntent::LanguageListToggled => {
+            state.toggle_language_list();
+            Vec::new()
+        },
         SettingsIntent::ShellChanged(value) => {
             state.set_shell(value);
             Vec::new()
@@ -62,11 +73,49 @@ pub(super) fn reduce(
             state.set_theme(theme);
             Vec::new()
         },
+        SettingsIntent::Export => {
+            if !state.begin_export() {
+                return Vec::new();
+            }
+            vec![SettingsOutcome::Export]
+        },
+        SettingsIntent::Import => {
+            let _ = state.ask_import();
+            Vec::new()
+        },
+        SettingsIntent::ImportConfirmed => {
+            if !state.begin_import() {
+                return Vec::new();
+            }
+            vec![SettingsOutcome::Import]
+        },
+        SettingsIntent::ImportDismissed => {
+            let _ = state.dismiss_import();
+            Vec::new()
+        },
+        SettingsIntent::ExportCompleted(file) => {
+            state.end_transfer();
+            vec![SettingsOutcome::Told(SettingsNotice::Exported(file))]
+        },
+        SettingsIntent::ImportCompleted { imported, file } => {
+            import_completed(state, imported, file)
+        },
+        SettingsIntent::TransferCancelled => {
+            state.end_transfer();
+            Vec::new()
+        },
+        SettingsIntent::TransferFailed(problem) => {
+            state.end_transfer();
+            log::warn!("settings export or import failed: {problem:?}");
+            vec![SettingsOutcome::Failed(problem)]
+        },
     }
 }
 
-/// Return whether the intent edits the draft the user is about to save.
-fn changes_draft(event: &SettingsIntent) -> bool {
+/// Return whether the intent waits while a save, an export or an import
+/// runs: an edit of the draft the user is about to save, Save, and Import,
+/// which replaces the draft.
+fn waits_while_busy(event: &SettingsIntent) -> bool {
     matches!(
         event,
         SettingsIntent::Reset
@@ -75,6 +124,8 @@ fn changes_draft(event: &SettingsIntent) -> bool {
             | SettingsIntent::EditorChanged(_)
             | SettingsIntent::EqualizePanesToggled(_)
             | SettingsIntent::ThemeSelected(_)
+            | SettingsIntent::Save
+            | SettingsIntent::Import
     )
 }
 
@@ -90,8 +141,13 @@ fn open(state: &mut SettingsState) -> Vec<SettingsOutcome> {
 }
 
 /// Close the dialog and drop the unsaved edits, and report it, so the frame
-/// gives the keyboard back. Nothing happens while it is closed.
+/// gives the keyboard back. While the dialog asks before an import, only
+/// the question goes, as Cancel does. Nothing happens while it is closed.
 fn close(state: &mut SettingsState) -> Vec<SettingsOutcome> {
+    if state.dismiss_import() {
+        return Vec::new();
+    }
+
     if !state.close() {
         return Vec::new();
     }
@@ -109,27 +165,42 @@ fn request_save_settings(state: &mut SettingsState) -> Vec<SettingsOutcome> {
     vec![SettingsOutcome::WriteSaved(normalized)]
 }
 
-/// Show the settings read when the dialog opened and ask for them to be
-/// applied. A broken file gave the defaults, and the user is told so after
-/// they are applied, in the language they bring.
-fn reload_loaded(
+/// Show the settings an import saved in place of the saved ones and the
+/// draft, apply them, and tell the user, with the shell of the file that
+/// was not taken.
+fn import_completed(
     state: &mut SettingsState,
-    load: SettingsLoad,
+    imported: ImportedSettings,
+    file: PathBuf,
 ) -> Vec<SettingsOutcome> {
-    let (settings, status) = load.into_parts();
+    let (settings, refused_shell) = imported.into_parts();
 
+    state.end_transfer();
     state.replace_with_settings(settings.clone());
 
-    let applied = SettingsOutcome::Applied(settings);
-    let SettingsLoadStatus::Invalid(message) = status else {
-        return vec![applied];
-    };
+    let kept = settings.terminal_shell().to_string();
+    let mut outcomes = vec![
+        SettingsOutcome::Applied(settings),
+        SettingsOutcome::Told(SettingsNotice::Imported(file)),
+    ];
+    if let Some(shell) = refused_shell {
+        outcomes.push(SettingsOutcome::Told(SettingsNotice::ShellKept {
+            shell,
+            kept,
+        }));
+    }
+    outcomes
+}
 
-    log::warn!("settings file invalid: {message}");
-    vec![
-        applied,
-        SettingsOutcome::Failed(SettingsProblem::FileInvalid(message)),
-    ]
+/// Show the settings read when the dialog opened and ask for them to be
+/// applied.
+fn reload_loaded(
+    state: &mut SettingsState,
+    settings: SettingsData,
+) -> Vec<SettingsOutcome> {
+    state.replace_with_settings(settings.clone());
+
+    vec![SettingsOutcome::Applied(settings)]
 }
 
 #[cfg(test)]
@@ -138,7 +209,7 @@ mod tests {
     use otty_app_theme::theme::BuiltinTheme;
 
     use super::*;
-    use crate::types::{LanguageSetting, SettingsData};
+    use crate::types::LanguageSetting;
 
     fn default_state() -> SettingsState {
         SettingsState::default()
@@ -162,11 +233,8 @@ mod tests {
         (state, saved)
     }
 
-    fn loaded(
-        settings: SettingsData,
-        status: SettingsLoadStatus,
-    ) -> SettingsIntent {
-        SettingsIntent::ReloadLoaded(SettingsLoad::new(settings, status))
+    fn loaded(settings: SettingsData) -> SettingsIntent {
+        SettingsIntent::ReloadLoaded(settings)
     }
 
     /// The dialog takes the keyboard from the terminal, so typed keys do
@@ -367,47 +435,17 @@ mod tests {
         assert_eq!(state.draft(), &shown);
     }
 
-    /// A broken file still gives the defaults, which are applied first, so
-    /// the user is told in the language they bring.
+    /// Settings that were read tell nothing: they are only applied.
     #[test]
-    fn an_invalid_file_applies_the_defaults_and_tells_the_user() {
+    fn read_settings_are_only_applied() {
         let mut state = open_state_with_an_edit();
 
-        let outcomes = reduce(
-            &mut state,
-            loaded(
-                SettingsData::default(),
-                SettingsLoadStatus::Invalid(String::from("expected value")),
-            ),
-        );
+        let outcomes = reduce(&mut state, loaded(SettingsData::default()));
 
         assert_eq!(
             outcomes,
-            vec![
-                SettingsOutcome::Applied(SettingsData::default()),
-                SettingsOutcome::Failed(SettingsProblem::FileInvalid(
-                    String::from("expected value")
-                )),
-            ]
+            vec![SettingsOutcome::Applied(SettingsData::default())]
         );
-        assert_eq!(state.draft(), &SettingsData::default());
-    }
-
-    /// A read file, or a missing one at first start, tells nothing.
-    #[test]
-    fn a_read_or_a_missing_file_only_applies_the_settings() {
-        for status in [SettingsLoadStatus::Loaded, SettingsLoadStatus::Missing]
-        {
-            let mut state = open_state_with_an_edit();
-
-            let outcomes =
-                reduce(&mut state, loaded(SettingsData::default(), status));
-
-            assert_eq!(
-                outcomes,
-                vec![SettingsOutcome::Applied(SettingsData::default())]
-            );
-        }
     }
 
     #[test]
@@ -416,10 +454,7 @@ mod tests {
         state.set_shell(String::from("/bin/zsh"));
         let read = SettingsData::default();
 
-        let _applied = reduce(
-            &mut state,
-            loaded(read.clone(), SettingsLoadStatus::Loaded),
-        );
+        let _applied = reduce(&mut state, loaded(read.clone()));
 
         assert_eq!(state.draft(), &read);
         assert!(!state.is_dirty());
@@ -431,10 +466,7 @@ mod tests {
         let mut read = SettingsData::default();
         read.set_theme(BuiltinTheme::OttyLight);
 
-        let outcomes = reduce(
-            &mut state,
-            loaded(read.clone(), SettingsLoadStatus::Loaded),
-        );
+        let outcomes = reduce(&mut state, loaded(read.clone()));
 
         assert_eq!(outcomes, vec![SettingsOutcome::Applied(read)]);
         assert_eq!(state.draft().theme(), BuiltinTheme::OttyLight);
@@ -490,5 +522,173 @@ mod tests {
         assert_eq!(draft.language(), LanguageSetting::Fixed(Locale::ZhCn));
         assert!(!draft.equalize_panes());
         assert!(state.is_dirty());
+    }
+
+    // Export and import (issue 09 of spec 2026-11-27-plugins-on-trust).
+
+    /// An open dialog with no edits.
+    fn open_state() -> SettingsState {
+        let mut state = default_state();
+        let _ = state.open();
+
+        state
+    }
+
+    /// What an import gives: the settings of a file with the light theme,
+    /// whose shell this computer does not have when `refused` is set.
+    fn imported(refused: Option<&str>) -> ImportedSettings {
+        let file = serde_json::json!({
+            "theme": { "name": BuiltinTheme::OttyLight.name() },
+            "terminal": { "shell": refused.unwrap_or("/bin/sh") },
+        });
+
+        SettingsData::default().imported(&file, |_| false)
+    }
+
+    #[test]
+    fn export_asks_for_the_file_once_until_it_ends() {
+        let mut state = open_state();
+
+        let first = reduce(&mut state, SettingsIntent::Export);
+        let again = reduce(&mut state, SettingsIntent::Export);
+        let _ = reduce(&mut state, SettingsIntent::TransferCancelled);
+        let after = reduce(&mut state, SettingsIntent::Export);
+
+        assert_eq!(first, vec![SettingsOutcome::Export]);
+        assert!(again.is_empty());
+        assert_eq!(after, vec![SettingsOutcome::Export]);
+    }
+
+    #[test]
+    fn a_finished_export_tells_where_the_file_went() {
+        let mut state = open_state();
+        let _ = reduce(&mut state, SettingsIntent::Export);
+        let path = std::path::PathBuf::from("/home/user/otty.json");
+
+        let outcomes =
+            reduce(&mut state, SettingsIntent::ExportCompleted(path.clone()));
+
+        assert!(!state.is_transferring());
+        assert_eq!(
+            outcomes,
+            vec![SettingsOutcome::Told(SettingsNotice::Exported(path))]
+        );
+    }
+
+    /// Import… asks first; only "Choose file…" asks for the file, and
+    /// Cancel shows the settings again.
+    #[test]
+    fn import_asks_before_it_asks_for_the_file() {
+        let mut state = open_state();
+
+        let asked = reduce(&mut state, SettingsIntent::Import);
+        let is_asked = state.is_import_asked();
+        let dismissed = reduce(&mut state, SettingsIntent::ImportDismissed);
+        let is_asked_after_cancel = state.is_import_asked();
+        let _ = reduce(&mut state, SettingsIntent::Import);
+        let confirmed = reduce(&mut state, SettingsIntent::ImportConfirmed);
+
+        assert!(asked.is_empty());
+        assert!(is_asked);
+        assert!(dismissed.is_empty());
+        assert!(!is_asked_after_cancel);
+        assert_eq!(confirmed, vec![SettingsOutcome::Import]);
+        assert!(!state.is_import_asked());
+        assert!(state.is_transferring());
+    }
+
+    /// Esc, the cross and a press around the question answer it as Cancel:
+    /// the dialog stays open with the edits.
+    #[test]
+    fn close_while_asked_dismisses_the_question_only() {
+        let mut state = open_state_with_an_edit();
+        let _ = reduce(&mut state, SettingsIntent::Import);
+
+        let outcomes = reduce(&mut state, SettingsIntent::Close);
+
+        assert!(outcomes.is_empty());
+        assert!(state.is_open());
+        assert!(!state.is_import_asked());
+        assert!(state.is_dirty());
+    }
+
+    #[test]
+    fn a_confirm_without_a_question_does_nothing() {
+        let mut state = open_state();
+
+        let outcomes = reduce(&mut state, SettingsIntent::ImportConfirmed);
+
+        assert!(outcomes.is_empty());
+        assert!(!state.is_transferring());
+    }
+
+    /// The imported settings replace the saved ones and the draft, apply,
+    /// and the user is told; a shell this computer does not have is told
+    /// too.
+    #[test]
+    fn a_finished_import_applies_its_settings_and_tells_the_kept_shell() {
+        let mut state = open_state_with_an_edit();
+        let _ = reduce(&mut state, SettingsIntent::Import);
+        let _ = reduce(&mut state, SettingsIntent::ImportConfirmed);
+        let imported = imported(Some("/opt/fish/bin/fish"));
+        let settings = imported.settings().clone();
+        let file = std::path::PathBuf::from("/home/user/otty.json");
+
+        let outcomes = reduce(
+            &mut state,
+            SettingsIntent::ImportCompleted {
+                imported,
+                file: file.clone(),
+            },
+        );
+
+        assert_eq!(state.baseline(), &settings);
+        assert_eq!(state.draft(), &settings);
+        assert!(!state.is_dirty());
+        assert!(!state.is_transferring());
+        assert_eq!(
+            outcomes,
+            vec![
+                SettingsOutcome::Applied(settings.clone()),
+                SettingsOutcome::Told(SettingsNotice::Imported(file)),
+                SettingsOutcome::Told(SettingsNotice::ShellKept {
+                    shell: String::from("/opt/fish/bin/fish"),
+                    kept: settings.terminal_shell().to_string(),
+                }),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failed_import_is_told_and_unlocks_the_dialog() {
+        let mut state = open_state();
+        let _ = reduce(&mut state, SettingsIntent::Import);
+        let _ = reduce(&mut state, SettingsIntent::ImportConfirmed);
+        let problem = SettingsProblem::ImportFromNewerOtty(2);
+
+        let outcomes =
+            reduce(&mut state, SettingsIntent::TransferFailed(problem.clone()));
+
+        assert!(!state.is_transferring());
+        assert_eq!(outcomes, vec![SettingsOutcome::Failed(problem)]);
+    }
+
+    /// While an export or an import runs, the draft is not edited and
+    /// nothing is saved: the import replaces them.
+    #[test]
+    fn edits_and_save_wait_while_a_transfer_runs() {
+        let mut state = open_state_with_an_edit();
+        let _ = reduce(&mut state, SettingsIntent::Export);
+        let draft = state.draft().clone();
+
+        let edited =
+            reduce(&mut state, SettingsIntent::EditorChanged("vim".into()));
+        let saved = reduce(&mut state, SettingsIntent::Save);
+        let asked = reduce(&mut state, SettingsIntent::Import);
+
+        assert!(edited.is_empty());
+        assert!(saved.is_empty());
+        assert!(asked.is_empty());
+        assert_eq!(state.draft(), &draft);
     }
 }

@@ -10,7 +10,7 @@ use crate::palette::UiPalette;
 use crate::{fonts, size, spacing, typography};
 
 /// Name size (`.ot-group { font-size: 12.5px }`).
-const NAME_SIZE: f32 = 12.5;
+const NAME_SIZE: f32 = typography::LABEL.size();
 
 /// Group label: target dot, machine name and a muted kind such as
 /// "this computer" or "ssh".

@@ -1,0 +1,64 @@
+[package]
+name = "otty-plugin-host"
+homepage = "https://otty.run"
+repository = "https://github.com/otty-shell/otty"
+description = "Runs OTTY plugins, WebAssembly components, with wasmtime"
+readme = "README.md"
+authors = ["Ilya Shvyryalkin <ilyashvy@gmail.com>"]
+version = "0.1.0"
+license = "Apache-2.0"
+publish = false
+edition = { workspace = true }
+rust-version = { workspace = true }
+
+[dependencies]
+# `clock.local-offset-minutes`: the offset of the system's time zone at a
+# time. The crate and the features otty-app-agents-io already reads the
+# user's time zone with, so no new crate is built.
+jiff = { workspace = true, features = ["tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
+# `keyring.read`, only after the user allowed it. The features otty-agents uses: the Secret Service over zbus
+# on Linux, the Keychain on macOS. OTTY never writes an entry.
+keyring = "4.2.0"
+# A warning when a compiled plugin can not be kept in the cache.
+log = { workspace = true }
+# The manifest of a plugin and its parts.
+otty-plugin-manifest = { path = "../manifest", version = "0.1.0" }
+# The file and SQLite operations a plugin imports, `files` and `sqlite`,
+# with their limits; the SDK's test host serves the same code.
+otty-plugin-operations = { path = "../operations", version = "0.1.0" }
+# The plain values a call into a part reports: the part and why a call
+# failed; and the user agent of `http.send`.
+otty-plugin-types = { path = "../types", version = "0.1.0" }
+# The SHA-256 that names a compiled plugin in the cache. The version
+# otty-agents uses, so no second copy is built.
+sha2 = { version = "0.11.1", default-features = false }
+# The values of the contracts' calls and the errors of a call, which
+# cross from OTTY to the plugin process as JSON.
+serde = { workspace = true }
+thiserror = { workspace = true }
+# `http.send`: HTTPS with rustls, ring and the webpki roots, as otty-agents
+# sends its requests; no OpenSSL, no gzip.
+ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
+# wasmtime 48 (LTS) with the compiler, the component model and nothing else
+# from its default features (spec Decision 8). The spike measured the
+# binary at +16.5 MB stripped with these features. The contracts a
+# release's `.wasm` exports are read by otty-plugin-manifest, with the
+# wasmparser wasmtime is built with.
+wasmtime = { version = "48.0.10", default-features = false, features = [
+    "runtime",
+    "cranelift",
+    "component-model",
+    "std",
+] }
+# WASI 0.2 linked with an empty context, so the standard library of a
+# `wasm32-wasip2` plugin works but sees no file, network or variable.
+wasmtime-wasi = { version = "48.0.10", default-features = false, features = ["p2"] }
+
+[dev-dependencies]
+# Mocks of the HTTPS client, the system keyring and the app's program and
+# terminal starters, so no test reaches the network, the keyring or a real
+# agent.
+mockall = { workspace = true }
+# The contract versions of the test plugins, semver (approved by the owner
+# 2026-11-20).
+semver = "1.0.28"

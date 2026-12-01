@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use otty_app_i18n::{self as i18n, Key};
 use otty_containers::{Container, ContainerState, Image};
 
-use super::super::format::{engine_label, size_text};
+use super::super::format::engine_label;
 use super::super::state::{
     ContainersState, EngineState, ListLoad, ResourceList,
 };
@@ -70,10 +70,10 @@ fn counts(engine: &EngineState, resource: ResourceKind) -> String {
                         container.state() == ContainerState::Running
                     })
                     .count();
-                let total = i18n::containers_status_count(
+                let total = i18n::one_or_many(
                     Key::ContainersStatusOneContainer,
                     Key::TplContainersStatusContainers,
-                    containers.len(),
+                    containers.len() as u64,
                 );
                 let running =
                     i18n::with_count(Key::TplContainersRunning, running as u64);
@@ -82,27 +82,27 @@ fn counts(engine: &EngineState, resource: ResourceKind) -> String {
             })
         },
         ResourceKind::Images => list_counts(engine.images(), |images| {
-            let total = i18n::containers_status_count(
+            let total = i18n::one_or_many(
                 Key::ContainersStatusOneImage,
                 Key::TplContainersStatusImages,
-                images.len(),
+                images.len() as u64,
             );
             let bytes = images_size(images);
 
-            format!("{total}{PART_SEPARATOR}{}", size_text(bytes))
+            format!("{total}{PART_SEPARATOR}{}", i18n::byte_size(bytes))
         }),
         ResourceKind::Volumes => list_counts(engine.volumes(), |volumes| {
-            i18n::containers_status_count(
+            i18n::one_or_many(
                 Key::ContainersStatusOneVolume,
                 Key::TplContainersStatusVolumes,
-                volumes.len(),
+                volumes.len() as u64,
             )
         }),
         ResourceKind::Networks => list_counts(engine.networks(), |networks| {
-            i18n::containers_status_count(
+            i18n::one_or_many(
                 Key::ContainersStatusOneNetwork,
                 Key::TplContainersStatusNetworks,
-                networks.len(),
+                networks.len() as u64,
             )
         }),
     }
@@ -144,12 +144,10 @@ mod tests {
 
     use super::*;
     use crate::event::ContainersIntent;
-    use crate::format::size_text;
-    use crate::reducer::reduce;
     use crate::run::RunFormViewModel;
     use crate::run::event::RunIntent;
     use crate::state::{ContainersState, EngineState};
-    use crate::testing::{docker, found, lists, open, podman};
+    use crate::testing::{docker, found, lists, open, podman, reduce};
     use crate::types::{ContainersError, LoadedLists, ResourceKind};
     use crate::view::status_bar::items as status_items;
 
@@ -337,7 +335,7 @@ mod tests {
 
         let vm = StatusBarViewModel::from_state(&state);
 
-        assert_eq!(vm.info, format!("2 images, {}", size_text(bytes)));
+        assert_eq!(vm.info, format!("2 images, {}", i18n::byte_size(bytes)));
     }
 
     #[test]
@@ -350,7 +348,10 @@ mod tests {
 
         let vm = StatusBarViewModel::from_state(&state);
 
-        assert_eq!(vm.info, format!("{count} images, {}", size_text(bytes)));
+        assert_eq!(
+            vm.info,
+            format!("{count} images, {}", i18n::byte_size(bytes))
+        );
     }
 
     #[test]

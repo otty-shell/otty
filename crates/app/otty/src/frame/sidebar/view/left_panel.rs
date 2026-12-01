@@ -1,11 +1,6 @@
-use iced::widget::{column, container, responsive};
-use iced::{Element, Length};
+use iced::Element;
 use otty_app_theme::theme::ThemeProps;
-use otty_ui_kit::components::divider;
-use otty_ui_kit::components::panel_height::{
-    SectionHeight, share_panel_height,
-};
-use otty_ui_kit::size;
+use otty_ui_kit::components::panel_height::{PanelStack, StackedSection};
 
 use crate::frame::sidebar::SidebarViewModel;
 
@@ -33,12 +28,9 @@ pub(crate) struct LeftPanelSections<'a, Message> {
 }
 
 /// Stack the Sessions and Launches sections with a line between them and
-/// share the panel height with [`share_panel_height`]: each open section
+/// share the panel height with the kit `PanelStack`: each open section
 /// takes its content height while everything fits, and scrolls inside its
-/// share when it does not.
-///
-/// The panel height is known only during layout, so this uses
-/// `iced::widget::responsive`. Launches is the last section and takes all
+/// share when it does not. Launches is the last section and takes all
 /// height left under Sessions, so its empty area still takes drops and
 /// right clicks.
 pub(crate) fn view<'a, Message, Sections>(
@@ -52,39 +44,30 @@ where
     let palette = props.theme.theme.ui();
     let sections = props.sections;
 
-    responsive(move |panel| {
-        let LeftPanelSections {
-            sessions,
-            sessions_content_height,
-            launches,
-            launches_content_height,
-        } = sections();
+    PanelStack::new(
+        move || {
+            let LeftPanelSections {
+                sessions,
+                sessions_content_height,
+                launches,
+                launches_content_height,
+            } = sections();
 
-        let sessions_height = SectionHeight::panel_section(
-            sessions_content_height,
-            vm.is_sessions_open,
-        );
-        let launches_height = SectionHeight::panel_section(
-            launches_content_height,
-            vm.is_launches_open,
-        );
-        let available = (panel.height - size::LINE).max(0.0);
-        let heights =
-            share_panel_height(available, &[sessions_height, launches_height]);
-        let sessions_share = heights.first().copied().unwrap_or(0.0);
-
-        column![
-            container(sessions)
-                .width(Length::Fill)
-                .height(sessions_share)
-                .clip(true),
-            divider::horizontal(palette),
-            container(launches).width(Length::Fill).height(Length::Fill),
-        ]
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
-    })
+            vec![
+                StackedSection::new(
+                    sessions,
+                    sessions_content_height,
+                    vm.is_sessions_open,
+                ),
+                StackedSection::new(
+                    launches,
+                    launches_content_height,
+                    vm.is_launches_open,
+                ),
+            ]
+        },
+        palette,
+    )
     .into()
 }
 

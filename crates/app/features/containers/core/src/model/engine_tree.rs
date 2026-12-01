@@ -150,11 +150,10 @@ mod tests {
 
     use super::*;
     use crate::event::ContainersIntent;
-    use crate::reducer::reduce;
     use crate::state::ContainersState;
     use crate::testing::{
         build, docker, found, highlighted, labels, lists, load, open_labels,
-        podman, press_root,
+        podman, press_root, reduce,
     };
     use crate::types::{ContainersError, Place, ResourceKind};
 

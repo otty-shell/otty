@@ -1,10 +1,11 @@
 # Rules of the app helper crates: otty-app-domain, otty-app-i18n,
 # otty-app-slots, otty-app-theme and otty-app-testing.
 # Clippy reads the nearest clippy.toml from the crate folder upwards, so the
-# features, the io crates, otty-app-shell and the binary have nearer files of
-# their own, and this one covers only the helpers. The thresholds are copied
-# from the root file. A helper holds types and pure logic; the I/O of the app
-# lives in the io crates, otty-app-shell and the binary's startup.rs.
+# features, the io crates, otty-app-shell, otty-app-browser and the binary
+# have nearer files of their own, and this one covers only the helpers. The
+# thresholds are copied from the root file. A helper holds types and pure
+# logic; the I/O of the app lives in the io crates, otty-app-shell,
+# otty-app-browser and the binary's startup.rs.
 too-many-arguments-threshold = 30
 enum-variant-name-threshold = 10
 type-complexity-threshold = 250
@@ -16,8 +17,19 @@ disallowed-methods = [
     { path = "iced::Task::run", reason = "a helper crate starts no background work" },
     { path = "iced::Task::stream", reason = "a helper crate starts no background work" },
 
+    # The user's time zone comes from the `TZ` variable and the system's
+    # files; an io crate or the binary reads it and passes the `TimeZone`.
+    { path = "jiff::tz::TimeZone::system", reason = "a helper crate reads no time zone" },
+    { path = "jiff::tz::TimeZone::try_system", reason = "a helper crate reads no time zone" },
+    { path = "jiff::Zoned::now", reason = "a helper crate reads no time zone" },
+
     # Processes run in an io crate.
     { path = "std::process::Command::new", reason = "a helper crate runs no processes" },
+
+    # Threads start in the io crates, through otty-app-background, or in the
+    # binary.
+    { path = "std::thread::spawn", reason = "a helper crate starts no thread; an io crate does the work through otty-app-background" },
+    { path = "std::thread::Builder::spawn", reason = "a helper crate starts no thread; an io crate does the work through otty-app-background" },
 
     # Files are read and written in an io crate or otty-app-shell.
     { path = "std::fs::read", reason = "a helper crate reads and writes no files" },

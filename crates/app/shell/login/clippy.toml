@@ -1,0 +1,9 @@
+# Rules of the login shell helper otty-app-login-shell.
+# Clippy reads the nearest clippy.toml from the crate folder upwards, so this
+# file replaces the helpers' one in crates/app: the thresholds are copied from
+# the root file.
+# The crate asks the user's shell for its environment and tells whether a
+# file can be run as a program, so it has no I/O bans.
+too-many-arguments-threshold = 30
+enum-variant-name-threshold = 10
+type-complexity-threshold = 250

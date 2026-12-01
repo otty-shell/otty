@@ -5,7 +5,7 @@
 //!
 //! The feature keeps the tree and decides everything about it. What needs
 //! the outside world comes back as a [`QuickLaunchOutcome`]:
-//! `otty-app-quick-launch-io` reads and writes the launches file, checks a
+//! `otty-app-quick-launch-io` reads and writes the saved launches, checks a
 //! launch before it runs and builds its terminal settings, and the binary
 //! hands a ready launch to the tabs. The
 //! answers come back as [`QuickLaunchIntent`]s. Which machine a launch runs
@@ -27,7 +27,7 @@
 //! use otty_ui_term::settings::Settings;
 //!
 //! let saved: QuickLaunchFile = serde_json::from_str(
-//!     r#"{"version": 1, "root": {"title": "Root", "expanded": true,
+//!     r#"{"root": {"title": "Root", "expanded": true,
 //!         "children": [{"kind": "Command", "title": "laptop",
 //!           "spec": {"type": "Ssh", "ssh": {"host": "192.168.1.20",
 //!             "port": 22, "user": null, "identity_file": null,
@@ -78,10 +78,11 @@ mod types;
 mod view;
 mod wizard_draft;
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use constants::QUICK_LAUNCHES_TICK_MS;
 pub use ctx::QuickLaunchCtx;
+pub use errors::{LaunchError, LaunchesReadFailed};
 pub use event::{LaunchRequest, QuickLaunchIntent, QuickLaunchOutcome};
 use iced::Subscription;
 use model::{
@@ -99,8 +100,9 @@ use otty_app_theme::theme::ThemeProps;
 use otty_ui_kit::components::menu::Menu;
 use state::QuickLaunchState;
 pub use types::{
-    ContextMenuAction, LaunchSummary, QuickLaunchFile, QuickLaunchSetupOutcome,
-    QuickLaunchType, SshSecretKind, SshSecretRequest,
+    ContextMenuAction, LaunchSummary, QuickLaunchFile, QuickLaunchFolder,
+    QuickLaunchNode, QuickLaunchSetupOutcome, QuickLaunchType, SshSecretKind,
+    SshSecretRequest,
 };
 use view::{
     context_menu, new_launch_menu, secret_prompt, sidebar_panel, wizard_form,
@@ -261,6 +263,7 @@ impl MainArea for QuickLaunches {
     fn main_area<'a>(
         &'a self,
         theme: ThemeProps<'a>,
+        _now: SystemTime,
     ) -> MainContent<'a, QuickLaunchIntent, QuickLaunchScreen> {
         let editor = self.state.wizard().front_tab_id().and_then(|tab_id| {
             WizardFormViewModel::from_state(&self.state, tab_id)
@@ -318,7 +321,7 @@ mod tests {
     /// top.
     fn saved() -> QuickLaunchFile {
         serde_json::from_str(
-            r#"{"version": 1, "root": {"title": "Root", "expanded": true,
+            r#"{"root": {"title": "Root", "expanded": true,
                 "children": [
                   {"kind": "Folder", "title": "servers", "expanded": true,
                    "children": [{"kind": "Command", "title": "laptop",
@@ -431,6 +434,35 @@ mod tests {
         assert_eq!(launches.subscription().units(), 0);
     }
 
+    /// Review 6: a save that failed, as in a second OTTY that only reads
+    /// state.db, is not tried again on every tick; the next edit saves the
+    /// whole tree again.
+    #[test]
+    fn given_failed_save_when_ticks_then_nothing_is_saved_until_next_edit() {
+        let mut launches = QuickLaunches::new(saved());
+        let servers = || QuickLaunchIntent::LaunchNode {
+            path: vec![String::from("servers")],
+        };
+        let _fold = launches.reduce(servers(), ctx());
+        let _save = launches.reduce(QuickLaunchIntent::Tick, ctx());
+        let _failed = launches.reduce(
+            QuickLaunchIntent::PersistFailed(String::from("read-only")),
+            ctx(),
+        );
+
+        let after_failure = launches.reduce(QuickLaunchIntent::Tick, ctx());
+        let period_after_failure = launches.tick_period();
+        let _unfold = launches.reduce(servers(), ctx());
+        let after_edit = launches.reduce(QuickLaunchIntent::Tick, ctx());
+
+        assert!(after_failure.is_empty());
+        assert_eq!(period_after_failure, None);
+        assert!(matches!(
+            after_edit.as_slice(),
+            [QuickLaunchOutcome::SaveLaunches(_)]
+        ));
+    }
+
     /// The section draws from the feature's own state; the frame's section
     /// state hides the rows of a closed section, and its title belongs to
     /// the frame.
@@ -466,7 +498,7 @@ mod tests {
         let theme = ThemeProps::new(themes.current());
         let mut launches = QuickLaunches::new(saved());
         let is_missing = matches!(
-            launches.main_area(theme),
+            launches.main_area(theme, SystemTime::UNIX_EPOCH),
             MainContent::Screen {
                 id: QuickLaunchScreen::MissingEditor,
                 ..
@@ -480,7 +512,8 @@ mod tests {
             ctx(),
         );
 
-        let MainContent::Screen { id, content } = launches.main_area(theme)
+        let MainContent::Screen { id, content } =
+            launches.main_area(theme, SystemTime::UNIX_EPOCH)
         else {
             panic!("the editor is a screen");
         };
@@ -526,7 +559,9 @@ mod tests {
                     ctx(),
                 );
 
-                let editor = launches.main_area(theme).into_element(theme);
+                let editor = launches
+                    .main_area(theme, SystemTime::UNIX_EPOCH)
+                    .into_element(theme);
                 let mut ui = iced_test::Simulator::with_size(
                     iced::Settings::default(),
                     (1024.0, 1400.0),

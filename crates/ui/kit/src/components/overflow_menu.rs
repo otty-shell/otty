@@ -12,14 +12,16 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer::{self, Renderer as _};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell, overlay};
-use iced::widget::{container, svg, tooltip};
+use iced::widget::{container, svg};
 use iced::{
     Border, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme,
     Vector, keyboard, mouse,
 };
 
+use super::glyph;
 use super::icon_hover::IconHover;
-use super::{glyph, icon_button};
+use super::tooltip::tooltip;
+use crate::geometry::popup_top;
 use crate::palette::UiPalette;
 use crate::{radius, size, spacing};
 
@@ -54,13 +56,12 @@ impl<'a, Message: 'a> OverflowMenu<'a, Message> {
             .style(pointer.icon_style(idle, hover));
         let button = tooltip(
             pointer.watch(container(dots).center(size::CONTROL_MD)),
-            icon_button::tooltip_hint(label, palette),
-            tooltip::Position::Bottom,
-        )
-        .gap(spacing::SPACE_1);
+            label,
+            palette,
+        );
 
         Self {
-            button: button.into(),
+            button,
             menu: menu.into(),
             palette: palette.clone(),
         }
@@ -340,7 +341,8 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer>
         );
 
         match event {
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+            // A press of any button outside closes the menu.
+            Event::Mouse(mouse::Event::ButtonPressed(_))
                 if !cursor.is_over(bounds) =>
             {
                 shell.capture_event();
@@ -380,18 +382,11 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer>
 }
 
 /// Returns the top-left corner of a menu of `menu` size for a button at
-/// `anchor` in a window of `bounds` size: under the button with its right
-/// edge on the button's right edge, or over the button when there is no
-/// room under it, and never past the left or top edge.
+/// `anchor` in a window of `bounds` size: its right edge on the button's
+/// right edge, never past the left edge, on the side [`popup_top`] picks.
 fn menu_position(anchor: Rectangle, menu: Size, bounds: Size) -> Point {
     let x = (anchor.x + anchor.width - menu.width).max(0.0);
-
-    let below = anchor.y + anchor.height + MENU_GAP;
-    let y = if below + menu.height <= bounds.height {
-        below
-    } else {
-        (anchor.y - MENU_GAP - menu.height).max(0.0)
-    };
+    let y = popup_top(anchor, menu.height, 0.0, MENU_GAP, bounds);
 
     Point::new(x, y)
 }
@@ -399,7 +394,7 @@ fn menu_position(anchor: Rectangle, menu: Size, bounds: Size) -> Point {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::assert_icon_lights_up;
+    use crate::testing::pictures::assert_icon_lights_up;
 
     #[test]
     fn given_pointer_on_dots_button_corner_then_dots_are_lit_like_over_them() {

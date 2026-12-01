@@ -1,15 +1,16 @@
-//! The Settings popup: Appearance, General and Terminal sections in a wide
-//! dialog over every mode, with Reset and Save under them.
+//! The Settings popup: Appearance, General, Terminal and Export and import
+//! sections in a wide dialog over every mode, with Reset and Save under
+//! them.
 
 use iced::Element;
-use iced::widget::{Id, column};
+use iced::widget::{Id, column, row};
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::theme::{BuiltinTheme, ThemeProps};
 use otty_ui_kit::components::button::{Button, ButtonKind};
 use otty_ui_kit::components::dialog::Dialog;
 use otty_ui_kit::components::form_section::FormSection;
-use otty_ui_kit::components::segmented::segmented;
-use otty_ui_kit::components::select::select;
+use otty_ui_kit::components::note_select::{NoteSelect, NoteSelectOption};
+use otty_ui_kit::components::segmented::Segmented;
 use otty_ui_kit::components::setting_row::SettingRow;
 use otty_ui_kit::components::switch::Switch;
 use otty_ui_kit::components::text_field::TextField;
@@ -33,8 +34,9 @@ pub(crate) struct SettingsDialogProps<'a> {
 
 /// Render the Settings popup: the title with the close cross, the
 /// Appearance, General and Terminal sections, then Reset and Save. A press on
-/// the dimmed area around it closes it like the cross. In a window too small
-/// for it, the popup keeps its width and scrolls.
+/// the dimmed area around it closes it like the cross. In a low window the
+/// sections scroll under the title while Reset and Save stay; in a narrow
+/// one the popup shrinks to the window.
 pub(crate) fn view(
     props: SettingsDialogProps<'_>,
 ) -> Element<'_, SettingsIntent> {
@@ -44,6 +46,7 @@ pub(crate) fn view(
         appearance_section(&props, palette),
         general_section(&props, palette),
         terminal_section(&props, palette),
+        transfer_section(&props, palette),
     ]
     .spacing(spacing::SPACE_6);
     let (reset, save) = reset_and_save(&props, palette);
@@ -51,8 +54,6 @@ pub(crate) fn view(
     Dialog::new(i18n::t(Key::SettingsTitle), palette)
         .width(size::DIALOG_WIDE)
         .on_close(SettingsIntent::Close, i18n::t(Key::ButtonClose))
-        // Owner, 2026-11-09: only Settings closes on a press outside it.
-        .on_backdrop_press(SettingsIntent::Close)
         .body(sections)
         .action(reset)
         .action(save)
@@ -64,7 +65,8 @@ fn reset_and_save<'a>(
     props: &SettingsDialogProps<'a>,
     palette: &UiPalette,
 ) -> (Element<'a, SettingsIntent>, Element<'a, SettingsIntent>) {
-    let is_enabled = props.vm.is_dirty && !props.vm.is_saving;
+    let is_enabled =
+        props.vm.is_dirty && !props.vm.is_saving && !props.vm.is_transferring;
 
     let mut reset =
         Button::new(i18n::t(Key::ButtonReset), palette).kind(ButtonKind::Ghost);
@@ -82,7 +84,7 @@ fn appearance_section<'a>(
     props: &SettingsDialogProps<'a>,
     palette: &UiPalette,
 ) -> Element<'a, SettingsIntent> {
-    let theme_selector = segmented(
+    let theme_selector = Segmented::new(
         &BuiltinTheme::ALL,
         &props.vm.draft.theme(),
         SettingsIntent::ThemeSelected,
@@ -102,12 +104,21 @@ fn general_section<'a>(
     props: &SettingsDialogProps<'a>,
     palette: &UiPalette,
 ) -> Element<'a, SettingsIntent> {
-    let language_selector = select(
-        LanguageSetting::all(),
-        Some(props.vm.draft.language()),
-        SettingsIntent::LanguageChanged,
-        palette,
-    );
+    let languages = LanguageSetting::all();
+    let options = languages
+        .iter()
+        .map(|language| NoteSelectOption::new(language.to_string()))
+        .collect();
+    let picked = languages
+        .iter()
+        .position(|language| *language == props.vm.draft.language());
+    let language_selector = NoteSelect::new(options, picked, palette)
+        .open(props.vm.is_language_list_open)
+        .on_toggle(SettingsIntent::LanguageListToggled)
+        .on_pick(|index| {
+            let language = languages.get(index).copied();
+            SettingsIntent::LanguageChanged(language.unwrap_or_default())
+        });
 
     FormSection::new(i18n::t(Key::SectionGeneral), palette)
         .field(
@@ -124,7 +135,7 @@ fn terminal_section<'a>(
     props: &SettingsDialogProps<'a>,
     palette: &UiPalette,
 ) -> Element<'a, SettingsIntent> {
-    let is_editable = !props.vm.is_saving;
+    let is_editable = !props.vm.is_saving && !props.vm.is_transferring;
 
     // The label stays empty: the row around the field already names it.
     let mut shell =
@@ -163,6 +174,34 @@ fn terminal_section<'a>(
         .into()
 }
 
+/// Export... and Import... of the settings, the quick launches and the
+/// pinned modes (issue 09 of spec 2026-11-27-plugins-on-trust). They wait
+/// while a save, an export or an import runs.
+fn transfer_section<'a>(
+    props: &SettingsDialogProps<'a>,
+    palette: &UiPalette,
+) -> Element<'a, SettingsIntent> {
+    let is_enabled = !props.vm.is_saving && !props.vm.is_transferring;
+
+    let mut export = Button::new(i18n::t(Key::ButtonExport), palette)
+        .kind(ButtonKind::Ghost);
+    let mut import = Button::new(i18n::t(Key::ButtonImport), palette)
+        .kind(ButtonKind::Ghost);
+    if is_enabled {
+        export = export.on_press(SettingsIntent::Export);
+        import = import.on_press(SettingsIntent::Import);
+    }
+    let buttons = row![export, import].spacing(spacing::SPACE_2);
+
+    FormSection::new(i18n::t(Key::SectionTransfer), palette)
+        .field(
+            SettingRow::new(i18n::t(Key::FieldSettingsFile), palette)
+                .description(i18n::t(Key::DescSettingsFile))
+                .control(buttons),
+        )
+        .into()
+}
+
 #[cfg(test)]
 mod tests {
     use iced::Theme;
@@ -194,6 +233,9 @@ mod tests {
                 draft,
                 is_dirty,
                 is_saving,
+                is_language_list_open: false,
+                is_import_asked: false,
+                is_transferring: false,
             },
             theme: ThemeProps::new(app_theme),
         }
@@ -225,18 +267,19 @@ mod tests {
         ui.into_messages().collect()
     }
 
-    /// Scrolls the popup, under its title, as far as `x` and `y` go.
-    fn wheel(ui: &mut Simulator<'_, SettingsIntent>, x: f32, y: f32) {
-        let title = ui
-            .find(i18n::t(Key::SettingsTitle))
-            .expect("the title should exist")
+    /// Scrolls the fields of the popup as far as `y` goes, with the pointer
+    /// on the first section.
+    fn wheel(ui: &mut Simulator<'_, SettingsIntent>, y: f32) {
+        let section = ui
+            .find(i18n::t(Key::SectionAppearance))
+            .expect("the first section should exist")
             .visible_bounds()
-            .expect("the title should be in view");
+            .expect("the first section should be in view");
 
-        ui.point_at(title.center());
+        ui.point_at(section.center());
         let _ = ui.simulate([iced::Event::Mouse(
             iced::mouse::Event::WheelScrolled {
-                delta: iced::mouse::ScrollDelta::Pixels { x, y },
+                delta: iced::mouse::ScrollDelta::Pixels { x: 0.0, y },
             },
         )]);
     }
@@ -259,18 +302,6 @@ mod tests {
     /// and picks the entry two rows under it. The list shows its text
     /// itself, so the test finds it by place: the control sits at the right
     /// edge of the row. The popup must not be scrolled down.
-    fn pick_a_language(ui: &mut Simulator<'_, SettingsIntent>, x: f32) {
-        let name = ui.find(i18n::t(Key::FieldLanguage)).expect("row name");
-        let note = ui.find(i18n::t(Key::DescLanguage)).expect("row note");
-        let (name, note) = (name.bounds(), note.bounds());
-        let middle = (name.y + note.y + note.height) / 2.0;
-
-        ui.point_at(iced::Point::new(x, middle));
-        let _ = ui.simulate(iced_test::simulator::click());
-        ui.point_at(iced::Point::new(x, middle + 2.0 * size::CONTROL_LG));
-        let _ = ui.simulate(iced_test::simulator::click());
-    }
-
     #[test]
     fn given_a_small_window_then_the_popup_has_one_scroller() {
         let draft = SettingsData::default();
@@ -302,13 +333,27 @@ mod tests {
         }
     }
 
+    /// Issue 33: plugins are managed in Plugins mode, so Settings has no
+    /// section for them.
+    #[test]
+    fn the_popup_has_no_plugins_section() {
+        let draft = SettingsData::default();
+        let app_theme = AppTheme::default();
+        let mut ui = simulator(view(props(&draft, &app_theme, false, false)));
+
+        for text in ["Plugins", "Installed plugins", "Manage plugins…"] {
+            assert!(ui.find(text).is_err(), "{text} should not show");
+        }
+    }
+
     #[test]
     fn given_a_normal_window_then_reset_and_save_end_the_popup_at_its_right() {
         let draft = SettingsData::default();
         let app_theme = AppTheme::default();
         let width = 1024.0;
+        // A window high enough to show the whole popup.
         let mut ui =
-            popup_in(props(&draft, &app_theme, true, false), width, 768.0);
+            popup_in(props(&draft, &app_theme, true, false), width, 1000.0);
 
         let save = ui.find("Save").expect("Save should exist").bounds();
         let reset = ui.find("Reset").expect("Reset should exist").bounds();
@@ -317,7 +362,7 @@ mod tests {
             .expect("the title should exist")
             .bounds();
         let last = ui
-            .find(i18n::t(Key::DescEqualizePanes))
+            .find(i18n::t(Key::DescSettingsFile))
             .expect("the last field should exist")
             .bounds();
 
@@ -353,7 +398,7 @@ mod tests {
     }
 
     /// Owner, 2026-11-09: a press on the dimmed area around the popup closes
-    /// it like the cross, with any mouse button. Only Settings does this.
+    /// it like the cross, with any mouse button, as for every dialog.
     #[test]
     fn a_press_on_the_dimmed_area_closes_the_popup() {
         let draft = SettingsData::default();
@@ -476,32 +521,44 @@ mod tests {
         }
     }
 
+    /// Issue 33: in a low window only the fields scroll; the title, Reset
+    /// and Save stay in view.
     #[test]
-    fn given_a_low_window_then_save_comes_after_the_fields_and_is_reached_by_scrolling()
-     {
+    fn given_a_low_window_then_save_stays_in_view_and_the_fields_scroll() {
         let draft = SettingsData::default();
         let app_theme = AppTheme::default();
         let mut ui =
-            popup_in(props(&draft, &app_theme, true, false), 1024.0, 200.0);
+            popup_in(props(&draft, &app_theme, true, false), 1024.0, 360.0);
 
-        let hidden = ui.find("Save").expect("Save should exist");
-        wheel(&mut ui, 0.0, -10_000.0);
-        ui.click("Save").expect("Save should be in reach");
+        let hidden = ui
+            .find(i18n::t(Key::DescSettingsFile))
+            .expect("the last field should exist")
+            .visible_bounds();
+        ui.click("Save").expect("Save should be in view");
+        wheel(&mut ui, -10_000.0);
+        let shown = ui
+            .find(i18n::t(Key::DescSettingsFile))
+            .expect("the last field should exist")
+            .visible_bounds();
+        let title = ui
+            .find(i18n::t(Key::SettingsTitle))
+            .expect("the title should exist")
+            .visible_bounds();
         let messages: Vec<SettingsIntent> = ui.into_messages().collect();
 
-        assert_eq!(hidden.visible_bounds(), None);
+        assert_eq!(hidden, None, "the last field should start out of view");
+        assert!(shown.is_some(), "the last field should scroll into view");
+        assert!(title.is_some(), "the title should stay in view");
         assert!(matches!(messages.as_slice(), [SettingsIntent::Save]));
     }
 
     #[test]
-    fn given_a_clean_draft_when_scrolled_to_save_and_reset_then_they_stay_off()
-    {
+    fn given_a_clean_draft_in_a_low_window_then_save_and_reset_stay_off() {
         let draft = SettingsData::default();
         let app_theme = AppTheme::default();
         let mut ui =
-            popup_in(props(&draft, &app_theme, false, false), 1024.0, 200.0);
+            popup_in(props(&draft, &app_theme, false, false), 1024.0, 360.0);
 
-        wheel(&mut ui, 0.0, -10_000.0);
         ui.click("Save").expect("Save should be in reach");
         ui.click("Reset").expect("Reset should be in reach");
         let messages: Vec<SettingsIntent> = ui.into_messages().collect();
@@ -523,74 +580,65 @@ mod tests {
         assert!(messages.is_empty(), "{messages:?}");
     }
 
+    /// The language drop-down: a press on it opens its list, and a press on
+    /// a language in the open list picks it.
     #[test]
     fn given_a_normal_window_then_the_language_list_opens_and_picks() {
         let draft = SettingsData::default();
         let app_theme = AppTheme::default();
-        let width = 1024.0;
-        let mut ui =
-            popup_in(props(&draft, &app_theme, true, false), width, 768.0);
+        let open = |is_open: bool| SettingsDialogProps {
+            vm: SettingsViewModel {
+                is_language_list_open: is_open,
+                ..props(&draft, &app_theme, true, false).vm
+            },
+            theme: ThemeProps::new(&app_theme),
+        };
+        let mut closed = popup_in(open(false), 1024.0, 768.0);
+        let mut listed = popup_in(open(true), 1024.0, 768.0);
 
-        pick_a_language(&mut ui, content_right(width) - 20.0);
-        let messages: Vec<SettingsIntent> = ui.into_messages().collect();
+        closed
+            .click(i18n::t(Key::LanguageSystem))
+            .expect("the drop-down should show");
+        listed.click("Deutsch").expect("the list should show");
+        let toggled: Vec<SettingsIntent> = closed.into_messages().collect();
+        let picked: Vec<SettingsIntent> = listed.into_messages().collect();
 
         assert!(
-            matches!(messages.as_slice(), [SettingsIntent::LanguageChanged(_)]),
-            "{messages:?}"
+            matches!(toggled.as_slice(), [SettingsIntent::LanguageListToggled]),
+            "{toggled:?}"
+        );
+        assert!(
+            matches!(
+                picked.as_slice(),
+                [SettingsIntent::LanguageChanged(LanguageSetting::Fixed(
+                    otty_app_i18n::Locale::De
+                ))]
+            ),
+            "{picked:?}"
         );
     }
 
-    /// In a window narrower than the popup, it keeps its width and scrolls
-    /// sideways.
+    /// In a window narrower than the popup, the popup shrinks to it and
+    /// Save stays in reach without scrolling sideways.
     #[test]
-    fn given_a_narrow_window_then_the_popup_keeps_its_width_and_save_is_reached_by_scrolling()
-     {
+    fn given_a_narrow_window_then_the_popup_shrinks_to_it_and_save_is_in_reach()
+    {
         let draft = SettingsData::default();
         let app_theme = AppTheme::default();
+        let width = 480.0;
         let mut ui =
-            popup_in(props(&draft, &app_theme, true, false), 300.0, 600.0);
+            popup_in(props(&draft, &app_theme, true, false), width, 600.0);
 
-        let name = ui
-            .find(i18n::t(Key::FieldTheme))
-            .expect("row name")
-            .bounds();
-        let last_choice = ui
-            .find("OTTY Light")
-            .expect("the theme should show")
-            .bounds();
-        let hidden = ui.find("Save").expect("Save should exist");
-        wheel(&mut ui, -10_000.0, -10_000.0);
+        let save = ui
+            .find("Save")
+            .expect("Save should exist")
+            .visible_bounds()
+            .expect("Save should be in view");
         ui.click("Save").expect("Save should be in reach");
         let messages: Vec<SettingsIntent> = ui.into_messages().collect();
 
-        let width = last_choice.x + last_choice.width - name.x;
-        let content = size::DIALOG_WIDE - 2.0 * spacing::SPACE_5;
-        assert!(width <= content && width > content - 30.0, "{width}");
-        assert_eq!(hidden.visible_bounds(), None);
+        assert!(save.x + save.width <= width, "{save:?}");
         assert!(matches!(messages.as_slice(), [SettingsIntent::Save]));
-    }
-
-    #[test]
-    fn given_a_narrow_window_when_scrolled_then_the_language_list_opens_and_picks()
-     {
-        let draft = SettingsData::default();
-        let app_theme = AppTheme::default();
-        let mut ui =
-            popup_in(props(&draft, &app_theme, true, false), 300.0, 600.0);
-
-        wheel(&mut ui, -10_000.0, 0.0);
-        let last_choice = ui
-            .find("OTTY Light")
-            .expect("the theme should show")
-            .visible_bounds()
-            .expect("the theme should be in view");
-        pick_a_language(&mut ui, last_choice.x + last_choice.width - 20.0);
-        let messages: Vec<SettingsIntent> = ui.into_messages().collect();
-
-        assert!(
-            matches!(messages.as_slice(), [SettingsIntent::LanguageChanged(_)]),
-            "{messages:?}"
-        );
     }
 
     #[test]
@@ -630,5 +678,30 @@ mod tests {
             messages.as_slice(),
             [SettingsIntent::ThemeSelected(BuiltinTheme::OttyLight)]
         ));
+    }
+
+    /// Issue 09 of spec 2026-11-27-plugins-on-trust: Export… and Import…
+    /// are in the dialog, and wait while an export or an import runs.
+    #[test]
+    fn export_and_import_send_their_intents_unless_one_runs() {
+        let draft = SettingsData::default();
+        let app_theme = AppTheme::default();
+        let click = |is_transferring: bool, label: &str| {
+            let mut props = props(&draft, &app_theme, false, false);
+            props.vm.is_transferring = is_transferring;
+            // A window high enough to show the whole popup.
+            let mut ui = popup_in(props, 1024.0, 1200.0);
+            ui.click(label).expect("the button should be in view");
+
+            ui.into_messages().collect::<Vec<_>>()
+        };
+
+        let exported = click(false, i18n::t(Key::ButtonExport));
+        let imported = click(false, i18n::t(Key::ButtonImport));
+        let while_running = click(true, i18n::t(Key::ButtonImport));
+
+        assert!(matches!(exported.as_slice(), [SettingsIntent::Export]));
+        assert!(matches!(imported.as_slice(), [SettingsIntent::Import]));
+        assert!(while_running.is_empty());
     }
 }

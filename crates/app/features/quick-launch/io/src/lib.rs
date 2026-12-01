@@ -1,5 +1,5 @@
-//! The I/O of quick launch: the launches file and the check before a launch
-//! runs.
+//! The I/O of quick launch: the saved launches, which OTTY keeps in its
+//! state database (`otty-app-state`), and the check before a launch runs.
 //!
 //! The quick launch feature says when the launches are saved and which
 //! launch to check; this crate does it. The read at start gives the saved
@@ -11,7 +11,7 @@
 //! its message.
 
 mod launch_check;
-mod launches_file;
+mod saved_launches;
 
 pub use launch_check::prepare;
-pub use launches_file::{load_at_start, save};
+pub use saved_launches::{load_at_start, save};

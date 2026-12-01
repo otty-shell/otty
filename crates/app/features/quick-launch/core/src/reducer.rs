@@ -4,6 +4,7 @@ use std::sync::atomic::AtomicBool;
 use otty_app_domain::quick_launch::{NodePath, QuickLaunch, WizardTabInit};
 use otty_app_domain::tab::TabMachine;
 use otty_app_i18n::{self as i18n, Key};
+use otty_ui_kit::components::context_menu::MenuPlace;
 use otty_ui_term::settings::Settings;
 
 use crate::constants::QUICK_LAUNCHES_TICK_MS;
@@ -100,8 +101,7 @@ fn reduce_intent(
         BackgroundRightClicked => {
             let context_menu_state = ContextMenuState::default()
                 .with_target(ContextMenuTarget::Background)
-                .with_cursor(ctx.cursor)
-                .with_area_size(ctx.screen_size);
+                .with_place(MenuPlace::new(ctx.cursor, ctx.screen_size));
             state.set_context_menu(Some(context_menu_state));
             state.clear_selected_path();
             vec![QuickLaunchOutcome::TakeKeyboard]
@@ -118,8 +118,7 @@ fn reduce_intent(
 
             let context_menu_state = ContextMenuState::default()
                 .with_target(target)
-                .with_cursor(ctx.cursor)
-                .with_area_size(ctx.screen_size);
+                .with_place(MenuPlace::new(ctx.cursor, ctx.screen_size));
 
             state.set_context_menu(Some(context_menu_state));
             state.set_selected_path(Some(selected_path));
@@ -199,12 +198,16 @@ fn reduce_intent(
             state.complete_persist();
             Vec::new()
         },
+        Imported(launches) => {
+            state.add_imported(&launches);
+            Vec::new()
+        },
         PersistFailed(message) => {
-            log::warn!("quick launches save failed: {message}");
             if !state.fail_persist() {
                 return Vec::new();
             }
 
+            log::warn!("quick launches save failed: {message}");
             let text = i18n::with_error(Key::TplLaunchesSaveFailed, &message);
             vec![QuickLaunchOutcome::Failed(text)]
         },
@@ -393,7 +396,11 @@ fn reduce_setup_completed(
                 return Vec::new();
             }
 
-            let text = i18n::launch_failed(command.title(), &error);
+            let error = error.to_string();
+            let text = i18n::filled(
+                Key::TplLaunchFailed,
+                &[("title", command.title()), ("error", &error)],
+            );
             vec![QuickLaunchOutcome::Failed(text)]
         },
         QuickLaunchSetupOutcome::SecretRequired {
@@ -1014,24 +1021,10 @@ fn duplicate_command(state: &mut QuickLaunchState, path: &[String]) {
         return;
     };
     let mut clone = command.clone();
-    clone.rename(duplicate_title(parent, command.title()));
+    let title = command.title();
+    clone.rename(parent.free_title(&format!("{title} copy")));
     parent.children.push(QuickLaunchNode::Command(clone));
     state.mark_dirty();
-}
-
-fn duplicate_title(parent: &QuickLaunchFolder, title: &str) -> String {
-    let base = format!("{title} copy");
-    if !parent.contains_title(&base) {
-        return base;
-    }
-    let mut index = 0;
-    loop {
-        let candidate = format!("{title} copy ({index})");
-        if !parent.contains_title(&candidate) {
-            return candidate;
-        }
-        index += 1;
-    }
 }
 
 fn launch_quick_launch(
@@ -1103,7 +1096,10 @@ fn open_edit_command_tab(state: &QuickLaunchState, path: NodePath) -> Outcomes {
     };
 
     vec![QuickLaunchOutcome::OpenEditorTab {
-        title: i18n::edit_tab_title(command.title()),
+        title: i18n::filled(
+            Key::TplEditTabTitle,
+            &[("title", command.title())],
+        ),
         init: WizardTabInit::Edit {
             path,
             command: Box::new(command),
@@ -1131,7 +1127,8 @@ mod tests {
     };
 
     use super::*;
-    use crate::types::{SshSecretKind, SshSecretRequest};
+    use crate::errors::LaunchError;
+    use crate::types::{QuickLaunchFile, SshSecretKind, SshSecretRequest};
 
     /// Size of the main area in the tests.
     const SCREEN: Size = Size::new(1024.0, 768.0);
@@ -1215,6 +1212,8 @@ mod tests {
         assert_eq!(state.blink_nonce(), 1);
     }
 
+    /// The save takes the tree as it is: it is no longer dirty until the
+    /// next edit or a failed save.
     #[test]
     fn given_dirty_state_when_tick_then_persist_begins() {
         let mut state = QuickLaunchState::default();
@@ -1223,7 +1222,7 @@ mod tests {
         let _outcomes = reduce(&mut state, QuickLaunchIntent::Tick, &ctx());
 
         assert!(state.is_persist_in_flight());
-        assert!(state.is_dirty());
+        assert!(!state.is_dirty());
     }
 
     #[test]
@@ -1272,8 +1271,7 @@ mod tests {
         state.set_selected_path(Some(vec![String::from("cmd")]));
         state.set_context_menu(Some(
             ContextMenuState::default()
-                .with_target(ContextMenuTarget::Background)
-                .with_cursor(Point::ORIGIN),
+                .with_target(ContextMenuTarget::Background),
         ));
 
         let _outcomes =
@@ -1420,8 +1418,10 @@ mod tests {
             reduce(&mut state, QuickLaunchIntent::BackgroundRightClicked, &at);
 
         let menu = state.context_menu().expect("the menu should open");
-        assert_eq!(menu.cursor(), Point::new(30.0, 40.0));
-        assert_eq!(menu.area_size(), SCREEN);
+        assert_eq!(
+            menu.place(),
+            MenuPlace::new(Point::new(30.0, 40.0), SCREEN)
+        );
     }
 
     #[test]
@@ -1429,8 +1429,7 @@ mod tests {
         let mut state = QuickLaunchState::default();
         state.set_context_menu(Some(
             ContextMenuState::default()
-                .with_target(ContextMenuTarget::Background)
-                .with_cursor(Point::ORIGIN),
+                .with_target(ContextMenuTarget::Background),
         ));
 
         let _outcomes =
@@ -1578,13 +1577,9 @@ mod tests {
             .root
             .children
             .push(QuickLaunchNode::Command(sample_command()));
-        state.set_context_menu(Some(
-            ContextMenuState::default()
-                .with_target(ContextMenuTarget::Command(vec![String::from(
-                    "Demo",
-                )]))
-                .with_cursor(Point::ORIGIN),
-        ));
+        state.set_context_menu(Some(ContextMenuState::default().with_target(
+            ContextMenuTarget::Command(vec![String::from("Demo")]),
+        )));
 
         let _outcomes = reduce(
             &mut state,
@@ -1604,13 +1599,9 @@ mod tests {
             .root
             .children
             .push(QuickLaunchNode::Command(sample_command()));
-        state.set_context_menu(Some(
-            ContextMenuState::default()
-                .with_target(ContextMenuTarget::Command(vec![String::from(
-                    "Demo",
-                )]))
-                .with_cursor(Point::ORIGIN),
-        ));
+        state.set_context_menu(Some(ContextMenuState::default().with_target(
+            ContextMenuTarget::Command(vec![String::from("Demo")]),
+        )));
 
         let _outcomes = reduce(
             &mut state,
@@ -1632,13 +1623,9 @@ mod tests {
                 children: Vec::new(),
             },
         ));
-        state.set_context_menu(Some(
-            ContextMenuState::default()
-                .with_target(ContextMenuTarget::Folder(vec![String::from(
-                    "Dir",
-                )]))
-                .with_cursor(Point::ORIGIN),
-        ));
+        state.set_context_menu(Some(ContextMenuState::default().with_target(
+            ContextMenuTarget::Folder(vec![String::from("Dir")]),
+        )));
 
         let _outcomes = reduce(
             &mut state,
@@ -1663,8 +1650,7 @@ mod tests {
         state.begin_launch(path.clone(), cancel.clone());
         state.set_context_menu(Some(
             ContextMenuState::default()
-                .with_target(ContextMenuTarget::Command(path))
-                .with_cursor(Point::ORIGIN),
+                .with_target(ContextMenuTarget::Command(path)),
         ));
 
         let _outcomes = reduce(
@@ -1773,7 +1759,7 @@ mod tests {
             &ctx(),
         );
 
-        let title = i18n::edit_tab_title("Demo");
+        let title = i18n::filled(Key::TplEditTabTitle, &[("title", "Demo")]);
         assert!(matches!(
             outcomes.as_slice(),
             [
@@ -1804,6 +1790,101 @@ mod tests {
         assert!(!state.is_persist_in_flight());
     }
 
+    /// The launches of an imported file: one launch "laptop".
+    fn imported_file() -> QuickLaunchFile {
+        QuickLaunchFile::with_root(QuickLaunchFolder::new(
+            String::from("Root"),
+            true,
+            vec![command_node("laptop")],
+        ))
+    }
+
+    /// The titles of the top of the tree on screen.
+    fn top_titles(state: &QuickLaunchState) -> Vec<String> {
+        state
+            .data()
+            .root
+            .children
+            .iter()
+            .map(|node| node.title().to_string())
+            .collect()
+    }
+
+    /// The titles of the top of the tree a save writes.
+    fn saved_top_titles(outcomes: &[QuickLaunchOutcome]) -> Vec<String> {
+        let [QuickLaunchOutcome::SaveLaunches(tree)] = outcomes else {
+            panic!("one save is asked: {outcomes:?}");
+        };
+
+        tree.root
+            .children
+            .iter()
+            .map(|node| node.title().to_string())
+            .collect()
+    }
+
+    /// Issue 09 of spec 2026-11-27-plugins-on-trust and review 5: an
+    /// import adds the file's launches in a new folder of the tree on
+    /// screen, so a rename not saved yet, as while the saves fail, stays;
+    /// the next tick saves both.
+    #[test]
+    fn an_import_keeps_unsaved_edits_and_saves_them_with_its_folder() {
+        let mut state = state_with_root(vec![command_node("Demo")]);
+        state.mark_dirty();
+        let _failed = fail_a_save(&mut state);
+        let Some(QuickLaunchNode::Command(launch)) =
+            state.data_mut().node_mut(&path(&["Demo"]))
+        else {
+            panic!("the launch is in the tree");
+        };
+        launch.rename(String::from("Renamed"));
+        state.mark_dirty();
+
+        let outcomes = reduce(
+            &mut state,
+            QuickLaunchIntent::Imported(imported_file()),
+            &ctx(),
+        );
+        let tick = reduce(&mut state, QuickLaunchIntent::Tick, &ctx());
+
+        assert!(outcomes.is_empty());
+        assert_eq!(top_titles(&state), ["Renamed", "Imported"]);
+        assert_eq!(saved_top_titles(&tick), ["Renamed", "Imported"]);
+    }
+
+    /// Review 5: a save that was under way when the import came writes the
+    /// tree before it; the tree with the imported folder is saved after
+    /// it, not lost.
+    #[test]
+    fn an_import_during_a_save_is_saved_after_it() {
+        let mut state = state_with_root(vec![command_node("Demo")]);
+        state.mark_dirty();
+
+        let first = reduce(&mut state, QuickLaunchIntent::Tick, &ctx());
+        run(&mut state, QuickLaunchIntent::Imported(imported_file()));
+        let during = reduce(&mut state, QuickLaunchIntent::Tick, &ctx());
+        run(&mut state, QuickLaunchIntent::PersistCompleted);
+        let after = reduce(&mut state, QuickLaunchIntent::Tick, &ctx());
+
+        assert_eq!(saved_top_titles(&first), ["Demo"]);
+        assert!(during.is_empty());
+        assert_eq!(saved_top_titles(&after), ["Demo", "Imported"]);
+    }
+
+    /// An edit made while a save is under way is saved after it.
+    #[test]
+    fn an_edit_during_a_save_is_saved_after_it() {
+        let mut state = state_with_root(vec![command_node("Demo")]);
+        state.mark_dirty();
+
+        let _first = reduce(&mut state, QuickLaunchIntent::Tick, &ctx());
+        state.mark_dirty();
+        run(&mut state, QuickLaunchIntent::PersistCompleted);
+        let after = reduce(&mut state, QuickLaunchIntent::Tick, &ctx());
+
+        assert_eq!(saved_top_titles(&after), ["Demo"]);
+    }
+
     #[test]
     fn given_persist_failed_when_reduced_then_in_flight_is_cleared() {
         let mut state = QuickLaunchState::default();
@@ -1831,7 +1912,7 @@ mod tests {
         )
     }
 
-    /// The save tries again on every tick while it fails, so only the first
+    /// Each edit tries a new save while the saves fail, so only the first
     /// failure since the last good save tells the user; a good save starts
     /// over.
     #[test]
@@ -1860,7 +1941,6 @@ mod tests {
             [QuickLaunchOutcome::Failed(text)]
                 if *text == expected
         ));
-        assert!(state.is_dirty());
     }
 
     // -----------------------------------------------------------------------
@@ -2647,13 +2727,9 @@ mod tests {
             .root
             .children
             .push(QuickLaunchNode::Command(sample_command()));
-        state.set_context_menu(Some(
-            ContextMenuState::default()
-                .with_target(ContextMenuTarget::Command(vec![String::from(
-                    "Demo",
-                )]))
-                .with_cursor(Point::ORIGIN),
-        ));
+        state.set_context_menu(Some(ContextMenuState::default().with_target(
+            ContextMenuTarget::Command(vec![String::from("Demo")]),
+        )));
 
         state
     }
@@ -3031,9 +3107,7 @@ mod tests {
         action: ContextMenuAction,
     ) {
         state.set_context_menu(Some(
-            ContextMenuState::default()
-                .with_target(target)
-                .with_cursor(Point::ORIGIN),
+            ContextMenuState::default().with_target(target),
         ));
         run(state, QuickLaunchIntent::ContextMenuAction(action));
     }
@@ -3055,7 +3129,7 @@ mod tests {
             vec![
                 String::from("Demo"),
                 String::from("Demo copy"),
-                String::from("Demo copy (0)"),
+                String::from("Demo copy (2)"),
             ]
         );
         assert!(state.context_menu().is_none());
@@ -3425,7 +3499,19 @@ mod tests {
         let node = path(&["Demo"]);
         click(&mut state, &node);
         let current_launch = launch_id(&state, &node);
-        let expected = i18n::launch_failed("Demo", "no such program");
+        let expected = i18n::filled(
+            Key::TplLaunchFailed,
+            &[
+                ("title", "Demo"),
+                (
+                    "error",
+                    &LaunchError::ProgramNotFound(String::from(
+                        "no such program",
+                    ))
+                    .to_string(),
+                ),
+            ],
+        );
 
         let outcomes = reduce(
             &mut state,
@@ -3434,7 +3520,9 @@ mod tests {
                     path: node.clone(),
                     launch_id: current_launch,
                     command: Box::new(sample_command()),
-                    error: String::from("no such program"),
+                    error: LaunchError::ProgramNotFound(String::from(
+                        "no such program",
+                    )),
                 },
             ),
             &ctx(),
@@ -3463,7 +3551,9 @@ mod tests {
                     path: node.clone(),
                     launch_id: stale_launch,
                     command: Box::new(sample_command()),
-                    error: String::from("no such program"),
+                    error: LaunchError::ProgramNotFound(String::from(
+                        "no such program",
+                    )),
                 },
             ),
             &ctx(),

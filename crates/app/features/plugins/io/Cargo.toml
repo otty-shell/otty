@@ -1,0 +1,53 @@
+[package]
+name = "otty-app-plugins-io"
+homepage = "https://otty.run"
+repository = "https://github.com/otty-shell/otty"
+description = "I/O of the OTTY app Plugins mode: the installed plugins, installs, updates and removes through otty-plugin-releases"
+readme = "README.md"
+authors = ["Ilya Shvyryalkin <ilyashvy@gmail.com>"]
+version = "0.1.0"
+license = "Apache-2.0"
+edition = { workspace = true }
+rust-version = { workspace = true }
+
+# The I/O crate of Plugins mode: it depends on its feature (for the
+# Intent) and on what the I/O needs, never on another feature.
+# `otty-plugin-releases` reads the catalog of the registry, finds,
+# downloads, checks and keeps the plugins and records them, with the last
+# catalog read, through the plugin records it is given: OTTY's state store,
+# which the binary hands over. It keeps the live handles of what runs and sends
+# the mode snapshots of them. Its own clippy.toml has no I/O bans. The work
+# is blocking, so it runs on a thread of its own.
+[dependencies]
+iced = { workspace = true }
+log = { workspace = true }
+# Runs each work on a thread of its own, with the steps it reaches.
+otty-app-background = { path = "../../../background", version = "0.1.0" }
+# Opens the repository of a plugin in the user's browser.
+otty-app-browser = { path = "../../../browser", version = "0.1.0" }
+otty-app-domain = { path = "../../../domain", version = "0.1.0" }
+otty-app-plugins = { path = "../core", version = "0.1.0" }
+otty-plugin-manifest = { path = "../../../../plugins/manifest", version = "0.1.0" }
+# Checks and compiles a plugin at install in the plugin process, tells
+# whether the process stopped, and gives the log and the health of each
+# part of a running plugin, which this crate keeps and copies into the
+# snapshots of the mode.
+otty-plugin-process = { path = "../../../../plugins/process", version = "0.1.0" }
+otty-plugin-releases = { path = "../../../../plugins/releases", version = "0.1.0" }
+# The plain values the installer and the running plugins give, which this
+# crate sends the mode.
+otty-plugin-types = { path = "../../../../plugins/types", version = "0.1.0" }
+
+[dev-dependencies]
+# Plugin records that can not be read, and a network that answers
+# nothing, as mocks.
+mockall = { workspace = true }
+# The installed plugins of the tests, kept in a state store in memory.
+otty-app-state = { path = "../../../state", version = "0.1.0" }
+otty-app-testing = { path = "../../../testing", version = "0.1.0" }
+# The log of a part, and the engine's error the tests compare a refused
+# `.wasm` with.
+otty-plugin-host = { path = "../../../../plugins/host", version = "0.1.0" }
+# `fixtures` runs the plugin process on threads of the tests and gives the
+# health of a stopped one and of a paused part.
+otty-plugin-process = { path = "../../../../plugins/process", version = "0.1.0", features = ["fixtures"] }

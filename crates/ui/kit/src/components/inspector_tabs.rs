@@ -11,15 +11,15 @@ use iced::{
 };
 
 use super::divider;
-use super::select::select_owned;
+use super::note_select::{NoteSelect, NoteSelectOption};
 use crate::palette::UiPalette;
-use crate::{fonts, size, spacing};
+use crate::{fonts, size, spacing, typography};
 
 /// Paragraph type of the renderer, used to measure the labels.
 type Paragraph = <Renderer as core_text::Renderer>::Paragraph;
 
 /// Tab text size (`font-size: 12.5px`).
-const TAB_TEXT_SIZE: f32 = 12.5;
+const TAB_TEXT_SIZE: f32 = typography::LABEL.size();
 /// Tab horizontal padding (`padding: 0 2px`).
 const TAB_PADDING_X: f32 = 2.0;
 /// Height of the line under the selected tab (`inset 0 -2px`).
@@ -28,8 +28,9 @@ const SELECTED_LINE: f32 = 2.0;
 /// Renders `tabs` as one row of text tabs over a 1px line; the one equal to
 /// `selected` is strong with a 2px accent line under it. Pressing a tab sends
 /// `on_select(tab)`. When the row does not fit the width it is given, a kit
-/// [`select`](super::select) with the same choices and the same message
-/// replaces it.
+/// [`NoteSelect`] with the same choices and the same message replaces it:
+/// its list shows while `is_list_open`, and a press on its field, or
+/// outside its open list, sends `on_toggle`.
 ///
 /// # Example
 ///
@@ -41,17 +42,24 @@ const SELECTED_LINE: f32 = 2.0;
 /// #[derive(Clone)]
 /// enum Message {
 ///     Picked(&'static str),
+///     ListToggled,
 /// }
 ///
 /// let palette = UiPalette::otty_dark();
 /// let tabs = ["Overview", "Logs", "Inspect"];
-/// let row: Element<'_, Message> =
-///     inspector_tabs(&tabs, &"Overview", Message::Picked, &palette);
+/// let row: Element<'_, Message> = inspector_tabs(
+///     &tabs,
+///     &"Overview",
+///     Message::Picked,
+///     (false, Message::ListToggled),
+///     &palette,
+/// );
 /// ```
 pub fn inspector_tabs<'a, T, Message>(
     tabs: &[T],
     selected: &T,
     on_select: impl Fn(T) -> Message + Clone + 'a,
+    (is_list_open, on_toggle): (bool, Message),
     palette: &UiPalette,
 ) -> Element<'a, Message>
 where
@@ -64,15 +72,22 @@ where
 
     responsive(move |available| {
         if tabs_width(&tabs) <= available.width {
-            tab_row(&tabs, &selected, on_select.clone(), &palette)
-        } else {
-            select_owned(
-                tabs.clone(),
-                Some(selected.clone()),
-                on_select.clone(),
-                &palette,
-            )
+            return tab_row(&tabs, &selected, on_select.clone(), &palette);
         }
+
+        let options = tabs
+            .iter()
+            .map(|tab| NoteSelectOption::new(tab.to_string()))
+            .collect();
+        let picked = tabs.iter().position(|tab| *tab == selected);
+        let choices = tabs.clone();
+        let on_pick = on_select.clone();
+
+        NoteSelect::new(options, picked, &palette)
+            .open(is_list_open)
+            .on_toggle(on_toggle.clone())
+            .on_pick(move |index| on_pick(choices[index].clone()))
+            .into()
     })
     .height(Length::Shrink)
     .into()
@@ -180,15 +195,25 @@ mod tests {
     #[derive(Debug, Clone, PartialEq, Eq)]
     enum Message {
         Picked(&'static str),
+        ListToggled,
     }
+
+    /// The list of the drop-down of the tests, closed or open.
+    const CLOSED: (bool, Message) = (false, Message::ListToggled);
+    const OPEN: (bool, Message) = (true, Message::ListToggled);
 
     const TABS: [&str; 3] = ["Overview", "Logs", "Inspect"];
 
     #[test]
     fn given_tabs_when_rendered_then_every_label_is_shown() {
         let palette = UiPalette::otty_dark();
-        let tabs: Element<'_, Message> =
-            inspector_tabs(&TABS, &"Overview", Message::Picked, &palette);
+        let tabs: Element<'_, Message> = inspector_tabs(
+            &TABS,
+            &"Overview",
+            Message::Picked,
+            CLOSED,
+            &palette,
+        );
         let mut ui = simulator(tabs);
 
         for label in TABS {
@@ -199,8 +224,13 @@ mod tests {
     #[test]
     fn given_tabs_when_one_pressed_then_its_message_is_sent() {
         let palette = UiPalette::otty_light();
-        let tabs: Element<'_, Message> =
-            inspector_tabs(&TABS, &"Overview", Message::Picked, &palette);
+        let tabs: Element<'_, Message> = inspector_tabs(
+            &TABS,
+            &"Overview",
+            Message::Picked,
+            CLOSED,
+            &palette,
+        );
         let mut ui = simulator(tabs);
 
         ui.click("Logs").expect("tab should be shown");
@@ -211,16 +241,24 @@ mod tests {
 
     /// Width that holds the three tabs in the tests.
     const WIDE: f32 = 400.0;
-    /// Width that holds none of the tab rows but a select.
+    /// Width that holds none of the tab rows but a drop-down.
     const NARROW: f32 = 120.0;
-    /// Middle of the second menu row under the 34px field.
-    const SECOND_ROW_Y: f32 = 34.0 + 34.0 + 17.0;
 
     fn tabs_in(width: f32, palette: &UiPalette) -> Element<'_, Message> {
+        tabs_with_list(width, CLOSED, palette)
+    }
+
+    /// The tabs `width` wide, the list of their drop-down as `list` says.
+    fn tabs_with_list(
+        width: f32,
+        list: (bool, Message),
+        palette: &UiPalette,
+    ) -> Element<'_, Message> {
         iced::widget::container(inspector_tabs(
             &TABS,
             &"Overview",
             Message::Picked,
+            list,
             palette,
         ))
         .width(width)
@@ -242,30 +280,25 @@ mod tests {
     }
 
     #[test]
-    fn given_too_little_width_when_rendered_then_a_select_replaces_the_tabs() {
+    fn given_too_little_width_when_rendered_then_a_drop_down_replaces_the_tabs()
+    {
         let palette = UiPalette::otty_dark();
-        let mut ui = simulator(tabs_in(NARROW, &palette));
+        let mut closed = simulator(tabs_in(NARROW, &palette));
+        let mut open = simulator(tabs_with_list(NARROW, OPEN, &palette));
 
         for label in ["Logs", "Inspect"] {
             assert!(
-                ui.find(label).is_err(),
+                closed.find(label).is_err(),
                 "{label} should not be a tab when they do not fit"
             );
         }
+        closed.click("Overview").expect("the field should show");
+        open.click("Logs").expect("the open list should show");
 
-        // The pick list draws its text itself, so it is pressed by
-        // position: the 34px field, then the second 34px menu row under it.
-        ui.point_at(iced::Point::new(20.0, 17.0));
-        let _ = ui.simulate(iced_test::simulator::click());
-        let row = iced::Point::new(20.0, SECOND_ROW_Y);
-        ui.point_at(row);
-        let _ = ui.simulate([iced::Event::Mouse(
-            iced::mouse::Event::CursorMoved { position: row },
-        )]);
-        let _ = ui.simulate(iced_test::simulator::click());
-
-        let messages: Vec<Message> = ui.into_messages().collect();
-        assert_eq!(messages, vec![Message::Picked("Logs")]);
+        let toggled: Vec<Message> = closed.into_messages().collect();
+        let picked: Vec<Message> = open.into_messages().collect();
+        assert_eq!(toggled, vec![Message::ListToggled]);
+        assert_eq!(picked, vec![Message::Picked("Logs")]);
     }
 
     #[test]
@@ -308,8 +341,13 @@ mod tests {
     #[test]
     fn given_selected_tab_when_pressed_then_message_is_still_sent() {
         let palette = UiPalette::otty_dark();
-        let tabs: Element<'_, Message> =
-            inspector_tabs(&TABS, &"Inspect", Message::Picked, &palette);
+        let tabs: Element<'_, Message> = inspector_tabs(
+            &TABS,
+            &"Inspect",
+            Message::Picked,
+            CLOSED,
+            &palette,
+        );
         let mut ui = simulator(tabs);
 
         ui.click("Inspect").expect("tab should be shown");

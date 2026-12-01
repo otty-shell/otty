@@ -12,7 +12,8 @@ use otty_ui_kit::components::token_field::TokenList;
 use super::checks::{RowProblem, can_run, check};
 use super::ctx::RunCtx;
 use super::state::{ImageLookup, RESTART_CHOICES, RunForm, RunPhase, RunState};
-use crate::format::{engine_label, pull_amount, size_text};
+use super::types::RunList;
+use crate::format::{engine_label, pull_amount};
 
 /// One engine of the engine select.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,6 +88,8 @@ pub(crate) struct RunFormViewModel<'a> {
     pub(crate) volumes: Vec<RunFormVolumeRowViewModel<'a>>,
     pub(crate) networks: Vec<String>,
     pub(crate) network: String,
+    /// The drop-down whose list is open, if any.
+    pub(crate) open_list: Option<RunList>,
     pub(crate) restarts: Vec<RestartChoice>,
     pub(crate) restart: RestartChoice,
     /// The choices auto remove disables.
@@ -190,7 +193,10 @@ impl<'a> RunFormViewModel<'a> {
         let progress = match form.phase() {
             RunPhase::Pulling(progress) => Some(
                 ProgressLine::new(
-                    i18n::containers_pulling(form.reference()),
+                    i18n::filled(
+                        Key::TplContainersPulling,
+                        &[("image", form.reference())],
+                    ),
                     progress.fraction(),
                 )
                 .with_amount(pull_amount(progress)),
@@ -206,10 +212,9 @@ impl<'a> RunFormViewModel<'a> {
         } else if !form.are_folders_answered() {
             i18n::t(Key::ContainersRunWaitingForFolder).to_string()
         } else {
-            i18n::containers_filled(
+            i18n::filled(
                 Key::TplContainersRunReady,
-                "engine",
-                &engine.label,
+                &[("engine", &engine.label)],
             )
         };
         let run_label = if form.is_editing() {
@@ -232,16 +237,16 @@ impl<'a> RunFormViewModel<'a> {
             ports_hint: defaults
                 .filter(|defaults| !defaults.ports().is_empty())
                 .map(|defaults| {
-                    i18n::containers_filled(
+                    i18n::filled(
                         Key::TplContainersRunImageListens,
-                        "ports",
-                        &defaults.ports().join(", "),
+                        &[("ports", &defaults.ports().join(", "))],
                     )
                 }),
             env: form.env(),
             volumes,
             networks: network_names(ctx, form),
             network: form.network().to_string(),
+            open_list: form.open_list(),
             restart: restart_choice(form.restart()),
             restarts,
             disabled_restarts,
@@ -312,10 +317,9 @@ impl RunPanelViewModel {
                 ));
             },
             ImageLookup::Failed(message) => {
-                panel.error = Some(i18n::containers_filled(
+                panel.error = Some(i18n::filled(
                     Key::TplContainersImageLookupFailed,
-                    "error",
-                    message,
+                    &[("error", message)],
                 ));
             },
             ImageLookup::Here(defaults) => {
@@ -370,9 +374,9 @@ fn image_hint(form: &RunForm) -> Option<String> {
 
 /// "On this computer, 192 MB", or without the size when it is unknown.
 fn here_text(size: Option<u64>) -> String {
-    let size = size.map(size_text).unwrap_or_default();
+    let size = size.map(i18n::byte_size).unwrap_or_default();
 
-    i18n::containers_filled(Key::TplContainersImageHere, "size", &size)
+    i18n::filled(Key::TplContainersImageHere, &[("size", &size)])
         .trim_end_matches([',', ' '])
         .to_string()
 }
@@ -380,10 +384,9 @@ fn here_text(size: Option<u64>) -> String {
 /// The hint under the command: the image's own command when known.
 fn command_hint(command: Option<&[String]>) -> String {
     match command.filter(|words| !words.is_empty()) {
-        Some(words) => i18n::containers_filled(
+        Some(words) => i18n::filled(
             Key::TplContainersRunCommandHint,
-            "command",
-            &command_text(words),
+            &[("command", &command_text(words))],
         ),
         None => i18n::t(Key::ContainersRunCommandHint).to_string(),
     }
@@ -458,10 +461,10 @@ mod tests {
 
     use super::*;
     use crate::event::ContainersIntent;
-    use crate::reducer::reduce as reduce_containers;
     use crate::run::event::RunIntent;
     use crate::run::types::RunEdit;
     use crate::state::ContainersState;
+    use crate::testing::reduce as reduce_containers;
     use crate::types::{ContainersError, LoadedLists, Place, ResourceKind};
 
     /// The Run form of `state` as the widget builds it.
@@ -932,7 +935,10 @@ mod tests {
         let vm = run_form(&state).expect("form");
 
         let progress = vm.progress.expect("a pull line");
-        assert_eq!(progress.label(), i18n::containers_pulling("nginx:1.27"));
+        assert_eq!(
+            progress.label(),
+            i18n::filled(Key::TplContainersPulling, &[("image", "nginx:1.27")])
+        );
         assert!(progress.amount().is_some());
         assert!(!vm.is_editable);
         assert!(!vm.can_run);
@@ -1045,10 +1051,9 @@ mod tests {
         assert!(missing.fields.is_empty());
         assert_eq!(
             failed.error,
-            Some(i18n::containers_filled(
+            Some(i18n::filled(
                 Key::TplContainersImageLookupFailed,
-                "error",
-                "store is locked"
+                &[("error", "store is locked")]
             ))
         );
         assert_eq!(failed.status, None);

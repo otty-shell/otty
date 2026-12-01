@@ -7,12 +7,27 @@ members = [
     "crates/surface",
     "crates/libterm",
     "crates/containers",
+    "crates/agents/core",
+    "crates/agents/plugins",
+    "crates/plugins/host",
+    "crates/plugins/manifest",
+    "crates/plugins/operations",
+    "crates/plugins/process",
+    "crates/plugins/registry",
+    "crates/plugins/releases",
+    "crates/plugins/types",
+    "crates/plugins/sdk",
     "crates/ui/*",
+    "crates/app/background",
+    "crates/app/browser",
     "crates/app/domain",
     "crates/app/i18n",
-    "crates/app/shell",
+    "crates/app/shell/login",
+    "crates/app/plugin-host",
+    "crates/app/shell/integration",
     "crates/app/theme",
     "crates/app/slots",
+    "crates/app/state",
     "crates/app/testing",
     "crates/app/features/notifications",
     "crates/app/features/explorer/core",
@@ -28,6 +43,10 @@ members = [
     "crates/app/features/containers/io",
     "crates/app/features/modes/core",
     "crates/app/features/modes/io",
+    "crates/app/features/agents/core",
+    "crates/app/features/agents/io",
+    "crates/app/features/plugins/core",
+    "crates/app/features/plugins/io",
     "crates/app/otty",
 ]
 
@@ -48,3 +67,11 @@ signal-hook = "0.4.3"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.149"
 mockall = "0.15.0"
+# Dates, times and time zones. Only `std` here: the crate that reads the
+# user's time zone turns on the features for it.
+jiff = { version = "0.2.17", default-features = false, features = ["std"] }
+# Web addresses read by the WHATWG URL rules a browser uses, so the host OTTY
+# shows is the host the browser opens (issue 06 of spec
+# 2026-11-25-agents-review). Already in the tree through bollard and
+# wasmtime-wasi.
+url = "2.5.9"

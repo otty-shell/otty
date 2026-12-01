@@ -18,18 +18,25 @@ use otty_ui_kit::components::button::{Button, ButtonKind, ButtonSize};
 use otty_ui_kit::components::chip::Chip;
 use otty_ui_kit::components::command_box::CommandBox;
 use otty_ui_kit::components::command_palette::{CommandPalette, PaletteAction};
+use otty_ui_kit::components::confirm_dialog::ConfirmDialog;
 use otty_ui_kit::components::data_table::{
-    CellPart, ColumnAlign, DataTable, SortDirection, TableCell, TableColumn,
+    CellPart, ColumnAlign, ColumnSort, DataTable, SortDirection, TableCell,
+    TableColumn,
 };
 use otty_ui_kit::components::data_tree::{DataRow, DataTree};
+use otty_ui_kit::components::day_bars::DayBars;
+use otty_ui_kit::components::details_header::{self, DetailsHeader};
+use otty_ui_kit::components::details_page::DetailsPage;
 use otty_ui_kit::components::dialog::Dialog;
 use otty_ui_kit::components::empty_card::EmptyCard;
 use otty_ui_kit::components::floating_note::FloatingNote;
 use otty_ui_kit::components::form_page::FormPage;
 use otty_ui_kit::components::form_section::FormSection;
+use otty_ui_kit::components::heading_row::HeadingRow;
 use otty_ui_kit::components::icon_button::{
     IconButton, IconButtonSize, IconTone,
 };
+use otty_ui_kit::components::icon_chip::{self, IconChip, icon_chips};
 use otty_ui_kit::components::inspector_header::InspectorHeader;
 use otty_ui_kit::components::inspector_tabs::inspector_tabs;
 use otty_ui_kit::components::kbd::{kbd, shortcut_text};
@@ -42,15 +49,19 @@ use otty_ui_kit::components::mode_menu::{
     ModeMenu, ModeMenuSection, ModePin, ModeRow,
 };
 use otty_ui_kit::components::mode_switcher::{ModeSwitcher, ModeTab};
+use otty_ui_kit::components::note_select::{NoteSelect, NoteSelectOption};
 use otty_ui_kit::components::notice::Notice;
-use otty_ui_kit::components::notification_list::NotificationList;
+use otty_ui_kit::components::notification_list::{
+    NotificationList, NotificationRow,
+};
+use otty_ui_kit::components::option_card::OptionCard;
 use otty_ui_kit::components::palette_list::{PaletteItem, PaletteList};
 use otty_ui_kit::components::pane_header::PaneHeader;
 use otty_ui_kit::components::panel_section::PanelSection;
 use otty_ui_kit::components::progress_bar::ProgressBar;
 use otty_ui_kit::components::screen_area::ScreenArea;
-use otty_ui_kit::components::segmented::{segmented, segmented_with_disabled};
-use otty_ui_kit::components::select::select;
+use otty_ui_kit::components::search_field::SearchField;
+use otty_ui_kit::components::segmented::Segmented;
 use otty_ui_kit::components::session_group::SessionGroup;
 use otty_ui_kit::components::session_row::{SessionRow, SessionTone};
 use otty_ui_kit::components::setting_row::SettingRow;
@@ -71,7 +82,7 @@ use otty_ui_kit::components::title_search::TitleSearch;
 use otty_ui_kit::components::token_field::{TokenField, TokenList};
 use otty_ui_kit::components::toolbar::{Toolbar, ToolbarItem};
 use otty_ui_kit::components::tree_row::TreeRow;
-use otty_ui_kit::components::{divider, scrollbar};
+use otty_ui_kit::components::{divider, glyph, scrollbar};
 use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{fonts, size, spacing, typography};
 
@@ -114,16 +125,21 @@ const SHELL_ICON: &[u8] = include_bytes!("../../../../assets/svg/shell.svg");
 const PULL_ICON: &[u8] = include_bytes!("../../../../assets/svg/pull.svg");
 const BROOM_ICON: &[u8] = include_bytes!("../../../../assets/svg/broom.svg");
 const CREATE_ICON: &[u8] = include_bytes!("../../../../assets/svg/plus.svg");
-const MORE_ICON: &[u8] = include_bytes!("../../../../assets/svg/more.svg");
 const REFRESH_ICON: &[u8] =
     include_bytes!("../../../../assets/svg/refresh.svg");
 const COPY_ICON: &[u8] = include_bytes!("../../../../assets/svg/copy.svg");
+/// Stand-ins for the agent logos a plugin gives, drawn in one color that
+/// the row tints: OTTY carries no plugin and no logo of an agent.
+const AGENT_LOGO: &[u8] =
+    include_bytes!("../../../../assets/svg/mode-agents.svg");
+const OTHER_AGENT_LOGO: &[u8] =
+    include_bytes!("../../../../assets/svg/terminal.svg");
 /// Width of the pane the block parts stand in, and of a narrow one.
 const BLOCK_PANE: f32 = 420.0;
 const NARROW_BLOCK_PANE: f32 = 200.0;
 
 /// The action icons with their names, in the order the gallery shows them.
-const ACTION_ICONS: [(&str, &[u8]); 13] = [
+const ACTION_ICONS: [(&str, &[u8]); 12] = [
     ("Start", START_ICON),
     ("Stop", STOP_ICON),
     ("Restart", RESTART_ICON),
@@ -134,7 +150,6 @@ const ACTION_ICONS: [(&str, &[u8]); 13] = [
     ("Pull", PULL_ICON),
     ("Prune", BROOM_ICON),
     ("Create", CREATE_ICON),
-    ("More", MORE_ICON),
     ("Refresh", REFRESH_ICON),
     ("Copy JSON", COPY_ICON),
 ];
@@ -170,19 +185,25 @@ enum Part {
 
 struct Gallery {
     inspector_tab: &'static str,
+    inspector_tab_list_open: bool,
     log: LogViewState,
     log_lines: u32,
     dark: bool,
     part: Part,
     switch_on: bool,
     kind: &'static str,
-    target: Option<&'static str>,
+    target: usize,
+    target_list_open: bool,
     clicks: u32,
     path: String,
     tokens: TokenList,
     empty_tokens: TokenList,
     variables: Vec<(String, String)>,
     tree_selected: usize,
+    agent_selected: usize,
+    project_search: String,
+    agent_list_open: bool,
+    agent_pick: usize,
     dialog_open: bool,
     wide_dialog_open: bool,
     sessions_open: bool,
@@ -192,7 +213,7 @@ struct Gallery {
     table_selected: Option<usize>,
     table_menu_at: Option<iced::Point>,
     notice_open: bool,
-    table_sort: (usize, SortDirection),
+    table_sort: ColumnSort,
     table_event: String,
     toolbar_filter: String,
     tag_search: TagSearch,
@@ -224,6 +245,7 @@ impl Gallery {
 
         Self {
             inspector_tab: INSPECTOR_TABS[0],
+            inspector_tab_list_open: false,
             log,
             log_lines: 31,
             dark: !light,
@@ -242,7 +264,8 @@ impl Gallery {
             },
             switch_on: true,
             kind: TYPES[0],
-            target: Some(TARGETS[1]),
+            target: 1,
+            target_list_open: false,
             clicks: 0,
             path: "~/projects/otty".to_owned(),
             empty_tokens: TokenList::default(),
@@ -257,6 +280,10 @@ impl Gallery {
                 ("PATH".to_owned(), "/usr/local/bin:/usr/bin".to_owned()),
             ],
             tree_selected: 2,
+            agent_selected: 0,
+            project_search: "lake".to_owned(),
+            agent_list_open: false,
+            agent_pick: 0,
             dialog_open: false,
             wide_dialog_open: false,
             sessions_open: true,
@@ -266,7 +293,7 @@ impl Gallery {
             table_selected: Some(1),
             table_menu_at: None,
             notice_open: true,
-            table_sort: (0, SortDirection::Ascending),
+            table_sort: ColumnSort::new(0, SortDirection::Ascending),
             table_event: "press a title, a Compose link or a row ⋯".to_owned(),
             toolbar_filter: String::new(),
             tag_search,
@@ -291,7 +318,8 @@ enum Message {
     Clicked,
     Switched(bool),
     Kind(&'static str),
-    Target(&'static str),
+    TargetListToggled,
+    TargetPicked(usize),
     Path(String),
     TokenInput(String),
     TokenSubmit,
@@ -303,6 +331,11 @@ enum Message {
     VarAdd,
 
     Tree(usize),
+    Agent(usize),
+    ProjectSearch(String),
+    AgentListToggled,
+    AgentPicked(usize),
+    ClearProjectSearch,
     OpenDialog,
     OpenWideDialog,
     CloseDialog,
@@ -310,6 +343,7 @@ enum Message {
     ToggleMenu,
     Palette(PaletteAction),
     InspectorTab(&'static str),
+    InspectorTabListToggled,
     Log(text_editor::Action),
     Follow(bool),
     AppendLog,
@@ -355,7 +389,13 @@ fn update(state: &mut Gallery, message: Message) {
             state.split_panes.resize(event.split, event.ratio);
         },
         Message::Kind(kind) => state.kind = kind,
-        Message::Target(target) => state.target = Some(target),
+        Message::TargetListToggled => {
+            state.target_list_open = !state.target_list_open;
+        },
+        Message::TargetPicked(index) => {
+            state.target = index;
+            state.target_list_open = false;
+        },
         Message::Path(path) => state.path = path,
         Message::TokenInput(input) => state.tokens.set_input(input),
         Message::TokenSubmit => {
@@ -374,6 +414,16 @@ fn update(state: &mut Gallery, message: Message) {
         },
         Message::VarAdd => state.variables.push(Default::default()),
         Message::Tree(index) => state.tree_selected = index,
+        Message::Agent(index) => state.agent_selected = index,
+        Message::ProjectSearch(query) => state.project_search = query,
+        Message::AgentListToggled => {
+            state.agent_list_open = !state.agent_list_open;
+        },
+        Message::AgentPicked(index) => {
+            state.agent_pick = index;
+            state.agent_list_open = false;
+        },
+        Message::ClearProjectSearch => state.project_search.clear(),
         Message::OpenDialog => state.dialog_open = true,
         Message::OpenWideDialog => state.wide_dialog_open = true,
         Message::CloseDialog => {
@@ -382,7 +432,13 @@ fn update(state: &mut Gallery, message: Message) {
         },
         Message::ToggleSessions => state.sessions_open = !state.sessions_open,
         Message::ToggleMenu => state.menu_open = !state.menu_open,
-        Message::InspectorTab(tab) => state.inspector_tab = tab,
+        Message::InspectorTab(tab) => {
+            state.inspector_tab = tab;
+            state.inspector_tab_list_open = false;
+        },
+        Message::InspectorTabListToggled => {
+            state.inspector_tab_list_open = !state.inspector_tab_list_open;
+        },
         Message::Log(action) => state.log.perform(action),
         Message::Follow(is_following) => {
             state.log.set_following(is_following);
@@ -397,9 +453,8 @@ fn update(state: &mut Gallery, message: Message) {
             PaletteAction::QueryChanged(query) => {
                 state.commands.set_query(query);
             },
-            PaletteAction::MoveUp => state.commands.move_up(),
-            PaletteAction::MoveDown => state.commands.move_down(),
-            PaletteAction::RunActive | PaletteAction::RunItem(_) => {
+            PaletteAction::Highlight(row) => state.commands.highlight(row),
+            PaletteAction::RunFirst | PaletteAction::RunItem(_) => {
                 state.clicks += 1;
             },
             PaletteAction::Close => state.commands.set_query(String::new()),
@@ -412,12 +467,9 @@ fn update(state: &mut Gallery, message: Message) {
         Message::DismissNotice => state.notice_open = false,
         Message::ShowNotice => state.notice_open = true,
         Message::TableSort(column) => {
-            let (sorted, direction) = state.table_sort;
-            let direction = match (sorted == column, direction) {
-                (true, SortDirection::Ascending) => SortDirection::Descending,
-                _ => SortDirection::Ascending,
-            };
-            state.table_sort = (column, direction);
+            state.table_sort =
+                state.table_sort.pressed(column, SortDirection::Ascending);
+            let direction = state.table_sort.direction();
             state.table_event = format!("sort column {column}, {direction:?}");
         },
         Message::TableLink(row, column, link) => {
@@ -746,19 +798,14 @@ fn view(state: &Gallery) -> Element<'_, Message> {
     .into();
 
     let segments = column![
-        segmented(&TYPES, &state.kind, Message::Kind, p),
-        segmented(&TYPES, &TYPES[2], Message::Kind, p),
-        segmented_with_disabled(
-            &TYPES,
-            &TYPES[1..],
-            &TYPES[0],
-            Message::Kind,
-            p
-        ),
+        Segmented::new(&TYPES, &state.kind, Message::Kind, p),
+        Segmented::new(&TYPES, &TYPES[2], Message::Kind, p),
+        Segmented::new(&TYPES, &TYPES[0], Message::Kind, p)
+            .disabled(&TYPES[1..])
+            .label("Restart")
+            .hint("Disabled options are faded."),
     ]
     .spacing(spacing::SPACE_3);
-
-    let dropdown = select(&TARGETS, state.target, Message::Target, p);
 
     let tree = column![
         TreeRow::new("Servers", p)
@@ -779,6 +826,46 @@ fn view(state: &Gallery) -> Element<'_, Message> {
         TreeRow::new("Static row (no message)", p).depth(3),
     ]
     .width(PANEL_WIDTH);
+
+    let agents = row![
+        container(agent_rows(state, p)).width(PANEL_WIDTH),
+        container(agent_rows(state, p)).width(150),
+    ]
+    .spacing(spacing::SPACE_6);
+
+    let search_icon = || svg::Handle::from_memory(SEARCH_ICON);
+    let search_fields = column![
+        SearchField::new(&state.project_search, search_icon(), p)
+            .placeholder("Name or folder")
+            .on_input(Message::ProjectSearch)
+            .on_clear(Message::ClearProjectSearch, "Clear the search (Esc)"),
+        SearchField::new("", search_icon(), p)
+            .placeholder("Name or folder")
+            .on_input(Message::ProjectSearch)
+            .on_clear(Message::ClearProjectSearch, "Clear the search (Esc)"),
+        SearchField::<Message>::new("lake", search_icon(), p)
+            .placeholder("Name or folder"),
+    ]
+    .spacing(spacing::SPACE_3)
+    .width(PANEL_WIDTH);
+
+    let agent_options = || {
+        vec![
+            NoteSelectOption::new("Claude Code").with_note("Anthropic"),
+            NoteSelectOption::new("Codex").with_note("OpenAI"),
+        ]
+    };
+    let note_selects = column![
+        NoteSelect::new(agent_options(), Some(state.agent_pick), p)
+            .label("Agent")
+            .hint("The agent the profile runs.")
+            .open(state.agent_list_open)
+            .on_toggle(Message::AgentListToggled)
+            .on_pick(Message::AgentPicked),
+        NoteSelect::<Message>::new(agent_options(), Some(1), p),
+    ]
+    .spacing(spacing::SPACE_3)
+    .width(BLOCK_PANE);
 
     let fields = column![
         TextField::new("Working directory", &state.path, p)
@@ -827,8 +914,9 @@ fn view(state: &Gallery) -> Element<'_, Message> {
             .add_label("Add variable")
             .remove_label("Remove variable");
 
-    let protocol =
-        |picked: &'static str| segmented(&PROTOCOLS, &picked, Message::Kind, p);
+    let protocol = |picked: &'static str| {
+        Segmented::new(&PROTOCOLS, &picked, Message::Kind, p)
+    };
     let ports = MappingField::new("Host port", "Container port", p)
         .row(
             MappingRow::new("8081", "80")
@@ -908,6 +996,7 @@ fn view(state: &Gallery) -> Element<'_, Message> {
             .align_y(iced::Alignment::Center),
         );
     let footer_page = FormPage::new(p)
+        .heading("Run container", "Start a container from an image.")
         .section(FormSection::new("Image", p).field(
             TextField::new("Image", "nginx:1.27", p).on_input(Message::Path),
         ))
@@ -941,8 +1030,21 @@ fn view(state: &Gallery) -> Element<'_, Message> {
             ),
         SettingRow::new("Default target", p)
             .description("Used by New session.")
-            .control(select(&TARGETS, state.target, Message::Target, p)),
-        SettingRow::new("No description", p).control(segmented(
+            .control(
+                NoteSelect::new(
+                    TARGETS
+                        .iter()
+                        .copied()
+                        .map(NoteSelectOption::new)
+                        .collect(),
+                    Some(state.target),
+                    p
+                )
+                .open(state.target_list_open)
+                .on_toggle(Message::TargetListToggled)
+                .on_pick(Message::TargetPicked)
+            ),
+        SettingRow::new("No description", p).control(Segmented::new(
             &TYPES,
             &state.kind,
             Message::Kind,
@@ -964,7 +1066,7 @@ fn view(state: &Gallery) -> Element<'_, Message> {
     let page = FormPage::new(p)
         .section(text("Settings"))
         .section(FormSection::new("General", p).field(
-            SettingRow::new("Language", p).control(segmented(
+            SettingRow::new("Language", p).control(Segmented::new(
                 &TYPES,
                 &state.kind,
                 Message::Kind,
@@ -980,7 +1082,7 @@ fn view(state: &Gallery) -> Element<'_, Message> {
                 .on_press(Message::Switched(true)),
         );
 
-    let open_dialog = Button::new("Open dialog", p)
+    let open_dialog = Button::new("Open confirm dialog", p)
         .kind(ButtonKind::Secondary)
         .on_press(Message::OpenDialog);
     let open_wide_dialog = Button::new("Open wide dialog", p)
@@ -1181,17 +1283,23 @@ fn view(state: &Gallery) -> Element<'_, Message> {
         &INSPECTOR_TABS,
         &state.inspector_tab,
         Message::InspectorTab,
+        (false, Message::InspectorTabListToggled),
         p,
     );
     let narrow_tabs = container(inspector_tabs(
         &INSPECTOR_TABS,
         &state.inspector_tab,
         Message::InspectorTab,
+        (
+            state.inspector_tab_list_open,
+            Message::InspectorTabListToggled,
+        ),
         p,
     ))
     .width(120);
     // The same list twice: two columns at 320px, stacked at 200px.
     let inspector_list = || -> Element<'_, Message> {
+        let chips_palette = palette.clone();
         KeyValueList::new(p)
         .entry_parts(
             "Image",
@@ -1230,6 +1338,14 @@ fn view(state: &Gallery) -> Element<'_, Message> {
             "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         )
         .entry("Created", "2026-11-01 18:30 UTC")
+        .entry_element("Labels", move || {
+            row![
+                Chip::new("env=prod", &chips_palette),
+                Chip::new("team=web", &chips_palette),
+            ]
+            .spacing(spacing::SPACE_1)
+            .into()
+        })
         .into()
     };
     let inspector_header: Element<'_, Message> = inspector_header.into();
@@ -1457,6 +1573,55 @@ fn view(state: &Gallery) -> Element<'_, Message> {
     ]
     .spacing(spacing::SPACE_3)
     .align_y(iced::Alignment::Center);
+    let chip_icon = || {
+        svg(svg::Handle::from_memory(AGENT_LOGO))
+            .width(icon_chip::ICON_SIZE)
+            .height(icon_chip::ICON_SIZE)
+    };
+    let icon_chip_row = container(icon_chips(vec![
+        IconChip::new(chip_icon(), "Claude Code", p).on_press(Message::Clicked),
+        IconChip::new(chip_icon(), "Claude Code (Work)", p)
+            .on_press(Message::Clicked),
+        IconChip::new(
+            chip_icon(),
+            "Claude Code (a very long name of a profile for client work)",
+            p,
+        )
+        .on_press(Message::Clicked),
+    ]))
+    .width(320);
+    let option_cards = column![
+        OptionCard::new("Log in with Codex", p)
+            .line("Runs `codex login` in a terminal tab.")
+            .picked(true),
+        OptionCard::new("Use the saved login", p)
+            .line("Press to pick it.")
+            .on_press(Message::Clicked),
+        OptionCard::new("Paste a key", p)
+            .line("An API key of OpenAI")
+            .disabled_reason("Coming later"),
+    ]
+    .spacing(spacing::SPACE_2)
+    .width(BLOCK_PANE);
+    let details_page = container(DetailsPage::new(
+        DetailsHeader::new(
+            glyph::tinted(
+                svg::Handle::from_memory(ERROR_ICON),
+                details_header::ICON_EDGE,
+                palette.text_strong(),
+            ),
+            "Codex (Work)",
+            p,
+        )
+        .note("1.2.0")
+        .warn_tag("Community")
+        .tag_tooltip("Nobody reviewed this plugin")
+        .actions(Button::new("Refresh", p).on_press(Message::Clicked)),
+        text("The cards of the page, one under the other.")
+            .color(palette.text_body()),
+    ))
+    .width(Length::Fill)
+    .height(120);
     let status_bar = StatusBar::new(p)
         .left(StatusItem::target(TargetKind::Ssh, "laptop"))
         .left(StatusItem::mono("~/projects/otty"))
@@ -1475,7 +1640,7 @@ fn view(state: &Gallery) -> Element<'_, Message> {
             p,
         ),
         section(
-            "Dialog (with actions; wide, with a close cross)",
+            "Dialog (a ConfirmDialog with Cancel and Delete; wide, with a close cross)",
             dialogs.into(),
             p,
         ),
@@ -1486,6 +1651,21 @@ fn view(state: &Gallery) -> Element<'_, Message> {
             p,
         ),
         section("TargetDot (local, ssh, prod, staging)", dots.into(), p),
+        section(
+            "IconChip (press opens; the one too long for 320 is cut, the others wrap)",
+            icon_chip_row.into(),
+            p,
+        ),
+        section(
+            "OptionCard (picked, pressable, off with its reason on hover)",
+            option_cards.into(),
+            p,
+        ),
+        section(
+            "DetailsPage (form-wide column, centred, from the top)",
+            details_page.into(),
+            p,
+        ),
         section(
             "Chip (target + note, target, mono path, clearable)",
             chips.into(),
@@ -1501,12 +1681,16 @@ fn view(state: &Gallery) -> Element<'_, Message> {
             p,
         ),
         section("Segmented", segments.into(), p),
-        container(section("Select", dropdown, p)).width(280).into(),
     ];
     let rows: Vec<Element<'_, Message>> = vec![
         section(
             "TreeRow (depth 0-3; selected, hover, static; long title cut)",
             tree.into(),
+            p,
+        ),
+        section(
+            "TreeRow with an icon (agent logos: muted, strong on the selected row; 150 wide: the state gives way first)",
+            agents.into(),
             p,
         ),
         section(
@@ -1598,6 +1782,16 @@ fn view(state: &Gallery) -> Element<'_, Message> {
             p,
         ),
         section("TokenField (wraps; disabled)", token_field.into(), p),
+        section(
+            "SearchField (type to filter; the cross and Esc clear; empty with placeholder; disabled)",
+            search_fields.into(),
+            p,
+        ),
+        section(
+            "NoteSelect (press to open the list with the notes, pick one; disabled)",
+            note_selects.into(),
+            p,
+        ),
     ];
     let settings_parts: Vec<Element<'_, Message>> = vec![
         section("KeyValueField", key_values.into(), p),
@@ -1683,23 +1877,50 @@ fn view(state: &Gallery) -> Element<'_, Message> {
         return page.into();
     }
 
-    let dialog = Dialog::new("Delete session", p)
-        .body(
-            text("The session and its history are removed.")
-                .color(palette.text_body()),
-        )
-        .action(
-            Button::new("Cancel", p)
-                .kind(ButtonKind::Ghost)
-                .on_press(Message::CloseDialog),
-        )
-        .action(
-            Button::new("Delete", p)
-                .kind(ButtonKind::Primary)
-                .on_press(Message::CloseDialog),
-        );
+    let dialog = ConfirmDialog::new(
+        "Delete session?",
+        "The session and its history are removed.",
+        p,
+    )
+    .on_cancel(Message::CloseDialog, "Cancel", "Close")
+    .confirm("Delete")
+    .on_confirm(Message::CloseDialog);
 
     stack![page, Element::from(dialog)].into()
+}
+
+/// Agent profile rows as in the left panel of Agents mode: the logo, the
+/// name and the state of the limits, the selected one picked by a press.
+fn agent_rows<'a>(state: &Gallery, p: &UiPalette) -> Element<'a, Message> {
+    let agents = [
+        ("Claude Code", AGENT_LOGO, "42 %", SessionTone::Muted),
+        (
+            "Claude Code (Work)",
+            AGENT_LOGO,
+            "86 %",
+            SessionTone::Waiting,
+        ),
+        ("Codex", OTHER_AGENT_LOGO, "3 760 left", SessionTone::Muted),
+        (
+            "Claude Code (API key)",
+            AGENT_LOGO,
+            "$12.40 today",
+            SessionTone::Muted,
+        ),
+    ];
+    let rows = agents.into_iter().enumerate().map(
+        |(index, (name, logo, limit, tone))| {
+            TreeRow::new(name, p)
+                .icon(svg::Handle::from_memory(logo), None)
+                .state(limit)
+                .count_tone(tone)
+                .selected(state.agent_selected == index)
+                .on_press(Message::Agent(index))
+                .into()
+        },
+    );
+
+    Column::with_children(rows).into()
 }
 
 fn label<'a>(content: String, palette: &UiPalette) -> Element<'a, Message> {
@@ -1799,7 +2020,7 @@ fn data_parts<'a>(
         p,
     )
     .row(vec![
-        TableCell::plain("Plain text"),
+        TableCell::plain("Plain text").with_tooltip("A cell with a tooltip"),
         TableCell::muted("Muted text"),
     ]);
     let empty = DataTable::<Message>::new(columns(), p)
@@ -1844,7 +2065,8 @@ fn data_parts<'a>(
     let badges = row![
         StatusBadge::new("Running", StatusTone::Ok, p),
         StatusBadge::new("Restarting", StatusTone::Warn, p),
-        StatusBadge::new("Exited (1)", StatusTone::Error, p),
+        StatusBadge::new("Exited (1)", StatusTone::Error, p)
+            .tooltip("The command ended with code 1"),
         StatusBadge::new("Exited (0)", StatusTone::Neutral, p),
     ]
     .spacing(spacing::SPACE_6);
@@ -1890,16 +2112,20 @@ fn data_parts<'a>(
         )
         .remove_label("Remove")
         .empty("No notifications")
+        .success_icon(svg::Handle::from_memory(ERROR_ICON))
         .row(
-            "Could not save the pinned modes: permission denied.",
-            "just now",
-            Message::Clicked,
+            NotificationRow::new(
+                "Could not save the pinned modes: permission denied.",
+                "just now",
+                Message::Clicked,
+            )
+            .on_press(Message::Clicked),
         )
-        .row(
+        .row(NotificationRow::new(
             "Could not stop web-1: container is busy.",
             "3 min ago",
             Message::Clicked,
-        ),
+        )),
         NotificationList::new(
             "Notifications",
             svg::Handle::from_memory(ERROR_ICON),
@@ -1940,8 +2166,51 @@ fn data_parts<'a>(
         .align_y(iced::Alignment::Center),
         ProgressBar::new(1.0, p),
         ProgressBar::new(0.6, p).width(240.0),
+        container(ProgressBar::new(0.42, p).fill_width()).width(BLOCK_PANE),
+        container(ProgressBar::new(0.42, p).fill_width().muted(true))
+            .width(BLOCK_PANE),
     ]
     .spacing(spacing::SPACE_4);
+
+    let day_values = [
+        0.4, 0.9, 0.2, 0.0, 0.6, 1.1, 1.4, 0.8, 0.3, 0.0, 0.7, 1.6, 1.2, 0.9,
+        1.0, 0.5, 0.1, 1.3, 2.1, 1.7, 1.5, 0.9, 0.4, 1.8, 2.4, 2.9, 2.2, 1.1,
+        0.6, 1.2,
+    ];
+    let day_bars = |is_muted: bool| {
+        let mut bars = DayBars::new(p).muted(is_muted);
+        for (index, value) in day_values.iter().enumerate() {
+            bars = bars
+                .bar(*value, format!("Day {}: {value:.1}M tokens", index + 1));
+        }
+        container(bars.axis("Oct 18", "Today")).width(BLOCK_PANE)
+    };
+    let days =
+        column![day_bars(false), day_bars(true)].spacing(spacing::SPACE_6);
+
+    let heading_row = |width: f32| {
+        let heading =
+            text("Claude Code (Work)").size(20).color(p.text_strong());
+        let actions = row![
+            IconButton::new(
+                svg::Handle::from_memory(REFRESH_ICON),
+                "Refresh",
+                p
+            )
+            .on_press(Message::Clicked),
+            IconButton::new(glyph::dots(), "More", p)
+                .on_press(Message::Clicked),
+        ]
+        .spacing(spacing::SPACE_2)
+        .align_y(iced::Alignment::Center);
+        let logo = iced::widget::svg(svg::Handle::from_memory(TERMINAL_ICON))
+            .width(26)
+            .height(26);
+        let line = HeadingRow::new(heading, actions).lead(logo);
+        container(line).width(width)
+    };
+    let headings = column![heading_row(BLOCK_PANE), heading_row(300.0)]
+        .spacing(spacing::SPACE_6);
 
     let right_click = match state.table_menu_at {
         Some(point) => format!(
@@ -1951,7 +2220,7 @@ fn data_parts<'a>(
         None => "right click a row to see where the menu would open".to_owned(),
     };
 
-    let (sorted, direction) = state.table_sort;
+    let sort = state.table_sort;
     let mut sortable = DataTable::new(
         vec![
             TableColumn::new("Name", 3).sortable(true),
@@ -1965,7 +2234,7 @@ fn data_parts<'a>(
         p,
     )
     .selected(Some(1))
-    .sorted_by(sorted, direction)
+    .sorted_by(sort)
     .on_sort(Message::TableSort)
     .on_link_press(Message::TableLink)
     .on_row_menu("More actions", Message::TableRowMenu);
@@ -2120,7 +2389,7 @@ fn data_parts<'a>(
             p,
         ),
         section(
-            "TagSearchField and TagRow (focus the field for the keys; try sta Enter, run Enter, Backspace, a cross, Clear all)",
+            "TagSearchField and TagRow (focus the field for the keys; try sta Down Enter, run Enter, Backspace, a cross, Clear all)",
             tag_search_parts.into(),
             p,
         ),
@@ -2183,7 +2452,11 @@ fn data_parts<'a>(
             container(empty).height(90).into(),
             p,
         ),
-        section("StatusBadge (ok, warn, error, neutral)", badges.into(), p),
+        section(
+            "StatusBadge (ok, warn, error with a tooltip, neutral)",
+            badges.into(),
+            p,
+        ),
         section(
             "Notice (error; dismiss hides it)",
             container(notice).width(560).into(),
@@ -2205,8 +2478,18 @@ fn data_parts<'a>(
             p,
         ),
         section(
-            "ProgressBar (empty, a third, full; 240 wide)",
+            "ProgressBar (empty, a third, full; 240 wide; as wide as its parent; muted)",
             progress.into(),
+            p,
+        ),
+        section(
+            "DayBars (30 days, today in the accent color, hover a bar for its value; muted)",
+            days.into(),
+            p,
+        ),
+        section(
+            "HeadingRow (the logo, the heading and the buttons share one centre; the buttons end the line and keep their size in less room)",
+            headings.into(),
             p,
         ),
     ]

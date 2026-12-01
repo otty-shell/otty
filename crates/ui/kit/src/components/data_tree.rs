@@ -1,12 +1,12 @@
 //! `DataTree`: structured data as readable rows in groups and sections.
 
 use iced::widget::text::Wrapping;
-use iced::widget::{button, column, container, responsive, row, svg, text};
+use iced::widget::{button, column, container, responsive, row, text};
 use iced::{Alignment, Color, Element, Length, Padding};
 
-use super::glyph;
 use super::key_value_list::{self, TEXT_SIZE, ValuePart};
 use super::wrapped_text::WrappedText;
+use super::{glyph, link_color};
 use crate::palette::UiPalette;
 use crate::{fonts, size, spacing, typography};
 
@@ -278,10 +278,7 @@ fn title_view<'a, Message: Clone + 'a>(
 
     let muted = palette.text_muted();
     let content = row![
-        svg(glyph::caret(*is_open))
-            .width(CARET_SIZE)
-            .height(CARET_SIZE)
-            .style(move |_, _| svg::Style { color: Some(muted) }),
+        glyph::tinted(glyph::caret(*is_open), CARET_SIZE, muted),
         title,
     ]
     .spacing(spacing::SPACE_2)
@@ -316,7 +313,7 @@ fn row_view<'a, Message: Clone + 'a>(
             TEXT_SIZE,
             fonts::UI,
             heading_color(palette),
-            key_value_list::link_color(palette),
+            link_color(palette),
         )
         .into(),
         RowContent::Heading(None) => text(data_row.key.clone())
@@ -348,12 +345,14 @@ fn heading_color(palette: &UiPalette) -> Color {
 
 #[cfg(test)]
 mod tests {
+    use iced::Size;
     use iced::widget::{container, scrollable};
     use iced_test::simulator;
 
     use super::*;
     use crate::size;
-    use crate::testing::TempDir;
+    use crate::testing::pictures::draws;
+    use crate::testing::temp_dir::TempDir;
 
     /// Indent of one level, in the tests.
     const ONE_LEVEL: f32 = 12.0;
@@ -552,7 +551,7 @@ mod tests {
         let value = ui.find(long).expect("value").bounds();
 
         assert!(value.x + value.width <= 320.5, "{value:?} inside 320px");
-        assert!(value.height > 2.0 * 12.5, "{value:?} should wrap");
+        assert!(value.height > 2.0 * TEXT_SIZE, "{value:?} should wrap");
     }
 
     #[test]
@@ -675,7 +674,7 @@ mod tests {
         ui.click(long).expect("link");
 
         assert!(value.x + value.width <= 200.5, "{value:?} inside 200px");
-        assert!(value.height > 2.0 * 12.5, "{value:?} should wrap");
+        assert!(value.height > 2.0 * TEXT_SIZE, "{value:?} should wrap");
         let messages: Vec<LinkMessage> = ui.into_messages().collect();
         assert_eq!(messages, vec![open("image")]);
     }
@@ -727,28 +726,16 @@ mod tests {
         assert!((deeper.x - heading.x - ONE_LEVEL).abs() < 0.5, "{deeper:?}");
     }
 
-    /// Draws one heading with the pointer at `pointer` and checks it against
-    /// the picture saved in `reference`; the first call saves it.
-    fn hovered_heading_matches(
-        row: DataRow<LinkMessage>,
-        pointer: iced::Point,
-        reference: &std::path::Path,
-    ) -> bool {
-        let palette = UiPalette::otty_dark();
-        let tree: Element<'_, LinkMessage> =
-            container(DataTree::new(&palette).group("General", vec![row]))
-                .width(400)
-                .into();
-        let mut ui = simulator(tree);
-        ui.point_at(pointer);
-        let _ = ui.simulate([iced::Event::Mouse(
-            iced::mouse::Event::CursorMoved { position: pointer },
-        )]);
+    /// A tree of one heading, made by `heading`.
+    fn heading_tree(
+        heading: fn() -> DataRow<LinkMessage>,
+    ) -> impl Fn() -> Element<'static, ()> {
+        move || {
+            let tree = DataTree::new(&UiPalette::otty_dark())
+                .group("General", vec![heading()]);
 
-        ui.snapshot(&iced::Theme::Dark)
-            .expect("tree should draw")
-            .matches_hash(reference)
-            .expect("reference should be readable")
+            Element::from(container(tree).width(400)).map(|_| ())
+        }
     }
 
     #[test]
@@ -756,7 +743,8 @@ mod tests {
      {
         let folder = TempDir::new("data-tree");
         let reference = folder.path().join("heading");
-        let heading = || DataRow::heading_link(0, "net", open("network"));
+        let heading: fn() -> DataRow<LinkMessage> =
+            || DataRow::heading_link(0, "net", open("network"));
         let palette = UiPalette::otty_dark();
         let tree: Element<'_, LinkMessage> = container(
             DataTree::new(&palette).group("General", vec![heading()]),
@@ -765,15 +753,14 @@ mod tests {
         .into();
         let mut ui = simulator(tree);
         let on_link = ui.find("net").expect("heading").bounds().center();
-        let away = iced::Point::new(390.0, 2.0);
+        let away = Some(iced::Point::new(390.0, 2.0));
+        let window = Size::new(480.0, 200.0);
+        let link_tree = heading_tree(heading);
+        let plain_tree = heading_tree(|| DataRow::heading(0, "net"));
 
-        assert!(hovered_heading_matches(heading(), away, &reference));
-        assert!(!hovered_heading_matches(heading(), on_link, &reference));
-        assert!(!hovered_heading_matches(
-            DataRow::heading(0, "net"),
-            away,
-            &reference
-        ));
+        assert!(draws(&link_tree, window, away, &reference));
+        assert!(!draws(&link_tree, window, Some(on_link), &reference));
+        assert!(!draws(&plain_tree, window, away, &reference));
     }
 
     #[test]

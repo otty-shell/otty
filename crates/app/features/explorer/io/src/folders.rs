@@ -56,10 +56,9 @@ pub fn load_pressed_folder(
     path: TreePath,
     directory: PathBuf,
 ) -> Task<ExplorerIntent> {
-    Task::perform(
-        async move { read_dir_nodes(&directory).map_err(|err| format!("{err}")) },
-        move |result| folder_loaded(path, result),
-    )
+    Task::perform(async move { read_dir_nodes(&directory) }, move |result| {
+        folder_loaded(path, result)
+    })
 }
 
 /// Read again, in the background, a watched folder that changed on disk.
@@ -87,11 +86,14 @@ pub fn reload_folder(directory: PathBuf) -> Task<ExplorerIntent> {
 /// failure to tell the user about.
 fn folder_loaded(
     path: TreePath,
-    result: Result<Vec<FileNode>, String>,
+    result: Result<Vec<FileNode>, ExplorerError>,
 ) -> ExplorerIntent {
     match result {
         Ok(nodes) => ExplorerIntent::FolderLoaded { path, nodes },
-        Err(message) => ExplorerIntent::FolderLoadFailed { path, message },
+        Err(err) => ExplorerIntent::FolderLoadFailed {
+            path,
+            message: format!("{err}"),
+        },
     }
 }
 
@@ -150,31 +152,10 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
-    use iced::Task;
-    use iced::futures::StreamExt;
-    use iced_test::runtime::Action;
-    use iced_test::runtime::task::into_stream;
+    use otty_app_testing::task::task_outputs;
     use otty_app_testing::temp_dir::TempDir;
 
     use super::*;
-
-    /// Run a task that reads the disk on the runtime the app runs on and
-    /// return the Files intents it sent.
-    fn run_to_intents(task: Task<ExplorerIntent>) -> Vec<ExplorerIntent> {
-        let runtime = iced::executor::Default::new().expect("a tokio runtime");
-        let stream = into_stream(task).expect("a task");
-
-        let actions: Vec<Action<ExplorerIntent>> =
-            runtime.block_on(stream.collect());
-
-        actions
-            .into_iter()
-            .filter_map(|action| match action {
-                Action::Output(intent) => Some(intent),
-                _ => None,
-            })
-            .collect()
-    }
 
     #[test]
     fn given_directory_with_files_when_loaded_then_nodes_are_returned() {
@@ -210,15 +191,15 @@ mod tests {
 
     #[test]
     fn a_pressed_folder_that_cannot_be_read_gives_its_own_failure() {
-        let intent = folder_loaded(
-            vec![String::from("src")],
-            Err(String::from("no access")),
-        );
+        let error = ExplorerError::Io(std::io::Error::other("no access"));
+
+        let intent = folder_loaded(vec![String::from("src")], Err(error));
 
         assert!(matches!(
             intent,
             ExplorerIntent::FolderLoadFailed { path, message }
-                if path == [String::from("src")] && message == "no access"
+                if path == [String::from("src")]
+                    && message == "Explorer I/O failed: no access"
         ));
     }
 
@@ -230,12 +211,12 @@ mod tests {
         let root = TempDir::new("explorer-effects-missing");
         let missing = root.path().join("missing");
 
-        let pressed = run_to_intents(load_pressed_folder(
+        let pressed = task_outputs(load_pressed_folder(
             vec![String::from("missing")],
             missing.clone(),
         ));
-        let followed = run_to_intents(load_root(missing.clone()));
-        let reloaded = run_to_intents(reload_folder(missing));
+        let followed = task_outputs(load_root(missing.clone()));
+        let reloaded = task_outputs(reload_folder(missing));
 
         assert!(matches!(
             pressed.as_slice(),
@@ -261,8 +242,8 @@ mod tests {
             .expect("file should be created");
         let folder = root.path().to_path_buf();
 
-        let followed = run_to_intents(load_root(folder.clone()));
-        let reloaded = run_to_intents(reload_folder(folder.clone()));
+        let followed = task_outputs(load_root(folder.clone()));
+        let reloaded = task_outputs(reload_folder(folder.clone()));
 
         assert!(matches!(
             followed.as_slice(),

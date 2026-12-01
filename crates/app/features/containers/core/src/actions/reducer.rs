@@ -246,9 +246,9 @@ fn open_shell(ctx: &ActionsCtx<'_>, item: &TargetItem) -> Vec<ActionsOutcome> {
     };
 
     vec![ActionsOutcome::OpenShell {
-        title: i18n::containers_named(
+        title: i18n::filled(
             Key::TplContainersShellTabTitle,
-            &item.name,
+            &[("name", &item.name)],
         ),
         program: program.to_string_lossy().into_owned(),
         args: shell_args(item.engine.kind(), item.engine.address(), &item.id),
@@ -406,8 +406,8 @@ mod tests {
     use crate::create::FormDialogViewModel;
     use crate::create::types::FormField;
     use crate::event::{ContainersIntent, ContainersOutcome};
-    use crate::reducer::reduce as reduce_containers;
     use crate::state::ContainersState;
+    use crate::testing::reduce as reduce_containers;
     use crate::types::{LoadedLists, OpenList, Place};
 
     /// Where the tests find the `docker` command: an install folder, not

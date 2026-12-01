@@ -1,0 +1,64 @@
+[package]
+name = "otty-app-agents-io"
+homepage = "https://otty.run"
+repository = "https://github.com/otty-shell/otty"
+description = "I/O of the OTTY app Agents mode: the agents setup, finding the agents' programs and reading their sessions, limits, tokens spent and list prices"
+readme = "README.md"
+authors = ["Ilya Shvyryalkin <ilyashvy@gmail.com>"]
+version = "0.1.0"
+license = "Apache-2.0"
+edition = { workspace = true }
+rust-version = { workspace = true }
+
+# The I/O crate of Agents mode: it depends on its feature (for the Intent)
+# and on what the I/O needs, never on another feature. `otty-agents` and
+# `otty-agents-plugins` read the profiles and the sessions through the
+# plugin process, `otty-app-login-shell` keeps the environment of the
+# user's login shell, whose `PATH` finds a program the way the agent tab
+# starts it and which gives the admin key variable. Its own clippy.toml has
+# no I/O bans.
+# The reads are blocking, so they run on a thread of their own.
+[dependencies]
+iced = { workspace = true }
+# Reads the user's time zone from the system: `tz-system` asks the `TZ`
+# variable, /etc/localtime or Windows; `tzdb-zoneinfo` finds the zone in
+# /usr/share/zoneinfo; `tzdb-bundle-platform` brings the zone database into
+# the build on Windows only, which has no such folder.
+jiff = { workspace = true, features = ["tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
+log = { workspace = true }
+otty-agents = { path = "../../../../agents/core", version = "0.1.0" }
+# The agent and provider parts of the plugins as agents and providers,
+# called through the plugin process.
+otty-agents-plugins = { path = "../../../../agents/plugins", version = "0.1.0" }
+otty-app-agents = { path = "../core", version = "0.1.0" }
+# Runs the reads and writes on a thread of their own.
+otty-app-background = { path = "../../../background", version = "0.1.0" }
+# Opens the pages Agents mode asks for in the user's browser.
+otty-app-browser = { path = "../../../browser", version = "0.1.0" }
+otty-app-domain = { path = "../../../domain", version = "0.1.0" }
+otty-app-login-shell = { path = "../../../shell/login", version = "0.1.0" }
+# What Agents mode keeps and the kept list prices, in OTTY's state database.
+otty-app-state = { path = "../../../state", version = "0.1.0" }
+# The parts of a plugin's manifest.
+otty-plugin-manifest = { path = "../../../../plugins/manifest", version = "0.1.0" }
+# The plain values of a plugin part and of the installed plugins.
+otty-plugin-types = { path = "../../../../plugins/types", version = "0.1.0" }
+# The plugin process the installed plugins are loaded in, and how its
+# engine is set up.
+otty-plugin-process = { path = "../../../../plugins/process", version = "0.1.0" }
+# Reads the `.wasm` of each installed plugin checked against the hash
+# recorded at its install, so a plugin whose files changed outside OTTY is
+# not loaded; Plugins mode read and checked its manifest (issue 23 of spec
+# 2026-11-25-agents-review).
+otty-plugin-releases = { path = "../../../../plugins/releases", version = "0.1.0" }
+# `fixtures` gives made-up LiteLLM prices, in the test build only.
+[dev-dependencies]
+otty-agents = { path = "../../../../agents/core", version = "0.1.0", features = ["fixtures"] }
+otty-app-testing = { path = "../../../testing", version = "0.1.0" }
+# The engine of the plugin process, run on threads of the tests with
+# their made-up shell.
+otty-app-plugin-host = { path = "../../../plugin-host", version = "0.1.0" }
+# `fixtures` runs the plugin process on threads of the tests.
+otty-plugin-process = { path = "../../../../plugins/process", version = "0.1.0", features = ["fixtures"] }
+# `fixtures` records a plugin folder of the tests as an install of it does.
+otty-plugin-releases = { path = "../../../../plugins/releases", version = "0.1.0", features = ["fixtures"] }

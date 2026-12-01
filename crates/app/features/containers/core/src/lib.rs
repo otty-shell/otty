@@ -25,15 +25,21 @@
 //! loaded and its events watched.
 //!
 //! ```
+//! use std::time::{Instant, SystemTime};
+//!
 //! use otty_app_containers::{
-//!     Containers, ContainersIntent, ContainersOutcome,
+//!     Containers, ContainersCtx, ContainersIntent, ContainersOutcome,
 //! };
 //! use otty_app_slots::Component;
 //! use otty_containers::{EngineKind, fixtures};
 //!
+//! let ctx = || ContainersCtx {
+//!     now: Instant::now(),
+//!     time: SystemTime::now(),
+//! };
 //! let mut containers = Containers::new();
 //!
-//! let entered = containers.reduce(ContainersIntent::Enter, ());
+//! let entered = containers.reduce(ContainersIntent::Enter, ctx());
 //! assert_eq!(entered, vec![ContainersOutcome::Discover]);
 //!
 //! // The binary searched and gives the result back.
@@ -42,7 +48,7 @@
 //!     ContainersIntent::DiscoveryFinished(fixtures::discovery(&[
 //!         EngineKind::Docker,
 //!     ])),
-//!     (),
+//!     ctx(),
 //! );
 //! assert_eq!(found, vec![ContainersOutcome::LoadLists(docker.clone())]);
 //! assert_eq!(containers.watched_engines(), vec![&docker]);
@@ -50,6 +56,7 @@
 
 mod actions;
 mod create;
+mod ctx;
 mod event;
 mod format;
 mod inspector;
@@ -68,12 +75,13 @@ mod testing;
 mod types;
 mod view;
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use actions::view::{confirm_dialog, row_menu};
 use actions::{ConfirmDialogViewModel, RowMenuViewModel};
 use create::FormDialogViewModel;
 use create::view::form_dialog;
+pub use ctx::ContainersCtx;
 pub use event::{ContainersIntent, ContainersOutcome};
 use iced::{Element, Subscription};
 use model::{
@@ -100,14 +108,16 @@ pub use self::inspector::types::{InspectTarget, LogRead, LogTarget};
 pub use self::inspector::{LOG_TAIL, MAX_LOG_LINES};
 pub use self::links::LinkTarget;
 pub use self::run::event::RunIntent;
-pub use self::run::types::RunEdit;
+pub use self::run::types::{RunEdit, RunList};
 pub use self::types::{
     ActionRequest, ContainersError, EngineAction, InspectorTab, LoadedList,
     LoadedLists, NoEngineCase, Place, PullHandle, ResourceKind,
 };
-pub use self::view::main_area::SEARCHING_SPINNER_ID;
+pub use self::view::main_area::{SEARCHING_SPINNER_ID, TABLE_SEARCH_ID};
 
-/// How often the engines are looked for while the no-engine card shows.
+/// How often the engines are looked for while the no-engine card shows, and
+/// how long a search result stays fresh: opening the mode searches again
+/// only when the latest search is older.
 const ENGINE_SEARCH_PERIOD: Duration = Duration::from_secs(5);
 
 /// How often the folders of the Run form are asked about again.
@@ -181,22 +191,22 @@ impl Containers {
         self.state.inspector().logs().map(|logs| logs.target())
     }
 
-    /// Return whether a create dialog, such as Pull image, is open. It is a
-    /// dialog over the window.
-    pub fn has_create_dialog(&self) -> bool {
-        self.state.create().is_open()
-    }
+    /// Return the open overlay of Containers mode on top: a create dialog
+    /// lies over the confirmation dialog, and both over the row menu. The
+    /// overlay drawn is this one, and the binary gives it the user's input
+    /// first.
+    pub fn top_overlay(&self) -> Option<ContainersOverlay> {
+        if self.state.create().is_open() {
+            return Some(ContainersOverlay::CreateDialog);
+        }
+        if self.state.actions().confirm().is_some() {
+            return Some(ContainersOverlay::ConfirmDialog);
+        }
+        if self.state.actions().row_menu().is_some() {
+            return Some(ContainersOverlay::RowMenu);
+        }
 
-    /// Return whether a destructive action waits for the user to confirm
-    /// it. The confirmation is a dialog over the window.
-    pub fn has_confirm(&self) -> bool {
-        self.state.actions().confirm().is_some()
-    }
-
-    /// Return whether the menu of a row is open. It is a menu over the
-    /// window.
-    pub fn has_row_menu(&self) -> bool {
-        self.state.actions().row_menu().is_some()
+        None
     }
 
     /// Create the feature before any engine search.
@@ -248,19 +258,20 @@ impl Containers {
 impl Component for Containers {
     type Intent = ContainersIntent;
     type Outcome = ContainersOutcome;
-    type Ctx<'a> = ();
+    type Ctx<'a> = ContainersCtx;
 
-    /// Reduce an intent into state changes and outcomes. The clock of the
-    /// tag search moves after the intent, so the rows the next view shows
-    /// and the rows the next press is looked up in are counted at one time.
+    /// Reduce an intent into state changes and outcomes at the time of
+    /// `ctx`. The clock of the tag search moves to it after the intent, so
+    /// the rows the next view shows and the rows the next press is looked
+    /// up in are counted at one time.
     fn reduce(
         &mut self,
         intent: ContainersIntent,
-        _ctx: (),
+        ctx: ContainersCtx,
     ) -> Vec<ContainersOutcome> {
-        let outcomes = reducer::reduce(&mut self.state, intent);
+        let outcomes = reducer::reduce(&mut self.state, intent, ctx.now);
 
-        self.state.set_age_clock(format::unix_now());
+        self.state.set_age_clock(format::unix_seconds(ctx.time));
 
         outcomes
     }
@@ -285,10 +296,53 @@ impl Component for Containers {
     }
 }
 
-/// Which screen fills the main area of Containers mode. The table of an
-/// open list is no screen: it scrolls on its own.
+/// An overlay of Containers mode: a dialog or the row menu that lies over
+/// the window and takes the user's input first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContainersOverlay {
+    /// A create dialog, such as Pull image.
+    CreateDialog,
+    /// The dialog that asks to confirm a destructive action.
+    ConfirmDialog,
+    /// The menu of a row.
+    RowMenu,
+}
+
+impl ContainersOverlay {
+    /// Whether `intent` answers this overlay when it is a dialog: the
+    /// fields, Create and Cancel of a create dialog, or the switch, the
+    /// action and Cancel of the confirmation dialog, each with its close
+    /// cross and a press on the dimmed area around it, which sends what
+    /// Cancel sends. A menu takes no answers: what it sends comes marked as
+    /// sent from it.
+    pub fn answers(self, intent: &ContainersIntent) -> bool {
+        match self {
+            ContainersOverlay::CreateDialog => matches!(
+                intent,
+                ContainersIntent::Create(
+                    CreateIntent::Changed(..)
+                        | CreateIntent::Submitted
+                        | CreateIntent::Cancelled
+                )
+            ),
+            ContainersOverlay::ConfirmDialog => matches!(
+                intent,
+                ContainersIntent::Actions(
+                    ActionsIntent::ConfirmSwitchToggled(_)
+                        | ActionsIntent::ConfirmAccepted
+                        | ActionsIntent::ConfirmCancelled
+                )
+            ),
+            ContainersOverlay::RowMenu => false,
+        }
+    }
+}
+
+/// Which screen fills the main area of Containers mode.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ContainersScreen {
+    /// The open list of this page, whose table scrolls down on its own.
+    List(Place),
     /// The spinner while the engine search runs.
     Searching,
     /// The no-engine card of one diagnosis.
@@ -302,10 +356,13 @@ impl MainArea for Containers {
 
     /// The Run container form while it is open, else the open list of an
     /// engine, a spinner while the engines are looked for, or a card when
-    /// none is found; ages are counted up to the current time.
+    /// none is found; ages are counted up to `now`, the time of the draw. Every screen
+    /// keeps the minimum width and scrolls sideways below it, the open list
+    /// too, whose table scrolls down on its own (issue 39).
     fn main_area<'a>(
         &'a self,
         theme: ThemeProps<'a>,
+        now: SystemTime,
     ) -> MainContent<'a, ContainersIntent, ContainersScreen> {
         let run_ctx = self.state.run_ctx();
         if let Some(vm) =
@@ -320,21 +377,27 @@ impl MainArea for Containers {
             };
         }
 
-        let vm = MainAreaViewModel::from_state(&self.state, format::unix_now());
+        let vm = MainAreaViewModel::from_state(
+            &self.state,
+            format::unix_seconds(now),
+        );
         let id = match &vm {
-            MainAreaViewModel::Table(_) => None,
-            MainAreaViewModel::Searching => Some(ContainersScreen::Searching),
+            MainAreaViewModel::Table(table) => {
+                ContainersScreen::List(table.page.clone())
+            },
+            MainAreaViewModel::Searching => ContainersScreen::Searching,
             MainAreaViewModel::NoEngine(card) => {
-                Some(ContainersScreen::NoEngine(card.case))
+                ContainersScreen::NoEngine(card.case)
             },
         };
+        let has_table = matches!(vm, MainAreaViewModel::Table(_));
 
         let content = main_area::view(main_area::MainAreaProps { vm, theme });
-
-        match id {
-            Some(id) => MainContent::Screen { id, content },
-            None => MainContent::ScrollsOnItsOwn(content),
+        if has_table {
+            return MainContent::TableScreen { id, content };
         }
+
+        MainContent::Screen { id, content }
     }
 }
 
@@ -371,46 +434,52 @@ impl RightPanel for Containers {
 }
 
 impl Overlays for Containers {
-    /// The overlay on top: the create dialog, then the confirmation dialog,
-    /// then the row menu. The row menu opens at the pointer in window
-    /// coordinates and is kept inside the window, so every overlay lies over
-    /// the whole window.
+    /// The overlay on top ([`Containers::top_overlay`]). The row menu
+    /// opens at the pointer in window coordinates and is kept inside the
+    /// window, so every overlay lies over the whole window.
     fn overlay<'a>(
         &'a self,
         theme: ThemeProps<'a>,
     ) -> Option<Overlay<'a, ContainersIntent>> {
-        if let Some(vm) = FormDialogViewModel::from_state(self.state.create()) {
-            let dialog =
-                form_dialog::view(form_dialog::FormDialogProps { vm, theme })
-                    .map(ContainersIntent::Create);
-
-            return Some(Overlay::dialog(dialog));
-        }
-
-        if let Some(vm) =
-            ConfirmDialogViewModel::from_state(self.state.actions())
-        {
-            let dialog =
-                confirm_dialog::view(confirm_dialog::ConfirmDialogProps {
+        match self.top_overlay()? {
+            ContainersOverlay::CreateDialog => {
+                let vm = FormDialogViewModel::from_state(self.state.create())?;
+                let dialog = form_dialog::view(form_dialog::FormDialogProps {
                     vm,
+                    theme,
+                })
+                .map(ContainersIntent::Create);
+
+                Some(Overlay::dialog(dialog))
+            },
+            ContainersOverlay::ConfirmDialog => {
+                let vm =
+                    ConfirmDialogViewModel::from_state(self.state.actions())?;
+                let dialog =
+                    confirm_dialog::view(confirm_dialog::ConfirmDialogProps {
+                        vm,
+                        theme,
+                    })
+                    .map(ContainersIntent::Actions);
+
+                Some(Overlay::dialog(dialog))
+            },
+            ContainersOverlay::RowMenu => {
+                let actions_ctx = self.state.actions_ctx();
+                let vm = RowMenuViewModel::from_state(
+                    self.state.actions(),
+                    &actions_ctx,
+                )?;
+                let menu = row_menu::view(row_menu::RowMenuProps {
+                    vm,
+                    area: self.state.window_size(),
                     theme,
                 })
                 .map(ContainersIntent::Actions);
 
-            return Some(Overlay::dialog(dialog));
+                Some(Overlay::menu(menu))
+            },
         }
-
-        let actions_ctx = self.state.actions_ctx();
-        let vm =
-            RowMenuViewModel::from_state(self.state.actions(), &actions_ctx)?;
-        let menu = row_menu::view(row_menu::RowMenuProps {
-            vm,
-            area: self.state.window_size(),
-            theme,
-        })
-        .map(ContainersIntent::Actions);
-
-        Some(Overlay::menu(menu))
     }
 }
 
@@ -436,14 +505,15 @@ mod tests {
     use otty_ui_kit::{fonts, size, spacing};
 
     use super::*;
+    use crate::testing::{NOW, ctx, time};
 
     /// Containers mode active with the fixture engines of `kinds` found.
     fn found(kinds: &[EngineKind]) -> Containers {
         let mut containers = Containers::new();
-        let _ = containers.reduce(ContainersIntent::Enter, ());
+        let _ = containers.reduce(ContainersIntent::Enter, ctx());
         let _ = containers.reduce(
             ContainersIntent::DiscoveryFinished(fixtures::discovery(kinds)),
-            (),
+            ctx(),
         );
 
         containers
@@ -464,7 +534,7 @@ mod tests {
                     networks: Ok(resources.networks().to_vec()),
                 },
             },
-            (),
+            ctx(),
         );
 
         containers
@@ -475,9 +545,9 @@ mod tests {
         let mut containers = Containers::new();
         assert_eq!(containers.state.age_clock(), 0);
 
-        let _ = containers.reduce(ContainersIntent::Leave, ());
+        let _ = containers.reduce(ContainersIntent::Leave, ctx());
 
-        assert!(containers.state.age_clock() > 0);
+        assert_eq!(containers.state.age_clock(), NOW);
     }
 
     #[test]
@@ -501,17 +571,17 @@ mod tests {
         let mut containers = Containers::new();
         assert!(containers.watched_engines().is_empty());
 
-        let _ = containers.reduce(ContainersIntent::Enter, ());
+        let _ = containers.reduce(ContainersIntent::Enter, ctx());
         let _ = containers.reduce(
             ContainersIntent::DiscoveryFinished(fixtures::discovery(&[
                 EngineKind::Docker,
                 EngineKind::Podman,
             ])),
-            (),
+            ctx(),
         );
         assert_eq!(containers.watched_engines().len(), 2);
 
-        let _ = containers.reduce(ContainersIntent::Leave, ());
+        let _ = containers.reduce(ContainersIntent::Leave, ctx());
         assert!(containers.watched_engines().is_empty());
     }
 
@@ -544,7 +614,7 @@ mod tests {
             let mut containers = found(&[]);
 
             let _ = containers
-                .reduce(ContainersIntent::DiscoveryFinished(discovery), ());
+                .reduce(ContainersIntent::DiscoveryFinished(discovery), ctx());
 
             assert!(containers.engine_search_period().is_some());
         }
@@ -560,7 +630,7 @@ mod tests {
     #[test]
     fn the_engine_timer_does_not_run_before_the_first_search_finishes() {
         let mut containers = Containers::new();
-        let _ = containers.reduce(ContainersIntent::Enter, ());
+        let _ = containers.reduce(ContainersIntent::Enter, ctx());
 
         assert_eq!(containers.engine_search_period(), None);
     }
@@ -569,7 +639,7 @@ mod tests {
     fn the_engine_timer_stops_when_containers_mode_is_left() {
         let mut containers = found(&[]);
 
-        let _ = containers.reduce(ContainersIntent::Leave, ());
+        let _ = containers.reduce(ContainersIntent::Leave, ctx());
 
         assert_eq!(containers.engine_search_period(), None);
         assert_eq!(containers.subscription().units(), 0);
@@ -583,7 +653,7 @@ mod tests {
             ContainersIntent::BackgroundSearchFinished(fixtures::discovery(&[
                 EngineKind::Docker,
             ])),
-            (),
+            ctx(),
         );
 
         assert_eq!(containers.engine_search_period(), None);
@@ -594,7 +664,7 @@ mod tests {
     fn the_engine_timer_waits_while_check_again_runs() {
         let mut containers = found(&[]);
 
-        let _ = containers.reduce(ContainersIntent::CheckAgain, ());
+        let _ = containers.reduce(ContainersIntent::CheckAgain, ctx());
 
         assert_eq!(containers.engine_search_period(), None);
     }
@@ -618,22 +688,69 @@ mod tests {
         ));
     }
 
+    /// Issue 39: the open list is a screen as every page: it keeps the
+    /// minimum width and scrolls sideways below it, while its table, with
+    /// a fixed header over rows that scroll, scrolls down on its own.
+    /// Each list is a screen of its own.
     #[test]
-    fn the_main_area_is_a_table_that_scrolls_on_its_own() {
+    fn the_open_list_is_a_screen_whose_table_scrolls_on_its_own() {
         let themes = ThemeManager::new();
         let containers = loaded();
+        let docker = fixtures::engine(EngineKind::Docker);
 
-        let content = containers.main_area(ThemeProps::new(themes.current()));
+        let content =
+            containers.main_area(ThemeProps::new(themes.current()), time());
 
-        assert!(matches!(content, MainContent::ScrollsOnItsOwn(_)));
+        let MainContent::TableScreen { id, content } = content else {
+            panic!("the open list is a screen with a table");
+        };
+        assert_eq!(
+            id,
+            ContainersScreen::List(Place::new(
+                docker.address().clone(),
+                ResourceKind::Containers,
+            ))
+        );
+        let mut ui = simulator(content);
+        ui.find("otty-fx-exit3")
+            .expect("the table should list containers");
+    }
+
+    /// Issue 39: in a main area narrower than a screen's minimum the open
+    /// list keeps the minimum width, as every other screen does: its search
+    /// field is as wide and at the same place as in the smallest main area.
+    #[test]
+    fn in_a_narrow_main_area_the_open_list_keeps_the_minimum_width() {
+        let themes = ThemeManager::new();
+        let theme = ThemeProps::new(themes.current());
+        let containers = loaded();
+        let search_field = |width: f32| {
+            let content =
+                containers.main_area(theme, time()).into_element(theme);
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                Size::new(width, 600.0),
+                content,
+            );
+            ui.find(iced::widget::Id::new(TABLE_SEARCH_ID))
+                .expect("the search field shows")
+                .bounds()
+        };
+
+        let smallest = search_field(size::SCREEN_MIN);
+        let narrow = search_field(320.0);
+
+        assert!((narrow.x - smallest.x).abs() < 0.5, "{narrow:?}");
+        assert!((narrow.width - smallest.width).abs() < 0.5, "{narrow:?}");
     }
 
     #[test]
     fn the_cards_are_screens_named_by_what_they_show() {
         let themes = ThemeManager::new();
         let mut containers = Containers::new();
-        let _ = containers.reduce(ContainersIntent::Enter, ());
-        let searching = containers.main_area(ThemeProps::new(themes.current()));
+        let _ = containers.reduce(ContainersIntent::Enter, ctx());
+        let searching =
+            containers.main_area(ThemeProps::new(themes.current()), time());
         let searching = matches!(
             searching,
             MainContent::Screen {
@@ -643,7 +760,7 @@ mod tests {
         );
 
         let card = found(&[]);
-        let card = card.main_area(ThemeProps::new(themes.current()));
+        let card = card.main_area(ThemeProps::new(themes.current()), time());
 
         assert!(searching);
         assert!(matches!(
@@ -660,7 +777,7 @@ mod tests {
         let themes = ThemeManager::new();
         let containers = loaded();
         let content = containers
-            .main_area(ThemeProps::new(themes.current()))
+            .main_area(ThemeProps::new(themes.current()), time())
             .into_element(ThemeProps::new(themes.current()));
         let mut ui = simulator(content);
 
@@ -693,7 +810,7 @@ mod tests {
     /// Reduce each of `intents` in order.
     fn send(containers: &mut Containers, intents: Vec<ContainersIntent>) {
         for intent in intents {
-            let _ = containers.reduce(intent, ());
+            let _ = containers.reduce(intent, ctx());
         }
     }
 
@@ -894,7 +1011,8 @@ mod tests {
         let mut containers = loaded();
         send(&mut containers, vec![ContainersIntent::OpenCreate]);
 
-        let content = containers.main_area(ThemeProps::new(themes.current()));
+        let content =
+            containers.main_area(ThemeProps::new(themes.current()), time());
 
         assert!(matches!(
             content,
@@ -975,12 +1093,32 @@ mod tests {
         );
 
         assert_eq!(top_kind(&loaded()), None);
+        assert_eq!(loaded().top_overlay(), None);
         assert_eq!(top_kind(&menu), Some(OverlayKind::Menu));
-        assert!(menu.has_row_menu());
+        assert_eq!(menu.top_overlay(), Some(ContainersOverlay::RowMenu));
         assert_eq!(top_kind(&confirm), Some(OverlayKind::Dialog));
-        assert!(confirm.has_confirm());
+        assert_eq!(
+            confirm.top_overlay(),
+            Some(ContainersOverlay::ConfirmDialog)
+        );
         assert_eq!(top_kind(&create), Some(OverlayKind::Dialog));
-        assert!(create.has_create_dialog());
+        assert_eq!(create.top_overlay(), Some(ContainersOverlay::CreateDialog));
+    }
+
+    #[test]
+    fn each_dialog_takes_only_its_own_answers_and_the_row_menu_none() {
+        let cancel_create = ContainersIntent::Create(CreateIntent::Cancelled);
+        let accept = ContainersIntent::Actions(ActionsIntent::ConfirmAccepted);
+
+        assert!(ContainersOverlay::CreateDialog.answers(&cancel_create));
+        assert!(!ContainersOverlay::CreateDialog.answers(&accept));
+        assert!(ContainersOverlay::ConfirmDialog.answers(&accept));
+        assert!(!ContainersOverlay::ConfirmDialog.answers(&cancel_create));
+        assert!(!ContainersOverlay::RowMenu.answers(&accept));
+        assert!(
+            !ContainersOverlay::CreateDialog
+                .answers(&ContainersIntent::Refresh)
+        );
     }
 
     /// The row menu is kept inside the window the binary told about.
@@ -1023,7 +1161,7 @@ mod tests {
     // in a copy of the test program.
 
     /// Text size of the kit's token input.
-    const TOKEN_INPUT_TEXT_SIZE: f32 = 12.5;
+    const TOKEN_INPUT_TEXT_SIZE: f32 = otty_ui_kit::typography::LABEL.size();
     /// Room left of the text of the kit's token input.
     const TOKEN_INPUT_PADDING_LEFT: f32 = 5.0;
 
@@ -1072,7 +1210,7 @@ mod tests {
         height: f32,
     ) -> iced_test::Simulator<'a, ContainersIntent> {
         let form = containers
-            .main_area(ThemeProps::new(theme))
+            .main_area(ThemeProps::new(theme), time())
             .into_element(ThemeProps::new(theme));
 
         iced_test::Simulator::with_size(

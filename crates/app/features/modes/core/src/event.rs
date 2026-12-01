@@ -24,9 +24,14 @@ pub enum ModesIntent {
     /// menu, as [`ModesIntent::Select`] does. In Terminal mode nothing
     /// changes, and an open menu stays open.
     TabShown,
-    /// The pinned modes were written to `modes.json`, or the write failed
-    /// with this error.
-    PinnedSaved(Result<(), String>),
+    /// An import of the Settings dialog saved these pinned modes: they
+    /// replace the pinned list, through the pin rules. They are saved
+    /// already; the active mode stays.
+    PinnedImported(Vec<Mode>),
+    /// The pinned modes were saved.
+    PinnedSaved,
+    /// Saving the pinned modes failed, with this reason.
+    PinnedSaveFailed(String),
 }
 
 /// What the modes reducer reports: a switch, the pinned list to save, the
@@ -36,7 +41,7 @@ pub enum ModesOutcome {
     /// The active mode changed to this one; the frame swaps the left
     /// panel, main area, right panel and status bar.
     ModeChanged(Mode),
-    /// The pinned list changed; save it to `modes.json` in this order.
+    /// The pinned list changed; save it in this order.
     SavePinned(Vec<Mode>),
     /// The All modes menu opened. It takes the keyboard from the terminal,
     /// so typed keys do not reach the shell and Esc reaches the frame.

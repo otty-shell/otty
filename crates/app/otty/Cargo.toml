@@ -12,32 +12,45 @@ license = "Apache-2.0"
 
 [dependencies]
 iced = { workspace = true, features = ["canvas", "lazy", "advanced", "svg", "image", "tokio"] }
+otty-agents = { path = "../../agents/core", version = "0.1.0" }
+otty-app-agents = { path = "../features/agents/core", version = "0.1.0" }
+otty-app-agents-io = { path = "../features/agents/io", version = "0.1.0" }
 otty-app-containers = { path = "../features/containers/core", version = "0.1.0" }
 otty-app-containers-io = { path = "../features/containers/io", version = "0.1.0" }
 otty-app-domain = { path = "../domain", version = "0.1.0" }
 otty-app-explorer = { path = "../features/explorer/core", version = "0.1.0" }
 otty-app-explorer-io = { path = "../features/explorer/io", version = "0.1.0" }
 otty-app-i18n = { path = "../i18n", version = "0.1.0" }
+# `otty --print-env`, and the environment of the user's login shell kept
+# for the whole run, which the agents' commands start with.
+otty-app-login-shell = { path = "../shell/login", version = "0.1.0" }
 otty-app-modes = { path = "../features/modes/core", version = "0.1.0" }
 otty-app-modes-io = { path = "../features/modes/io", version = "0.1.0" }
 otty-app-notifications = { path = "../features/notifications", version = "0.1.0" }
 otty-app-palette = { path = "../features/palette", version = "0.1.0" }
+otty-app-plugins = { path = "../features/plugins/core", version = "0.1.0" }
+otty-app-plugins-io = { path = "../features/plugins/io", version = "0.1.0" }
 otty-app-quick-launch = { path = "../features/quick-launch/core", version = "0.1.0" }
 otty-app-quick-launch-io = { path = "../features/quick-launch/io", version = "0.1.0" }
 otty-app-settings = { path = "../features/settings/core", version = "0.1.0" }
 otty-app-settings-io = { path = "../features/settings/io", version = "0.1.0" }
-otty-app-shell = { path = "../shell", version = "0.1.0" }
+otty-app-shell = { path = "../shell/integration", version = "0.1.0" }
 otty-app-slots = { path = "../slots", version = "0.1.0" }
+# OTTY's state in state.db: the settings, launches and pinned modes.
+otty-app-state = { path = "../state", version = "0.1.0" }
 otty-app-tabs = { path = "../features/tabs", version = "0.1.0" }
 otty-app-terminal = { path = "../features/terminal", version = "0.1.0" }
 otty-app-theme = { path = "../theme", version = "0.1.0" }
+# The plugin process, `otty --plugin-host`, which runs every plugin.
+otty-app-plugin-host = { path = "../plugin-host", version = "0.1.0" }
+# The client of the plugin process, shared by the installer and the parts
+# Agents mode reads with.
+otty-plugin-process = { path = "../../plugins/process", version = "0.1.0" }
 otty-ui-kit = { path = "../../ui/kit", version = "0.1.0" }
 otty-ui-term = { path = "../../ui/terminal", version = "0.1.0" }
 log = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["png"] }
 env_logger = "0.11"
-thiserror = { workspace = true }
-serde_json = { workspace = true }
 shell-words = "1.1.0"
 
 [target.'cfg(unix)'.dependencies]
@@ -45,9 +58,19 @@ nix = { workspace = true }
 
 [dev-dependencies]
 iced_test = "0.14"
+jiff = { workspace = true }
+# `test-ids` gives the ids of the Agents mode widgets the tests press.
+otty-app-agents = { path = "../features/agents/core", version = "0.1.0", features = ["test-ids"] }
 otty-app-testing = { path = "../testing", version = "0.1.0" }
 otty-libterm = { path = "../../libterm", version = "0.1.0" }
+serde_json = { workspace = true }
 otty-containers = { path = "../../containers", version = "0.1.0", features = ["fixtures"] }
+# `fixtures` gives a stand-in agent of an official plugin for the Agents
+# mode tests.
+otty-agents = { path = "../../agents/core", version = "0.1.0", features = ["fixtures"] }
+# The plugin part a made-up need of the Agents mode tests names, and with
+# `fixtures` made-up installed plugins.
+otty-plugin-types = { path = "../../plugins/types", version = "0.1.0", features = ["fixtures"] }
 
 [package.metadata.generate-rpm]
 maintainer = "Ilya Shvyryalkin <ilyashvy@gmail.com>"

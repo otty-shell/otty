@@ -1,8 +1,9 @@
 //! `EmptyCard`: centered start card shown when no session is open.
 
-use iced::widget::{column, container, text};
+use iced::widget::{column, container, svg, text};
 use iced::{Element, Length};
 
+use super::glyph;
 use crate::palette::UiPalette;
 use crate::{fonts, size, spacing, typography};
 
@@ -99,6 +100,36 @@ impl<'a, Message: 'a> From<EmptyCard<'a, Message>> for Element<'a, Message> {
     }
 }
 
+/// Returns the one-color `icon`, such as the icon of a mode, as the logo of
+/// an [`EmptyCard`]: `text-muted` and filling the logo slot.
+///
+/// # Example
+///
+/// ```
+/// use iced::Element;
+/// use iced::widget::svg;
+/// use otty_ui_kit::components::empty_card::{EmptyCard, muted_logo};
+/// use otty_ui_kit::palette::UiPalette;
+///
+/// let palette = UiPalette::otty_dark();
+/// let icon = svg::Handle::from_memory(&b"<svg/>"[..]);
+/// let card: Element<'_, ()> = EmptyCard::new(
+///     "No plugins",
+///     "Add a plugin to start.",
+///     muted_logo(icon, &palette),
+///     &palette,
+/// )
+/// .into();
+/// ```
+pub fn muted_logo<'a, Message: 'a>(
+    icon: svg::Handle,
+    palette: &UiPalette,
+) -> Element<'a, Message> {
+    let color = palette.text_muted();
+
+    glyph::tinted(icon, Length::Fill, color).into()
+}
+
 #[cfg(test)]
 mod tests {
     use iced::widget::{button, row, text};
@@ -110,7 +141,7 @@ mod tests {
     use crate::components::action_tile::ActionTile;
     use crate::components::glyph;
     use crate::components::screen_area::ScreenArea;
-    use crate::testing::TempDir;
+    use crate::testing::temp_dir::TempDir;
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     enum Message {

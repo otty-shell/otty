@@ -18,13 +18,114 @@ allow = [
     "CC0-1.0",
     "BSL-1.0",
     "BSD-3-Clause",
-    "BSD-2-Clause"
+    "BSD-2-Clause",
+    # wasmtime and Cranelift (through otty-plugin-host), which run and
+    # compile the plugins: Apache 2.0 with an exception that only removes a
+    # condition for compiled code.
+    "Apache-2.0 WITH LLVM-exception",
 ]
 confidence-threshold = 0.8
+
+# webpki-roots (through ureq in otty-agents, otty-plugin-host and
+# otty-plugin-releases): the Mozilla root certificates that rustls checks the
+# servers against. Only this crate may use its license.
+[[licenses.exceptions]]
+crate = "webpki-roots"
+allow = ["CDLA-Permissive-2.0"]
 
 [bans]
 multiple-versions = "allow"
 wildcards = "deny"
+deny = [
+    # A crate dependency limit of the app architecture (issue 21): only
+    # Agents mode and the binary know the `agents` domain. The Plugins page
+    # (otty-app-plugins and otty-app-plugins-io) calls the parts of any
+    # domain through otty-plugin-host and must not depend on otty-agents.
+    # The plugin process (otty-app-plugin-host) starts the plugins' programs
+    # and hidden terminals with the traits of otty-plugin-host, so it does
+    # not depend on otty-agents either.
+    # otty-agents-plugins calls the agent and provider parts with the types
+    # of otty-agents. otty-app-state keeps the saved profiles and the list
+    # prices of Agents mode, which are values of otty-agents (issue 08 of
+    # spec 2026-11-27-plugins-on-trust).
+    { crate = "otty-agents", wrappers = ["otty-agents-plugins", "otty-app-agents", "otty-app-agents-io", "otty-app-state", "otty"] },
+    # The agent and provider parts of plugins as agents and providers
+    # (issue 14 of spec 2026-11-27-agents-review-followups): they run
+    # through the plugin process, so only the Agents io crate calls them;
+    # the binary takes them from it. Agents core uses only the data of
+    # otty-agents and builds without the engine.
+    { crate = "otty-agents-plugins", wrappers = ["otty-app-agents-io"] },
+
+    # Crate dependency limits of the plugin crates (issue 04 of spec
+    # 2026-11-27-agents-review-followups): the engine, the plugin process
+    # and the installer are used only by the crates that run, call or
+    # install plugins. The core crates (otty-app-agents, otty-app-plugins)
+    # and otty-plugin-types are not among them: they take the plain values
+    # from otty-plugin-types, so they build without wasmtime and the
+    # installer. otty-agents is not among them either since issue 14 of that
+    # spec: the parts are called in otty-agents-plugins, so otty-app-agents
+    # reaches no engine through otty-agents. Since issue 08 of that spec
+    # otty-app-agents-io takes the log and the health of the parts from the
+    # process crate, so it reaches the engine only through the process and
+    # otty-agents-plugins.
+    { crate = "otty-plugin-host", wrappers = ["otty-plugin-process", "otty-plugin-releases", "otty-agents-plugins", "otty-app-plugins-io", "otty-app-plugin-host"] },
+    { crate = "otty-plugin-process", wrappers = ["otty-agents-plugins", "otty-app-agents-io", "otty-app-plugins-io", "otty-app-plugin-host", "otty"] },
+    { crate = "otty-plugin-releases", wrappers = ["otty-app-agents-io", "otty-app-plugins-io"] },
+    # The plugin process of the app, `otty --plugin-host`, starts processes
+    # and threads and builds the engine: only the binary runs it, and the
+    # Agents io crate runs it on threads of its tests. A core crate never
+    # reaches the engine through it.
+    { crate = "otty-app-plugin-host", wrappers = ["otty-app-agents-io", "otty"] },
+    # The file and SQLite operations of plugins: only OTTY's plugin host and
+    # the SDK's test host serve them, with the same code. The crate takes
+    # plain values, so it builds without wasmtime (the wasmtime limit below
+    # keeps it out), and a plugin's tests never build the engine.
+    { crate = "otty-plugin-operations", wrappers = ["otty-plugin-host", "otty-plugin-sdk"] },
+    # The engine itself: only otty-plugin-host and wasmtime's own WASI
+    # crates use wasmtime directly, so no other crate, otty-plugin-types
+    # among them, builds it on its own.
+    { crate = "wasmtime", wrappers = ["otty-plugin-host", "wasmtime-wasi", "wasmtime-wasi-io"] },
+
+    # OTTY's state in one SQLite database (issue 08 of spec
+    # 2026-11-27-plugins-on-trust): otty-app-state owns the file, the schema
+    # and every query, so SQL does not leave it. Besides it, SQLite is used
+    # only by the `sqlite.query` of plugins (otty-plugin-operations, which
+    # the plugin host and the SDK's test host serve), by the tests of the
+    # SDK that plugins build with, and by the schema steps, which only the
+    # store runs. Only the io crates of the features that keep state and the
+    # binary use the store; the core crates take and give plain values.
+    { crate = "rusqlite", wrappers = ["otty-app-state", "otty-plugin-operations", "otty-plugin-sdk", "rusqlite_migration"] },
+    { crate = "rusqlite_migration", wrappers = ["otty-app-state"] },
+    { crate = "otty-app-state", wrappers = ["otty-app-agents-io", "otty-app-modes-io", "otty-app-plugins-io", "otty-app-quick-launch-io", "otty-app-settings-io", "otty"] },
+
+    # The shell helpers do I/O of their own: otty-app-shell writes the
+    # shell integration files and builds the session of a command with the
+    # environment of the user's login shell, which otty-app-login-shell asks
+    # the shell for, starting it, and keeps. Only the binary, the io crates
+    # and the plugin process use them; a core crate takes the values they
+    # give, and a command line for the user's shell is in otty-app-domain.
+    { crate = "otty-app-shell", wrappers = ["otty-app-quick-launch-io", "otty"] },
+    { crate = "otty-app-login-shell", wrappers = ["otty-app-shell", "otty-app-agents-io", "otty-app-quick-launch-io", "otty-app-settings-io", "otty-app-plugin-host", "otty"] },
+
+    # Opening a page in the user's browser starts the system's opener, and
+    # a work in the background starts a thread: both are I/O, so only the
+    # io crates and the shell helper use them, never a core crate. A core
+    # crate asks for a page or a slow work with an outcome.
+    { crate = "otty-app-browser", wrappers = ["otty-app-agents-io", "otty-app-containers-io", "otty-app-plugins-io"] },
+    { crate = "otty-app-background", wrappers = ["otty-app-agents-io", "otty-app-plugins-io", "otty-app-quick-launch-io", "otty-app-settings-io", "otty-app-shell"] },
+
+    # The system's own file dialogs (issue 09 of spec
+    # 2026-11-27-plugins-on-trust): only Export and Import of the Settings
+    # dialog ask for a file, in the settings io crate. A feature asks for a
+    # file with an outcome; its io crate opens the dialog.
+    { crate = "rfd", wrappers = ["otty-app-settings-io"] },
+    # D-Bus: iced's dark mode reading (mundy), the system keyring of the
+    # plugins (the Secret Service crates under `keyring`), and the check of
+    # the settings io crate whether the desktop portal can show a file
+    # dialog, which rfd does not tell (owner, 2026-11-30). No other app
+    # crate talks to D-Bus itself.
+    { crate = "zbus", wrappers = ["mundy", "secret-service", "zbus-secret-service-keyring-store", "otty-app-settings-io"] },
+]
 
 [sources]
 unknown-registry = "deny"

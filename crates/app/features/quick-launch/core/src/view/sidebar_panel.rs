@@ -154,7 +154,7 @@ mod tests {
             )
         };
         let json = format!(
-            r#"{{"version": 1, "root": {{"title": "Root", "expanded": true,
+            r#"{{"root": {{"title": "Root", "expanded": true,
                 "children": [
                   {{"kind": "Folder", "title": "Work", "expanded": {is_expanded},
                     "children": [{}, {}]}},

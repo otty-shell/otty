@@ -33,7 +33,18 @@ pub(crate) fn reduce(
         RunIntent::Open { engine, image } => open(state, ctx, engine, &image),
         RunIntent::Close => close(state),
         RunIntent::Edited(edit) => apply_edit(state, edit),
-        RunIntent::EngineChosen(address) => choose_engine(state, ctx, &address),
+        RunIntent::EngineChosen(address) => {
+            if let Some(form) = state.form_mut() {
+                form.close_list();
+            }
+            choose_engine(state, ctx, &address)
+        },
+        RunIntent::ListToggled(list) => {
+            if let Some(form) = state.form_mut() {
+                form.toggle_list(list);
+            }
+            Vec::new()
+        },
         RunIntent::Submitted => submit(state),
         RunIntent::Finished { engine, result } => {
             finish(state, engine, result).into_iter().collect()
@@ -110,6 +121,9 @@ fn apply_edit(state: &mut RunState, edit: RunEdit) -> Vec<RunOutcome> {
         RunEdit::VolumeSource(index, _) => Some(*index),
         _ => None,
     };
+    if matches!(edit, RunEdit::Network(_)) {
+        form.close_list();
+    }
 
     form.apply(edit);
 
@@ -260,10 +274,9 @@ fn finish_pull(
     match result {
         Ok(()) => vec![start_run(form)],
         Err(err) => {
-            let text = i18n::containers_action_failed(
+            let text = i18n::filled(
                 Key::TplContainersPullFailed,
-                form.reference(),
-                &format!("{err}"),
+                &[("name", form.reference()), ("error", &format!("{err}"))],
             );
 
             form.fail();
@@ -301,10 +314,9 @@ fn finish(
                 "" => form.reference().to_string(),
                 name => name.to_string(),
             };
-            let text = i18n::containers_action_failed(
+            let text = i18n::filled(
                 Key::TplContainersRunFailed,
-                &name,
-                &format!("{err}"),
+                &[("name", &name), ("error", &format!("{err}"))],
             );
 
             form.fail();
@@ -412,11 +424,12 @@ mod tests {
     use crate::create::event::CreateIntent;
     use crate::create::types::FormField;
     use crate::event::{ContainersIntent, ContainersOutcome};
-    use crate::reducer::reduce as reduce_containers;
     use crate::run::checks::check;
     use crate::run::ctx::RunEngine;
     use crate::run::state::ImageLookup;
+    use crate::run::types::RunList;
     use crate::state::ContainersState;
+    use crate::testing::reduce as reduce_containers;
     use crate::types::{LoadedLists, Place, PullHandle, ResourceKind};
 
     fn docker() -> EngineInfo {
@@ -629,6 +642,43 @@ mod tests {
         );
     }
 
+    /// One list of the form is open at a time; a pick from it closes it.
+    #[test]
+    fn a_list_of_the_form_opens_and_a_pick_closes_it() {
+        let engines = [
+            (docker(), vec![network("bridge"), network("otty-net")]),
+            (podman(), vec![network("podman")]),
+        ];
+        let ctx = ctx_of(&engines);
+        let mut state = RunState::default();
+        let _ = reduce_child(&mut state, open_on(docker(), "nginx"), &ctx);
+        let toggle = |list| RunIntent::ListToggled(list);
+        let open_list =
+            |state: &RunState| state.form().and_then(RunForm::open_list);
+
+        let _ = reduce_child(&mut state, toggle(RunList::Network), &ctx);
+        let network = open_list(&state);
+        let _ = reduce_child(&mut state, toggle(RunList::Engine), &ctx);
+        let engine = open_list(&state);
+        let _ = reduce_child(
+            &mut state,
+            RunIntent::EngineChosen(podman().address().clone()),
+            &ctx,
+        );
+        let chosen = open_list(&state);
+        let _ = reduce_child(&mut state, toggle(RunList::Network), &ctx);
+        let _ = reduce_child(
+            &mut state,
+            RunIntent::Edited(RunEdit::Network(String::from("podman"))),
+            &ctx,
+        );
+
+        assert_eq!(network, Some(RunList::Network));
+        assert_eq!(engine, Some(RunList::Engine), "another list closes");
+        assert_eq!(chosen, None, "a pick closes the list");
+        assert_eq!(open_list(&state), None, "a pick closes the list");
+    }
+
     #[test]
     fn an_engine_missing_from_the_ctx_is_not_chosen() {
         let engines = [(docker(), vec![network("bridge")])];
@@ -712,10 +762,12 @@ mod tests {
 
         assert_eq!(
             outcomes,
-            vec![RunOutcome::Failed(i18n::containers_action_failed(
+            vec![RunOutcome::Failed(i18n::filled(
                 Key::TplContainersRunFailed,
-                "nginx:1.27",
-                "port is already allocated"
+                &[
+                    ("name", "nginx:1.27"),
+                    ("error", "port is already allocated")
+                ],
             ))]
         );
         assert!(state.form().is_some_and(RunForm::is_editing));
@@ -981,10 +1033,9 @@ mod tests {
 
         assert_eq!(
             outcomes,
-            vec![ContainersOutcome::Failed(i18n::containers_action_failed(
+            vec![ContainersOutcome::Failed(i18n::filled(
                 Key::TplContainersPullFailed,
-                "nginx:9",
-                "manifest unknown"
+                &[("name", "nginx:9"), ("error", "manifest unknown")],
             ))]
         );
         let form = run_form(&state);
@@ -1124,10 +1175,9 @@ mod tests {
 
         assert_eq!(
             outcomes,
-            vec![ContainersOutcome::Failed(i18n::containers_action_failed(
+            vec![ContainersOutcome::Failed(i18n::filled(
                 Key::TplContainersRunFailed,
-                "web",
-                "port is already allocated"
+                &[("name", "web"), ("error", "port is already allocated")],
             ))]
         );
         let form = run_form(&state);
@@ -1155,10 +1205,9 @@ mod tests {
 
         assert_eq!(
             outcomes,
-            vec![ContainersOutcome::Failed(i18n::containers_action_failed(
+            vec![ContainersOutcome::Failed(i18n::filled(
                 Key::TplContainersRunFailed,
-                "nginx:1.27",
-                "boom"
+                &[("name", "nginx:1.27"), ("error", "boom")],
             ))]
         );
     }
@@ -2019,6 +2068,7 @@ mod tests {
         let mut state = asked_form("/srv/site");
         answer(&mut state, "/srv/site", true);
         let _ = reduce_containers(&mut state, ContainersIntent::Leave);
+        state.age_search_by(crate::ENGINE_SEARCH_PERIOD);
 
         let entered = reduce_containers(&mut state, ContainersIntent::Enter);
 
@@ -2037,6 +2087,7 @@ mod tests {
         // in flight can keep Enter from asking.
         let _ = recheck(&mut state);
         let _ = reduce_containers(&mut state, ContainersIntent::Leave);
+        state.age_search_by(crate::ENGINE_SEARCH_PERIOD);
 
         let entered = reduce_containers(&mut state, ContainersIntent::Enter);
 
@@ -2048,6 +2099,7 @@ mod tests {
         let mut state = ready_form();
         let _ = add_volume(&mut state, "/srv/site");
         let _ = reduce_containers(&mut state, ContainersIntent::Leave);
+        state.age_search_by(crate::ENGINE_SEARCH_PERIOD);
 
         let entered = reduce_containers(&mut state, ContainersIntent::Enter);
 
@@ -2058,6 +2110,7 @@ mod tests {
     fn entering_containers_mode_without_a_form_asks_about_no_folder() {
         let mut state = state_on(&[EngineKind::Docker], ResourceKind::Images);
         let _ = reduce_containers(&mut state, ContainersIntent::Leave);
+        state.age_search_by(crate::ENGINE_SEARCH_PERIOD);
 
         let entered = reduce_containers(&mut state, ContainersIntent::Enter);
 

@@ -1,0 +1,45 @@
+[package]
+name = "otty-agents-plugins"
+homepage = "https://otty.run"
+repository = "https://github.com/otty-shell/otty"
+description = "The agent and provider parts of OTTY plugins as the agents and providers of otty-agents, called through the plugin process"
+readme = "README.md"
+authors = ["Ilya Shvyryalkin <ilyashvy@gmail.com>"]
+version = "0.1.0"
+license = "Apache-2.0"
+edition = { workspace = true }
+rust-version = { workspace = true }
+
+# Everything of Agents that calls the plugin engine or the plugin process,
+# lifted out of otty-agents (issue 14 of spec
+# 2026-11-27-agents-review-followups), so that otty-agents and Agents core
+# build without wasmtime. A crate dependency limit in deny.toml lets only
+# the Agents io crate depend on this one.
+[dependencies]
+# The days of the bill an organization's part reads.
+jiff = { workspace = true }
+# A warning when a place a part names can not be listed.
+log = { workspace = true }
+# The agents, providers, accounts, sessions and spend the parts are turned
+# into, and how OTTY counts the files a part lists.
+otty-agents = { path = "../core", version = "0.1.0" }
+# The contract types of the agent and provider parts, made by wasmtime's
+# `bindgen!`, and the health of a part.
+otty-plugin-host = { path = "../../plugins/host", version = "0.1.0" }
+# The manifest of a plugin and its parts.
+otty-plugin-manifest = { path = "../../plugins/manifest", version = "0.1.0" }
+# The plugin parts run in the plugin process (issue 01 of spec
+# 2026-11-27-plugins-on-trust): `PluginAgent` and `PluginProvider` call
+# them through its client.
+otty-plugin-process = { path = "../../plugins/process", version = "0.1.0" }
+# The plain values of a plugin part and of why a call into it failed.
+otty-plugin-types = { path = "../../plugins/types", version = "0.1.0" }
+
+[dev-dependencies]
+mockall = { workspace = true }
+# `fixtures` gives the made-up values of otty-agents the tests build on,
+# such as a need for a key.
+otty-agents = { path = "../core", version = "0.1.0", features = ["fixtures"] }
+# `fixtures` runs the plugin process on threads of the tests, so they call
+# the example plugin with no binary to start.
+otty-plugin-process = { path = "../../plugins/process", version = "0.1.0", features = ["fixtures"] }

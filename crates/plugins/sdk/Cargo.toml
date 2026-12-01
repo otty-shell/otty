@@ -1,0 +1,39 @@
+[package]
+name = "otty-plugin-sdk"
+homepage = "https://otty.run"
+repository = "https://github.com/otty-shell/otty"
+description = "Write OTTY plugins: the contracts, their traits, the host operations and a test host"
+readme = "README.md"
+authors = ["Ilya Shvyryalkin <ilyashvy@gmail.com>"]
+version = "0.1.0"
+license = "Apache-2.0"
+publish = false
+edition = { workspace = true }
+rust-version = { workspace = true }
+
+[dependencies]
+# The bindings of the WIT contracts in `wit/` (approved by the owner
+# 2026-11-20). `realloc` and `std` are what a `wasm32-wasip2` component
+# needs; the other default features are left out.
+wit-bindgen = { version = "0.57.1", default-features = false, features = ["macros", "realloc", "std"] }
+# The fingerprint of a key, SHA-256 (`keys::fingerprint`), and the claims of
+# a JWT (`keys::jwt_claims`): key work every plugin shares, which the host
+# did for it before plugins read keys as text (ADR 0002). The versions and
+# features the test host already used.
+base64 = { version = "0.23.1", default-features = false, features = ["std"] }
+sha2 = { version = "0.11.1", default-features = false }
+
+# The test host: plugin tests run natively, so these are never built for
+# `wasm32-wasip2` and never end up in a plugin.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The manifest of the plugin under test: the parts a test runs as.
+otty-plugin-manifest = { path = "../manifest", version = "0.1.0" }
+# The `files` and `sqlite` operations, OTTY's own code with its limits, so
+# the test host serves the fixture files as OTTY serves the user's files.
+otty-plugin-operations = { path = "../operations", version = "0.1.0" }
+
+[dev-dependencies]
+# The SQLite fixture database and the zstd fixture file the tests of the
+# test host write; the versions and features otty-plugin-operations uses.
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled", "hooks"] }
+ruzstd = "0.9.1"

@@ -202,7 +202,15 @@ impl SettingsData {
     /// Parse settings from a raw JSON value, falling back to the defaults
     /// with `default_shell`.
     pub fn from_json(value: &serde_json::Value, default_shell: &str) -> Self {
-        let mut settings = SettingsData::defaults(default_shell);
+        SettingsData::defaults(default_shell).with_fields_of(value)
+    }
+
+    /// These settings with each field of the settings' JSON `value` in
+    /// place of its own. A field that `value` does not have or has empty
+    /// keeps its value here, and so does a theme this OTTY does not know;
+    /// a language it does not know follows the system.
+    pub(crate) fn with_fields_of(self, value: &serde_json::Value) -> Self {
+        let mut settings = self;
 
         if let Some(general) = value.get("general")
             && let Some(language) = read_string_field(general, "language")
@@ -280,62 +288,6 @@ impl Default for SettingsData {
     }
 }
 
-/// Status describing how settings were loaded from disk.
-#[derive(Debug, Clone)]
-pub enum SettingsLoadStatus {
-    /// File existed and was parsed successfully.
-    Loaded,
-    /// File did not exist; defaults were used.
-    Missing,
-    /// File existed but contained invalid data.
-    Invalid(String),
-}
-
-/// Result of loading settings from disk.
-#[derive(Debug, Clone)]
-pub struct SettingsLoad {
-    settings: SettingsData,
-    status: SettingsLoadStatus,
-}
-
-impl SettingsLoad {
-    /// Build a settings load result from explicit parts.
-    pub fn new(settings: SettingsData, status: SettingsLoadStatus) -> Self {
-        Self { settings, status }
-    }
-
-    /// Build the result of reading the settings file whose text is
-    /// `contents`. Text that is no valid JSON gives the defaults with the
-    /// parse error; a field that is missing, empty or unknown keeps its
-    /// default. The default shell is `default_shell`.
-    pub fn parse(contents: &str, default_shell: &str) -> Self {
-        match serde_json::from_str::<serde_json::Value>(contents) {
-            Ok(value) => Self::new(
-                SettingsData::from_json(&value, default_shell),
-                SettingsLoadStatus::Loaded,
-            ),
-            Err(err) => Self::new(
-                SettingsData::defaults(default_shell),
-                SettingsLoadStatus::Invalid(format!("{err}")),
-            ),
-        }
-    }
-
-    /// Build the result of a settings file that does not exist yet, as on
-    /// the first start: the defaults with `default_shell`.
-    pub fn missing(default_shell: &str) -> Self {
-        Self::new(
-            SettingsData::defaults(default_shell),
-            SettingsLoadStatus::Missing,
-        )
-    }
-
-    /// Consume the value and return both payload and status.
-    pub fn into_parts(self) -> (SettingsData, SettingsLoadStatus) {
-        (self.settings, self.status)
-    }
-}
-
 fn read_string_field(value: &serde_json::Value, key: &str) -> Option<String> {
     value
         .get(key)
@@ -360,8 +312,7 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        BuiltinTheme, LanguageSetting, Locale, SettingsData, SettingsLoad,
-        SettingsLoadStatus, TEST_DEFAULT_SHELL,
+        BuiltinTheme, LanguageSetting, Locale, SettingsData, TEST_DEFAULT_SHELL,
     };
 
     #[test]
@@ -534,46 +485,18 @@ mod tests {
     }
 
     #[test]
-    fn given_a_saved_file_when_parsed_then_its_settings_are_loaded() {
+    fn given_saved_json_when_read_then_its_settings_are_loaded() {
         let mut settings = SettingsData::default();
         settings.set_terminal_shell(String::from("/bin/zsh"));
         settings.set_terminal_editor(String::from("vim"));
         settings.set_theme(BuiltinTheme::OttyLight);
         settings.set_language(LanguageSetting::Fixed(Locale::ZhCn));
-        let contents = serde_json::to_string_pretty(&settings)
-            .expect("settings should serialize");
+        let value =
+            serde_json::to_value(&settings).expect("settings should serialize");
 
-        let (loaded, status) =
-            SettingsLoad::parse(&contents, TEST_DEFAULT_SHELL).into_parts();
+        let loaded = SettingsData::from_json(&value, TEST_DEFAULT_SHELL);
 
-        assert!(matches!(status, SettingsLoadStatus::Loaded));
         assert_eq!(loaded, settings);
-    }
-
-    #[test]
-    fn given_invalid_json_when_parsed_then_defaults_with_invalid_status() {
-        let (loaded, status) =
-            SettingsLoad::parse("{ this is not valid json", TEST_DEFAULT_SHELL)
-                .into_parts();
-
-        let error = serde_json::from_str::<serde_json::Value>(
-            "{ this is not valid json",
-        )
-        .expect_err("the payload should be invalid JSON");
-        assert_eq!(loaded, SettingsData::default());
-        assert!(matches!(
-            status,
-            SettingsLoadStatus::Invalid(message) if message == format!("{error}")
-        ));
-    }
-
-    #[test]
-    fn a_missing_file_gives_the_defaults_with_missing_status() {
-        let (loaded, status) =
-            SettingsLoad::missing(TEST_DEFAULT_SHELL).into_parts();
-
-        assert_eq!(loaded, SettingsData::default());
-        assert!(matches!(status, SettingsLoadStatus::Missing));
     }
 
     #[test]
@@ -584,9 +507,7 @@ mod tests {
             "theme": { "palette": ["#282A36", "#F8F8F2"] }
         });
 
-        let (loaded, _) =
-            SettingsLoad::parse(&old_payload.to_string(), TEST_DEFAULT_SHELL)
-                .into_parts();
+        let loaded = SettingsData::from_json(&old_payload, TEST_DEFAULT_SHELL);
         let saved =
             serde_json::to_value(&loaded).expect("settings should serialize");
 
@@ -656,31 +577,12 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_file_gives_the_given_default_shell() {
-        let (loaded, _) = SettingsLoad::missing(SYSTEM_SHELL).into_parts();
-
-        assert_eq!(loaded.terminal_shell(), SYSTEM_SHELL);
-    }
-
-    #[test]
-    fn a_broken_file_gives_the_given_default_shell() {
-        let (loaded, _) =
-            SettingsLoad::parse("{ not json", SYSTEM_SHELL).into_parts();
-
-        assert_eq!(loaded.terminal_shell(), SYSTEM_SHELL);
-    }
-
-    #[test]
     fn a_file_without_a_shell_gives_the_given_default_shell() {
         let without_shell = json!({ "terminal": { "editor": "vim" } });
         let empty_shell = json!({ "terminal": { "shell": "  " } });
 
-        let (without, _) =
-            SettingsLoad::parse(&without_shell.to_string(), SYSTEM_SHELL)
-                .into_parts();
-        let (empty, _) =
-            SettingsLoad::parse(&empty_shell.to_string(), SYSTEM_SHELL)
-                .into_parts();
+        let without = SettingsData::from_json(&without_shell, SYSTEM_SHELL);
+        let empty = SettingsData::from_json(&empty_shell, SYSTEM_SHELL);
 
         assert_eq!(without.terminal_shell(), SYSTEM_SHELL);
         assert_eq!(empty.terminal_shell(), SYSTEM_SHELL);

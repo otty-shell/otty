@@ -1,0 +1,40 @@
+[package]
+name = "otty-agents"
+homepage = "https://otty.run"
+repository = "https://github.com/otty-shell/otty"
+description = "What OTTY knows about coding agents and the providers they pay through, read by plugin parts"
+readme = "README.md"
+authors = ["Ilya Shvyryalkin <ilyashvy@gmail.com>"]
+version = "0.1.0"
+license = "Apache-2.0"
+edition = { workspace = true }
+rust-version = { workspace = true }
+
+# No plugin engine and no plugin process: the parts are called in
+# otty-agents-plugins (issue 14 of spec 2026-11-27-agents-review-followups),
+# so this crate and Agents core build without wasmtime. Crate dependency
+# limits in deny.toml keep otty-plugin-host and otty-plugin-process out.
+[dependencies]
+# The dates of the days the tokens are counted by and of the days of a
+# bill, and the time zone the app passes in.
+jiff = { workspace = true }
+# The manifest of a plugin and its parts.
+otty-plugin-manifest = { path = "../../plugins/manifest", version = "0.1.0" }
+# The plain values of a plugin part and of why a call into it failed, and
+# the user agent of OTTY's requests.
+otty-plugin-types = { path = "../../plugins/types", version = "0.1.0" }
+# The JSON of the LiteLLM price table.
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+# The HTTPS request of the LiteLLM price table (spec Decision 16). TLS
+# comes from rustls with ring and the Mozilla roots of webpki-roots: no OpenSSL and no
+# aws-lc-rs. gzip and the other default features are left out.
+ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
+
+[features]
+# `otty_agents::fixtures`: values for the tests of the crates that use this
+# one, such as the answer of a walk over made-up sources.
+fixtures = []
+
+[dev-dependencies]
+mockall = { workspace = true }

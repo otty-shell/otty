@@ -1,5 +1,14 @@
 use otty_containers::{PortProtocol, RestartPolicy};
 
+/// A drop-down of the Run form, whose list may be open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunList {
+    /// The engine the container runs on.
+    Engine,
+    /// The network the container joins.
+    Network,
+}
+
 /// One change the user made in the Run form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunEdit {

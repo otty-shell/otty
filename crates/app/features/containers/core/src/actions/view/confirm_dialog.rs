@@ -2,13 +2,10 @@
 //! switch ("Stop it first", "Force"), Cancel and the action.
 
 use iced::Element;
-use iced::widget::{column, text};
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::theme::ThemeProps;
-use otty_ui_kit::components::button::{Button, ButtonKind};
-use otty_ui_kit::components::dialog::Dialog;
+use otty_ui_kit::components::confirm_dialog::ConfirmDialog;
 use otty_ui_kit::components::switch::Switch;
-use otty_ui_kit::{fonts, spacing, typography};
 
 use super::super::event::ActionsIntent;
 use super::super::model::ConfirmDialogViewModel;
@@ -25,36 +22,24 @@ pub(crate) fn view(
 ) -> Element<'_, ActionsIntent> {
     let palette = props.theme.theme.ui();
     let vm = props.vm;
-    let hint = typography::SMALL;
 
-    let mut body = column![
-        text(vm.text)
-            .size(hint.size())
-            .line_height(iced::Pixels(hint.line_height()))
-            .font(fonts::UI)
-            .color(palette.text_muted())
-    ]
-    .spacing(spacing::SPACE_4);
+    let mut dialog = ConfirmDialog::new(vm.title, vm.text, palette)
+        .on_cancel(
+            ActionsIntent::ConfirmCancelled,
+            i18n::t(Key::ButtonCancel),
+            i18n::t(Key::ButtonClose),
+        )
+        .confirm(vm.confirm_label)
+        .on_confirm(ActionsIntent::ConfirmAccepted);
     if let Some((label, is_on)) = vm.switch {
-        body = body.push(
+        dialog = dialog.option(
             Switch::new(is_on, palette)
                 .label(label)
                 .on_toggle(ActionsIntent::ConfirmSwitchToggled),
         );
     }
 
-    let cancel = Button::new(i18n::t(Key::ButtonCancel), palette)
-        .kind(ButtonKind::Ghost)
-        .on_press(ActionsIntent::ConfirmCancelled);
-    let confirm = Button::new(vm.confirm_label, palette)
-        .kind(ButtonKind::Danger)
-        .on_press(ActionsIntent::ConfirmAccepted);
-
-    Dialog::new(vm.title, palette)
-        .body(body)
-        .action(cancel)
-        .action(confirm)
-        .into()
+    dialog.into()
 }
 
 #[cfg(test)]
@@ -63,7 +48,7 @@ mod tests {
     use otty_app_i18n::Locale;
     use otty_app_theme::theme::ThemeManager;
     use otty_ui_kit::palette::UiPalette;
-    use otty_ui_kit::size;
+    use otty_ui_kit::{size, spacing};
 
     use super::*;
 
@@ -113,6 +98,31 @@ mod tests {
                 ActionsIntent::ConfirmAccepted
             ]
         );
+    }
+
+    /// Issue 18: the cross at the end of the title cancels, as Cancel, Esc
+    /// and a press on the dimmed area do.
+    #[test]
+    fn the_cross_of_the_title_cancels() {
+        let themes = ThemeManager::new();
+        let mut ui = simulator(view(ConfirmDialogProps {
+            vm: remove_dialog(None),
+            theme: ThemeProps::new(themes.current()),
+        }));
+        let title = ui
+            .find("Remove container web-1?")
+            .expect("title should show")
+            .bounds();
+
+        // The title fills its row up to the cross.
+        ui.point_at(iced::Point::new(
+            title.x + title.width + spacing::SPACE_3 + size::CONTROL_MD / 2.0,
+            title.center_y(),
+        ));
+        let _ = ui.simulate(iced_test::simulator::click());
+
+        let intents: Vec<ActionsIntent> = ui.into_messages().collect();
+        assert_eq!(intents, vec![ActionsIntent::ConfirmCancelled]);
     }
 
     #[test]

@@ -7,10 +7,10 @@ use iced::widget::text_editor::{self, Action, Content, Edit, Motion};
 use iced::{Border, Element, Length, Padding, Pixels};
 
 use crate::palette::UiPalette;
-use crate::{fonts, radius};
+use crate::{fonts, radius, typography};
 
 /// Text size (`font-size: 11.5px`).
-const TEXT_SIZE: f32 = 11.5;
+const TEXT_SIZE: f32 = typography::CAPTION.size();
 /// Line height (`line-height: 18px`).
 const LINE_HEIGHT: f32 = 18.0;
 /// Vertical padding (`padding: 10px 12px`).
@@ -41,6 +41,7 @@ const SELECTION_OPACITY: f32 = 0.35;
 /// With [`LogViewState::skipped_output_line`], the place where held-back lines
 /// were dropped gets one line that says so, once there is shown text above it.
 /// That line counts toward the limits like any shown line.
+#[derive(Debug)]
 pub struct LogViewState {
     content: Content,
     pending: Vec<String>,

@@ -31,6 +31,9 @@ pub(crate) enum SidebarIntent {
     WorkspaceCursorMoved { position: iced::Point },
     /// A panel edge was dragged; the split tells which side.
     Resized(iced::widget::pane_grid::ResizeEvent),
+    /// The active mode changed: whether it fills the right panel. A mode
+    /// without one hides it.
+    RightPanelAllowed(bool),
     /// A new frame was drawn while the focus mode note is shown.
     FocusNoteFrame(iced::time::Instant),
 }

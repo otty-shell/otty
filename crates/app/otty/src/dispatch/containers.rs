@@ -1,8 +1,11 @@
+use std::time::{Instant, SystemTime};
+
 use iced::Task;
-use otty_app_containers::{Containers, ContainersIntent, ContainersOutcome};
+use otty_app_containers::{
+    Containers, ContainersCtx, ContainersIntent, ContainersOutcome,
+};
 use otty_app_containers_io as containers_io;
 use otty_app_domain::exit_behavior::ExitBehavior;
-use otty_app_domain::tab::TabMachine;
 use otty_app_notifications::NotificationsIntent;
 use otty_app_tabs::TabsIntent;
 use otty_ui_term::settings::{LocalSessionOptions, SessionKind};
@@ -11,7 +14,6 @@ use super::{Delivery, deliver, terminal};
 use crate::app::App;
 use crate::frame::sidebar::SidebarIntent;
 use crate::message::AppEvent;
-use crate::terminal_settings;
 
 /// The containers feature, behind Containers mode, reads what it reports.
 ///
@@ -22,8 +24,8 @@ use crate::terminal_settings;
 impl Delivery for ContainersIntent {
     type Component = Containers;
 
-    fn parts(app: &mut App) -> (&mut Containers, ()) {
-        (&mut app.containers, ())
+    fn parts(app: &mut App) -> (&mut Containers, ContainersCtx) {
+        (&mut app.containers, containers_ctx())
     }
 
     fn read(app: &mut App, outcome: ContainersOutcome) -> Task<AppEvent> {
@@ -45,10 +47,10 @@ impl Delivery for ContainersIntent {
             } => containers_io::load_list(info, resource, containers)
                 .map(AppEvent::Containers),
             ContainersOutcome::CopyToClipboard(text) => {
-                containers_io::copy_to_clipboard(text).map(AppEvent::Containers)
+                iced::clipboard::write(text)
             },
-            ContainersOutcome::OpenUrl(url) => {
-                containers_io::open_url(url).map(AppEvent::Containers)
+            ContainersOutcome::OpenUrl(page) => {
+                containers_io::open_url(page).map(AppEvent::Containers)
             },
             ContainersOutcome::RevealInspector => {
                 deliver(app, SidebarIntent::RevealRight)
@@ -109,9 +111,16 @@ impl Delivery for ContainersIntent {
     }
 }
 
+/// The ctx of a Containers intent: the time read from the clock.
+pub(crate) fn containers_ctx() -> ContainersCtx {
+    ContainersCtx {
+        now: Instant::now(),
+        time: SystemTime::now(),
+    }
+}
+
 /// The command tab on this computer that runs `program` with `args`, a shell
-/// in a container on its own engine, the way a launch opens one. The tabs
-/// show Terminal mode, as for every opened tab.
+/// in a container on its own engine, the way a launch opens one.
 fn shell_tab_intent(
     app: &App,
     title: String,
@@ -121,23 +130,21 @@ fn shell_tab_intent(
     let options = LocalSessionOptions::default()
         .with_program(program)
         .with_args(args);
-    let settings = terminal_settings::for_session(
-        &terminal::base_settings(app),
-        SessionKind::from_local_options(options),
-    );
 
-    TabsIntent::OpenCommandTab {
+    terminal::local_command_tab(
+        app,
         title,
-        settings: Box::new(settings),
-        exit_behavior: ExitBehavior::default(),
-        machine: TabMachine::ThisComputer,
-    }
+        SessionKind::from_local_options(options),
+        ExitBehavior::default(),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use iced_test::simulator;
     use otty_app_containers::LoadedLists;
+    use otty_app_domain::tab::TabMachine;
+    use otty_app_domain::web_page::PageOpenError;
     use otty_app_slots::Component;
     use otty_containers::{EngineKind, fixtures};
 
@@ -176,7 +183,9 @@ mod tests {
                 },
             },
         ] {
-            let _ = app.containers.reduce(intent, ());
+            let _ = app
+                .containers
+                .reduce(intent, crate::dispatch::containers_ctx());
         }
 
         app
@@ -261,12 +270,10 @@ mod tests {
         let mut opened = Vec::new();
 
         for row in 0..rows {
-            opened.extend(
-                app.containers.reduce(
-                    ContainersIntent::OpenPortLink { row, link: 0 },
-                    (),
-                ),
-            );
+            opened.extend(app.containers.reduce(
+                ContainersIntent::OpenPortLink { row, link: 0 },
+                crate::dispatch::containers_ctx(),
+            ));
         }
 
         assert!(!app.sidebar.vm().is_right_open);
@@ -300,7 +307,10 @@ mod tests {
             let task = deliver(&mut app, intent);
 
             assert!(focuses_nothing(task));
-            assert!(app.containers.has_row_menu());
+            assert_eq!(
+                app.containers.top_overlay(),
+                Some(otty_app_containers::ContainersOverlay::RowMenu)
+            );
             assert!(!app.sidebar.vm().is_right_open);
         }
     }
@@ -328,10 +338,9 @@ mod tests {
             }),
         );
 
-        let text = otty_app_i18n::containers_action_failed(
+        let text = otty_app_i18n::filled(
             otty_app_i18n::Key::TplContainersStopFailed,
-            "web-1",
-            "busy",
+            &[("name", "web-1"), ("error", "busy")],
         );
         assert_eq!(app.notifications.unseen_count(), 1);
         let mut ui = simulator(crate::view::view(&app));
@@ -403,15 +412,14 @@ mod tests {
 
         let _ = deliver(
             &mut app,
-            ContainersIntent::LinkOpened(Err(String::from(
-                "cannot run xdg-open: not found",
-            ))),
+            ContainersIntent::LinkOpened(Err(PageOpenError::NotStarted {
+                program: String::from("xdg-open"),
+                reason: String::from("not found"),
+            })),
         );
 
-        let text = otty_app_i18n::with_error(
-            otty_app_i18n::Key::TplLinkOpenFailed,
-            "cannot run xdg-open: not found",
-        );
+        let text =
+            otty_app_i18n::link_open_failed("cannot run xdg-open: not found");
         assert_eq!(app.notifications.unseen_count(), 1);
         let mut ui = simulator(crate::view::view(&app));
         assert!(ui.find(text.as_str()).is_ok());

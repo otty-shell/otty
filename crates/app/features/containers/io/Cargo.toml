@@ -18,10 +18,13 @@ rust-version = { workspace = true }
 [dependencies]
 iced = { workspace = true, features = ["tokio"] }
 log = { workspace = true }
+# Opens the page of a published port or of a fix in the user's browser.
+otty-app-browser = { path = "../../../browser", version = "0.1.0" }
 otty-app-containers = { path = "../core", version = "0.1.0" }
+otty-app-domain = { path = "../../../domain", version = "0.1.0" }
 otty-containers = { path = "../../../../containers", version = "0.1.0" }
 
 # `fixtures` gives engines and pull progress to test with.
 [dev-dependencies]
-iced_test = "0.14"
+otty-app-testing = { path = "../../../testing", version = "0.1.0" }
 otty-containers = { path = "../../../../containers", version = "0.1.0", features = ["fixtures"] }

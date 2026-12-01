@@ -13,8 +13,9 @@ use crate::spacing;
 
 /// A wrapping row of chips, one per tag, each with a clear cross, and a small
 /// "Clear all" button at the end. With no tags it draws nothing and takes no
-/// height. Without an action handler the chips have no cross and the button
-/// is disabled.
+/// room, not even the spacing of the column it is pushed to, so a caller
+/// pushes it without checking for tags. Without an action handler the chips
+/// have no cross and the button is disabled.
 ///
 /// # Example
 ///
@@ -86,7 +87,8 @@ impl<'a, Message: Clone + 'a> From<TagRow<'a, Message>>
 {
     fn from(value: TagRow<'a, Message>) -> Self {
         if value.labels.is_empty() {
-            return Space::new().into();
+            // A column leaves out a child that is 0 high, with its spacing.
+            return Space::new().height(0.0).into();
         }
 
         // A chip's preferred width is its whole text, so the row's width is
@@ -198,6 +200,22 @@ mod tests {
 
         assert_eq!(below.y, 0.0);
         assert!(ui.find(CLEAR_ALL).is_err());
+    }
+
+    #[test]
+    fn no_tags_in_a_spaced_column_add_no_spacing() {
+        let palette = UiPalette::otty_dark();
+        let list: Element<'_, TagSearchAction> = column![
+            TagRow::new(&[], &keys(), &palette).on_action(|action| action),
+            text("below"),
+        ]
+        .spacing(20)
+        .into();
+        let mut ui = simulator(list);
+
+        let below = ui.find("below").expect("marker should show").bounds();
+
+        assert_eq!(below.y, 0.0);
     }
 
     #[test]

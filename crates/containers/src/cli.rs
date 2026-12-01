@@ -151,6 +151,11 @@ async fn read_version(command: &Path, limit: Duration) -> Option<String> {
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// Whether `path` is a file its owner, group or anyone may run.
+///
+/// A forced copy of `is_executable_file` of `otty-app-login-shell` (and of
+/// `is_program_file` of `otty-agents`): this library outside the app
+/// depends on no app crate. Change them together.
 fn is_executable_file(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
 

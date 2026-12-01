@@ -1,0 +1,32 @@
+[package]
+name = "otty-plugin-operations"
+homepage = "https://otty.run"
+repository = "https://github.com/otty-shell/otty"
+description = "The file and SQLite host operations of OTTY plugins and their limits, without wasmtime"
+readme = "README.md"
+authors = ["Ilya Shvyryalkin <ilyashvy@gmail.com>"]
+version = "0.1.0"
+license = "Apache-2.0"
+publish = false
+edition = { workspace = true }
+rust-version = { workspace = true }
+
+# Plain inputs and outputs only: no wasmtime, no WIT bindings, so the test
+# host of otty-plugin-sdk serves the same operations natively. A crate
+# dependency limit in deny.toml keeps wasmtime out.
+[dependencies]
+# Matches the globs of `files.list` against the folders it walks.
+globset = { version = "0.4.21", default-features = false }
+# A warning when the timeout of a SQLite query can not start.
+log = { workspace = true }
+# The marker search of `files.read-lines` (`memmem`, spec Decision 6); the
+# version otty-escape uses, approved by the owner.
+memchr = "2.7.6"
+# The read-only queries of `sqlite.query`, built as otty-agents builds
+# it: SQLite from its C source, no statement cache. `hooks` (approved by
+# the owner 2026-11-20) gives the authorizer that refuses `ATTACH`.
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled", "hooks"] }
+# Decodes zstd files for `files.read-lines`; the version otty-agents uses
+# (spec "Crates and dependencies": moved from otty-agents, approved).
+ruzstd = "0.9.1"
+thiserror = { workspace = true }

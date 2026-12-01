@@ -1,0 +1,373 @@
+//! Who sells the model use an agent runs on (spec "Words"), as data: the
+//! id of a provider, what an account names its provider by, and the entry
+//! a provider has in the [`Registry`] (spec "Links in the interface").
+//!
+//! [`Registry`]: crate::Registry
+
+use otty_plugin_types::PluginPart;
+
+use crate::account::AccountKind;
+use crate::agent::AgentId;
+
+/// The id of a provider, such as `example-cloud`.
+///
+/// It is the name the provider is saved under, so it never changes once a
+/// provider is released; a new id is a new provider.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ProviderId(String);
+
+impl ProviderId {
+    /// The id as text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// A provider id from its text.
+    ///
+    /// ```
+    /// use otty_agents::ProviderId;
+    ///
+    /// assert_eq!(ProviderId::new("example-cloud").as_str(), "example-cloud");
+    /// ```
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+}
+
+/// What the tokens of a model name their provider by: the provider id
+/// when the agent named one, else the host of the server the key is for,
+/// in lower case, such as `api.example.com`. The [`Registry`] finds the
+/// part that serves a host, to name and price it.
+///
+/// [`Registry`]: crate::Registry
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ProviderRef {
+    /// A provider by its id.
+    Id(ProviderId),
+    /// The host of a server no id was named for.
+    Host(String),
+}
+
+impl ProviderRef {
+    /// The id, when the provider is named by one.
+    pub fn as_id(&self) -> Option<&ProviderId> {
+        match self {
+            Self::Id(id) => Some(id),
+            Self::Host(_) => None,
+        }
+    }
+
+    /// The id or the host as text, such as `example-cloud` or
+    /// `api.example.com`: what the app shows for a provider no entry
+    /// names.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Id(id) => id.as_str(),
+            Self::Host(host) => host,
+        }
+    }
+
+    /// The provider with the id `id`.
+    ///
+    /// ```
+    /// use otty_agents::ProviderRef;
+    ///
+    /// assert_eq!(
+    ///     ProviderRef::of_id("example-cloud").as_str(),
+    ///     "example-cloud"
+    /// );
+    /// ```
+    pub fn of_id(id: impl Into<String>) -> Self {
+        Self::Id(ProviderId::new(id))
+    }
+}
+
+/// What the app shows and needs to know of a provider (spec "Links in the
+/// interface"): its id, name and icon, the pages of its usage, the hosts
+/// of its servers, and the plugin part that reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderEntry {
+    id: ProviderId,
+    name: String,
+    icon: Option<Vec<u8>>,
+    usage_page: Option<String>,
+    plan_usage_page: Option<String>,
+    hosts: Vec<String>,
+    priced_as: Option<String>,
+    part: PluginPart,
+    log_in: Option<LogInWith>,
+}
+
+impl ProviderEntry {
+    /// The id of the provider.
+    pub fn id(&self) -> &ProviderId {
+        &self.id
+    }
+
+    /// The name shown to the user, such as "Example Cloud".
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The SVG of its icon, in one color the app tints; `None` when it has
+    /// none, and the app draws the first letter of its name.
+    pub fn icon(&self) -> Option<&[u8]> {
+        self.icon.as_deref()
+    }
+
+    /// The domains of its servers, such as `example.com`. A server is the
+    /// provider's when its host is one of them or ends with `.` and one.
+    pub fn hosts(&self) -> &[String] {
+        &self.hosts
+    }
+
+    /// The name the price table knows the provider by: the one its part
+    /// gives in `priced_as`, else its id.
+    ///
+    /// ```
+    /// use otty_agents::{ProviderEntry, ProviderId};
+    /// use otty_plugin_types::PluginPart;
+    ///
+    /// let part = PluginPart::new("example", "Example", "0.1.0", "", "google");
+    /// let google = ProviderEntry::new(ProviderId::new("google"), "Google", part);
+    ///
+    /// assert_eq!(google.price_name(), "google");
+    /// assert_eq!(google.with_priced_as("gemini").price_name(), "gemini");
+    /// ```
+    pub fn price_name(&self) -> &str {
+        self.priced_as.as_deref().unwrap_or(self.id.as_str())
+    }
+
+    /// The plugin part that reads the provider's accounts.
+    pub fn part(&self) -> &PluginPart {
+        &self.part
+    }
+
+    /// The agent part Add account logs in with for OTTY's own login of
+    /// this provider (spec 2026-11-23-accounts-apart-from-profiles,
+    /// Decision 6); `None` when its part offers no "Log in with".
+    pub fn log_in(&self) -> Option<&LogInWith> {
+        self.log_in.as_ref()
+    }
+
+    /// The page of the provider where the user sees the use of an account
+    /// of `kind`, opened in the browser: the plan's page for a
+    /// subscription, the console's usage page for a key or an
+    /// organization. `None` when the provider names none.
+    pub fn usage_page(&self, kind: AccountKind) -> Option<&str> {
+        let plan = match kind {
+            AccountKind::Subscription => self.plan_usage_page.as_deref(),
+            _ => None,
+        };
+
+        plan.or(self.usage_page.as_deref())
+    }
+
+    /// Whether the provider serves `host`: it is one of its domains or
+    /// ends with `.` and one.
+    ///
+    /// ```
+    /// use otty_agents::{ProviderEntry, ProviderId};
+    /// use otty_plugin_types::PluginPart;
+    ///
+    /// let part = PluginPart::new("example", "Example", "0.1.0", "", "cloud");
+    /// let cloud = ProviderEntry::new(ProviderId::new("cloud"), "Cloud", part)
+    ///     .with_hosts(["example.com"]);
+    ///
+    /// assert!(cloud.serves_host("api.example.com"));
+    /// assert!(!cloud.serves_host("notexample.com"));
+    /// ```
+    pub fn serves_host(&self, host: &str) -> bool {
+        self.hosts.iter().any(|domain| is_host_of(host, domain))
+    }
+
+    /// Whether this entry is the part of the plugin `plugin` for the
+    /// provider `provider`: two plugins may each have a part for the same
+    /// provider.
+    pub fn is_part(&self, plugin: &str, provider: &ProviderId) -> bool {
+        self.part.plugin() == plugin && self.id == *provider
+    }
+
+    /// An entry read by `part`, with no icon, no usage page and no host.
+    pub fn new(
+        id: ProviderId,
+        name: impl Into<String>,
+        part: PluginPart,
+    ) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            icon: None,
+            usage_page: None,
+            plan_usage_page: None,
+            hosts: Vec::new(),
+            priced_as: None,
+            part,
+            log_in: None,
+        }
+    }
+
+    /// The same entry with the SVG `icon`.
+    pub fn with_icon(mut self, icon: Vec<u8>) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// The same entry whose servers are at `hosts`, in lower case.
+    pub fn with_hosts<'a>(
+        mut self,
+        hosts: impl IntoIterator<Item = &'a str>,
+    ) -> Self {
+        self.hosts = hosts
+            .into_iter()
+            .map(|host| host.trim().to_ascii_lowercase())
+            .filter(|host| !host.is_empty())
+            .collect();
+        self
+    }
+
+    /// The same entry whose usage page is `page`: the page of a key or an
+    /// organization, and of a subscription too unless
+    /// [`ProviderEntry::with_plan_usage_page`] names another.
+    pub fn with_usage_page(mut self, page: impl Into<String>) -> Self {
+        self.usage_page = Some(page.into());
+        self
+    }
+
+    /// The same entry whose subscriptions show their use on `page`.
+    pub fn with_plan_usage_page(mut self, page: impl Into<String>) -> Self {
+        self.plan_usage_page = Some(page.into());
+        self
+    }
+
+    /// The same entry known to the price table as `name`, when that is
+    /// not its id.
+    pub fn with_priced_as(mut self, name: impl Into<String>) -> Self {
+        self.priced_as = Some(name.into());
+        self
+    }
+
+    /// The same entry whose part offers Add account → "Log in with" the
+    /// agent part of `log_in`.
+    pub fn with_log_in(mut self, log_in: LogInWith) -> Self {
+        self.log_in = Some(log_in);
+        self
+    }
+}
+
+/// The agent part a provider part logs in with for OTTY's own login: its
+/// id, and its name for the label "Log in with <name>".
+///
+/// ```
+/// use otty_agents::{AgentId, LogInWith};
+///
+/// let codex = LogInWith::new(AgentId::new("codex"), "Codex");
+///
+/// assert_eq!(codex.agent().as_str(), "codex");
+/// assert_eq!(codex.name(), "Codex");
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogInWith {
+    agent: AgentId,
+    name: String,
+}
+
+impl LogInWith {
+    /// The id of the agent part, of the same plugin.
+    pub fn agent(&self) -> &AgentId {
+        &self.agent
+    }
+
+    /// The name of the agent part, such as "Codex".
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The agent part `agent` named `name`.
+    pub fn new(agent: AgentId, name: impl Into<String>) -> Self {
+        Self {
+            agent,
+            name: name.into(),
+        }
+    }
+}
+
+/// Whether `host` is `domain` or ends with `.` and `domain`: the rule by
+/// which a provider serves the host of a server. Neither is trimmed nor
+/// put in lower case here.
+fn is_host_of(host: &str, domain: &str) -> bool {
+    host == domain
+        || host
+            .strip_suffix(domain)
+            .is_some_and(|start| start.ends_with('.'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tealcloud_entry() -> ProviderEntry {
+        ProviderEntry::new(
+            ProviderId::new("tealcloud"),
+            "Tealcloud",
+            crate::testing::made_up_part("tealcloud"),
+        )
+        .with_hosts(["tealcloud.example"])
+    }
+
+    /// Today's `PROVIDER_DOMAINS` rule: a server is a provider's when its
+    /// host is one of the provider's domains or ends with `.` and one.
+    #[test]
+    fn a_provider_serves_its_domains_and_their_subdomains_only() {
+        let tealcloud = tealcloud_entry();
+
+        assert!(tealcloud.serves_host("tealcloud.example"));
+        assert!(tealcloud.serves_host("api.tealcloud.example"));
+        for host in [
+            "tealcloud.example.example.com",
+            "nottealcloud.example",
+            "com",
+        ] {
+            assert!(!tealcloud.serves_host(host), "{host}");
+        }
+    }
+
+    #[test]
+    fn an_entry_is_the_part_of_its_plugin_for_its_provider() {
+        let tealcloud = tealcloud_entry();
+        let id = ProviderId::new("tealcloud");
+
+        assert!(tealcloud.is_part("example", &id));
+        assert!(!tealcloud.is_part("other", &id));
+        assert!(!tealcloud.is_part("example", &ProviderId::new("anthropic")));
+    }
+
+    /// Open usage page: a subscription opens the page of its plan, a key
+    /// or an organization the usage page of the provider's console.
+    #[test]
+    fn a_subscription_opens_its_plan_page_and_a_key_the_console() {
+        let anthropic = ProviderEntry::new(
+            ProviderId::new("anthropic"),
+            "Anthropic",
+            crate::testing::made_up_part("anthropic"),
+        )
+        .with_usage_page("https://console.anthropic.com/settings/usage")
+        .with_plan_usage_page("https://claude.ai/settings/usage");
+        let tealcloud = tealcloud_entry()
+            .with_usage_page("https://platform.tealcloud.example/usage");
+
+        assert_eq!(
+            anthropic.usage_page(AccountKind::Subscription),
+            Some("https://claude.ai/settings/usage")
+        );
+        assert_eq!(
+            anthropic.usage_page(AccountKind::Key),
+            Some("https://console.anthropic.com/settings/usage")
+        );
+        assert_eq!(
+            tealcloud.usage_page(AccountKind::Subscription),
+            Some("https://platform.tealcloud.example/usage")
+        );
+        assert_eq!(tealcloud_entry().usage_page(AccountKind::Key), None);
+    }
+}

@@ -1,0 +1,101 @@
+//! The I/O of Agents mode: reading the profiles, the sessions and the
+//! usage of the accounts, and saving the profiles in OTTY's state database.
+//!
+//! The agents feature says what to read; this crate reads it on a thread of
+//! its own and answers with an [`AgentsIntent`](otty_app_agents::AgentsIntent).
+//! [`load_profiles`] reads the agents setup from the store, finds the
+//! default profile of each agent and checks each profile: its program is
+//! looked up on the `PATH` of the user's login shell, the way the agent tab
+//! starts it. With the profiles it asks each provider part for the accounts it
+//! finds in the shown profiles of its own plugin and in the folders of its
+//! own logins. [`load_sessions`] reads
+//! the sessions of one profile and finds the project folders that no
+//! longer exist. [`load_spend`] counts the tokens
+//! one profile spent from its session files, by the days of the user's
+//! time zone, which it asks from the system. [`load_bill`] reads the real
+//! bill of an organization through the part that found it, with the admin
+//! key the user gave, read from its file or from a variable of the user's
+//! login shell, and dropped right after the request.
+//! [`load_account_usage`] reads the usage of one account through the
+//! part that found it, in the folders it found it in: the money left, a
+//! key limit or the limits of a subscription, which may ask the
+//! provider's server, or start the agent's program and read its screen in
+//! a hidden terminal, only while Agents mode is on screen.
+//! [`load_prices`] reads the list prices of the money at API prices: the
+//! LiteLLM price table, fetched at most once a day, its prices kept in
+//! OTTY's state database.
+//! [`load_session_stats`] and [`load_project_stats`] read the statistics of
+//! a session or of a project folder from the agents' session files.
+//! [`launch`] asks an agent for the command that starts or continues a
+//! session, off the UI thread, since its part runs in the plugin process.
+//! [`load_version`] asks an agent's program for its version with
+//! `--version`, which the feature asks for only while the mode is on
+//! screen. [`save_profiles`] creates the folders of new profiles and writes
+//! the agents setup; it never deletes a folder. [`copy_command`] puts the
+//! command that continues a session on the clipboard. [`look_up_folder`]
+//! tells the folder field of the New session and profile dialogs whether
+//! its typed folder is there and which folders it may stand for.
+//! [`open_page`] opens a page, such as the usage page of an account, in
+//! the user's browser.
+//! [`prepare_own_login`], [`make_own_login_folder`], [`check_own_login`]
+//! and [`remove_own_login_folder`] make OTTY's own login of a provider part
+//! in its data folder, `accounts/<id>/`, ask the part about it once its
+//! login tab closed, and remove that folder when it holds no login or the
+//! user removed its account; [`log_in_again`] asks the part for the login
+//! command of a folder made before.
+//! The parts that are on of the installed plugins, the agents, the
+//! provider parts and the registry, run in the plugin process,
+//! `otty-app-plugin-host`. [`engine_setup`]
+//! tells how that process sets its engine up, and [`readers_now`] and
+//! [`load_readers`] give what Agents mode reads with once the installed
+//! plugins are loaded ([`LoadedReaders`]), at start and on a thread of its
+//! own when they change. [`tell_language`] gives the plugins a language
+//! the user picked and tells the ones with the language receiver.
+//! [`new_profile_id`] makes the random id of a profile the user adds.
+//! The binary only calls them and wraps the intent into its message.
+
+mod account_usage;
+mod background;
+mod bill;
+mod browser;
+mod clipboard;
+mod folder_lookup;
+mod launch;
+mod load;
+mod own_login;
+mod plugin_language;
+mod plugin_parts;
+mod plugin_readers;
+mod prices;
+mod random_id;
+mod save;
+mod saved;
+mod spend;
+mod stats;
+#[cfg(test)]
+mod testing;
+mod time_zone;
+mod version;
+
+pub use account_usage::load_account_usage;
+pub use bill::load_bill;
+pub use browser::open_page;
+pub use clipboard::copy_command;
+pub use folder_lookup::look_up_folder;
+pub use launch::launch;
+pub use load::{load_profiles, load_sessions};
+pub use own_login::{
+    check_own_login, log_in_again, make_own_login_folder, prepare_own_login,
+    remove_own_login_folder,
+};
+pub use plugin_language::{LanguageReceivers, tell_language};
+pub use plugin_parts::ProviderList;
+pub use plugin_readers::{
+    LoadedReaders, engine_setup, load_readers, plugin_variables, readers_now,
+};
+pub use prices::load_prices;
+pub use random_id::new_profile_id;
+pub use save::save_profiles;
+pub use spend::load_spend;
+pub use stats::{load_project_stats, load_session_stats};
+pub use version::load_version;

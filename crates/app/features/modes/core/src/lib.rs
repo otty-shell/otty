@@ -10,8 +10,8 @@
 //!
 //! The feature reads and writes no files. Pinning and unpinning report
 //! [`ModesOutcome::SavePinned`]; `otty-app-modes-io` writes the pinned modes
-//! file and the answer comes back as [`ModesIntent::PinnedSaved`]. The side
-//! panels stay with the frame.
+//! file and the answer comes back as [`ModesIntent::PinnedSaved`] or
+//! [`ModesIntent::PinnedSaveFailed`]. The side panels stay with the frame.
 //!
 //! # Example
 //!
@@ -27,7 +27,7 @@
 //! assert_eq!(switched, vec![ModesOutcome::ModeChanged(Mode::Containers)]);
 //!
 //! let unpinned = modes.reduce(ModesIntent::Unpin(Mode::Containers), ());
-//! assert_eq!(unpinned, vec![ModesOutcome::SavePinned(Vec::new())]);
+//! assert_eq!(unpinned, vec![ModesOutcome::SavePinned(vec![Mode::Agents])]);
 //! // The active mode stays active, as a temporary tab.
 //! assert_eq!(modes.active(), Mode::Containers);
 //! ```
@@ -46,7 +46,7 @@ use otty_app_domain::mode::Mode;
 use otty_app_slots::{Component, Overlay, Overlays};
 use otty_app_theme::theme::ThemeProps;
 use state::ModesState;
-pub use types::DEFAULT_PINNED;
+pub use types::{DEFAULT_PINNED, PinnedModesReadFailed};
 use view::{mode_menu, mode_switcher};
 
 /// The modes feature: the active mode, the pinned modes and the All modes
@@ -109,8 +109,8 @@ impl Modes {
 
         if state.pinned().len() < pinned.len() {
             log::warn!(
-                "modes.json: Terminal, repeated modes and modes past the pin \
-                 limit skipped"
+                "pinned modes: Terminal, repeated modes and modes past the \
+                 pin limit skipped"
             );
         }
 
@@ -204,8 +204,11 @@ mod tests {
 
         let unpinned = modes.switcher_modes();
 
-        assert_eq!(pinned, vec![Mode::Terminal, Mode::Containers]);
-        assert_eq!(unpinned, vec![Mode::Terminal]);
+        assert_eq!(
+            pinned,
+            vec![Mode::Terminal, Mode::Containers, Mode::Agents]
+        );
+        assert_eq!(unpinned, vec![Mode::Terminal, Mode::Agents]);
     }
 
     #[test]

@@ -1,9 +1,16 @@
 //! The notifications feature of the OTTY app: it tells the user about errors
-//! with toasts at the top of the window and keeps the last ones for the list
-//! under the bell in the header.
+//! and finished actions with toasts at the top of the window and keeps the
+//! last ones for the list under the bell in the header.
 //!
 //! Other features report an error through their own outcome, and the binary
-//! turns it into [`NotificationsIntent::Push`]. The feature does no I/O: the
+//! turns it into [`NotificationsIntent::Push`]; a finished action, such as
+//! "Plugin OpenCode reloaded", into [`NotificationsIntent::PushDone`]. An
+//! error whose cause shows somewhere, such as a refused command of a
+//! plugin on a profile's page, comes as
+//! [`NotificationsIntent::PushWithPlace`] with a plain
+//! [`AppPlace`](otty_app_domain::place::AppPlace): a press on its toast or
+//! its row reports [`NotificationsOutcome::OpenPlace`], and the binary opens
+//! it. The feature does no I/O: the
 //! binary reads the clock into [`NotificationsCtx`]. The toast timer runs
 //! from the feature's own [`Component::subscription`] while a toast shows.
 //!
@@ -43,6 +50,8 @@ mod event;
 mod model;
 mod reducer;
 mod state;
+#[cfg(test)]
+mod testing;
 mod view;
 
 use std::time::Duration;
@@ -60,7 +69,7 @@ use view::{notification_list, toast_stack};
 /// toast goes away about five seconds after it came.
 const TOAST_TICK: Duration = Duration::from_millis(250);
 
-/// The notifications feature: the error toasts and the list under the bell.
+/// The notifications feature: the toasts and the list under the bell.
 ///
 /// The list is kept in memory only and holds the last 100 notifications.
 ///
@@ -192,7 +201,7 @@ mod tests {
     #[test]
     fn while_a_toast_shows_the_timer_runs_and_stops_after_it() {
         let mut notifications = Notifications::new();
-        let pushed = Instant::now();
+        let pushed = crate::testing::now();
         let _ = notifications.reduce(
             NotificationsIntent::Push(String::from("disk full")),
             at(pushed),
@@ -220,7 +229,7 @@ mod tests {
 
         let _ = notifications.reduce(
             NotificationsIntent::Push(String::from("disk full")),
-            at(Instant::now()),
+            at(crate::testing::now()),
         );
 
         assert!(without);
@@ -237,7 +246,7 @@ mod tests {
         let closed = notifications.overlay(theme).is_none();
 
         let _ = notifications
-            .reduce(NotificationsIntent::OpenList, at(Instant::now()));
+            .reduce(NotificationsIntent::OpenList, at(crate::testing::now()));
 
         let kind = notifications.overlay(theme).map(|open| open.kind());
         assert!(closed);

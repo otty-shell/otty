@@ -24,10 +24,26 @@ disallowed-methods = [
     # Processes run in the io crate or the binary.
     { path = "std::process::Command::new", reason = "a feature runs no process; its io crate or the binary does it" },
 
+    # Threads start in the io crates, through otty-app-background, or in the
+    # binary; a feature asks for slow work with an outcome.
+    { path = "std::thread::spawn", reason = "a feature starts no thread; its io crate does the work through otty-app-background" },
+    { path = "std::thread::Builder::spawn", reason = "a feature starts no thread; its io crate does the work through otty-app-background" },
+
     # The environment is read in the binary.
     { path = "std::env::var", reason = "a feature reads no environment; the binary does it and passes the value" },
     { path = "std::env::var_os", reason = "a feature reads no environment; the binary does it and passes the value" },
     { path = "std::env::vars", reason = "a feature reads no environment; the binary does it and passes the value" },
+    # The user's time zone comes from the `TZ` variable and the system's
+    # files; the io crate or the binary reads it and passes the `TimeZone`.
+    { path = "jiff::tz::TimeZone::system", reason = "a feature reads no time zone; its io crate or the binary does it and passes the value" },
+    { path = "jiff::tz::TimeZone::try_system", reason = "a feature reads no time zone; its io crate or the binary does it and passes the value" },
+    { path = "jiff::Zoned::now", reason = "a feature reads no time zone; its io crate or the binary does it and passes the value" },
+    { path = "jiff::tz::TimeZone::get", reason = "a feature reads no time zone database; its io crate or the binary does it and passes the value" },
+    { path = "jiff::tz::db", reason = "a feature reads no time zone database; its io crate or the binary does it and passes the value" },
+    # The clock is read in the binary, which passes the time in the ctx of
+    # the feature, so a reduce stays plain and tests pick the time.
+    { path = "std::time::SystemTime::now", reason = "a feature reads no clock; the binary reads it and passes the time in the ctx" },
+    { path = "std::time::Instant::now", reason = "a feature reads no clock; the binary reads it and passes the time in the ctx" },
 
     # Files are read and written in the io crate or the binary.
     { path = "std::fs::read", reason = "a feature touches no files; its io crate or the binary does it" },
@@ -46,4 +62,75 @@ disallowed-methods = [
     { path = "std::path::Path::exists", reason = "a feature touches no files; its io crate or the binary does it" },
     { path = "std::path::Path::is_dir", reason = "a feature touches no files; its io crate or the binary does it" },
     { path = "std::path::Path::is_file", reason = "a feature touches no files; its io crate or the binary does it" },
+
+    # An agent reads its files, servers and programs in the io crate. The
+    # core learns what an agent can do from its registry entry and from
+    # `Agent::writes_cost`.
+    { path = "otty_agents::Agent::detect", reason = "a feature reads no agent; its io crate does it" },
+    { path = "otty_agents::Agent::launch", reason = "a feature runs no plugin; it reports AgentsOutcome::Launch and its io crate asks the agent off the UI thread" },
+    { path = "otty_agents::Agent::sessions", reason = "a feature reads no agent; its io crate does it" },
+    { path = "otty_agents::Agent::spend", reason = "a feature reads no agent; its io crate does it" },
+    { path = "otty_agents::Agent::session_stats", reason = "a feature reads no agent; its io crate does it" },
+    { path = "otty_agents::Agent::project_stats", reason = "a feature reads no agent; its io crate does it" },
+    { path = "otty_agents::Agent::version", reason = "a feature runs no plugin; its io crate asks the agent part for the version" },
+    { path = "otty_agents::Agent::start_program_from", reason = "a feature runs no plugin; its io crate tells the plugins where it found their programs" },
+    { path = "otty_agents::KeptPrices::kept", reason = "a feature reads no prices; its io crate or the binary does it" },
+    { path = "otty_agents::KeptPrices::keep", reason = "a feature keeps no prices; its io crate or the binary does it" },
+    { path = "otty_agents::profile_status", reason = "a feature reads no agent; its io crate does it" },
+    { path = "otty_agents::read_session_stats", reason = "a feature reads no agent; its io crate does it" },
+    { path = "otty_agents::read_project_stats", reason = "a feature reads no agent; its io crate does it" },
+    { path = "otty_agents::profiles", reason = "a feature reads no agent; its io crate does it" },
+    { path = "otty_agents::create_config_dir", reason = "a feature touches no files; its io crate does it" },
+    { path = "otty_agents::find_program", reason = "a feature touches no files; its io crate finds the agents' programs" },
+    { path = "otty_agents::KeyRef::read", reason = "a feature reads no key; its io crate does it" },
+    { path = "otty_agents::PriceSource::read", reason = "a feature reads no prices; its io crate does it" },
+    { path = "otty_agents::read_given_keys", reason = "a feature reads no key; its io crate does it" },
+    { path = "otty_agents::ProgramPlace::find", reason = "a feature touches no files; its io crate finds the agents' programs" },
+
+    # The reads through the agent and provider parts are in
+    # otty-agents-plugins (issue 14 of spec
+    # 2026-11-27-agents-review-followups). No core crate depends on it (a
+    # crate dependency limit in deny.toml); these bans stay as a second
+    # line.
+    { path = "otty_agents_plugins::read_bill", reason = "a feature reads no agent; its io crate does it" },
+    { path = "otty_agents_plugins::find_accounts", reason = "a feature runs no plugin; its io crate asks the provider parts" },
+    { path = "otty_agents_plugins::read_account_usage", reason = "a feature runs no plugin; its io crate asks the provider parts" },
+    { path = "otty_agents_plugins::own_login_accounts", reason = "a feature runs no plugin; its io crate asks the provider parts" },
+    { path = "otty_agents_plugins::log_in_command", reason = "a feature runs no plugin; its io crate asks the provider parts" },
+
+    # The plugin process is started, set up and called in the io crates and
+    # the binary. Since issue 14 of spec 2026-11-27-agents-review-followups
+    # no core crate reaches it, not even through otty-agents; the plain
+    # values a feature shows are in otty-plugin-types.
+    { path = "otty_plugin_process::PluginProcess::load_wasm", reason = "a feature runs no plugin; its io crate loads them" },
+    { path = "otty_plugin_process::PluginProcess::compile", reason = "a feature runs no plugin; otty-app-plugins-io compiles them" },
+    { path = "otty_plugin_process::PluginProcess::restart", reason = "a feature runs no plugin; it reports an outcome and the binary restarts the process" },
+    { path = "otty_plugin_process::PluginProcess::set_language", reason = "a feature runs no plugin; its io crate tells the process" },
+    { path = "otty_plugin_process::PluginProcess::set_keyring_plugins", reason = "a feature runs no plugin; it reports an outcome and the binary tells the process" },
+    { path = "otty_plugin_process::PluginProcess::remove_compiled", reason = "a feature runs no plugin; otty-app-plugins-io does it" },
+    { path = "otty_plugin_process::RunningPlugin::start_calls", reason = "a feature runs no plugin; its io crate calls the parts off the UI thread" },
+    { path = "otty_plugin_process::RunningPlugin::list_files", reason = "a feature runs no plugin; its io crate calls the parts off the UI thread" },
+    { path = "otty_plugin_process::RunningPlugin::language_changed", reason = "a feature runs no plugin; its io crate tells the plugins" },
+    { path = "otty_plugin_process::RunningPlugin::set_program_path", reason = "a feature runs no plugin; its io crate tells the plugins where it found their programs" },
+
+    # Plugins are found, installed, updated, removed and loaded in the io
+    # crates. Plugins mode shows the plans, updates and reports
+    # otty-app-plugins-io gives it, as plain values of otty-plugin-types;
+    # since issue 04 of spec 2026-11-27-agents-review-followups no core
+    # crate depends on the installer or the engine (a crate dependency
+    # limit in deny.toml), and these bans stay as a second line.
+    { path = "otty_plugin_releases::Installer::open", reason = "a feature changes no plugin; otty-app-plugins-io does it" },
+    { path = "otty_plugin_releases::Installer::refresh_catalog", reason = "a feature changes no plugin; otty-app-plugins-io does it" },
+    { path = "otty_plugin_releases::Installer::read_catalog_now", reason = "a feature changes no plugin; otty-app-plugins-io does it" },
+    { path = "otty_plugin_releases::Installer::find_in_catalog", reason = "a feature changes no plugin; otty-app-plugins-io does it" },
+    { path = "otty_plugin_releases::Installer::find_local", reason = "a feature changes no plugin; otty-app-plugins-io does it" },
+    { path = "otty_plugin_releases::Installer::install", reason = "a feature changes no plugin; otty-app-plugins-io does it" },
+    { path = "otty_plugin_releases::Installer::set_part_on", reason = "a feature changes no plugin; otty-app-plugins-io does it" },
+    { path = "otty_plugin_releases::Installer::remove", reason = "a feature changes no plugin; otty-app-plugins-io does it" },
+    { path = "otty_plugin_releases::Installer::check_update", reason = "a feature changes no plugin; otty-app-plugins-io does it" },
+    { path = "otty_plugin_releases::Installer::check_updates", reason = "a feature changes no plugin; otty-app-plugins-io does it" },
+    { path = "otty_plugin_releases::Installer::reload_local", reason = "a feature changes no plugin; otty-app-plugins-io does it" },
+    { path = "otty_plugin_releases::Installer::reinstall", reason = "a feature changes no plugin; otty-app-plugins-io does it" },
+    { path = "otty_plugin_host::PluginEngine::new", reason = "a feature runs no plugin; otty-app-agents-io loads them" },
+    { path = "otty_plugin_host::PluginEngine::load", reason = "a feature runs no plugin; otty-app-agents-io loads them" },
 ]

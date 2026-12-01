@@ -6,7 +6,6 @@
 //! back as a containers intent.
 
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use iced::Task;
@@ -17,6 +16,7 @@ use otty_app_containers::{
     CreateIntent, EngineAction, InspectTarget, InspectorIntent, LoadedList,
     LoadedLists, LogTarget, PullHandle, ResourceKind, RunIntent,
 };
+use otty_app_domain::web_page::WebPage;
 use otty_containers::{
     Container, ContainerRun, Engine, EngineError, EngineInfo, ImageDefaults,
     PullProgress, RunRequest, discover, host_folder_exists, wait_for,
@@ -88,17 +88,13 @@ pub fn load_list(
     })
 }
 
-/// Put `text` on the clipboard.
-pub fn copy_to_clipboard(text: String) -> Task<ContainersIntent> {
-    iced::clipboard::write(text)
-}
-
-/// Open `url` in the default browser. Whether the browser could be started
-/// comes back as [`ContainersIntent::LinkOpened`].
-pub fn open_url(url: String) -> Task<ContainersIntent> {
-    Task::perform(async move { start_browser(&url) }, |result| {
-        ContainersIntent::LinkOpened(result)
-    })
+/// Open `page` in the default browser. Whether the browser could be
+/// started comes back as [`ContainersIntent::LinkOpened`].
+pub fn open_url(page: WebPage) -> Task<ContainersIntent> {
+    Task::perform(
+        async move { otty_app_browser::open(&page) },
+        ContainersIntent::LinkOpened,
+    )
 }
 
 /// Make the engine call of an action; the result comes back as
@@ -480,41 +476,6 @@ fn failed_list(resource: ResourceKind, error: ContainersError) -> LoadedList {
     }
 }
 
-/// Open `url` in the default browser with `xdg-open` (Linux) or `open`
-/// (macOS). The error is why the opener could not be started; it is logged
-/// too. An opener that starts but then fails reports later, on a helper
-/// thread, and that is only logged.
-fn start_browser(url: &str) -> Result<(), String> {
-    let program = if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-
-    let spawned = Command::new(program)
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
-
-    let mut child = spawned.map_err(|err| {
-        log::warn!("opening {url} failed: cannot run {program}: {err}");
-        format!("cannot run {program}: {err}")
-    })?;
-
-    // Wait on a thread so the finished opener does not stay a zombie.
-    std::thread::spawn(move || match child.wait() {
-        Ok(status) if !status.success() => {
-            log::warn!("{program} failed to open a link: {status}");
-        },
-        Ok(_) => {},
-        Err(err) => log::warn!("{program} wait failed: {err}"),
-    });
-
-    Ok(())
-}
-
 fn run_intent(intent: RunIntent) -> ContainersIntent {
     ContainersIntent::Run(intent)
 }
@@ -527,8 +488,7 @@ fn inspector_intent(intent: InspectorIntent) -> ContainersIntent {
 mod tests {
     use std::time::Instant;
 
-    use iced_test::runtime::Action;
-    use iced_test::runtime::task::into_stream;
+    use otty_app_testing::task::task_outputs;
     use otty_containers::{EngineKind, fixtures};
 
     use super::*;
@@ -538,23 +498,10 @@ mod tests {
     fn run_waiting_task(
         task: Task<ContainersIntent>,
     ) -> (Vec<ContainersIntent>, Duration) {
-        let runtime = iced::executor::Default::new().expect("a tokio runtime");
-        let stream = into_stream(task).expect("a task");
-
         let started = Instant::now();
-        let actions: Vec<Action<ContainersIntent>> =
-            runtime.block_on(stream.collect());
-        let took = started.elapsed();
+        let intents = task_outputs(task);
 
-        let intents = actions
-            .into_iter()
-            .filter_map(|action| match action {
-                Action::Output(intent) => Some(intent),
-                _ => None,
-            })
-            .collect();
-
-        (intents, took)
+        (intents, started.elapsed())
     }
 
     /// A pull handle of a task that never runs.
@@ -758,14 +705,6 @@ mod tests {
         assert_eq!(background.units(), 1);
         assert_eq!(load.units(), 1);
         assert_eq!(reload.units(), 1);
-    }
-
-    #[test]
-    fn copying_runs_one_clipboard_task() {
-        let copy =
-            copy_to_clipboard(String::from("sudo systemctl start docker"));
-
-        assert_eq!(copy.units(), 1);
     }
 
     #[test]

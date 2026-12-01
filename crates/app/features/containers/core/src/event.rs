@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use iced::{Point, Size};
 use otty_app_domain::mode::Mode;
+use otty_app_domain::web_page::{PageOpenError, WebPage};
 use otty_containers::{
     Container, Discovery, EngineAddress, EngineInfo, RunRequest,
 };
@@ -36,7 +37,11 @@ pub enum ContainersIntent {
     /// The active mode changed: Containers mode enters, any other mode
     /// leaves it.
     ModeChanged(Mode),
-    /// Containers mode became active: search for engines, then load their
+    /// OTTY started: search for engines and load their lists once while
+    /// Containers mode is not on screen (spec Decision 10 of Agents mode).
+    LoadInBackground,
+    /// Containers mode became active: search for engines unless a search
+    /// ended within the period of the engine search timer, then load their
     /// lists, and ask again about the folders of an open Run form.
     Enter,
     /// Another mode became active: start no more engine work.
@@ -94,11 +99,15 @@ pub enum ContainersIntent {
     CopyCommand(String),
     /// Open this page in the browser (the Install and How to fix buttons).
     OpenLink(String),
-    /// An inspector tab was pressed.
+    /// An inspector tab was pressed, or picked from the drop-down that
+    /// holds the tabs in a narrow panel.
     SelectInspectorTab(InspectorTab),
+    /// The drop-down that holds the inspector tabs in a narrow panel was
+    /// pressed, or a press landed outside its open list.
+    ToggleInspectorTabList,
     /// The browser was asked to open a page; the error is why it could not
     /// be started.
-    LinkOpened(Result<(), String>),
+    LinkOpened(Result<(), PageOpenError>),
     /// An engine event changed this list of this engine (the events watch
     /// sends it at most once per 500 ms per list).
     ListChanged {
@@ -178,7 +187,7 @@ pub enum ContainersOutcome {
     /// Put this text on the clipboard.
     CopyToClipboard(String),
     /// Open this page in the default browser.
-    OpenUrl(String),
+    OpenUrl(WebPage),
     /// A row press selected a row: make the right panel visible, so the
     /// inspector shows it.
     RevealInspector,

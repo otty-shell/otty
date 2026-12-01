@@ -31,7 +31,7 @@ use otty_app_explorer::{DiskOperation, ExplorerIntent};
 pub fn run_disk_operation(operation: DiskOperation) -> Task<ExplorerIntent> {
     Task::perform(
         async move {
-            let result = apply(&operation).map_err(|err| format!("{err}"));
+            let result = apply(&operation);
             (operation, result)
         },
         |(operation, result)| operation_answer(operation, result),
@@ -42,12 +42,13 @@ pub fn run_disk_operation(operation: DiskOperation) -> Task<ExplorerIntent> {
 /// the user about.
 fn operation_answer(
     operation: DiskOperation,
-    result: Result<(), String>,
+    result: io::Result<()>,
 ) -> ExplorerIntent {
     match result {
         Ok(()) => ExplorerIntent::DiskOperationDone { operation },
-        Err(message) => {
-            ExplorerIntent::DiskOperationFailed { operation, message }
+        Err(err) => ExplorerIntent::DiskOperationFailed {
+            operation,
+            message: format!("{err}"),
         },
     }
 }
@@ -92,28 +93,16 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
-    use iced::futures::StreamExt;
-    use iced_test::runtime::Action;
-    use iced_test::runtime::task::into_stream;
+    use otty_app_testing::task::task_outputs;
     use otty_app_testing::temp_dir::TempDir;
 
     use super::*;
 
     /// Run an operation on the runtime the app runs on and return its answer.
     fn run(operation: DiskOperation) -> ExplorerIntent {
-        let runtime = iced::executor::Default::new().expect("a tokio runtime");
-        let stream =
-            into_stream(run_disk_operation(operation)).expect("a task");
-
-        let actions: Vec<Action<ExplorerIntent>> =
-            runtime.block_on(stream.collect());
-
-        actions
+        task_outputs(run_disk_operation(operation))
             .into_iter()
-            .find_map(|action| match action {
-                Action::Output(intent) => Some(intent),
-                _ => None,
-            })
+            .next()
             .expect("the operation should answer")
     }
 

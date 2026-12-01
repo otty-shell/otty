@@ -4,13 +4,12 @@
 //! and the row menu and the dialogs as the mode overlays.
 
 use iced::Element;
-use otty_app_domain::mode::Mode;
-use otty_app_i18n as i18n;
-use otty_app_modes::ModesIntent;
-use otty_app_slots::{MainArea, Overlays, RightPanel, StatusBar as _};
+use otty_app_slots::{
+    MainArea, OverlayKind, Overlays, RightPanel, StatusBar as _,
+};
 use otty_app_theme::theme::ThemeProps;
-use otty_ui_kit::components::status_bar::{StatusBar, StatusItem};
 
+use super::{bar_with_sessions, over_main_area, overlay_layer};
 use crate::app::App;
 use crate::message::AppEvent;
 
@@ -29,7 +28,7 @@ pub(crate) fn main<'a>(
     theme: ThemeProps<'a>,
 ) -> Element<'a, AppEvent> {
     app.containers
-        .main_area(theme)
+        .main_area(theme, std::time::SystemTime::now())
         .into_element(theme)
         .map(AppEvent::Containers)
 }
@@ -45,48 +44,40 @@ pub(crate) fn right_panel<'a>(
 
 /// Status bar of Containers mode: the engine and the counts of the open
 /// list on the left, from the containers feature; on the right the sessions
-/// button, which switches to Terminal mode, and the OTTY version.
+/// button, which switches to Terminal mode, and the OTTY version, as in
+/// Agents mode.
 pub(crate) fn status_bar<'a>(
     app: &'a App,
     theme: ThemeProps<'a>,
 ) -> Element<'a, AppEvent> {
-    let mut bar = StatusBar::new(theme.theme.ui());
-    for item in app.containers.status_bar() {
-        bar = bar.left(item.map(AppEvent::Containers));
-    }
-
-    bar.right(StatusItem::button(
-        i18n::status_sessions(app.tabs.len()),
-        AppEvent::Modes(ModesIntent::Select(Mode::Terminal)),
-    ))
-    .right(StatusItem::text(format!(
-        "OTTY {}",
-        env!("CARGO_PKG_VERSION")
-    )))
-    .into()
-}
-
-/// Return whether the row menu, the confirmation dialog or a create dialog
-/// of Containers mode is open.
-#[cfg(any(not(target_os = "macos"), test))]
-pub(crate) fn has_overlay(app: &App) -> bool {
-    app.containers.has_row_menu()
-        || app.containers.has_confirm()
-        || app.containers.has_create_dialog()
+    bar_with_sessions(theme.theme.ui(), app.tabs.len(), || {
+        app.containers
+            .status_bar()
+            .into_iter()
+            .map(|item| item.map(AppEvent::Containers))
+            .collect()
+    })
 }
 
 /// Overlays of Containers mode: the row menu, the confirmation dialog or the
 /// create dialog, whichever is on top. The row menu opens at the pointer in
-/// window coordinates, so they lie over the whole window.
+/// window coordinates, so it lies over the whole window; a dialog lies in
+/// the main area, so the window buttons stay usable under it.
 pub(crate) fn overlays<'a>(
     app: &'a App,
     theme: ThemeProps<'a>,
 ) -> Vec<Element<'a, AppEvent>> {
-    app.containers
-        .overlay(theme)
-        .map(|overlay| overlay.into_content().map(AppEvent::Containers))
-        .into_iter()
-        .collect()
+    let Some(overlay) = app.containers.overlay(theme) else {
+        return Vec::new();
+    };
+
+    let kind = overlay.kind();
+    let layer = overlay_layer(overlay, AppEvent::Containers);
+    if kind == OverlayKind::Dialog {
+        return vec![over_main_area(layer)];
+    }
+
+    vec![layer]
 }
 
 #[cfg(test)]
@@ -96,6 +87,9 @@ mod tests {
     use otty_app_containers::{
         ActionsIntent, ContainersIntent, Place, ResourceKind, RowAction,
     };
+    use otty_app_domain::mode::Mode;
+    use otty_app_i18n as i18n;
+    use otty_app_modes::ModesIntent;
     use otty_app_slots::Component;
     use otty_app_theme::theme::AppTheme;
     use otty_containers::{EngineKind, fixtures};
@@ -227,7 +221,10 @@ mod tests {
     #[test]
     fn the_run_form_replaces_the_table_and_the_inspector() {
         let mut app = containers_app_with_lists();
-        let _ = app.containers.reduce(ContainersIntent::OpenCreate, ());
+        let _ = app.containers.reduce(
+            ContainersIntent::OpenCreate,
+            crate::dispatch::containers_ctx(),
+        );
         let mut ui = simulator(view(&app));
 
         ui.find(i18n::t(i18n::Key::ContainersRunSubtitle))
@@ -272,11 +269,11 @@ mod tests {
                 index: 5,
                 position: Point::new(400.0, 200.0),
             },
-            (),
+            crate::dispatch::containers_ctx(),
         );
 
-        // The inspector shows a Start button too, under the menu's dismiss
-        // layer; press the first menu item where the menu opened instead.
+        // The inspector shows a Start button too, under the menu; press
+        // the first menu item where the menu opened instead.
         let first_item = Point::new(
             400.0 + spacing::SPACE_2 + 40.0,
             200.0
@@ -290,7 +287,8 @@ mod tests {
             .expect("menu item should show");
         menu_ui.point_at(first_item);
         let _ = menu_ui.simulate(iced_test::simulator::click());
-        let events: Vec<AppEvent> = menu_ui.into_messages().collect();
+        let events: Vec<AppEvent> =
+            menu_ui.into_messages().map(AppEvent::unmarked).collect();
         assert!(events.iter().any(|event| matches!(
             event,
             AppEvent::Containers(ContainersIntent::Actions(
@@ -300,32 +298,35 @@ mod tests {
 
         let _ = app.containers.reduce(
             ContainersIntent::Actions(ActionsIntent::Act(RowAction::Remove)),
-            (),
+            crate::dispatch::containers_ctx(),
         );
         let mut dialog_ui = simulator(view(&app));
         dialog_ui
             .find(i18n::t(i18n::Key::ContainersRemoveContainerText))
             .expect("the remove dialog should show");
         drop(dialog_ui);
-        assert!(has_overlay(&app));
+        assert!(crate::guards::top_overlay(&app).is_some());
 
         let _ = app.containers.reduce(
             ContainersIntent::Actions(ActionsIntent::ConfirmCancelled),
-            (),
+            crate::dispatch::containers_ctx(),
         );
         let _ = app.containers.reduce(
             ContainersIntent::Open(Place::new(
                 docker.address().clone(),
                 ResourceKind::Images,
             )),
-            (),
+            crate::dispatch::containers_ctx(),
         );
-        let _ = app.containers.reduce(ContainersIntent::OpenCreate, ());
+        let _ = app.containers.reduce(
+            ContainersIntent::OpenCreate,
+            crate::dispatch::containers_ctx(),
+        );
         let mut pull_ui = simulator(view(&app));
         pull_ui
             .find(i18n::t(i18n::Key::ContainersFieldImage))
             .expect("the pull dialog should show");
-        assert!(has_overlay(&app));
+        assert!(crate::guards::top_overlay(&app).is_some());
     }
 
     /// Presses the first container row's "⋯" button in the window and
@@ -434,7 +435,10 @@ mod tests {
         use crate::testing::frames::{Frames, scroll_main_area};
 
         let mut app = containers_app_with_lists();
-        let _ = app.containers.reduce(ContainersIntent::OpenCreate, ());
+        let _ = app.containers.reduce(
+            ContainersIntent::OpenCreate,
+            crate::dispatch::containers_ctx(),
+        );
         let mut frames = Frames::new();
 
         let _ = frames.frame(&app, None);
@@ -444,9 +448,10 @@ mod tests {
             RunEdit::AddPort,
             RunEdit::PortHost(0, String::from("not a port")),
         ] {
-            let _ = app
-                .containers
-                .reduce(ContainersIntent::Run(RunIntent::Edited(edit)), ());
+            let _ = app.containers.reduce(
+                ContainersIntent::Run(RunIntent::Edited(edit)),
+                crate::dispatch::containers_ctx(),
+            );
             offsets.push(frames.frame(&app, None));
         }
 
@@ -454,10 +459,10 @@ mod tests {
         assert!(offsets.iter().all(|offset| *offset == offsets[0]));
     }
 
-    /// A Containers dialog sends nothing from its dimmed area: a press there
-    /// leaves it open (old overlay test).
+    /// Issue 18: a press on the dimmed area of a Containers dialog sends
+    /// its Cancel, as for every dialog.
     #[test]
-    fn a_press_on_the_dimmed_area_of_a_containers_dialog_sends_nothing() {
+    fn a_press_on_the_dimmed_area_of_a_containers_dialog_cancels_it() {
         let mut app = containers_app_with_lists();
         crate::testing::window::open_confirm(&mut app);
         let mut ui = simulator(view(&app));
@@ -467,9 +472,12 @@ mod tests {
 
         let events: Vec<AppEvent> = ui.into_messages().collect();
         assert!(
-            !events
-                .iter()
-                .any(|event| matches!(event, AppEvent::Containers(_))),
+            matches!(
+                events.as_slice(),
+                [AppEvent::Containers(ContainersIntent::Actions(
+                    ActionsIntent::ConfirmCancelled
+                ))]
+            ),
             "{events:?}"
         );
     }
@@ -527,6 +535,75 @@ mod tests {
                 .expect("status bar item should be visible");
         }
         assert!(ui.find(i18n::t(i18n::Key::ContainersStatusMode)).is_err());
+    }
+
+    /// In a narrow window the engine and the counts give way, so the
+    /// sessions button and the version stay in the bar.
+    #[test]
+    fn in_a_narrow_bar_the_sessions_button_and_the_version_stay() {
+        let app = containers_app_with_lists();
+        let theme = AppTheme::default();
+        let width = 200.0;
+        let bar =
+            iced::widget::container(status_bar(&app, ThemeProps::new(&theme)))
+                .width(width);
+        let mut ui = simulator(bar);
+
+        let sessions = ui
+            .find(i18n::status_sessions(0).as_str())
+            .expect("the sessions button stays")
+            .bounds();
+        let version = ui
+            .find(format!("OTTY {}", env!("CARGO_PKG_VERSION")).as_str())
+            .expect("the version stays")
+            .bounds();
+
+        assert!(sessions.x >= 0.0, "{sessions:?}");
+        assert!(version.x + version.width <= width, "{version:?}");
+    }
+
+    /// Owner, issue 41: in the containers search, through the whole window
+    /// and the input checks, type `sta`, press ↓ and Enter: the field holds
+    /// the Status key, as a folder field holds a picked folder.
+    #[test]
+    fn down_and_enter_in_the_table_search_pick_the_first_key() {
+        let mut app = containers_app_with_lists();
+        let in_search = |app: &mut App,
+                         act: &dyn Fn(
+            &mut iced_test::Simulator<'_, AppEvent>,
+        )| {
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                iced::Size::new(1280.0, 800.0),
+                view(app),
+            );
+            ui.click(iced::widget::Id::new(
+                otty_app_containers::TABLE_SEARCH_ID,
+            ))
+            .expect("the search field should show");
+            act(&mut ui);
+            let events: Vec<AppEvent> = ui.into_messages().collect();
+            for event in events {
+                let _ = crate::update::update_input(app, event);
+            }
+        };
+
+        in_search(&mut app, &|ui| {
+            let _ = ui.typewrite("sta");
+        });
+        in_search(&mut app, &|ui| {
+            ui.tap_key(iced::keyboard::key::Named::ArrowDown);
+        });
+        in_search(&mut app, &|ui| {
+            ui.tap_key(iced::keyboard::key::Named::Enter);
+        });
+
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(1280.0, 800.0),
+            view(&app),
+        );
+        ui.find("Status:").expect("the picked key is in the field");
     }
 
     #[test]

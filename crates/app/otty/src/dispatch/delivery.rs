@@ -86,9 +86,12 @@ mod tests {
 
         let tab_id = app.tabs.active_tab_id().expect("the editor tab");
         let theme = app.theme_manager.current().clone();
-        let shown = match app.quick_launch.main_area(ThemeProps::new(&theme)) {
+        let shown = match app
+            .quick_launch
+            .main_area(ThemeProps::new(&theme), std::time::SystemTime::now())
+        {
             MainContent::Screen { id, .. } => Some(id),
-            MainContent::ScrollsOnItsOwn(_) => None,
+            _ => None,
         };
         assert_eq!(shown, Some(QuickLaunchScreen::Editor(tab_id)));
         assert!(snaps_to_end(task, &SESSION_LIST_SCROLL_ID.into()));

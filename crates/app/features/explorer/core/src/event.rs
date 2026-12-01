@@ -78,8 +78,20 @@ pub enum ExplorerIntent {
     },
 }
 
+impl ExplorerIntent {
+    /// Whether the intent answers the open delete dialog of the Files tree:
+    /// Delete or Cancel.
+    pub fn answers_delete_dialog(&self) -> bool {
+        matches!(
+            self,
+            ExplorerIntent::DeleteConfirmed | ExplorerIntent::DeleteCancelled
+        )
+    }
+}
+
 /// What the explorer reports back to the binary: a folder to read, a file
-/// to open, a disk operation to run, a terminal to open, the keyboard
+/// to open, a disk operation to run, a terminal or an agent session to
+/// open, the keyboard
 /// focus, or a failure to tell the user about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExplorerOutcome {
@@ -103,6 +115,8 @@ pub enum ExplorerOutcome {
     RunDiskOperation(DiskOperation),
     /// Open a new terminal tab whose shell starts in `folder`.
     OpenTerminal { folder: PathBuf },
+    /// Open Agents mode with the New session dialog in `folder`.
+    NewAgentSession { folder: PathBuf },
     /// Give the keyboard to the name field in the tree.
     FocusInput(Id),
     /// The context menu opened: it takes the keyboard from the terminal, so
@@ -123,6 +137,9 @@ pub enum ExplorerMenuAction {
     Open,
     /// Open a new terminal tab in the folder.
     OpenInTerminal,
+    /// Start a new agent session in the folder: Agents mode opens with its
+    /// New session dialog.
+    NewAgentSession,
     /// Name a new file in the folder.
     NewFile,
     /// Name a new folder in the folder.
@@ -131,4 +148,18 @@ pub enum ExplorerMenuAction {
     Rename,
     /// Delete the file or the folder, after the user confirms it.
     Delete,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_delete_and_cancel_answer_the_delete_dialog() {
+        assert!(ExplorerIntent::DeleteConfirmed.answers_delete_dialog());
+        assert!(ExplorerIntent::DeleteCancelled.answers_delete_dialog());
+        assert!(
+            !ExplorerIntent::BackgroundRightClicked.answers_delete_dialog()
+        );
+    }
 }

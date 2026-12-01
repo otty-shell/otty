@@ -2,19 +2,60 @@
 //! engines found and their lists loaded, the steps a person takes in the
 //! engine tree and the tag search, and the view models built from a state.
 
+use std::time::{Duration, Instant, SystemTime};
+
+use otty_app_domain::web_page::WebPage;
 use otty_app_i18n::{self as i18n, Key};
 use otty_containers::{EngineAddress, EngineInfo, EngineKind, fixtures};
 use otty_ui_kit::components::tag_search::TagSearchAction;
 
-use crate::event::ContainersIntent;
+use crate::ContainersCtx;
+use crate::event::{ContainersIntent, ContainersOutcome};
 use crate::model::{
     EngineTreeViewModel, InspectorViewModel, MainAreaViewModel, TableViewModel,
 };
-use crate::reducer::reduce;
 use crate::state::ContainersState;
 use crate::types::{LoadedLists, Place, ResourceKind};
 
 pub(crate) const NOW: i64 = 1_793_557_960;
+
+/// The time a test starts its clock at. An [`Instant`] can only be read
+/// from the clock, so the tests read it here, the one place they may.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "an Instant is made only by reading the clock"
+)]
+pub(crate) fn now() -> Instant {
+    Instant::now()
+}
+
+/// [`NOW`] as a time on the clock.
+pub(crate) fn time() -> SystemTime {
+    let seconds = u64::try_from(NOW).expect("a time after 1970");
+
+    SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)
+}
+
+/// The ctx of an intent handled at [`now`], with the clock at [`NOW`].
+pub(crate) fn ctx() -> ContainersCtx {
+    ContainersCtx {
+        now: now(),
+        time: time(),
+    }
+}
+
+/// Reduce `intent` at the time [`now`] reads, as Containers mode does.
+pub(crate) fn reduce(
+    state: &mut ContainersState,
+    intent: ContainersIntent,
+) -> Vec<ContainersOutcome> {
+    crate::reducer::reduce(state, intent, now())
+}
+
+/// The page at `address`, an `http` or `https` page.
+pub(crate) fn web_page(address: &str) -> WebPage {
+    WebPage::parse(address).expect("a web page")
+}
 
 /// All three parts of Containers mode at [`NOW`].
 pub(crate) struct Vm<'a> {

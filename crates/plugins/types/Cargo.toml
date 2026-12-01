@@ -1,0 +1,26 @@
+[package]
+name = "otty-plugin-types"
+homepage = "https://otty.run"
+repository = "https://github.com/otty-shell/otty"
+description = "The plain values of OTTY plugins the app shows: parts, failures, installed plugins and install plans"
+readme = "README.md"
+authors = ["Ilya Shvyryalkin <ilyashvy@gmail.com>"]
+version = "0.1.0"
+license = "Apache-2.0"
+publish = false
+edition = { workspace = true }
+rust-version = { workspace = true }
+
+# Plain values only: no wasmtime, ureq, rusqlite, keyring or ruzstd, so the
+# core crates of the app build without the engine and the installer (issue
+# 04 of spec 2026-11-27-agents-review-followups). Crate dependency limits
+# in deny.toml keep the engine crates out.
+[dependencies]
+# The manifest of a plugin, its parts and its versions.
+otty-plugin-manifest = { path = "../manifest", version = "0.1.0" }
+thiserror = { workspace = true }
+
+[features]
+# `otty_plugin_types::fixtures`: made-up plugin records for the tests of
+# the crates that use this one, such as Plugins mode.
+fixtures = []

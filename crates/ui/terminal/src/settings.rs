@@ -24,6 +24,30 @@ pub struct Settings {
     pub interaction: InteractionSettings,
 }
 
+impl Settings {
+    /// Return these settings with the session the terminal starts: a
+    /// shell, a command or an SSH connection.
+    ///
+    /// # Example
+    /// ```rust
+    /// use otty_ui_term::settings::{LocalSessionOptions, SessionKind, Settings};
+    ///
+    /// let session = SessionKind::from_local_options(
+    ///     LocalSessionOptions::default().with_program("htop"),
+    /// );
+    /// let settings = Settings::default().with_session(session);
+    ///
+    /// match &settings.engine.session {
+    ///     SessionKind::Local(options) => assert_eq!(options.program(), "htop"),
+    ///     SessionKind::Ssh(_) => unreachable!("a local session"),
+    /// }
+    /// ```
+    pub fn with_session(mut self, session: SessionKind) -> Self {
+        self.engine = self.engine.with_session(session);
+        self
+    }
+}
+
 /// Determines how pointer clicks affect terminal block selection.
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Default)]
 pub enum BlockSelectionMode {
@@ -94,6 +118,7 @@ pub struct LocalSessionOptions {
     program: String,
     args: Vec<String>,
     envs: HashMap<String, String>,
+    removed_envs: Vec<String>,
     working_directory: Option<PathBuf>,
 }
 
@@ -106,6 +131,7 @@ impl Default for LocalSessionOptions {
                 ("TERM".to_string(), "xterm-256color".to_string()),
                 ("COLORTERM".to_string(), "truecolor".to_string()),
             ]),
+            removed_envs: vec![],
             working_directory: None,
         }
     }
@@ -132,6 +158,22 @@ impl LocalSessionOptions {
         self
     }
 
+    /// Keep the variable `name` from the program: it is removed after the
+    /// variables of [`Self::envs`] are set, so the program gets it neither
+    /// from them nor from the environment of the app it inherits.
+    ///
+    /// # Example
+    /// ```rust
+    /// use otty_ui_term::settings::LocalSessionOptions;
+    ///
+    /// let options = LocalSessionOptions::default().with_env_removed("OLDPWD");
+    /// assert_eq!(options.removed_envs(), ["OLDPWD"]);
+    /// ```
+    pub fn with_env_removed(mut self, name: &str) -> Self {
+        self.removed_envs.push(name.to_string());
+        self
+    }
+
     pub fn with_working_directory(mut self, dir: PathBuf) -> Self {
         self.working_directory = Some(dir);
         self
@@ -147,6 +189,12 @@ impl LocalSessionOptions {
 
     pub fn envs(&self) -> &HashMap<String, String> {
         &self.envs
+    }
+
+    /// The variables the program must not get, removed after the others
+    /// are set.
+    pub fn removed_envs(&self) -> &[String] {
+        &self.removed_envs
     }
 
     pub fn working_directory(&self) -> &Option<PathBuf> {

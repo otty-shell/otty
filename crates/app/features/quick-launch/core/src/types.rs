@@ -1,14 +1,14 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use otty_app_domain::quick_launch::{NodePath, QuickLaunch};
+use otty_app_domain::quick_launch::{CommandSpec, NodePath, QuickLaunch};
 use otty_ui_kit::components::token_field::TokenList;
 use otty_ui_term::settings::Settings;
 use otty_ui_tree::TreeNode;
 use serde::{Deserialize, Serialize};
 
-use crate::constants::SSH_DEFAULT_PORT;
-use crate::errors::TitleError;
+use crate::constants::{IMPORTED_FOLDER, SSH_DEFAULT_PORT};
+use crate::errors::{LaunchError, TitleError};
 
 /// Quick launch command type selector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,8 +20,8 @@ pub enum QuickLaunchType {
 }
 
 /// The launches as they are saved: the tree of folders and launches under
-/// its root folder. The binary reads and writes it as JSON in
-/// `~/.config/otty/quick_launches.json`; an empty tree is the default.
+/// its root folder. `otty-app-quick-launch-io` reads and writes it in OTTY's
+/// state database; an empty tree is the default.
 ///
 /// # Example
 ///
@@ -34,14 +34,12 @@ pub enum QuickLaunchType {
 /// ```
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QuickLaunchFile {
-    pub(crate) version: u32,
     pub(crate) root: QuickLaunchFolder,
 }
 
 impl Default for QuickLaunchFile {
     fn default() -> Self {
         Self {
-            version: 1,
             root: QuickLaunchFolder {
                 title: String::from("Root"),
                 expanded: true,
@@ -52,14 +50,109 @@ impl Default for QuickLaunchFile {
 }
 
 impl QuickLaunchFile {
-    /// Return the root folder.
-    pub(crate) fn root(&self) -> &QuickLaunchFolder {
+    /// Return the root folder, which holds the whole tree.
+    pub fn root(&self) -> &QuickLaunchFolder {
         &self.root
     }
 
     /// Number of launches in the whole tree; folders are not counted.
     pub fn launch_count(&self) -> usize {
         self.root.launch_count()
+    }
+
+    /// The saved tree under `root`, as a store outside this crate builds it
+    /// again from what it kept.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use otty_app_quick_launch::{QuickLaunchFile, QuickLaunchFolder};
+    ///
+    /// let root = QuickLaunchFolder::new(String::from("Root"), true, Vec::new());
+    /// let file = QuickLaunchFile::with_root(root);
+    ///
+    /// assert_eq!(file.root().title(), "Root");
+    /// ```
+    pub fn with_root(root: QuickLaunchFolder) -> Self {
+        Self { root }
+    }
+
+    /// This tree with the launches of `imported`, the tree of an export
+    /// file, in a new open folder at the end of the top: "Imported", or
+    /// "Imported (2)", "Imported (3)"… when the name is taken. Nothing of
+    /// this tree changes, and a file with no launches adds no folder
+    /// (issue 09 of spec 2026-11-27-plugins-on-trust).
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use otty_app_quick_launch::{
+    ///     QuickLaunchFile, QuickLaunchFolder, QuickLaunchNode,
+    /// };
+    ///
+    /// let servers = QuickLaunchFolder::new("servers".into(), false, Vec::new());
+    /// let file = QuickLaunchFile::with_root(QuickLaunchFolder::new(
+    ///     "Root".into(),
+    ///     true,
+    ///     vec![QuickLaunchNode::Folder(servers)],
+    /// ));
+    ///
+    /// let tree = QuickLaunchFile::default()
+    ///     .with_imported(&file)
+    ///     .with_imported(&file);
+    ///
+    /// let titles: Vec<&str> = tree
+    ///     .root()
+    ///     .children()
+    ///     .iter()
+    ///     .filter_map(|node| match node {
+    ///         QuickLaunchNode::Folder(folder) => Some(folder.title()),
+    ///         _ => None,
+    ///     })
+    ///     .collect();
+    /// assert_eq!(titles, ["Imported", "Imported (2)"]);
+    /// ```
+    pub fn with_imported(mut self, imported: &QuickLaunchFile) -> Self {
+        if imported.root.children.is_empty() {
+            return self;
+        }
+
+        let title = self.root.free_title(IMPORTED_FOLDER);
+        let folder =
+            QuickLaunchFolder::new(title, true, imported.root.children.clone());
+
+        self.root.children.push(QuickLaunchNode::Folder(folder));
+        self
+    }
+
+    /// The first name that two folders or launches of one folder share, at
+    /// any depth, such as in an export file edited by hand; `None` when
+    /// each name is unique in its folder, as a saved tree must be.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use otty_app_quick_launch::QuickLaunchFile;
+    ///
+    /// assert_eq!(QuickLaunchFile::default().clashing_title(), None);
+    /// ```
+    pub fn clashing_title(&self) -> Option<&str> {
+        self.root.clashing_title()
+    }
+
+    /// The name of the first launch over SSH on port 0, at any depth, such
+    /// as in an export file edited by hand; `None` when every port is from
+    /// 1 up, as a saved tree must have.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use otty_app_quick_launch::QuickLaunchFile;
+    ///
+    /// assert_eq!(QuickLaunchFile::default().launch_on_port_zero(), None);
+    /// ```
+    pub fn launch_on_port_zero(&self) -> Option<&str> {
+        self.root.launch_on_port_zero()
     }
 
     /// Return a node by path.
@@ -210,19 +303,40 @@ impl<'a> LaunchSummary<'a> {
 
 /// A folder in the quick launch tree.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct QuickLaunchFolder {
+pub struct QuickLaunchFolder {
     pub(crate) title: String,
     pub(crate) expanded: bool,
     pub(crate) children: Vec<QuickLaunchNode>,
 }
 
 impl QuickLaunchFolder {
-    pub(crate) fn is_expanded(&self) -> bool {
+    /// Title of the folder, unique among its siblings.
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// Whether the tree shows what is inside the folder.
+    pub fn is_expanded(&self) -> bool {
         self.expanded
     }
 
-    pub(crate) fn children(&self) -> &[QuickLaunchNode] {
+    /// The folders and launches inside the folder, in tree order.
+    pub fn children(&self) -> &[QuickLaunchNode] {
         &self.children
+    }
+
+    /// A folder named `title` holding `children`, open in the tree when
+    /// `expanded`.
+    pub fn new(
+        title: String,
+        expanded: bool,
+        children: Vec<QuickLaunchNode>,
+    ) -> Self {
+        Self {
+            title,
+            expanded,
+            children,
+        }
     }
 
     /// Number of launches in this folder and all folders below it.
@@ -236,9 +350,58 @@ impl QuickLaunchFolder {
             .sum()
     }
 
+    /// The first name two children of this folder share, or that two
+    /// children of a folder below it share.
+    fn clashing_title(&self) -> Option<&str> {
+        for (index, child) in self.children.iter().enumerate() {
+            let title = child.title();
+            let earlier = &self.children[..index];
+            if earlier.iter().any(|node| node.title() == title) {
+                return Some(title);
+            }
+        }
+
+        self.children.iter().find_map(|child| match child {
+            QuickLaunchNode::Folder(folder) => folder.clashing_title(),
+            QuickLaunchNode::Command(_) => None,
+        })
+    }
+
+    /// The name of the first launch over SSH on port 0 in this folder or a
+    /// folder below it.
+    fn launch_on_port_zero(&self) -> Option<&str> {
+        self.children.iter().find_map(|child| match child {
+            QuickLaunchNode::Folder(folder) => folder.launch_on_port_zero(),
+            QuickLaunchNode::Command(launch) => match launch.spec() {
+                CommandSpec::Ssh { ssh } if ssh.port() == 0 => {
+                    Some(launch.title())
+                },
+                _ => None,
+            },
+        })
+    }
+
     /// Return whether a child with the given title exists.
     pub(crate) fn contains_title(&self, title: &str) -> bool {
         self.children.iter().any(|n| n.title() == title)
+    }
+
+    /// The first title no child of this folder has: `base`, or
+    /// `"<base> (2)"`, `"<base> (3)"` and up when it is taken, as for the
+    /// folder of an import or the copy of a duplicated launch.
+    pub(crate) fn free_title(&self, base: &str) -> String {
+        if !self.contains_title(base) {
+            return String::from(base);
+        }
+
+        let mut number = 2;
+        loop {
+            let title = format!("{base} ({number})");
+            if !self.contains_title(&title) {
+                return title;
+            }
+            number += 1;
+        }
     }
 
     /// Validate and normalize a title within this folder.
@@ -277,8 +440,10 @@ impl QuickLaunchFolder {
 /// A node in the quick launch tree (folder or command).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind")]
-pub(crate) enum QuickLaunchNode {
+pub enum QuickLaunchNode {
+    /// A folder of more folders and launches.
     Folder(QuickLaunchFolder),
+    /// A saved launch.
     Command(QuickLaunch),
 }
 
@@ -414,8 +579,8 @@ pub enum QuickLaunchSetupOutcome {
         launch_id: u64,
         /// The launch that failed.
         command: Box<QuickLaunch>,
-        /// Why, in the user's language.
-        error: String,
+        /// Why; its text is built when it is told.
+        error: LaunchError,
     },
     /// The SSH launch must be retried with a secret typed by the user.
     SecretRequired {
@@ -924,7 +1089,6 @@ mod tests {
     #[test]
     fn given_valid_json_when_deserialized_then_structure_is_correct() {
         let json = serde_json::json!({
-            "version": 1,
             "root": {
                 "title": "Root",
                 "expanded": true,
@@ -955,7 +1119,6 @@ mod tests {
     #[test]
     fn given_quick_launch_file_when_serialized_then_round_trips() {
         let data = QuickLaunchFile {
-            version: 1,
             root: QuickLaunchFolder {
                 title: String::from("Root"),
                 expanded: true,
@@ -966,5 +1129,119 @@ mod tests {
         let parsed: QuickLaunchFile =
             serde_json::from_str(&json).expect("should deserialize");
         assert_eq!(parsed.root.children.len(), 1);
+    }
+
+    /// The titles at the top of `file`, in tree order.
+    fn top_titles(file: &QuickLaunchFile) -> Vec<&str> {
+        file.root
+            .children
+            .iter()
+            .map(QuickLaunchNode::title)
+            .collect()
+    }
+
+    /// Issue 09 of spec 2026-11-27-plugins-on-trust: the launches of an
+    /// import go in a new open folder "Imported" at the end of the top;
+    /// the user's own launches stay as they are.
+    #[test]
+    fn imported_launches_go_in_a_folder_imported_beside_the_own_ones() {
+        let mut own = QuickLaunchFile::default();
+        own.root.children = vec![local_command("htop")];
+        let mut file = QuickLaunchFile::default();
+        file.root.children =
+            vec![ssh_command("router"), folder("servers", Vec::new())];
+
+        let tree = own.with_imported(&file);
+
+        assert_eq!(top_titles(&tree), ["htop", "Imported"]);
+        let Some(QuickLaunchNode::Folder(imported)) = tree.root.children.last()
+        else {
+            panic!("the import should be a folder");
+        };
+        assert!(imported.is_expanded());
+        let titles: Vec<&str> = imported
+            .children
+            .iter()
+            .map(QuickLaunchNode::title)
+            .collect();
+        assert_eq!(titles, ["router", "servers"]);
+    }
+
+    /// A second import gets "Imported (2)", a third "Imported (3)".
+    #[test]
+    fn a_later_import_gets_the_next_free_name() {
+        let mut file = QuickLaunchFile::default();
+        file.root.children = vec![local_command("htop")];
+
+        let tree = QuickLaunchFile::default()
+            .with_imported(&file)
+            .with_imported(&file)
+            .with_imported(&file);
+
+        assert_eq!(
+            top_titles(&tree),
+            ["Imported", "Imported (2)", "Imported (3)"]
+        );
+    }
+
+    /// A launch of the user's own named "Imported" keeps its name.
+    #[test]
+    fn an_own_launch_named_imported_keeps_its_name() {
+        let mut own = QuickLaunchFile::default();
+        own.root.children = vec![local_command("Imported")];
+        let mut file = QuickLaunchFile::default();
+        file.root.children = vec![local_command("htop")];
+
+        let tree = own.with_imported(&file);
+
+        assert_eq!(top_titles(&tree), ["Imported", "Imported (2)"]);
+    }
+
+    /// A file with no launches adds no empty folder.
+    #[test]
+    fn a_file_with_no_launches_adds_nothing() {
+        let mut own = QuickLaunchFile::default();
+        own.root.children = vec![local_command("htop")];
+
+        let tree = own.with_imported(&QuickLaunchFile::default());
+
+        assert_eq!(top_titles(&tree), ["htop"]);
+    }
+
+    /// Review 5: a tree, such as the one of an export file edited by hand,
+    /// with two nodes of one name in one folder, at any depth, names it;
+    /// the same name in two folders is no clash.
+    #[test]
+    fn a_name_used_twice_in_one_folder_is_a_clash() {
+        let mut fine = QuickLaunchFile::default();
+        fine.root.children = vec![
+            local_command("htop"),
+            folder("servers", vec![local_command("htop")]),
+        ];
+        let mut deep = QuickLaunchFile::default();
+        deep.root.children = vec![folder(
+            "servers",
+            vec![ssh_command("router"), folder("router", Vec::new())],
+        )];
+
+        assert_eq!(fine.clashing_title(), None);
+        assert_eq!(deep.clashing_title(), Some("router"));
+    }
+
+    /// Review 5: the first free title of a folder is the base itself, or
+    /// the base with the first number from 2 that no child has.
+    #[test]
+    fn the_first_free_title_numbers_from_two() {
+        let empty =
+            QuickLaunchFolder::new(String::from("servers"), true, Vec::new());
+        let taken = QuickLaunchFolder::new(
+            String::from("servers"),
+            true,
+            vec![local_command("htop"), local_command("htop (2)")],
+        );
+
+        assert_eq!(empty.free_title("htop"), "htop");
+        assert_eq!(taken.free_title("htop"), "htop (3)");
+        assert_eq!(taken.free_title("top"), "top");
     }
 }

@@ -1,0 +1,1270 @@
+//! A host for plain `cargo test` of a plugin, natively, with no
+//! WebAssembly: the host operations are served from the plugin's
+//! `fixtures/` folder, which stands for the home folder, and from canned
+//! HTTP answers. A plugin has full access, as in OTTY: no call is
+//! checked. The plugin's `otty-plugin.toml` names the parts a
+//! test may run as.
+//!
+//! ```no_run
+//! use otty_plugin_sdk::test_host::TestHost;
+//!
+//! let host = TestHost::new(env!("CARGO_MANIFEST_DIR"));
+//! let home = host.as_agent("example-agent", otty_plugin_sdk::env::home);
+//!
+//! assert!(home.ends_with("fixtures"));
+//! ```
+//!
+//! The `files` and `sqlite` operations are OTTY's own code
+//! (`otty-plugin-operations`), with OTTY's limits: zstd files are decoded
+//! for `files::read_lines`, and a SQLite query that is not read-only,
+//! `ATTACH` or a query past its timeout is refused. Keyring entries are made up with
+//! [`TestHost::with_keyring_entry`] and read only after
+//! [`TestHost::with_keyring_allowed`], as OTTY reads them only after the
+//! user's Allow of the plugin.
+//!
+//! What it does not do as OTTY does: it runs no program and no terminal:
+//! a program answers with the output, lines or screens the test
+//! gave for it ([`TestHost::answer_run`], [`TestHost::answer_talk`],
+//! [`TestHost::answer_terminal`]). A program never runs out of time.
+
+mod files;
+mod http;
+mod programs;
+mod sqlite;
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use otty_plugin_manifest::{Manifest, PartRef};
+use otty_plugin_operations::ZstdCursor;
+
+pub use self::programs::StartedProgram;
+use crate::HostError;
+use crate::agents::{ModelPrice, Place, PlaceItem, ProviderRef};
+use crate::files::{Batch, FileInfo};
+use crate::http::{Request, Response};
+use crate::log::Level;
+use crate::programs::Output;
+use crate::sqlite::{Param, Value};
+
+/// The working folder of hidden terminals in the home folder, as OTTY
+/// starts them: `agent-probe` in OTTY's cache folder.
+const TERMINAL_FOLDER: &str = ".cache/otty/agent-probe";
+thread_local! {
+    /// The host and the part of the test running on this thread.
+    static CURRENT: RefCell<Option<Current>> = const { RefCell::new(None) };
+}
+
+/// The host of a plugin's tests. Calls of the plugin's functions run
+/// inside [`as_agent`](Self::as_agent) or
+/// [`as_provider`](Self::as_provider), which name the part being tested.
+#[derive(Debug)]
+pub struct TestHost {
+    state: Rc<RefCell<HostState>>,
+}
+
+impl TestHost {
+    /// The folder that stands for the home folder: the plugin's
+    /// `fixtures/`.
+    pub fn home(&self) -> PathBuf {
+        self.state.borrow().home.clone()
+    }
+
+    /// The requests the plugin sent, in order.
+    pub fn requests(&self) -> Vec<SentRequest> {
+        self.state.borrow().requests.clone()
+    }
+
+    /// The files the plugin removed. The test host never removes a
+    /// fixture; it only notes the path.
+    pub fn removed(&self) -> Vec<PathBuf> {
+        self.state.borrow().removed.clone()
+    }
+
+    /// The programs the plugin ran, talked to or started in a hidden
+    /// terminal, in order, with their arguments and variables.
+    pub fn started(&self) -> Vec<StartedProgram> {
+        self.state.borrow().programs.started().to_vec()
+    }
+
+    /// The lines the plugin sent to the programs it talks to and the keys
+    /// it typed in its hidden terminals, in order.
+    pub fn sent(&self) -> Vec<String> {
+        self.state.borrow().programs.sent().to_vec()
+    }
+
+    /// The lines the plugin wrote to its log, such as `[warn] text`.
+    pub fn log(&self) -> Vec<String> {
+        self.state.borrow().log.clone()
+    }
+
+    /// The host of the plugin in `plugin_folder`, the folder of its
+    /// `otty-plugin.toml`, usually `env!("CARGO_MANIFEST_DIR")`.
+    ///
+    /// # Panics
+    ///
+    /// When the manifest is missing or refused, as OTTY would refuse it.
+    pub fn new(plugin_folder: impl AsRef<Path>) -> Self {
+        let folder = plugin_folder.as_ref();
+        let path = folder.join("otty-plugin.toml");
+        let text = fs::read_to_string(&path).unwrap_or_else(|error| {
+            panic!("the test host reads {}: {error}", path.display())
+        });
+        let manifest = Manifest::parse(&text).unwrap_or_else(|error| {
+            panic!("OTTY refuses {}: {error}", path.display())
+        });
+
+        let fixtures = folder.join("fixtures");
+        let home = fixtures.canonicalize().unwrap_or(fixtures);
+        let terminal_folder = home.join(TERMINAL_FOLDER);
+
+        let state = HostState {
+            manifest,
+            home,
+            vars: Vec::new(),
+            language: String::from("en"),
+            now_ms: None,
+            local_offset_minutes: 0,
+            keyring: Vec::new(),
+            keyring_allowed: false,
+            terminal_folder,
+            answers: Vec::new(),
+            requests: Vec::new(),
+            removed: Vec::new(),
+            log: Vec::new(),
+            zstd_cursor: ZstdCursor::default(),
+            prices: Vec::new(),
+            programs: programs::Programs::default(),
+        };
+
+        Self {
+            state: Rc::new(RefCell::new(state)),
+        }
+    }
+
+    /// The same host with the variable `name` set to `value`, as the
+    /// environment OTTY reads.
+    pub fn with_var(self, name: &str, value: &str) -> Self {
+        self.state
+            .borrow_mut()
+            .vars
+            .push((name.to_string(), value.to_string()));
+
+        self
+    }
+
+    /// The same host with the made-up system keyring entry of `service`
+    /// and `user` holding `text`. A part reads it once the keyring is
+    /// allowed.
+    pub fn with_keyring_entry(
+        self,
+        service: &str,
+        user: &str,
+        text: &str,
+    ) -> Self {
+        self.state.borrow_mut().keyring.push((
+            service.to_string(),
+            user.to_string(),
+            text.to_string(),
+        ));
+
+        self
+    }
+
+    /// The same host with the keyring allowed for the plugin under test,
+    /// as after the user's Allow in Agents mode. OTTY keeps the allowance
+    /// per plugin and forgets it when the plugin is removed, so a plugin
+    /// reads nothing there before its own Allow; this host runs one plugin
+    /// only. Until then every keyring read is refused.
+    pub fn with_keyring_allowed(self) -> Self {
+        self.state.borrow_mut().keyring_allowed = true;
+
+        self
+    }
+
+    /// The same host with hidden terminals started in `folder` instead of
+    /// `~/.cache/otty/agent-probe`, the folder OTTY uses.
+    pub fn with_terminal_folder(self, folder: impl Into<PathBuf>) -> Self {
+        self.state.borrow_mut().terminal_folder = folder.into();
+
+        self
+    }
+
+    /// The same host with OTTY's interface in the language `tag`, such as
+    /// `ru`; English until then.
+    pub fn with_language(self, tag: &str) -> Self {
+        self.state.borrow_mut().language = tag.to_string();
+
+        self
+    }
+
+    /// The same host whose price list gives `price` for `model` served by
+    /// `provider`, or for the maker's own `model` with no provider: a
+    /// model served by a provider with no price of its own gets the
+    /// maker's, as OTTY gives it. With no price the list has none.
+    pub fn with_price(
+        self,
+        model: &str,
+        provider: Option<ProviderRef>,
+        price: ModelPrice,
+    ) -> Self {
+        self.state.borrow_mut().prices.push((
+            model.to_string(),
+            provider,
+            price,
+        ));
+
+        self
+    }
+
+    /// The same host with its clock stopped at `now_ms`.
+    pub fn with_now_ms(self, now_ms: i64) -> Self {
+        self.state.borrow_mut().now_ms = Some(now_ms);
+
+        self
+    }
+
+    /// The same host with the user's clock `minutes` ahead of UTC at every
+    /// time, such as 180 for Moscow; UTC until then.
+    pub fn with_local_offset_minutes(self, minutes: i32) -> Self {
+        self.state.borrow_mut().local_offset_minutes = minutes;
+
+        self
+    }
+
+    /// Answers a request of `method` to exactly `url` with `status` and
+    /// `body`, every time it is sent.
+    pub fn answer(&self, method: &str, url: &str, status: u16, body: &[u8]) {
+        self.state.borrow_mut().answers.push(CannedAnswer {
+            method: method.to_string(),
+            url: url.to_string(),
+            status,
+            body: body.to_vec(),
+        });
+    }
+
+    /// Answers every run of `program` with exactly `args` with `output`.
+    pub fn answer_run(&self, program: &str, args: &[&str], output: Output) {
+        self.state
+            .borrow_mut()
+            .programs
+            .answer_run(program, args, output);
+    }
+
+    /// Every talk with `program` and exactly `args` writes `lines`, one
+    /// for each `next_line`, whatever it is sent, and then ends.
+    pub fn answer_talk(&self, program: &str, args: &[&str], lines: &[&str]) {
+        self.state
+            .borrow_mut()
+            .programs
+            .answer_talk(program, args, lines);
+    }
+
+    /// Every hidden terminal of `program` with exactly `args` shows
+    /// `screens`, one for each `wait_for_change`, and then stays still.
+    /// Its screen is empty before the first wait.
+    pub fn answer_terminal(
+        &self,
+        program: &str,
+        args: &[&str],
+        screens: &[&str],
+    ) {
+        self.state
+            .borrow_mut()
+            .programs
+            .answer_terminal(program, args, screens);
+    }
+
+    /// OTTY's interface switches to the language `tag` now, as when the
+    /// user picks another: the next [`env::language`](crate::env::language)
+    /// of any part gives it.
+    pub fn set_language(&self, tag: &str) {
+        self.state.borrow_mut().language = tag.to_string();
+    }
+
+    /// Runs `run` as the agent part `id`.
+    ///
+    /// # Panics
+    ///
+    /// When the manifest lists no agent part `id`.
+    pub fn as_agent<R>(&self, id: &str, run: impl FnOnce() -> R) -> R {
+        self.as_part(&PartRef::agent(id), run)
+    }
+
+    /// Runs `run` as the provider part `id`, as OTTY calls `accounts`,
+    /// `read-usage` and `read-bill`.
+    ///
+    /// # Panics
+    ///
+    /// When the manifest lists no provider part `id`.
+    pub fn as_provider<R>(&self, id: &str, run: impl FnOnce() -> R) -> R {
+        self.as_part(&PartRef::provider(id), run)
+    }
+
+    /// The files of `places` of the agent part `id`, each as OTTY asks the
+    /// part to read it: with its size, its change time and the kind of its
+    /// place, in the order of their paths and each once. A file two places
+    /// match has the kind of the last of them, as in OTTY.
+    ///
+    /// # Panics
+    ///
+    /// When the manifest lists no agent part `id`.
+    pub fn place_items(&self, id: &str, places: &[Place]) -> Vec<PlaceItem> {
+        let mut items = BTreeMap::new();
+
+        self.as_agent(id, || {
+            for place in places {
+                let found = crate::files::list(&place.glob);
+
+                for file in found.unwrap_or_default() {
+                    let kind = place.kind;
+                    items.insert(file.path.clone(), PlaceItem { file, kind });
+                }
+            }
+        });
+
+        items.into_values().collect()
+    }
+
+    fn as_part<R>(&self, part: &PartRef, run: impl FnOnce() -> R) -> R {
+        if !self.state.borrow().manifest.has_part(part) {
+            panic!("otty-plugin.toml lists no {part}");
+        }
+
+        let current = Current {
+            state: Rc::clone(&self.state),
+        };
+        let _restore = Restore(CURRENT.replace(Some(current)));
+
+        run()
+    }
+}
+
+/// One request the plugin sent.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SentRequest {
+    method: String,
+    url: String,
+    headers: Vec<(String, String)>,
+    body: Option<Vec<u8>>,
+}
+
+impl SentRequest {
+    /// The method, such as `GET`.
+    pub fn method(&self) -> &str {
+        &self.method
+    }
+
+    /// The URL.
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    /// The headers as sent.
+    pub fn headers(&self) -> &[(String, String)] {
+        &self.headers
+    }
+
+    /// The value of the first header `name`, compared without case.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(header, _)| header.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+
+    /// The body, if any.
+    pub fn body(&self) -> Option<&[u8]> {
+        self.body.as_deref()
+    }
+}
+
+/// What the host of one test holds.
+#[derive(Debug)]
+struct HostState {
+    manifest: Manifest,
+    home: PathBuf,
+    vars: Vec<(String, String)>,
+    language: String,
+    now_ms: Option<i64>,
+    /// How many minutes the user's clock is ahead of UTC.
+    local_offset_minutes: i32,
+    keyring: Vec<(String, String, String)>,
+    keyring_allowed: bool,
+    terminal_folder: PathBuf,
+    answers: Vec<CannedAnswer>,
+    requests: Vec<SentRequest>,
+    removed: Vec<PathBuf>,
+    log: Vec<String>,
+    prices: Vec<(String, Option<ProviderRef>, ModelPrice)>,
+    programs: programs::Programs,
+    /// The zstd file the part read lines of last, kept open between its
+    /// batches, as OTTY keeps it.
+    zstd_cursor: ZstdCursor,
+}
+
+impl HostState {
+    /// The variable `name`, if it is set.
+    fn var(&self, name: &str) -> Option<&str> {
+        self.vars
+            .iter()
+            .find(|(set, _)| set == name)
+            .map(|(_, value)| value.as_str())
+    }
+
+    /// The text of the keyring entry of `service` and `user`; refused
+    /// until the keyring is allowed.
+    fn keyring_entry(
+        &self,
+        service: &str,
+        user: &str,
+    ) -> Result<Option<String>, HostError> {
+        if !self.keyring_allowed {
+            return Err(HostError::NotAllowed(String::from(
+                "the system keyring: the user has not allowed this plugin to \
+                 read it",
+            )));
+        }
+
+        let text = self
+            .keyring
+            .iter()
+            .find(|(entry_service, entry_user, _)| {
+                entry_service == service && entry_user == user
+            })
+            .map(|(_, _, text)| text.clone());
+
+        Ok(text)
+    }
+}
+
+/// An answer to every request of one method to one URL.
+#[derive(Debug, Clone)]
+struct CannedAnswer {
+    method: String,
+    url: String,
+    status: u16,
+    body: Vec<u8>,
+}
+
+/// The host of the running test.
+struct Current {
+    state: Rc<RefCell<HostState>>,
+}
+
+/// Puts back the part that ran before, when a part's run ends or panics.
+struct Restore(Option<Current>);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        CURRENT.set(self.0.take());
+    }
+}
+
+pub(crate) fn list_files(glob: &str) -> Result<Vec<FileInfo>, HostError> {
+    with_host(|_| files::list(glob))
+}
+
+pub(crate) fn read_file(
+    path: &str,
+    max_bytes: u32,
+) -> Result<Vec<u8>, HostError> {
+    with_host(|_| files::read(path, max_bytes))
+}
+
+pub(crate) fn read_lines(
+    path: &str,
+    offset: u64,
+    max_bytes: u32,
+    markers: &[Vec<u8>],
+) -> Result<Batch, HostError> {
+    with_host(|state| {
+        files::read_lines(
+            &mut state.zstd_cursor,
+            path,
+            offset,
+            max_bytes,
+            markers,
+        )
+    })
+}
+
+pub(crate) fn remove_file(path: &str) -> Result<(), HostError> {
+    with_host(|state| {
+        let path = PathBuf::from(path);
+        if fs::symlink_metadata(&path).is_err() {
+            return Err(HostError::NotFound(path.display().to_string()));
+        }
+        let is_full_folder = fs::read_dir(&path)
+            .is_ok_and(|mut entries| entries.next().is_some());
+        if is_full_folder {
+            return Err(HostError::Failed(format!(
+                "{} is a folder that is not empty",
+                path.display()
+            )));
+        }
+
+        state.removed.push(path);
+
+        Ok(())
+    })
+}
+
+pub(crate) fn query(
+    database: &str,
+    sql: &str,
+    params: &[Param],
+) -> Result<Vec<Vec<Value>>, HostError> {
+    with_host(|_| sqlite::query(database, sql, params))
+}
+
+pub(crate) fn send(request: &Request) -> Result<Response, HostError> {
+    with_host(|state| http::send(state, request))
+}
+
+pub(crate) fn run_program(
+    program: &str,
+    args: &[String],
+    env: &[(String, String)],
+) -> Result<Output, HostError> {
+    with_host(|state| state.programs.run(program, args, env))
+}
+
+pub(crate) fn start_talk(
+    program: &str,
+    args: &[String],
+    env: &[(String, String)],
+) -> Result<usize, HostError> {
+    with_host(|state| state.programs.start_talk(program, args, env))
+}
+
+pub(crate) fn send_line(talk: usize, line: &str) -> Result<(), HostError> {
+    with_host(|state| state.programs.send_line(talk, line))
+}
+
+pub(crate) fn next_line(talk: usize) -> Result<Option<String>, HostError> {
+    with_host(|state| state.programs.next_line(talk))
+}
+
+pub(crate) fn start_terminal(
+    program: &str,
+    args: &[String],
+    env: &[(String, String)],
+) -> Result<usize, HostError> {
+    with_host(|state| state.programs.start_terminal(program, args, env))
+}
+
+pub(crate) fn terminal_folders() -> Result<Vec<String>, HostError> {
+    with_host(|state| Ok(vec![state.terminal_folder.display().to_string()]))
+}
+
+pub(crate) fn send_keys(terminal: usize, keys: &str) -> Result<(), HostError> {
+    with_host(|state| state.programs.send_keys(terminal, keys))
+}
+
+pub(crate) fn screen(terminal: usize) -> Result<String, HostError> {
+    with_host(|state| state.programs.screen(terminal))
+}
+
+pub(crate) fn wait_for_change(terminal: usize) -> Result<bool, HostError> {
+    with_host(|state| state.programs.wait_for_change(terminal))
+}
+
+pub(crate) fn read_keyring(
+    service: &str,
+    user: &str,
+) -> Result<Option<String>, HostError> {
+    with_host(|state| state.keyring_entry(service, user))
+}
+
+pub(crate) fn var(name: &str) -> Option<String> {
+    with_host(|state| Ok(state.var(name).map(str::to_string)))
+        .ok()
+        .flatten()
+}
+
+pub(crate) fn home() -> String {
+    with_host(|state| Ok(state.home.display().to_string())).unwrap_or_default()
+}
+
+/// The price of `model` served by `provider` the test gave
+/// ([`TestHost::with_price`]): the provider's own, else the maker's.
+pub(crate) fn price_of(
+    model: &str,
+    provider: Option<&ProviderRef>,
+) -> Option<ModelPrice> {
+    let price_by = |by: Option<&ProviderRef>| {
+        with_host(|state| {
+            let price = state
+                .prices
+                .iter()
+                .find(|(priced, priced_by, _)| {
+                    priced == model && priced_by.as_ref() == by
+                })
+                .map(|(_, _, price)| *price);
+
+            Ok(price)
+        })
+        .ok()
+        .flatten()
+    };
+
+    provider
+        .and_then(|provider| price_by(Some(provider)))
+        .or_else(|| price_by(None))
+}
+
+pub(crate) fn language() -> String {
+    with_host(|state| Ok(state.language.clone()))
+        .unwrap_or_else(|_| String::from("en"))
+}
+
+pub(crate) fn now_ms() -> i64 {
+    let stopped = with_host(|state| Ok(state.now_ms)).ok().flatten();
+
+    stopped.unwrap_or_else(|| {
+        let since_epoch = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+
+        i64::try_from(since_epoch.as_millis()).unwrap_or(i64::MAX)
+    })
+}
+
+/// The offset of the user's clock the test gave
+/// ([`TestHost::with_local_offset_minutes`]), at every time; UTC outside
+/// a call.
+pub(crate) fn local_offset_minutes(_at_ms: i64) -> i32 {
+    with_host(|state| Ok(state.local_offset_minutes)).unwrap_or(0)
+}
+
+pub(crate) fn write_log(level: Level, text: &str) {
+    let level = match level {
+        Level::Debug => "debug",
+        Level::Info => "info",
+        Level::Warn => "warn",
+        Level::Error => "error",
+    };
+
+    let _ = with_host(|state| {
+        state.log.push(format!("[{level}] {text}"));
+
+        Ok(())
+    });
+}
+
+/// Runs `operation` with the host of the part being tested; outside
+/// [`TestHost::as_agent`] and [`TestHost::as_provider`] every operation
+/// fails.
+fn with_host<T>(
+    operation: impl FnOnce(&mut HostState) -> Result<T, HostError>,
+) -> Result<T, HostError> {
+    CURRENT.with_borrow(|current| match current {
+        Some(current) => operation(&mut current.state.borrow_mut()),
+        None => Err(HostError::Failed(
+            "no test host: call the plugin inside TestHost::as_agent or \
+             TestHost::as_provider"
+                .to_string(),
+        )),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sqlite::{Param, Value};
+    use crate::testing::MadeUpPlugin;
+    use crate::{files, programs};
+
+    const AGENT: &str = "made-up-agent";
+    const PROVIDER: &str = "made-up-cloud";
+
+    fn text(path: &Path) -> String {
+        path.display().to_string()
+    }
+
+    /// Issue 02 of spec 2026-11-27-plugins-on-trust: a part reads any
+    /// file, also one that holds a key, as in OTTY.
+    #[test]
+    fn every_part_reads_every_file() {
+        let plugin = MadeUpPlugin::new();
+        let state = plugin.write(".made-up/state.json", b"{}");
+        let auth = plugin.write(".other/auth.json", br#"{"key":"ex-made-up"}"#);
+        let host = TestHost::new(plugin.folder());
+
+        let as_agent =
+            host.as_agent(AGENT, || files::read(&text(&state), 1024));
+        let as_provider =
+            host.as_provider(PROVIDER, || files::read(&text(&auth), 1024));
+
+        assert_eq!(as_agent, Ok(b"{}".to_vec()));
+        assert_eq!(as_provider, Ok(br#"{"key":"ex-made-up"}"#.to_vec()));
+    }
+
+    /// The manifest names the parts a test may run as.
+    #[test]
+    #[should_panic(expected = "lists no agent part `made-up-cloud`")]
+    fn a_part_the_manifest_does_not_list_can_not_be_run_as() {
+        let plugin = MadeUpPlugin::new();
+        let host = TestHost::new(plugin.folder());
+
+        host.as_agent(PROVIDER, || ());
+    }
+
+    #[test]
+    fn a_call_outside_a_part_fails() {
+        let plugin = MadeUpPlugin::new();
+        let state = plugin.write(".made-up/state.json", b"{}");
+        let _host = TestHost::new(plugin.folder());
+
+        let read = files::read(&text(&state), 1024);
+
+        assert!(matches!(read, Err(HostError::Failed(_))));
+    }
+
+    #[test]
+    fn a_listing_gives_every_file_that_matches() {
+        let plugin = MadeUpPlugin::new();
+        let first = plugin.write(".made-up/sessions/a.jsonl", b"{}\n");
+        plugin.write(".made-up/sessions/b.txt", b"");
+        let other = plugin.write(".other/sessions/c.jsonl", b"");
+        let host = TestHost::new(plugin.folder());
+        let glob = format!("{}/*/sessions/*.jsonl", text(&host.home()));
+
+        let found = host.as_agent(AGENT, || files::list(&glob)).expect("files");
+
+        let mut paths: Vec<&str> =
+            found.iter().map(|file| file.path.as_str()).collect();
+        paths.sort();
+        assert_eq!(paths, [text(&first), text(&other)]);
+    }
+
+    /// Issue 25: the files of the places, once each, with their kind.
+    #[test]
+    fn the_items_of_places_are_their_files_once_each() {
+        let plugin = MadeUpPlugin::new();
+        let first = plugin.write(".made-up/sessions/a.jsonl", b"{}\n");
+        let second = plugin.write(".made-up/sessions/b.jsonl", b"");
+        let host = TestHost::new(plugin.folder());
+        let sessions = text(&host.home().join(".made-up/sessions"));
+        let places = [
+            Place {
+                glob: format!("{sessions}/*.jsonl"),
+                kind: crate::agents::PlaceKind::Files,
+            },
+            Place {
+                glob: format!("{sessions}/a.jsonl"),
+                kind: crate::agents::PlaceKind::Files,
+            },
+        ];
+
+        let items = host.place_items(AGENT, &places);
+
+        let paths: Vec<&str> =
+            items.iter().map(|item| item.file.path.as_str()).collect();
+        assert_eq!(paths, [text(&first), text(&second)]);
+        assert_eq!(items[0].file.size, 3);
+    }
+
+    /// A file two places match is read as the kind of the last of them,
+    /// as OTTY reads it.
+    #[test]
+    fn a_file_two_places_match_has_the_kind_of_the_last_place() {
+        let plugin = MadeUpPlugin::new();
+        let database = plugin.write(".made-up/data/state.db", b"");
+        let host = TestHost::new(plugin.folder());
+        let data = text(&host.home().join(".made-up/data"));
+        let places = [
+            Place {
+                glob: format!("{data}/*"),
+                kind: crate::agents::PlaceKind::Files,
+            },
+            Place {
+                glob: format!("{data}/*.db"),
+                kind: crate::agents::PlaceKind::Database,
+            },
+        ];
+
+        let items = host.place_items(AGENT, &places);
+
+        let kinds: Vec<(&str, crate::agents::PlaceKind)> = items
+            .iter()
+            .map(|item| (item.file.path.as_str(), item.kind))
+            .collect();
+        assert_eq!(
+            kinds,
+            [(text(&database).as_str(), crate::agents::PlaceKind::Database)]
+        );
+    }
+
+    /// A variable may name a folder outside the fixtures: its files are
+    /// listed, as OTTY lists them.
+    #[test]
+    fn a_listing_reaches_the_folder_a_variable_names() {
+        let plugin = MadeUpPlugin::new();
+        let outside = plugin.folder().join("elsewhere");
+        std::fs::create_dir_all(&outside).expect("the folder");
+        std::fs::write(outside.join("a.jsonl"), b"{}\n").expect("a file");
+        let outside = outside.canonicalize().expect("the folder");
+        let host = TestHost::new(plugin.folder())
+            .with_var("MADE_UP_HOME", &text(&outside));
+        let glob = format!("{}/*.jsonl", text(&outside));
+
+        let (found, variable) = host.as_agent(AGENT, || {
+            (files::list(&glob), crate::env::var("MADE_UP_HOME"))
+        });
+
+        let found = found.expect("files");
+        let paths: Vec<&str> =
+            found.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(paths, [text(&outside.join("a.jsonl"))]);
+        assert_eq!(variable, Some(text(&outside)));
+    }
+
+    #[test]
+    fn lines_come_in_batches_of_complete_lines_with_a_marker() {
+        let plugin = MadeUpPlugin::new();
+        let path = plugin.write(
+            ".made-up/s.jsonl",
+            b"{\"type\":\"answer\",\"n\":1}\n{\"type\":\"user\"}\n{\"type\":\"answer\",\"n\":2}\n{\"type\":\"answer\",\"n\":3}",
+        );
+        let host = TestHost::new(plugin.folder());
+        let markers = vec![b"\"answer\"".to_vec()];
+
+        let (first, second) = host.as_agent(AGENT, || {
+            let first = files::read_lines(&text(&path), 0, 40, &markers)
+                .expect("a batch");
+            let second = files::read_lines(
+                &text(&path),
+                first.next_offset,
+                1024,
+                &markers,
+            )
+            .expect("a batch");
+
+            (first, second)
+        });
+
+        let first_lines: Vec<&[u8]> = first.lines().collect();
+        assert_eq!(first_lines, [&b"{\"type\":\"answer\",\"n\":1}"[..]]);
+        assert_eq!(first.skipped, 1);
+        assert!(!first.at_end);
+        let second_lines: Vec<&[u8]> = second.lines().collect();
+        assert_eq!(
+            second_lines,
+            [
+                &b"{\"type\":\"answer\",\"n\":2}"[..],
+                &b"{\"type\":\"answer\",\"n\":3}"[..],
+            ]
+        );
+        assert!(second.at_end);
+    }
+
+    /// A batch of lines is at most 1 MiB, however many bytes the part
+    /// asks for, as in OTTY.
+    #[test]
+    fn a_batch_of_lines_is_at_most_one_mebibyte() {
+        let plugin = MadeUpPlugin::new();
+        let line = format!("{}\n", "x".repeat(1023));
+        let path =
+            plugin.write(".made-up/big.jsonl", line.repeat(2048).as_bytes());
+        let host = TestHost::new(plugin.folder());
+
+        let batch = host
+            .as_agent(AGENT, || {
+                files::read_lines(&text(&path), 0, u32::MAX, &[])
+            })
+            .expect("a batch");
+
+        assert_eq!(batch.lines.len(), 1024 * 1024);
+        assert!(!batch.at_end);
+    }
+
+    #[test]
+    fn the_lines_iterator_reads_a_file_to_its_end() {
+        let plugin = MadeUpPlugin::new();
+        let path = plugin.write(".made-up/s.jsonl", b"a\nb\nc\n");
+        let host = TestHost::new(plugin.folder());
+
+        let lines: Vec<Vec<u8>> = host.as_agent(AGENT, || {
+            files::lines(&text(&path), &[])
+                .flat_map(|batch| {
+                    batch
+                        .expect("a batch")
+                        .lines()
+                        .map(<[u8]>::to_vec)
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        });
+
+        assert_eq!(lines, [b"a".to_vec(), b"b".to_vec(), b"c".to_vec()]);
+    }
+
+    #[test]
+    fn a_zstd_file_gives_the_same_lines_as_its_plain_copy() {
+        let plugin = MadeUpPlugin::new();
+        let content = b"{\"answer\":1}\n{\"user\":2}\n{\"answer\":3}\n";
+        let compressed = ruzstd::encoding::compress_to_vec(
+            &content[..],
+            ruzstd::encoding::CompressionLevel::Fastest,
+        );
+        let plain = plugin.write(".made-up/plain.jsonl", content);
+        let packed = plugin.write(".made-up/packed.jsonl.zst", &compressed);
+        let host = TestHost::new(plugin.folder());
+        let markers = vec![b"\"answer\"".to_vec()];
+
+        let (plain, packed) = host.as_agent(AGENT, || {
+            let read = |path: &Path| {
+                files::read_lines(&text(path), 0, 1024, &markers)
+                    .expect("a batch")
+            };
+
+            (read(&plain), read(&packed))
+        });
+
+        assert_eq!(packed.lines, plain.lines);
+        assert_eq!(packed.skipped, 1);
+        assert_eq!(packed.next_offset, content.len() as u64);
+    }
+
+    #[test]
+    fn a_glob_with_dot_dot_or_not_absolute_is_refused() {
+        let plugin = MadeUpPlugin::new();
+        let host = TestHost::new(plugin.folder());
+        let up = format!("{}/.made-up/../*", text(&host.home()));
+
+        let (up_listed, relative_listed) = host
+            .as_agent(AGENT, || (files::list(&up), files::list(".made-up/*")));
+
+        assert!(matches!(up_listed, Err(HostError::Failed(_))));
+        assert!(matches!(relative_listed, Err(HostError::Failed(_))));
+    }
+
+    /// Issue 02 of spec 2026-11-27-plugins-on-trust: a part sends a request
+    /// to any `https` host, a key it read in its headers as text.
+    #[test]
+    fn a_request_goes_to_any_https_host_with_its_headers() {
+        let plugin = MadeUpPlugin::new();
+        let host = TestHost::new(plugin.folder());
+        host.answer("GET", "https://api.example.net/v1/me", 200, b"{}");
+        let request =
+            crate::http::Request::get("https://api.example.net/v1/me")
+                .header("authorization", "Bearer ex-made-up-key");
+
+        let sent =
+            host.as_provider(PROVIDER, || crate::http::request(&request));
+        let plain = host.as_provider(PROVIDER, || {
+            crate::http::request(&crate::http::Request::get(
+                "http://api.example.net/v1/me",
+            ))
+        });
+
+        assert_eq!(sent.map(|response| response.status), Ok(200));
+        assert!(matches!(plain, Err(HostError::NotAllowed(_))));
+        let requests = host.requests();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(
+            requests[0].header("Authorization"),
+            Some("Bearer ex-made-up-key")
+        );
+    }
+
+    #[test]
+    fn a_removal_is_noted_and_nothing_is_removed() {
+        let plugin = MadeUpPlugin::new();
+        let probe = plugin.write(".made-up/probe/p.jsonl", b"{}\n");
+        let host = TestHost::new(plugin.folder());
+
+        let removed = host.as_agent(AGENT, || files::remove(&text(&probe)));
+
+        assert_eq!(removed, Ok(()));
+        assert_eq!(host.removed(), std::slice::from_ref(&probe));
+        assert!(probe.exists());
+    }
+
+    #[test]
+    fn a_missing_file_is_not_found_and_not_noted() {
+        let plugin = MadeUpPlugin::new();
+        let missing =
+            plugin.folder().join("fixtures/.made-up/probe/gone.jsonl");
+        let host = TestHost::new(plugin.folder());
+
+        let removed = host.as_agent(AGENT, || files::remove(&text(&missing)));
+
+        assert_eq!(removed, Err(HostError::NotFound(text(&missing))));
+        assert!(host.removed().is_empty());
+    }
+
+    #[test]
+    fn a_folder_that_is_not_empty_is_not_removed() {
+        let plugin = MadeUpPlugin::new();
+        // A folder whose name matches the part's `write` glob.
+        let inside = plugin.write(".made-up/probe/old.jsonl/p.jsonl", b"{}\n");
+        let folder = inside.parent().expect("a folder").to_path_buf();
+        let host = TestHost::new(plugin.folder());
+
+        let removed = host.as_agent(AGENT, || files::remove(&text(&folder)));
+
+        assert!(matches!(removed, Err(HostError::Failed(_))));
+        assert!(host.removed().is_empty());
+    }
+
+    /// Issue 02 of spec 2026-11-27-plugins-on-trust: a column that holds a
+    /// key comes back as its text; a statement that is not read-only and
+    /// `ATTACH` are refused, as OTTY refuses them.
+    #[test]
+    fn a_database_is_queried_read_only() {
+        let plugin = MadeUpPlugin::new();
+        let database = plugin.write(".made-up/data.db", b"");
+        let connection =
+            rusqlite::Connection::open(&database).expect("a database");
+        connection
+            .execute_batch(
+                "CREATE TABLE message (id INTEGER, model TEXT);
+                 INSERT INTO message VALUES (1, 'large'), (2, 'small');
+                 CREATE TABLE credential (value TEXT);
+                 INSERT INTO credential VALUES ('ex-made-up-key');",
+            )
+            .expect("the fixture");
+        drop(connection);
+        let host = TestHost::new(plugin.folder());
+        let other = text(&database.with_file_name("other.db"));
+
+        let (rows, write, key, attached) = host.as_agent(AGENT, || {
+            let query = |sql: &str, params: &[Param]| {
+                crate::sqlite::query(&text(&database), sql, params)
+            };
+            (
+                query(
+                    "SELECT id, model FROM message WHERE id > ?",
+                    &[Param::Integer(1)],
+                ),
+                query("DELETE FROM message", &[]),
+                query("SELECT value FROM credential", &[]),
+                query(&format!("ATTACH DATABASE '{other}' AS other"), &[]),
+            )
+        });
+
+        let rows = rows.expect("the rows");
+        assert_eq!(rows.len(), 1);
+        assert!(
+            matches!(&rows[0][..], [Value::Integer(2), Value::Text(model)] if model == "small")
+        );
+        assert!(matches!(write, Err(HostError::NotAllowed(_))));
+        assert!(
+            matches!(&key.expect("the key")[0][..], [Value::Text(key)] if key == "ex-made-up-key")
+        );
+        assert!(
+            matches!(&attached, Err(HostError::NotAllowed(what)) if what.contains("ATTACH")),
+            "{attached:?}"
+        );
+    }
+
+    /// The keyring consent stays (ADR 0002, point 6): an entry is read,
+    /// as its text, only after the user's Allow of the plugin.
+    #[test]
+    fn a_keyring_entry_is_read_as_text_only_after_the_allow() {
+        let plugin = MadeUpPlugin::new();
+        let entry = r#"{"key": "ex-made-up-key", "name": "Work"}"#;
+        let refused = TestHost::new(plugin.folder())
+            .with_keyring_entry("made-up", "work", entry)
+            .as_agent(AGENT, || crate::keyring::read("made-up", "work"));
+        let host = TestHost::new(plugin.folder())
+            .with_keyring_entry("made-up", "work", entry)
+            .with_keyring_allowed();
+
+        let (work, missing) = host.as_provider(PROVIDER, || {
+            (
+                crate::keyring::read("made-up", "work"),
+                crate::keyring::read("made-up", "home"),
+            )
+        });
+
+        assert!(matches!(refused, Err(HostError::NotAllowed(_))));
+        assert_eq!(work, Ok(Some(entry.to_string())));
+        assert_eq!(missing, Ok(None));
+    }
+
+    /// Issue 02 of spec 2026-11-27-plugins-on-trust: any part runs any
+    /// program, which gives its canned output, with any variables.
+    #[test]
+    fn a_program_gives_its_canned_output_and_is_noted() {
+        let plugin = MadeUpPlugin::new();
+        let host = TestHost::new(plugin.folder());
+        host.answer_run(
+            "made-up",
+            &["--version"],
+            programs::Output {
+                status: Some(0),
+                stdout: b"made-up 1.2.3\n".to_vec(),
+                stderr: Vec::new(),
+            },
+        );
+        let version = vec!["--version".to_string()];
+        let path = vec![("PATH".to_string(), "/usr/bin".to_string())];
+
+        let by_agent = host.as_agent(AGENT, || {
+            programs::run("made-up", &version, &path, 1000)
+        });
+        let by_provider = host.as_provider(PROVIDER, || {
+            programs::run("made-up", &version, &[], 1000)
+        });
+
+        assert_eq!(
+            by_agent.map(|output| output.stdout),
+            Ok(b"made-up 1.2.3\n".to_vec())
+        );
+        assert!(by_provider.is_ok());
+        let started = host.started();
+        assert_eq!(started.len(), 2);
+        assert_eq!(started[0].args(), version);
+        assert_eq!(started[0].env(), path);
+    }
+
+    #[test]
+    fn a_talk_gives_its_canned_lines_and_notes_what_was_sent() {
+        let plugin = MadeUpPlugin::new();
+        let host = TestHost::new(plugin.folder());
+        host.answer_talk(
+            "made-up",
+            &["app-server", "--profile", "work"],
+            &["{\"id\":1}"],
+        );
+        let args = vec![
+            "app-server".to_string(),
+            "--profile".to_string(),
+            "work".to_string(),
+        ];
+
+        let lines = host.as_agent(AGENT, || {
+            let talk = programs::Talk::start("made-up", &args, &[])?;
+            talk.send_line("{\"method\":\"hello\"}")?;
+
+            Ok::<_, HostError>((talk.next_line(1000)?, talk.next_line(1000)?))
+        });
+
+        assert_eq!(lines, Ok((Some("{\"id\":1}".to_string()), None)));
+        assert_eq!(host.sent(), ["{\"method\":\"hello\"}"]);
+    }
+
+    #[test]
+    fn a_hidden_terminal_shows_its_canned_screens() {
+        let plugin = MadeUpPlugin::new();
+        let host = TestHost::new(plugin.folder());
+        host.answer_terminal("made-up", &["--tui"], &["Loading", "Usage 29%"]);
+        let tui = vec!["--tui".to_string()];
+
+        let screens = host.as_agent(AGENT, || {
+            let terminal = crate::terminal::HiddenTerminal::start(
+                "made-up",
+                &tui,
+                &[],
+                100,
+                40,
+            )?;
+            let before = terminal.screen()?;
+            terminal.send_keys("/usage\r")?;
+            let mut changes = Vec::new();
+            while terminal.wait_for_change(1000)? {
+                changes.push(terminal.screen()?);
+            }
+
+            Ok::<_, HostError>((before, changes))
+        });
+
+        assert_eq!(
+            screens,
+            Ok((
+                String::new(),
+                vec!["Loading".to_string(), "Usage 29%".to_string()]
+            ))
+        );
+        assert_eq!(host.sent(), ["/usage\r"]);
+    }
+
+    #[test]
+    fn the_working_folder_of_hidden_terminals_is_told_to_every_part() {
+        let plugin = MadeUpPlugin::new();
+        let host = TestHost::new(plugin.folder());
+        let moved = TestHost::new(plugin.folder())
+            .with_terminal_folder("/data/cache/otty/agent-probe");
+
+        let folders = host.as_agent(AGENT, crate::terminal::working_folders);
+        let moved = moved.as_agent(AGENT, crate::terminal::working_folders);
+        let provider =
+            host.as_provider(PROVIDER, crate::terminal::working_folders);
+
+        let default = host.home().join(".cache/otty/agent-probe");
+        assert_eq!(folders, Ok(vec![default.display().to_string()]));
+        assert_eq!(moved, Ok(vec!["/data/cache/otty/agent-probe".to_string()]));
+        assert_eq!(provider, Ok(vec![default.display().to_string()]));
+    }
+
+    #[test]
+    fn a_declared_program_with_no_canned_answer_fails() {
+        let plugin = MadeUpPlugin::new();
+        let host = TestHost::new(plugin.folder());
+        let version = vec!["--version".to_string()];
+
+        let run = host
+            .as_agent(AGENT, || programs::run("made-up", &version, &[], 1000));
+
+        assert_eq!(
+            run,
+            Err(HostError::Failed(
+                "no canned answer for made-up --version".to_string()
+            ))
+        );
+    }
+
+    /// Issue 20: the language is the one OTTY shows at each call, not the
+    /// one of the start.
+    #[test]
+    fn the_language_is_the_one_of_each_call() {
+        let plugin = MadeUpPlugin::new();
+        let host = TestHost::new(plugin.folder());
+
+        let before = host.as_agent(AGENT, crate::env::language);
+        host.set_language("pt-BR");
+        let after = host.as_agent(AGENT, crate::env::language);
+
+        assert_eq!(before, "en");
+        assert_eq!(after, "pt-BR");
+    }
+
+    #[test]
+    fn the_clock_can_be_stopped_and_the_log_is_kept() {
+        let plugin = MadeUpPlugin::new();
+        let host =
+            TestHost::new(plugin.folder()).with_now_ms(1_763_600_000_000);
+
+        let now = host.as_agent(AGENT, || {
+            crate::log::warn("the format changed");
+            crate::clock::now_ms()
+        });
+
+        assert_eq!(now, 1_763_600_000_000);
+        assert_eq!(host.log(), ["[warn] the format changed"]);
+    }
+
+    /// The user's time zone is UTC until a test gives another offset.
+    #[test]
+    fn the_local_offset_is_the_one_the_test_gives() {
+        let plugin = MadeUpPlugin::new();
+        let utc = TestHost::new(plugin.folder());
+        let moscow =
+            TestHost::new(plugin.folder()).with_local_offset_minutes(180);
+
+        let in_utc =
+            utc.as_agent(AGENT, || crate::clock::local_offset_minutes(0));
+        let in_moscow =
+            moscow.as_agent(AGENT, || crate::clock::local_offset_minutes(0));
+
+        assert_eq!((in_utc, in_moscow), (0, 180));
+    }
+}

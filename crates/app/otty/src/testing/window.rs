@@ -12,6 +12,7 @@ use otty_app_containers::{
 use otty_app_domain::mode::Mode;
 use otty_app_explorer::{ExplorerIntent, ExplorerMenuAction, FileNode};
 use otty_app_i18n::Locale;
+use otty_app_login_shell::LoginEnvironment;
 use otty_app_modes::{DEFAULT_PINNED, ModesIntent};
 use otty_app_notifications::NotificationsIntent;
 use otty_app_palette::PaletteIntent;
@@ -26,7 +27,7 @@ use otty_app_terminal::{TerminalIntent, TerminalWorkspace};
 use otty_app_testing::terminal::ScriptedTerminals;
 use otty_containers::{EngineKind, fixtures};
 
-use crate::app::App;
+use crate::app::{App, PluginIo};
 use crate::dispatch;
 use crate::message::AppEvent;
 
@@ -51,7 +52,8 @@ pub(crate) fn test_settings() -> SettingsData {
 }
 
 /// A new app as on a first start: the default theme, Terminal mode and the
-/// default pinned modes. It reads no settings or modes file.
+/// default pinned modes. It opens no state database: what it saves is kept
+/// in memory.
 pub(crate) fn app() -> App {
     app_with_launches(QuickLaunchFile::default())
 }
@@ -292,7 +294,9 @@ pub(crate) fn containers_app_with_lists() -> App {
             },
         },
     ] {
-        let _ = app.containers.reduce(intent, ());
+        let _ = app
+            .containers
+            .reduce(intent, crate::dispatch::containers_ctx());
     }
 
     app
@@ -311,7 +315,9 @@ pub(crate) fn app_with_card(discovery: otty_containers::Discovery) -> App {
         ContainersIntent::WindowResized(crate::testing::frames::SMALL_WINDOW),
         ContainersIntent::DiscoveryFinished(discovery),
     ] {
-        let _ = app.containers.reduce(intent, ());
+        let _ = app
+            .containers
+            .reduce(intent, crate::dispatch::containers_ctx());
     }
 
     app
@@ -339,7 +345,9 @@ pub(crate) fn open_create_dialog(app: &mut App) {
         )),
         ContainersIntent::OpenCreate,
     ] {
-        let _ = app.containers.reduce(intent, ());
+        let _ = app
+            .containers
+            .reduce(intent, crate::dispatch::containers_ctx());
     }
 }
 
@@ -351,7 +359,7 @@ pub(crate) fn open_row_menu(app: &mut App) {
             index: 5,
             position: iced::Point::new(400.0, 200.0),
         },
-        (),
+        crate::dispatch::containers_ctx(),
     );
 }
 
@@ -361,7 +369,7 @@ pub(crate) fn open_confirm(app: &mut App) {
     open_row_menu(app);
     let _ = app.containers.reduce(
         ContainersIntent::Actions(ActionsIntent::Act(RowAction::Remove)),
-        (),
+        crate::dispatch::containers_ctx(),
     );
 }
 
@@ -371,15 +379,80 @@ fn app_with_terminal(
     launches: QuickLaunchFile,
     terminal: TerminalWorkspace,
 ) -> App {
-    App::with_saved(
+    let config_dir = test_config_dir();
+    let cache_dir = test_home().join(".cache").join("otty");
+    let data_dir = test_home().join(".local").join("share").join("otty");
+    // No test app opens a file: what it saves is kept in memory.
+    let store = std::sync::Arc::new(otty_app_state::Store::in_memory());
+    let plugin_io = PluginIo::in_folders(
+        &config_dir,
+        &cache_dir,
+        &data_dir,
+        &store,
+        TEST_SHELL_PATH,
+    );
+
+    let mut app = App::with_saved(
         test_settings(),
         &DEFAULT_PINNED,
         launches,
         None,
         String::from(TEST_SHELL_PATH),
-        test_config_dir(),
+        config_dir,
+        data_dir,
+        store,
+        std::sync::Arc::from(test_agents()),
+        std::sync::Arc::new(test_registry()),
+        otty_agents::AgentEnv::new(test_home()),
         terminal,
+        plugin_io,
+    );
+    // No test asks the login shell of the user running it, which would
+    // read their start files: this one is not there, so a test that builds
+    // the session of a command gets OTTY's own environment at once.
+    app.login_env = std::sync::Arc::new(LoginEnvironment::new(
+        "/no/such/login-shell",
+        std::path::Path::new("/no/such/otty"),
+        &test_home(),
+    ));
+
+    app
+}
+
+/// The agents of a test app: a stand-in for Codex, which a plugin reads.
+fn test_agents() -> Vec<Box<dyn otty_agents::Agent>> {
+    vec![otty_agents::fixtures::codex_stand_in(&test_home())]
+}
+
+/// The registry of a test app: the stand-in for Codex and a made-up
+/// provider part.
+fn test_registry() -> otty_agents::Registry {
+    let agents = test_agents()
+        .iter()
+        .map(|agent| agent.entry().clone())
+        .collect();
+    let part = otty_plugin_types::PluginPart::new(
+        "example",
+        "Example",
+        "0.1.0",
+        "",
+        "example-cloud",
+    );
+    let cloud = otty_agents::ProviderEntry::new(
+        otty_agents::ProviderId::new("example-cloud"),
+        "Example Cloud",
+        part,
     )
+    .with_hosts(["example.com"]);
+
+    otty_agents::Registry::new(agents, vec![cloud])
+}
+
+/// The home folder the agents of a test app look at, with OTTY's cache
+/// folder in it: a folder under the system temp folder that nothing
+/// creates, so no test reads the agents' files of the user running it.
+fn test_home() -> PathBuf {
+    std::env::temp_dir().join("otty-app-test-no-home")
 }
 
 /// Send the warnings of the app to the output the test harness keeps per

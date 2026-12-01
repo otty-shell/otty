@@ -2,7 +2,7 @@
 name = "otty-app-settings-io"
 homepage = "https://otty.run"
 repository = "https://github.com/otty-shell/otty"
-description = "I/O of the OTTY app settings: reading and writing the settings file"
+description = "I/O of the OTTY app settings: reading and writing the saved settings, export and import"
 readme = "README.md"
 authors = ["Ilya Shvyryalkin <ilyashvy@gmail.com>"]
 version = "0.1.0"
@@ -11,16 +11,43 @@ edition = { workspace = true }
 rust-version = { workspace = true }
 
 # The I/O crate of the settings: it depends on its feature (for the Intent)
-# and on what the I/O needs, never on another feature. Its own clippy.toml
-# has no I/O bans. iced runs the reads and writes on tokio, as in the app.
+# and on what the I/O needs, never on another feature. The settings are kept
+# in the state store, otty-app-state, which also makes and reads the export
+# file. Its own clippy.toml has no I/O bans. iced runs the reads and writes
+# on tokio, as in the app.
 [dependencies]
 iced = { workspace = true, features = ["tokio"] }
 log = { workspace = true }
+# The file, the store and the login shell of an import are read on a thread
+# of their own.
+otty-app-background = { path = "../../../background", version = "0.1.0" }
+# The titles of the system's file dialogs.
+otty-app-i18n = { path = "../../../i18n", version = "0.1.0" }
+# Whether this computer has the shell of an imported file, looked up as the
+# terminals start it.
+otty-app-login-shell = { path = "../../../shell/login", version = "0.1.0" }
 otty-app-settings = { path = "../core", version = "0.1.0" }
-serde_json = { workspace = true }
+otty-app-state = { path = "../../../state", version = "0.1.0" }
+# The system's own save and open dialogs of Export and Import (approved by
+# the owner, issue 09 of spec 2026-11-27-plugins-on-trust). Only the desktop
+# portal on Linux: rfd talks to it through the system's libdbus, loaded when
+# a dialog opens, on a thread of its own, so neither GTK nor a second async
+# runtime is built. No `wayland` feature: it only ties the dialog to a
+# parent window, which OTTY does not pass. Only this crate uses it
+# (deny.toml).
+rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 thiserror = { workspace = true }
 
+# Whether the desktop portal offers its file chooser, asked before rfd opens
+# a dialog: rfd answers "no file" alike for a Cancel and for no dialog at
+# all (approved by the owner, 2026-11-30). The version and the async-io
+# runtime are those iced already builds through mundy, so no crate is
+# added. Only this crate and mundy use it (deny.toml).
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5.12.0", default-features = false, features = ["async-io"] }
+
 [dev-dependencies]
-otty-app-i18n = { path = "../../../i18n", version = "0.1.0" }
+# The pinned modes an import saves.
+otty-app-domain = { path = "../../../domain", version = "0.1.0" }
 otty-app-testing = { path = "../../../testing", version = "0.1.0" }
 otty-app-theme = { path = "../../../theme", version = "0.1.0" }

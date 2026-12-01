@@ -21,28 +21,36 @@ pub enum Mode {
     /// Containers, images, volumes and networks of the local Docker or
     /// Podman engines.
     Containers,
+    /// Coding agents, read by the parts of plugins: their profiles, the
+    /// projects they worked in and the sessions to continue.
+    Agents,
+    /// The installed plugins: their parts and health, and
+    /// the ways to add, update and remove them.
+    Plugins,
 }
 
 impl Mode {
     /// Every mode, in the order the All modes menu lists them.
-    pub const ALL: [Self; 2] = [Self::Terminal, Self::Containers];
+    pub const ALL: [Self; 4] = [
+        Self::Terminal,
+        Self::Containers,
+        Self::Agents,
+        Self::Plugins,
+    ];
 
-    /// Name of the mode in `modes.json`, e.g. `"containers"`.
+    /// Name the mode is saved under, e.g. `"containers"`.
     pub fn storage_name(self) -> &'static str {
         match self {
             Self::Terminal => "terminal",
             Self::Containers => "containers",
+            Self::Agents => "agents",
+            Self::Plugins => "plugins",
         }
     }
 
-    /// Mode saved under `name` in `modes.json`; `None` for a name this
+    /// Mode saved under `name`; `None` for a name this
     /// version does not know.
     pub fn from_storage_name(name: &str) -> Option<Self> {
-        // Files saved before the mode was renamed still say "docker".
-        if name == "docker" {
-            return Some(Self::Containers);
-        }
-
         Self::ALL
             .into_iter()
             .find(|mode| mode.storage_name() == name)
@@ -70,7 +78,20 @@ mod tests {
     }
 
     #[test]
-    fn the_old_docker_name_still_reads_as_containers() {
-        assert_eq!(Mode::from_storage_name("docker"), Some(Mode::Containers));
+    fn agents_is_saved_under_its_own_name_after_containers() {
+        assert_eq!(Mode::Agents.storage_name(), "agents");
+        assert_eq!(Mode::from_storage_name("agents"), Some(Mode::Agents));
+        assert_eq!(
+            Mode::ALL[..3],
+            [Mode::Terminal, Mode::Containers, Mode::Agents]
+        );
+    }
+
+    /// Issue 30: Plugins is a mode of its own, last in the All modes menu.
+    #[test]
+    fn plugins_is_a_mode_after_agents() {
+        assert_eq!(Mode::Plugins.storage_name(), "plugins");
+        assert_eq!(Mode::from_storage_name("plugins"), Some(Mode::Plugins));
+        assert_eq!(Mode::ALL.last(), Some(&Mode::Plugins));
     }
 }

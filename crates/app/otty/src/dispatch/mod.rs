@@ -36,6 +36,7 @@
 //! three places (a shortcut, a title bar button, a palette entry), and all
 //! of them need the same translation.
 
+mod agents;
 mod command;
 mod containers;
 mod delivery;
@@ -43,6 +44,7 @@ mod explorer;
 mod modes;
 mod notifications;
 mod palette;
+mod plugins;
 mod quick_launch;
 mod settings;
 mod sidebar;
@@ -50,17 +52,27 @@ mod tabs;
 mod terminal;
 mod title_bar;
 
+use std::sync::Arc;
+
 use iced::Task;
 use iced::widget::operation;
+use otty_app_agents::AgentsIntent;
 use otty_app_containers::ContainersIntent;
+use otty_app_domain::mode::Mode;
+use otty_app_modes::ModesIntent;
 use otty_app_slots::focus;
 use otty_app_tabs::TabsIntent;
 use otty_app_terminal::TerminalIntent;
 
+#[cfg(test)]
+pub(crate) use self::agents::AgentPlace;
+pub(crate) use self::agents::AgentSession;
+pub(crate) use self::containers::containers_ctx;
 pub(crate) use self::delivery::{Delivery, deliver};
+pub(crate) use self::plugins::{load_parts, loaded_plugins, open_plugins_mode};
 use crate::app::App;
-use crate::layout;
 use crate::message::AppEvent;
+use crate::{keys, layout};
 
 /// Hand an app event to the one that handles it: a widget or feature intent
 /// to [`deliver`], a command to [`command::run`]. The I/O answers of the
@@ -78,12 +90,28 @@ pub(crate) fn dispatch(app: &mut App, event: AppEvent) -> Task<AppEvent> {
         AppEvent::Terminal(intent) => deliver(app, intent),
         AppEvent::QuickLaunch(intent) => deliver(app, intent),
         AppEvent::Containers(intent) => deliver(app, intent),
+        AppEvent::Agents(intent) => deliver(app, intent),
+        AppEvent::Plugins(intent) => deliver(app, intent),
+        AppEvent::PluginsLoaded(load, loaded) => {
+            loaded_plugins(app, load, loaded)
+        },
         AppEvent::Command(command) => command::run(app, command),
         AppEvent::ShellIntegrated(shell_session) => {
+            // Another shell gives its programs another environment; the
+            // same shell keeps the copies asked so far.
+            if let Some(login_env) =
+                app.login_env.for_shell(shell_session.program())
+            {
+                app.login_env = Arc::new(login_env);
+            }
             app.shell_session = shell_session;
 
             Task::none()
         },
+        AppEvent::AgentSessionBuilt(built) => {
+            agents::open_agent_session(app, *built)
+        },
+        AppEvent::SettingsImported(answer) => settings::imported(app, answer),
         AppEvent::HostNameRead(host_name) => {
             deliver(app, TabsIntent::HostNameRead(host_name))
         },
@@ -100,9 +128,24 @@ pub(crate) fn dispatch(app: &mut App, event: AppEvent) -> Task<AppEvent> {
 
             Task::batch([panes, containers])
         },
+        // In Agents mode Enter no widget took continues the selected
+        // session of the sessions table; the feature does nothing with it
+        // outside its project screen. In the other modes it reaches no one.
+        AppEvent::Keyboard(key)
+            if app.modes.active() == Mode::Agents
+                && keys::is_enter_press(&key) =>
+        {
+            deliver(app, AgentsIntent::ContinueSelected)
+        },
+        // The input checks take the mark of a menu off; an event that
+        // skips them still reaches its feature.
+        AppEvent::FromMenu(event) => dispatch(app, *event),
         // A shortcut key arrives as its command (see `update_input`); other
-        // keys no widget took and other window events do nothing.
-        AppEvent::Keyboard(_) | AppEvent::Window(_) => Task::none(),
+        // keys no widget took, other window events and a press away with
+        // no menu open do nothing.
+        AppEvent::Keyboard(_) | AppEvent::Window(_) | AppEvent::PressedAway => {
+            Task::none()
+        },
     }
 }
 
@@ -111,6 +154,20 @@ pub(crate) fn dispatch(app: &mut App, event: AppEvent) -> Task<AppEvent> {
 /// reaches the frame.
 pub(crate) fn take_keyboard() -> Task<AppEvent> {
     operation::focus(focus::NOTHING)
+}
+
+/// Show `mode`, then deliver `intent`, in one update: the feature takes the
+/// intent with its mode on screen, such as a split that takes the size of
+/// the pane grid of Terminal mode.
+pub(crate) fn show_mode_then<I: Delivery>(
+    app: &mut App,
+    mode: Mode,
+    intent: I,
+) -> Task<AppEvent> {
+    let shown = deliver(app, ModesIntent::Select(mode));
+    let delivered = deliver(app, intent);
+
+    Task::batch([shown, delivered])
 }
 
 /// Let the window manager resize the window from the grip at `direction`.
@@ -176,7 +233,7 @@ mod tests {
                 index: 0,
                 position: iced::Point::new(590.0, 390.0),
             },
-            (),
+            crate::dispatch::containers_ctx(),
         );
         let theme = app.theme_manager.current().clone();
         let menu = app

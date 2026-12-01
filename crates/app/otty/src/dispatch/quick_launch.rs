@@ -39,12 +39,14 @@ impl Delivery for QuickLaunchIntent {
                 deliver(app, TabsIntent::OpenWizardTab { title, init })
             },
             // The check runs in the background with the settings new terminals
-            // start with: the theme colors and the terminal font.
+            // start with: the theme colors and the terminal font. A plain
+            // zsh or bash gets the shell integration of OTTY's own folder.
             QuickLaunchOutcome::PrepareLaunch(request) => {
                 quick_launch_io::prepare(
                     request,
                     terminal::base_settings(app),
-                    &app.config_dir,
+                    &app.shell_integration_dir,
+                    app.login_env.otty_zdotdirs(),
                 )
                 .map(AppEvent::QuickLaunch)
             },
@@ -68,7 +70,7 @@ impl Delivery for QuickLaunchIntent {
                 deliver(app, TabsIntent::CloseTab { tab_id })
             },
             QuickLaunchOutcome::SaveLaunches(data) => {
-                quick_launch_io::save(&app.config_dir, data)
+                quick_launch_io::save(&app.store, data)
                     .map(AppEvent::QuickLaunch)
             },
             QuickLaunchOutcome::FocusInput(id) => operation::focus(id),
@@ -90,7 +92,7 @@ mod tests {
     use otty_app_domain::commands::AppCommand;
     use otty_app_domain::mode::Mode;
     use otty_app_domain::quick_launch::QuickLaunch;
-    use otty_app_i18n as i18n;
+    use otty_app_i18n::{self as i18n, Key};
     use otty_app_modes::ModesIntent;
     use otty_app_palette::PaletteIntent;
     use otty_app_quick_launch::{
@@ -108,7 +110,6 @@ mod tests {
     use crate::dispatch::{dispatch, terminal};
     use crate::guards::{Overlay, top_overlay};
     use crate::message::Message;
-    use crate::terminal_settings;
     use crate::testing::task_outputs::{
         focuses_nothing, runs_widget_operation,
     };
@@ -118,7 +119,6 @@ mod tests {
     /// password.
     fn launches() -> QuickLaunchFile {
         serde_json::from_value(serde_json::json!({
-            "version": 1,
             "root": {"title": "Root", "expanded": true, "children": [{
                 "kind": "Command", "title": "laptop",
                 "spec": {"type": "Ssh", "ssh": {"host": "192.168.1.20",
@@ -190,10 +190,8 @@ mod tests {
         let session = SessionKind::from_local_options(shell_session_options(
             TEST_SHELL_PATH,
         ));
-        let settings: Settings = terminal_settings::for_session(
-            &terminal::base_settings(app),
-            session,
-        );
+        let settings: Settings =
+            terminal::base_settings(app).with_session(session);
 
         QuickLaunchSetupOutcome::Prepared {
             path: laptop(),
@@ -288,7 +286,9 @@ mod tests {
                 path: laptop(),
                 launch_id: 1,
                 command: laptop_launch(),
-                error: String::from("no route to host"),
+                error: otty_app_quick_launch::LaunchError::SshConnectionFailed(
+                    String::from("no route to host"),
+                ),
             },
         );
 
@@ -343,21 +343,26 @@ mod tests {
             QuickLaunchIntent::NodeRightClicked { path: laptop() },
         );
 
-        let _tab = input(
-            &mut app,
-            QuickLaunchIntent::ContextMenuAction(ContextMenuAction::Edit),
-        );
+        let _tab = app.update(Message::Input(AppEvent::from_menu(
+            AppEvent::QuickLaunch(QuickLaunchIntent::ContextMenuAction(
+                ContextMenuAction::Edit,
+            )),
+        )));
 
         let theme = app.theme_manager.current().clone();
-        let MainContent::Screen { id, content } =
-            app.quick_launch.main_area(ThemeProps::new(&theme))
+        let MainContent::Screen { id, content } = app
+            .quick_launch
+            .main_area(ThemeProps::new(&theme), std::time::SystemTime::now())
         else {
             panic!("the editor is a screen");
         };
         let mut ui = iced_test::simulator(content);
         assert_eq!(
             app.tabs.active_tab_title(),
-            Some(i18n::edit_tab_title("laptop").as_str())
+            Some(
+                i18n::filled(Key::TplEditTabTitle, &[("title", "laptop")])
+                    .as_str()
+            )
         );
         assert!(matches!(id, QuickLaunchScreen::Editor(_)));
         assert!(ui.find("192.168.1.20").is_ok());
@@ -381,9 +386,12 @@ mod tests {
         );
 
         let theme = app.theme_manager.current().clone();
-        let shown = match app.quick_launch.main_area(ThemeProps::new(&theme)) {
+        let shown = match app
+            .quick_launch
+            .main_area(ThemeProps::new(&theme), std::time::SystemTime::now())
+        {
             MainContent::Screen { id, .. } => Some(id),
-            MainContent::ScrollsOnItsOwn(_) => None,
+            _ => None,
         };
         assert_eq!(shown, Some(QuickLaunchScreen::Editor(first)));
     }
@@ -403,7 +411,7 @@ mod tests {
         );
         let _run = dispatch(
             &mut app,
-            AppEvent::Palette(PaletteIntent::Action(PaletteAction::RunActive)),
+            AppEvent::Palette(PaletteIntent::Action(PaletteAction::RunFirst)),
         );
 
         assert!(!app.palette.is_open());

@@ -10,7 +10,7 @@ use otty_ui_kit::components::data_table::{
 };
 use otty_ui_kit::components::status_badge::StatusTone;
 
-use super::format::{NO_VALUE, age_text, ports_text, short_id, size_text};
+use super::format::{NO_VALUE, age_text, ports_text, short_id};
 use super::links::LinkTarget;
 use super::overview::{Piece, ports_value};
 use super::sort::is_sortable;
@@ -22,8 +22,10 @@ pub(crate) const PORTS_COLUMN: usize = 4;
 
 /// The table columns of `resource`, with their width shares and minimum
 /// widths. Number columns are right-aligned. A minimum keeps the title and a
-/// typical value readable (side padding included); on a narrow window the
-/// table scrolls sideways instead of going below the minimums.
+/// typical value readable (side padding included). The minimums of a list
+/// and its "⋯" column fit the smallest screen (`size::SCREEN_MIN`), so the
+/// table never scrolls sideways itself: on a narrow window the main area
+/// keeps the page at that width and scrolls it sideways (issue 39).
 pub(crate) fn columns(resource: ResourceKind) -> Vec<TableColumn> {
     columns_in(i18n::current_locale(), resource)
 }
@@ -41,10 +43,12 @@ pub(super) fn columns_in(
 
     let columns = match resource {
         ResourceKind::Containers => vec![
-            column(Key::ContainersColumnName, 3, 110),
+            // 94, not 110: with it the list fits the smallest screen. A
+            // long name ends with "…" and has the widest share.
+            column(Key::ContainersColumnName, 3, 94),
             // The dot and "Exited (3)".
             column(Key::ContainersColumnStatus, 2, 104),
-            column(Key::ContainersColumnImage, 3, 96),
+            column(Key::ContainersFieldImage, 3, 96),
             column(Key::ContainersFieldCompose, 2, 80),
             // One published port such as `18080:8080/tcp`.
             column(Key::ContainersColumnPorts, 2, 130),
@@ -62,13 +66,13 @@ pub(super) fn columns_in(
         ],
         ResourceKind::Volumes => vec![
             column(Key::ContainersColumnName, 4, 140),
-            column(Key::ContainersColumnDriver, 1, 76),
+            column(Key::ContainersFieldDriver, 1, 76),
             column(Key::ContainersColumnUsedBy, 3, 110),
             column(Key::ContainersColumnAge, 1, 52),
         ],
         ResourceKind::Networks => vec![
             column(Key::ContainersColumnName, 3, 120),
-            column(Key::ContainersColumnDriver, 1, 76),
+            column(Key::ContainersFieldDriver, 1, 76),
             column(Key::ContainersColumnScope, 1, 72),
             // A subnet such as `172.17.0.0/16`.
             column(Key::ContainersColumnSubnet, 2, 124),
@@ -151,7 +155,7 @@ pub(crate) fn image_cells(image: &Image, now: i64) -> Vec<TableCell> {
         TableCell::mono(image_repository(image)),
         TableCell::muted_mono(image_tag(image)),
         TableCell::muted_mono(short_id(image.id())),
-        TableCell::number(size_text(image.size())),
+        TableCell::number(i18n::byte_size(image.size())),
         TableCell::number(format!("{}", image.containers())),
         TableCell::muted(age_text(now, Some(image.created()))),
     ]
@@ -201,10 +205,10 @@ pub(crate) fn container_badge(
             (word(Key::ContainersStateRestarting), StatusTone::Warn)
         },
         (ContainerState::Exited, Some(0)) => {
-            (i18n::containers_exited(0), StatusTone::Neutral)
+            (exited_text(0), StatusTone::Neutral)
         },
         (ContainerState::Exited, Some(code)) => {
-            (i18n::containers_exited(code), StatusTone::Error)
+            (exited_text(code), StatusTone::Error)
         },
         (ContainerState::Exited, None) => {
             (word(Key::ContainersStateExited), StatusTone::Neutral)
@@ -265,8 +269,11 @@ pub(crate) fn volume_status(volume: &Volume) -> (String, StatusTone) {
         );
     }
 
-    let names = volume.containers().join(", ");
-    (i18n::containers_used_by(&names), StatusTone::Neutral)
+    let names = i18n::list(volume.containers());
+    (
+        i18n::filled(Key::TplContainersUsedBy, &[("names", &names)]),
+        StatusTone::Neutral,
+    )
 }
 
 /// The inspector status line of a network: built in, or how many
@@ -279,13 +286,12 @@ pub(crate) fn network_status(network: &Network) -> (String, StatusTone) {
         );
     }
 
-    let text = match network.containers().len() {
-        1 => i18n::t(Key::ContainersOneContainerConnected).to_string(),
-        count => i18n::with_count(
-            Key::TplContainersContainersConnected,
-            count as u64,
-        ),
-    };
+    let text = i18n::one_or_many(
+        Key::ContainersOneContainerConnected,
+        Key::TplContainersContainersConnected,
+        network.containers().len() as u64,
+    );
+
     (text, StatusTone::Neutral)
 }
 
@@ -295,7 +301,16 @@ fn names_or_no_value(names: &[String]) -> String {
         return NO_VALUE.to_string();
     }
 
-    names.join(", ")
+    i18n::list(names)
+}
+
+/// The badge word of a container that exited with `code`, such as
+/// "Exited (3)".
+fn exited_text(code: i64) -> String {
+    i18n::filled(
+        Key::TplContainersStateExitedCode,
+        &[("code", &format!("{code}"))],
+    )
 }
 
 #[cfg(test)]
@@ -317,12 +332,12 @@ mod tests {
             titles(ResourceKind::Containers),
             vec![
                 TableColumn::new(i18n::t(Key::ContainersColumnName), 3)
-                    .min_width(110)
+                    .min_width(94)
                     .sortable(true),
                 TableColumn::new(i18n::t(Key::ContainersColumnStatus), 2)
                     .min_width(104)
                     .sortable(true),
-                TableColumn::new(i18n::t(Key::ContainersColumnImage), 3)
+                TableColumn::new(i18n::t(Key::ContainersFieldImage), 3)
                     .min_width(96)
                     .sortable(true),
                 TableColumn::new(i18n::t(Key::ContainersFieldCompose), 2)
@@ -376,7 +391,7 @@ mod tests {
                 TableColumn::new(i18n::t(Key::ContainersColumnName), 4)
                     .min_width(140)
                     .sortable(true),
-                TableColumn::new(i18n::t(Key::ContainersColumnDriver), 1)
+                TableColumn::new(i18n::t(Key::ContainersFieldDriver), 1)
                     .min_width(76)
                     .sortable(true),
                 TableColumn::new(i18n::t(Key::ContainersColumnUsedBy), 3)
@@ -397,7 +412,7 @@ mod tests {
                 TableColumn::new(i18n::t(Key::ContainersColumnName), 3)
                     .min_width(120)
                     .sortable(true),
-                TableColumn::new(i18n::t(Key::ContainersColumnDriver), 1)
+                TableColumn::new(i18n::t(Key::ContainersFieldDriver), 1)
                     .min_width(76)
                     .sortable(true),
                 TableColumn::new(i18n::t(Key::ContainersColumnScope), 1)
@@ -441,10 +456,7 @@ mod tests {
             word(ContainerState::Running, None),
             i18n::t(Key::ContainersStateRunning)
         );
-        assert_eq!(
-            word(ContainerState::Exited, Some(3)),
-            i18n::containers_exited(3)
-        );
+        assert_eq!(word(ContainerState::Exited, Some(3)), exited_text(3));
         assert_eq!(
             word(ContainerState::Exited, None),
             i18n::t(Key::ContainersStateExited)
@@ -602,7 +614,7 @@ mod tests {
         assert_eq!(failed.name(), "otty-fx-exit3");
         assert_eq!(
             container_cells(failed, NOW)[1],
-            TableCell::badge(i18n::containers_exited(3), StatusTone::Error)
+            TableCell::badge(exited_text(3), StatusTone::Error)
         );
     }
 
@@ -758,7 +770,10 @@ mod tests {
         assert_eq!(
             volume_status(named),
             (
-                i18n::containers_used_by(&named.containers().join(", ")),
+                i18n::filled(
+                    Key::TplContainersUsedBy,
+                    &[("names", &named.containers().join(", "))]
+                ),
                 StatusTone::Neutral
             )
         );

@@ -1,6 +1,8 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+use otty_app_domain::place::AppPlace;
+
 /// Most notifications the list keeps; a new one drops the oldest.
 const LIST_LIMIT: usize = 100;
 /// How long a toast shows before it goes away on its own.
@@ -8,11 +10,23 @@ const TOAST_LIFETIME: Duration = Duration::from_secs(5);
 /// Most toasts on screen at once; a new one hides the oldest.
 const TOAST_LIMIT: usize = 3;
 
-/// An error the user was told about.
+/// What the user was told: an error, or that an action finished.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum NotificationKind {
+    /// A failed action: a red toast with the error mark.
+    Error,
+    /// A finished action, such as "Plugin OpenCode reloaded": a neutral
+    /// toast with a green check.
+    Done,
+}
+
+/// Something the user was told about.
 #[derive(Debug)]
 pub(super) struct Notification {
     id: u64,
+    kind: NotificationKind,
     text: String,
+    place: Option<AppPlace>,
     at: Instant,
     is_toast: bool,
 }
@@ -23,9 +37,19 @@ impl Notification {
         self.id
     }
 
+    /// Return whether it is an error or a finished action.
+    pub(super) fn kind(&self) -> NotificationKind {
+        self.kind
+    }
+
     /// Return the text, in the language the user had when it came.
     pub(super) fn text(&self) -> &str {
         &self.text
+    }
+
+    /// Return the place a press on it opens, if it names one.
+    pub(super) fn place(&self) -> Option<&AppPlace> {
+        self.place.as_ref()
     }
 
     /// Return when it came.
@@ -77,18 +101,55 @@ impl NotificationsState {
         self.list_opened_at.is_some()
     }
 
-    /// Add a notification that came at `now`; the list keeps the last 100.
+    /// Return the place the notification `id` opens, if it names one.
+    pub(super) fn place_of(&self, id: u64) -> Option<AppPlace> {
+        self.items
+            .iter()
+            .find(|item| item.id == id)
+            .and_then(|item| item.place.clone())
+    }
+
+    /// Add an error that came at `now`; the list keeps the last 100.
     /// It shows as a toast on top of the others and counts as unseen; with
     /// more than three, the oldest toast goes away. While the list is open
     /// the user already looks at it: no toast, nothing unseen.
     pub(super) fn push(&mut self, text: String, now: Instant) {
+        self.add(NotificationKind::Error, text, None, now);
+    }
+
+    /// Add an error that came at `now`, as [`NotificationsState::push`]
+    /// does, whose toast and row open `place` when pressed.
+    pub(super) fn push_with_place(
+        &mut self,
+        text: String,
+        place: AppPlace,
+        now: Instant,
+    ) {
+        self.add(NotificationKind::Error, text, Some(place), now);
+    }
+
+    /// Add the news of a finished action that came at `now`, as
+    /// [`NotificationsState::push`] adds an error.
+    pub(super) fn push_done(&mut self, text: String, now: Instant) {
+        self.add(NotificationKind::Done, text, None, now);
+    }
+
+    fn add(
+        &mut self,
+        kind: NotificationKind,
+        text: String,
+        place: Option<AppPlace>,
+        now: Instant,
+    ) {
         let id = self.next_id;
         self.next_id += 1;
         let is_toast = !self.is_list_open();
 
         self.items.push_front(Notification {
             id,
+            kind,
             text,
+            place,
             at: now,
             is_toast,
         });
@@ -187,7 +248,7 @@ mod tests {
     #[test]
     fn a_pushed_error_shows_as_a_toast_on_top_of_the_older_ones() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
 
         state.push(String::from("disk full"), now);
         state.push(String::from("busy"), now);
@@ -196,10 +257,30 @@ mod tests {
         assert!(state.has_toasts());
     }
 
+    /// Issue 35: a finished action shows as a toast and joins the list as
+    /// an error does, and keeps its kind.
+    #[test]
+    fn a_finished_action_shows_as_a_toast_of_its_kind() {
+        let mut state = NotificationsState::default();
+        let now = crate::testing::now();
+
+        state.push(String::from("disk full"), now);
+        state.push_done(String::from("Plugin OpenCode reloaded"), now);
+
+        let kinds: Vec<NotificationKind> =
+            state.toasts().map(Notification::kind).collect();
+        assert_eq!(
+            texts(&state),
+            vec!["Plugin OpenCode reloaded", "disk full"]
+        );
+        assert_eq!(kinds, [NotificationKind::Done, NotificationKind::Error]);
+        assert_eq!(state.unseen(), 2);
+    }
+
     #[test]
     fn each_notification_gets_its_own_id() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
 
         state.push(String::from("a"), now);
         state.push(String::from("b"), now);
@@ -212,7 +293,7 @@ mod tests {
     #[test]
     fn at_most_three_toasts_show_and_a_new_one_hides_the_oldest() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
 
         for text in ["first", "second", "third", "fourth"] {
             state.push(String::from(text), now);
@@ -224,7 +305,7 @@ mod tests {
     #[test]
     fn a_toast_goes_away_after_five_seconds() {
         let mut state = NotificationsState::default();
-        let pushed = Instant::now();
+        let pushed = crate::testing::now();
         state.push(String::from("disk full"), pushed);
 
         state.expire_toasts(pushed + Duration::from_millis(4_900));
@@ -239,7 +320,7 @@ mod tests {
     #[test]
     fn each_toast_counts_its_own_five_seconds() {
         let mut state = NotificationsState::default();
-        let first = Instant::now();
+        let first = crate::testing::now();
         state.push(String::from("older"), first);
         state.push(String::from("newer"), first + Duration::from_secs(3));
 
@@ -251,7 +332,7 @@ mod tests {
     #[test]
     fn a_dismissed_toast_goes_away_and_the_others_stay() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
         for text in ["first", "second", "third"] {
             state.push(String::from(text), now);
         }
@@ -267,7 +348,7 @@ mod tests {
     #[test]
     fn a_dismissed_toast_stays_hidden_after_a_new_one() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
         state.push(String::from("first"), now);
         let first = ids(&state)[0];
 
@@ -284,7 +365,7 @@ mod tests {
     #[test]
     fn the_list_keeps_every_notification_newest_first_toast_or_not() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
         for text in ["first", "second", "third", "fourth"] {
             state.push(String::from(text), now);
         }
@@ -296,7 +377,7 @@ mod tests {
     #[test]
     fn the_list_keeps_the_last_100_and_drops_the_oldest() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
 
         for index in 0..=LIST_LIMIT {
             state.push(format!("error {index}"), now);
@@ -313,7 +394,7 @@ mod tests {
     #[test]
     fn unseen_counts_the_notifications_since_the_list_was_last_opened() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
         state.push(String::from("first"), now);
         state.push(String::from("second"), now);
         let before = state.unseen();
@@ -331,7 +412,7 @@ mod tests {
     #[test]
     fn opening_the_list_hides_the_toasts_and_keeps_the_notifications() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
         state.push(String::from("disk full"), now);
 
         let opened = state.open_list(now + Duration::from_secs(1));
@@ -346,7 +427,7 @@ mod tests {
     #[test]
     fn opening_an_open_list_or_closing_a_closed_one_changes_nothing() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
 
         let closed_while_closed = state.close_list();
         let first = state.open_list(now);
@@ -366,7 +447,7 @@ mod tests {
     #[test]
     fn an_error_while_the_list_is_open_joins_it_without_a_toast() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
         let _ = state.open_list(now);
 
         state.push(String::from("disk full"), now);
@@ -379,7 +460,7 @@ mod tests {
     #[test]
     fn clear_forgets_every_notification_and_keeps_the_list_open() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
         state.push(String::from("first"), now);
         state.push(String::from("second"), now);
         let _ = state.open_list(now);
@@ -398,7 +479,7 @@ mod tests {
     #[test]
     fn remove_forgets_only_that_notification() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
         for text in ["first", "second", "third"] {
             state.push(String::from(text), now);
         }
@@ -414,7 +495,7 @@ mod tests {
     #[test]
     fn removing_an_unknown_notification_changes_nothing() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
         state.push(String::from("first"), now);
         state.push(String::from("second"), now);
 
@@ -429,7 +510,7 @@ mod tests {
     #[test]
     fn a_removed_unseen_notification_no_longer_counts() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
         state.push(String::from("seen"), now);
         let _ = state.open_list(now);
         let _ = state.close_list();
@@ -454,7 +535,7 @@ mod tests {
     #[test]
     fn unseen_never_exceeds_the_notifications_the_list_keeps() {
         let mut state = NotificationsState::default();
-        let now = Instant::now();
+        let now = crate::testing::now();
 
         for index in 0..=LIST_LIMIT {
             state.push(format!("error {index}"), now);
@@ -469,7 +550,7 @@ mod tests {
     #[test]
     fn dismissing_an_unknown_toast_changes_nothing() {
         let mut state = NotificationsState::default();
-        state.push(String::from("disk full"), Instant::now());
+        state.push(String::from("disk full"), crate::testing::now());
 
         state.dismiss_toast(999);
 

@@ -34,23 +34,13 @@ pub(crate) fn base(theme: &AppTheme, fonts: &FontsConfig) -> Settings {
     }
 }
 
-/// Return `base` with the session it starts: a shell, a command or an SSH
-/// connection.
-pub(crate) fn for_session(base: &Settings, session: SessionKind) -> Settings {
-    let mut settings = base.clone();
-    settings.engine = settings.engine.clone().with_session(session);
-
-    settings
-}
-
-/// Return the settings of a terminal that opens `file_path` with `editor`,
-/// a command line such as `nvim -u NORC`, in the file's folder. `None` when
-/// the command line is empty or can not be read; that is logged.
-pub(crate) fn for_editor(
+/// Return the session that opens `file_path` with `editor`, a command line
+/// such as `nvim -u NORC`, in the file's folder. `None` when the command
+/// line is empty or can not be read; that is logged.
+pub(crate) fn editor_session(
     editor: &str,
-    base: &Settings,
     file_path: &Path,
-) -> Option<Settings> {
+) -> Option<SessionKind> {
     let (program, mut args) = parse_command_line(editor)?;
     args.push(file_path.to_string_lossy().into_owned());
 
@@ -61,7 +51,7 @@ pub(crate) fn for_editor(
         options = options.with_working_directory(parent.into());
     }
 
-    Some(for_session(base, SessionKind::from_local_options(options)))
+    Some(SessionKind::from_local_options(options))
 }
 
 /// Split a command line into its program and arguments, the way a shell
@@ -90,8 +80,8 @@ mod tests {
 
     use super::*;
 
-    fn local_options(settings: &Settings) -> &LocalSessionOptions {
-        match &settings.engine.session {
+    fn local_options(session: &SessionKind) -> &LocalSessionOptions {
+        match session {
             SessionKind::Local(options) => options,
             SessionKind::Ssh(_) => panic!("expected a local session"),
         }
@@ -134,19 +124,11 @@ mod tests {
     /// arguments, in the file's folder.
     #[test]
     fn a_file_opens_in_the_editor_in_its_folder() {
-        let base = base(
-            &AppTheme::new(BuiltinTheme::OttyDark),
-            &FontsConfig::default(),
-        );
+        let session =
+            editor_session("nvim -u NORC", Path::new("/tmp/project/notes.txt"))
+                .expect("the editor command parses");
 
-        let settings = for_editor(
-            "nvim -u NORC",
-            &base,
-            Path::new("/tmp/project/notes.txt"),
-        )
-        .expect("the editor command parses");
-
-        let options = local_options(&settings);
+        let options = local_options(&session);
         assert_eq!(options.program(), "nvim");
         assert_eq!(options.args(), ["-u", "NORC", "/tmp/project/notes.txt"]);
         assert_eq!(

@@ -5,16 +5,18 @@ use iced::{Alignment, Border, Element, Length, Padding, Size, Theme};
 
 use super::{faded, kbd};
 use crate::palette::UiPalette;
-use crate::{fonts, radius, size, spacing};
+use crate::{fonts, radius, size, spacing, typography};
 
 /// Width of a menu in logical pixels.
 pub const MENU_WIDTH: f32 = 240.0;
 /// Padding around the items (`padding: 5px`).
 pub const MENU_PADDING: f32 = 5.0;
-/// Text size of items (`font-size: 12.5px`).
-const ITEM_TEXT_SIZE: f32 = 12.5;
-/// Horizontal padding of an item (`padding: 0 10px`).
-const ITEM_PADDING_X: f32 = 10.0;
+/// Text size of items (`font-size: 12.5px`), also of the rows of the other
+/// lists that look like a menu.
+pub(super) const ITEM_TEXT_SIZE: f32 = typography::LABEL.size();
+/// Horizontal padding of an item (`padding: 0 10px`), also of the rows of
+/// the other lists that look like a menu.
+pub(super) const ITEM_PADDING_X: f32 = 10.0;
 /// Text size of a heading row (`font-size: 12px`).
 const HEADING_TEXT_SIZE: f32 = 12.0;
 /// Space around the text of a heading row (`padding: 6px 10px 4px`).
@@ -230,22 +232,31 @@ impl<'a, Message: Clone + 'a> From<Menu<Message>> for Element<'a, Message> {
             });
         }
 
-        let width = value.width;
-        let background = palette.surface_overlay();
-        let shadow = palette.shadow_popover();
         container(list)
-            .width(width)
+            .width(value.width)
             .padding(MENU_PADDING)
-            .style(move |_| container::Style {
-                background: Some(background.into()),
-                border: Border {
-                    radius: radius::RADIUS_MD.into(),
-                    ..Border::default()
-                },
-                shadow,
-                ..container::Style::default()
-            })
+            .style(surface_style(&palette))
             .into()
+    }
+}
+
+/// Style of the surface a menu floats on: `surface-overlay` with the
+/// popover shadow and medium corners. Every list that floats as a menu,
+/// such as the suggestions under a field, has this look.
+pub(super) fn surface_style(
+    palette: &UiPalette,
+) -> impl Fn(&Theme) -> container::Style + 'static {
+    let background = palette.surface_overlay();
+    let shadow = palette.shadow_popover();
+
+    move |_| container::Style {
+        background: Some(background.into()),
+        border: Border {
+            radius: radius::RADIUS_MD.into(),
+            ..Border::default()
+        },
+        shadow,
+        ..container::Style::default()
     }
 }
 
@@ -454,6 +465,19 @@ mod tests {
         ui.click("Paste").expect("item should be visible");
         let messages: Vec<Option<Message>> = ui.into_messages().collect();
         assert_eq!(messages, [Some(Message::Paste)]);
+    }
+
+    #[test]
+    fn given_disabled_item_when_pressed_then_nothing_is_sent() {
+        let menu = Menu::new(&UiPalette::otty_dark())
+            .item(MenuItem::new("Rename"))
+            .item(MenuItem::new("Paste").on_press(Message::Paste));
+        let mut ui = simulator(Element::from(menu));
+
+        ui.click("Rename").expect("item should be visible");
+
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert!(messages.is_empty(), "{messages:?}");
     }
 
     #[test]

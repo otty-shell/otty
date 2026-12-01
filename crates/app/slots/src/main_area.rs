@@ -1,3 +1,5 @@
+use std::time::SystemTime;
+
 use otty_app_theme::theme::ThemeProps;
 
 use crate::{Component, MainContent};
@@ -16,9 +18,15 @@ use crate::{Component, MainContent};
 /// never share their scrolling, or content that scrolls on its own, such as
 /// the panes of a terminal.
 ///
+/// The frame reads the clock when it draws and gives the time as `now`: a
+/// feature reads no clock (a clippy ban of the feature crates), and an age
+/// it shows, such as "Updated 2 min ago", moves with every redraw.
+///
 /// # Example
 ///
 /// ```
+/// use std::time::SystemTime;
+///
 /// use iced::widget::text;
 /// use otty_app_slots::{Component, MainArea, MainContent};
 /// use otty_app_theme::theme::{AppTheme, ThemeProps};
@@ -51,6 +59,7 @@ use crate::{Component, MainContent};
 ///     fn main_area<'a>(
 ///         &'a self,
 ///         _theme: ThemeProps<'a>,
+///         _now: SystemTime,
 ///     ) -> MainContent<'a, String, NoteScreen> {
 ///         MainContent::Screen {
 ///             id: NoteScreen::Page,
@@ -65,7 +74,7 @@ use crate::{Component, MainContent};
 /// };
 /// let _ = note.reduce(String::from("Hello"), ());
 ///
-/// let content = note.main_area(ThemeProps::new(&theme));
+/// let content = note.main_area(ThemeProps::new(&theme), SystemTime::now());
 /// assert!(matches!(content, MainContent::Screen { .. }));
 /// ```
 pub trait MainArea: Component {
@@ -73,9 +82,11 @@ pub trait MainArea: Component {
     /// [`MainContent::Screen`].
     type Screen: Clone + PartialEq + 'static;
 
-    /// Return what fills the main area, drawn with `theme`.
+    /// Return what fills the main area, drawn with `theme` at the time
+    /// `now`, which the ages it shows count up to.
     fn main_area<'a>(
         &'a self,
         theme: ThemeProps<'a>,
+        now: SystemTime,
     ) -> MainContent<'a, Self::Intent, Self::Screen>;
 }

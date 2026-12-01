@@ -1,0 +1,9 @@
+# Rules of the background helper otty-app-background.
+# Clippy reads the nearest clippy.toml from the crate folder upwards, so this
+# file replaces the helpers' one in crates/app: the thresholds are copied from
+# the root file.
+# The crate starts the threads and the tasks of background work, so it has
+# no bans of background work.
+too-many-arguments-threshold = 30
+enum-variant-name-threshold = 10
+type-complexity-threshold = 250

@@ -13,6 +13,13 @@ pub(super) struct SettingsState {
     dirty: bool,
     saving: bool,
     open: bool,
+    /// Whether the list of the language drop-down is open.
+    is_language_list_open: bool,
+    /// Whether the dialog asks before an import, in place of the settings.
+    is_import_asked: bool,
+    /// Whether an export or an import runs: its file dialog is open or its
+    /// file is being written or read.
+    is_transferring: bool,
     /// The system shell the binary read at start; an emptied shell is
     /// saved as it.
     default_shell: String,
@@ -45,6 +52,21 @@ impl SettingsState {
         self.open
     }
 
+    /// Return whether the list of the language drop-down is open.
+    pub(crate) fn is_language_list_open(&self) -> bool {
+        self.is_language_list_open
+    }
+
+    /// Return whether the dialog asks before an import.
+    pub(crate) fn is_import_asked(&self) -> bool {
+        self.is_import_asked
+    }
+
+    /// Return whether an export or an import runs.
+    pub(crate) fn is_transferring(&self) -> bool {
+        self.is_transferring
+    }
+
     /// Create closed state from a persisted settings payload and the
     /// system shell an emptied shell is saved as.
     pub(crate) fn from_settings(
@@ -57,6 +79,9 @@ impl SettingsState {
             dirty: false,
             saving: false,
             open: false,
+            is_language_list_open: false,
+            is_import_asked: false,
+            is_transferring: false,
             default_shell,
         }
     }
@@ -80,8 +105,58 @@ impl SettingsState {
         }
 
         self.open = false;
+        self.is_language_list_open = false;
+        self.is_import_asked = false;
         self.reset();
         true
+    }
+
+    /// Start an export. Return `false` while a save, an export or an
+    /// import runs: nothing changes then.
+    pub(super) fn begin_export(&mut self) -> bool {
+        if self.saving || self.is_transferring {
+            return false;
+        }
+
+        self.is_transferring = true;
+        true
+    }
+
+    /// Ask before an import. Return `false` while a save, an export or an
+    /// import runs, or the question is there already.
+    pub(super) fn ask_import(&mut self) -> bool {
+        if self.saving || self.is_transferring || self.is_import_asked {
+            return false;
+        }
+
+        self.is_language_list_open = false;
+        self.is_import_asked = true;
+        true
+    }
+
+    /// The user does not import: the settings show again. Return `false`
+    /// when nothing was asked.
+    pub(super) fn dismiss_import(&mut self) -> bool {
+        let was_asked = self.is_import_asked;
+
+        self.is_import_asked = false;
+        was_asked
+    }
+
+    /// The user confirmed the import: the settings show again while it
+    /// runs. Return `false` when nothing was asked.
+    pub(super) fn begin_import(&mut self) -> bool {
+        if !self.dismiss_import() {
+            return false;
+        }
+
+        self.is_transferring = true;
+        true
+    }
+
+    /// The export or the import ended, done, given up or failed.
+    pub(super) fn end_transfer(&mut self) {
+        self.is_transferring = false;
     }
 
     /// Replace persisted and draft values using freshly loaded settings.
@@ -123,10 +198,18 @@ impl SettingsState {
         self.replace_with_settings(baseline);
     }
 
-    /// Update the interface language in the draft.
+    /// Update the interface language in the draft; the list of the
+    /// language drop-down closes.
     pub(super) fn set_language(&mut self, value: LanguageSetting) {
+        self.is_language_list_open = false;
         self.draft.set_language(value);
         self.update_dirty();
+    }
+
+    /// Open the list of the language drop-down, or close it when it is
+    /// open.
+    pub(super) fn toggle_language_list(&mut self) {
+        self.is_language_list_open = !self.is_language_list_open;
     }
 
     /// Update the shell field in the draft.
@@ -290,6 +373,26 @@ mod tests {
         let mut state = SettingsState::default();
 
         assert!(!state.close());
+    }
+
+    #[test]
+    fn the_language_list_opens_and_a_pick_or_closing_the_popup_closes_it() {
+        let mut state = SettingsState::default();
+        let _ = state.open();
+
+        state.toggle_language_list();
+        let opened = state.is_language_list_open();
+        state.set_language(LanguageSetting::Fixed(Locale::De));
+        let picked = state.is_language_list_open();
+        state.toggle_language_list();
+        let _ = state.close();
+
+        assert!(opened);
+        assert!(!picked, "a pick closes the list");
+        assert!(
+            !state.is_language_list_open(),
+            "closing the popup closes it"
+        );
     }
 
     #[test]

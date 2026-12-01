@@ -4,8 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use iced::widget::text::IntoFragment;
-use iced::widget::{column, container, responsive, row, scrollable, svg, text};
+use iced::widget::{column, container, responsive, row, scrollable, svg};
 use iced::{Alignment, Element, Length, Padding};
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::icons;
@@ -16,9 +15,10 @@ use otty_ui_kit::components::key_value_list::{KeyValueList, ValuePart};
 use otty_ui_kit::components::log_view::{LogView, LogViewState};
 use otty_ui_kit::components::notice::Notice;
 use otty_ui_kit::components::scrollbar;
+use otty_ui_kit::components::small_text::small_text;
 use otty_ui_kit::components::switch::Switch;
 use otty_ui_kit::palette::UiPalette;
-use otty_ui_kit::{fonts, size, spacing, typography};
+use otty_ui_kit::{size, spacing};
 
 use super::super::event::InspectorIntent;
 use super::super::inspect_tree::InspectTree;
@@ -70,16 +70,18 @@ pub(crate) fn view(props: TabBodyProps<'_>) -> Element<'_, InspectorIntent> {
         TabContent::Logs { lines, error } => {
             // The hint has its own line: beside the Follow switch it wraps
             // to one word per line in the narrow panel.
-            let mut body =
-                column![hint(i18n::t(Key::ContainersLogsHint), palette)]
-                    .spacing(spacing::SPACE_3)
-                    .height(Length::Fill);
+            let mut body = column![small_text(
+                i18n::t(Key::ContainersLogsHint),
+                palette.text_muted()
+            )]
+            .spacing(spacing::SPACE_3)
+            .height(Length::Fill);
             if let Some(lines) = lines {
                 body = body.push(log_follow(lines, palette));
             }
             if let Some(error) = error {
                 body = body.push(error_notice(
-                    i18n::containers_logs_failed(error),
+                    i18n::with_error(Key::TplContainersLogsFailed, error),
                     palette,
                 ));
             }
@@ -92,11 +94,13 @@ pub(crate) fn view(props: TabBodyProps<'_>) -> Element<'_, InspectorIntent> {
             body.into()
         },
         TabContent::Inspect(InspectContent::Loading) => {
-            hint(i18n::t(Key::ContainersLoading), palette)
+            small_text(i18n::t(Key::ContainersLoading), palette.text_muted())
+                .into()
         },
-        TabContent::Inspect(InspectContent::Failed(error)) => {
-            error_notice(i18n::containers_inspect_failed(error), palette)
-        },
+        TabContent::Inspect(InspectContent::Failed(error)) => error_notice(
+            i18n::with_error(Key::TplContainersInspectFailed, error),
+            palette,
+        ),
         TabContent::Inspect(InspectContent::Loaded(loaded)) => {
             inspect_body(loaded, palette)
         },
@@ -283,8 +287,9 @@ fn log_follow<'a>(
     palette: &UiPalette,
 ) -> Element<'a, InspectorIntent> {
     let waiting = lines.pending_count();
-    let count = (!lines.is_following() && waiting > 0)
-        .then(|| hint(i18n::containers_logs_new_lines(waiting), palette));
+    let count = (!lines.is_following() && waiting > 0).then(|| {
+        Element::from(small_text(new_lines_text(waiting), palette.text_muted()))
+    });
     let follow = Switch::new(lines.is_following(), palette)
         .label(i18n::t(Key::ContainersLogsFollow))
         .on_toggle(InspectorIntent::LogFollowToggled);
@@ -302,21 +307,6 @@ fn log_follow<'a>(
         .into()
 }
 
-/// A muted small line of text.
-fn hint<'a>(
-    message: impl IntoFragment<'a>,
-    palette: &UiPalette,
-) -> Element<'a, InspectorIntent> {
-    let style = typography::SMALL;
-
-    text(message)
-        .size(style.size())
-        .line_height(iced::Pixels(style.line_height()))
-        .font(fonts::UI)
-        .color(palette.text_muted())
-        .into()
-}
-
 /// The engine's message in an error notice.
 fn error_notice<'a>(
     message: String,
@@ -330,11 +320,22 @@ fn error_notice<'a>(
     .into()
 }
 
+/// The count of log lines that wait while Follow is off, such as "1 new
+/// line" or "12 new lines".
+fn new_lines_text(count: usize) -> String {
+    i18n::one_or_many(
+        Key::ContainersLogsOneNewLine,
+        Key::TplContainersLogsNewLines,
+        count as u64,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use iced_test::simulator;
     use otty_app_testing::temp_dir::TempDir;
     use otty_app_theme::theme::{BuiltinTheme, ThemeManager};
+    use otty_ui_kit::typography;
 
     use super::*;
     use crate::inspector::inspect_tree::InspectSection;
@@ -371,7 +372,7 @@ mod tests {
     fn the_overview_lists_its_fields() {
         let themes = ThemeManager::new();
         let fields = vec![
-            text_field(Key::ContainersColumnImage, "busybox:1.37"),
+            text_field(Key::ContainersFieldImage, "busybox:1.37"),
             text_field(Key::ContainersFieldCommand, "sleep 3600"),
         ];
         let mut ui = simulator(body(
@@ -379,7 +380,7 @@ mod tests {
             ThemeProps::new(themes.current()),
         ));
 
-        ui.find(i18n::t(Key::ContainersColumnImage)).expect("label");
+        ui.find(i18n::t(Key::ContainersFieldImage)).expect("label");
         ui.find("busybox:1.37").expect("value");
         ui.find("sleep 3600").expect("value");
     }
@@ -392,7 +393,7 @@ mod tests {
 
         vec![
             (
-                i18n::t(Key::ContainersColumnImage),
+                i18n::t(Key::ContainersFieldImage),
                 vec![Piece::Link(
                     String::from("busybox:1.37"),
                     LinkTarget::Item(
@@ -473,8 +474,11 @@ mod tests {
         ));
 
         ui.find(i18n::t(Key::ContainersLogsHint)).expect("hint");
-        ui.find(i18n::containers_logs_failed("stream closed"))
-            .expect("error notice");
+        ui.find(i18n::with_error(
+            Key::TplContainersLogsFailed,
+            "stream closed",
+        ))
+        .expect("error notice");
     }
 
     #[test]
@@ -519,7 +523,7 @@ mod tests {
                 ThemeProps::new(themes.current()),
             ));
 
-            ui.find(i18n::containers_logs_new_lines(12))
+            ui.find(new_lines_text(12))
                 .expect("the waiting counter should show");
             ui.click(i18n::t(Key::ContainersLogsFollow))
                 .expect("follow should show");
@@ -543,8 +547,8 @@ mod tests {
             ThemeProps::new(themes.current()),
         ));
 
-        assert!(ui.find(i18n::containers_logs_new_lines(0)).is_err());
-        assert!(ui.find(i18n::containers_logs_new_lines(1)).is_err());
+        assert!(ui.find(new_lines_text(0)).is_err());
+        assert!(ui.find(new_lines_text(1)).is_err());
     }
 
     #[test]
@@ -563,7 +567,7 @@ mod tests {
             .find(i18n::t(Key::ContainersLoading))
             .expect("loading");
         failed
-            .find(i18n::containers_inspect_failed("no such"))
+            .find(i18n::with_error(Key::TplContainersInspectFailed, "no such"))
             .expect("error notice");
     }
 
@@ -1369,10 +1373,7 @@ mod tests {
         );
         let mut ui = simulator(container(panel).width(MIN_PANEL).height(600));
 
-        let count = ui
-            .find(i18n::containers_logs_new_lines(3))
-            .expect("waiting count")
-            .bounds();
+        let count = ui.find(new_lines_text(3)).expect("waiting count").bounds();
         let follow = ui
             .find(i18n::t(Key::ContainersLogsFollow))
             .expect("follow switch")

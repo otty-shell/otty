@@ -21,5 +21,4 @@ otty-app-explorer = { path = "../core", version = "0.1.0" }
 thiserror = { workspace = true }
 
 [dev-dependencies]
-iced_test = "0.14"
 otty-app-testing = { path = "../../../testing", version = "0.1.0" }

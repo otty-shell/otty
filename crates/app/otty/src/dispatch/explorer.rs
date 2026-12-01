@@ -3,7 +3,6 @@ use std::path::Path;
 use iced::Task;
 use iced::widget::operation;
 use otty_app_domain::exit_behavior::ExitBehavior;
-use otty_app_domain::tab::TabMachine;
 use otty_app_explorer::{
     Explorer, ExplorerCtx, ExplorerIntent, ExplorerOutcome,
 };
@@ -12,7 +11,7 @@ use otty_app_notifications::NotificationsIntent;
 use otty_app_tabs::TabsIntent;
 use otty_app_terminal::TerminalIntent;
 
-use super::{Delivery, deliver, terminal};
+use super::{Delivery, agents, deliver, terminal};
 use crate::app::App;
 use crate::message::AppEvent;
 use crate::terminal_settings;
@@ -61,6 +60,9 @@ impl Delivery for ExplorerIntent {
                     folder: Some(folder),
                 },
             ),
+            ExplorerOutcome::NewAgentSession { folder } => {
+                agents::new_session_in(app, Some(folder))
+            },
             ExplorerOutcome::FocusInput(id) => operation::focus(id),
             ExplorerOutcome::TakeKeyboard => super::take_keyboard(),
             // The terminal decides: in Terminal mode the active pane gets its
@@ -91,23 +93,19 @@ fn open_file(app: &mut App, file_path: &Path) -> Task<AppEvent> {
 /// the editor command can not be read.
 fn open_file_intent(app: &App, file_path: &Path) -> Option<TabsIntent> {
     let editor = app.settings.terminal_editor().trim();
-    let settings = terminal_settings::for_editor(
-        editor,
-        &terminal::base_settings(app),
-        file_path,
-    )?;
+    let session = terminal_settings::editor_session(editor, file_path)?;
     let title = file_path
         .file_name()
         .and_then(|name| name.to_str())
         .map(ToString::to_string)
         .unwrap_or_else(|| file_path.display().to_string());
 
-    Some(TabsIntent::OpenCommandTab {
+    Some(terminal::local_command_tab(
+        app,
         title,
-        settings: Box::new(settings),
-        exit_behavior: ExitBehavior::Close,
-        machine: TabMachine::ThisComputer,
-    })
+        session,
+        ExitBehavior::Close,
+    ))
 }
 
 #[cfg(test)]
@@ -116,8 +114,8 @@ mod tests {
 
     use iced_test::simulator;
     use otty_app_explorer::{ExplorerMenuAction, FileNode};
-    use otty_app_i18n as i18n;
-    use otty_app_settings::{SettingsIntent, SettingsLoad, SettingsLoadStatus};
+    use otty_app_i18n::{self as i18n, Key};
+    use otty_app_settings::SettingsIntent;
     use otty_app_testing::temp_dir::TempDir;
     use otty_ui_term::settings::SessionKind;
 
@@ -279,7 +277,10 @@ mod tests {
             },
         );
 
-        let text = i18n::folder_open_failed("src", "no access");
+        let text = i18n::filled(
+            Key::TplFolderOpenFailed,
+            &[("name", "src"), ("error", "no access")],
+        );
         let mut ui = simulator(view(&app));
         assert!(ui.find(text).is_ok());
         assert_eq!(app.notifications.unseen_count(), 1);
@@ -308,13 +309,7 @@ mod tests {
         );
         let mut saved = test_settings();
         saved.set_terminal_editor(String::from(TEST_SHELL_PATH));
-        let _none = deliver(
-            &mut app,
-            SettingsIntent::ReloadLoaded(SettingsLoad::new(
-                saved,
-                SettingsLoadStatus::Loaded,
-            )),
-        );
+        let _none = deliver(&mut app, SettingsIntent::ReloadLoaded(saved));
 
         let _open = click(&mut app, "notes.txt");
 
@@ -342,13 +337,7 @@ mod tests {
         let mut app = app();
         let mut saved = test_settings();
         saved.set_terminal_editor(String::from("otty-saved-editor"));
-        let _none = deliver(
-            &mut app,
-            SettingsIntent::ReloadLoaded(SettingsLoad::new(
-                saved,
-                SettingsLoadStatus::Loaded,
-            )),
-        );
+        let _none = deliver(&mut app, SettingsIntent::ReloadLoaded(saved));
         open_settings(&mut app);
         let _none = deliver(
             &mut app,
@@ -368,17 +357,49 @@ mod tests {
         let mut app = app();
         let mut saved = test_settings();
         saved.set_terminal_editor(String::from("nvim '"));
-        let _none = deliver(
-            &mut app,
-            SettingsIntent::ReloadLoaded(SettingsLoad::new(
-                saved,
-                SettingsLoadStatus::Loaded,
-            )),
-        );
+        let _none = deliver(&mut app, SettingsIntent::ReloadLoaded(saved));
 
         let task = open_file(&mut app, Path::new("/tmp/project/notes.txt"));
 
         assert_eq!(task.units(), 0);
         assert_eq!(app.tabs.len(), 0);
+    }
+
+    /// Owner, issue 36: New agent session here, pressed in the Files menu
+    /// of a folder in the window, opens Agents mode with the New session
+    /// dialog on that folder. The terminals are mocks: no shell starts.
+    #[test]
+    fn new_agent_session_here_in_the_window_opens_the_dialog_on_the_folder() {
+        let (app, _terminals) =
+            crate::testing::window::app_with_scripted_terminals();
+        let mut window = crate::testing::running::RunningApp::new(app);
+        let root = PathBuf::from(ROOT);
+        window.deliver(AppEvent::Explorer(ExplorerIntent::SyncRoot {
+            cwd: root.clone(),
+        }));
+        window.deliver(AppEvent::Explorer(ExplorerIntent::RootLoaded {
+            root: root.clone(),
+            nodes: vec![FileNode::new(
+                String::from("src"),
+                root.join("src"),
+                true,
+            )],
+        }));
+        let row = window.find("src").expect("the folder row shows");
+        window.move_to(row.center());
+        window.click(iced::mouse::Button::Right);
+
+        window.click_text(i18n::t(Key::FilesNewAgentSession));
+
+        let app = window.app();
+        assert_eq!(app.modes.active(), otty_app_domain::mode::Mode::Agents);
+        assert_eq!(
+            app.agents.top_overlay(),
+            Some(otty_app_agents::AgentsOverlay::NewSessionDialog)
+        );
+        assert!(
+            window.find("/tmp/otty-explorer-dispatch/src").is_some(),
+            "the dialog is on the folder"
+        );
     }
 }

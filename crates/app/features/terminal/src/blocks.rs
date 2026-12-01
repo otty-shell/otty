@@ -8,7 +8,7 @@
 //! first prompt, nor the one block of a shell without the integration. A
 //! command that still runs is a command block too.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use otty_ui_term::{BlockKey, BlockSnapshot};
 
@@ -61,12 +61,12 @@ impl BlockPlace {
 /// Resolve the active terminal working directory from block metadata.
 pub(super) fn terminal_cwd_from_blocks(
     blocks: &[BlockSnapshot],
-) -> Option<PathBuf> {
+) -> Option<&Path> {
     blocks
         .iter()
         .rev()
         .find_map(|block| block.meta.cwd.as_deref())
-        .map(PathBuf::from)
+        .map(Path::new)
 }
 
 /// Return the program of the command running in the latest block: its

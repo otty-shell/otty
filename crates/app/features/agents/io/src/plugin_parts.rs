@@ -1,0 +1,467 @@
+//! The plugin parts Agents mode reads with (spec 2026-11-19-agent-plugins,
+//! "How plugins talk to OTTY"): Plugins mode hands on the manifest and the
+//! icons it read of each installed plugin, the load reads its `.wasm`; the
+//! plugin process loads it, and its parts that are on make one list of
+//! agents, one list of providers and one registry. A plugin whose manifest
+//! or `.wasm` is not the file OTTY installed is not loaded (issue 23 of
+//! spec 2026-11-25-agents-review).
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use otty_agents::{Agent, Registry};
+use otty_agents_plugins::{PluginAgent, PluginProvider};
+use otty_app_domain::plugin_load::{
+    LoadFailure, PartsToLoad, PluginLoadFailure,
+};
+use otty_plugin_manifest::{Environment, Manifest, PartKind};
+use otty_plugin_process::{PluginProcess, RunningParts, RunningPlugin};
+use otty_plugin_releases::InstalledFiles;
+use otty_plugin_types::InstalledFilesError;
+
+use crate::plugin_language::LanguageReceivers;
+
+/// The provider parts of plugins, shared by the reads that run on a
+/// background thread.
+pub type ProviderList = Arc<[PluginProvider]>;
+
+/// The readers of Agents mode: the agents, the provider parts, the
+/// registry that names them all, the plugins that run, and those of them
+/// told when the language changes. A plain bag of what
+/// [`PluginParts::into_readers`] gives.
+pub(crate) struct Readers {
+    /// The agent parts that are on; the registry lists each agent once.
+    pub(crate) agents: Vec<Box<dyn Agent>>,
+    /// The provider parts that are on.
+    pub(crate) providers: Vec<PluginProvider>,
+    /// The agents and providers OTTY knows.
+    pub(crate) registry: Registry,
+    /// Each loaded plugin with its log and the health of its parts.
+    pub(crate) running: Vec<RunningParts>,
+    /// The loaded plugins with a part on that export the language
+    /// receiver.
+    pub(crate) language_receivers: LanguageReceivers,
+    /// The plugins that were not loaded, with why: their files changed
+    /// outside OTTY, or the engine refused them. Plugins mode shows them
+    /// broken.
+    pub(crate) failed: Vec<PluginLoadFailure>,
+}
+
+/// The parts of the installed plugins that are on, loaded and ready to
+/// read.
+#[derive(Default)]
+pub(crate) struct PluginParts {
+    agents: Vec<PluginAgent>,
+    providers: Vec<PluginProvider>,
+    running: Vec<RunningParts>,
+    language_receivers: Vec<Arc<RunningPlugin>>,
+    failed: Vec<PluginLoadFailure>,
+}
+
+impl PluginParts {
+    /// The parts that are on of the plugins `installed`, loaded in the
+    /// plugin process `process` from the manifest Plugins mode read and
+    /// the very bytes of the `.wasm` whose hash was checked. The parts see
+    /// the home folder `home`, the variables `vars`, and the language the
+    /// process gives at each call: a plugin has full access (ADR 0002). A
+    /// plugin that can not be read is left out, with a warning in the log;
+    /// one whose files changed outside OTTY or that the process refused is
+    /// named with why.
+    pub(crate) fn load(
+        process: &PluginProcess,
+        installed: &[PartsToLoad],
+        home: PathBuf,
+        vars: &[(String, String)],
+    ) -> Self {
+        let mut parts = Self::default();
+
+        let mut read = Vec::new();
+        for plugin in installed {
+            match checked_files(plugin) {
+                Ok((manifest, wasm)) => read.push((plugin, manifest, wasm)),
+                Err(InstalledFilesError::Changed { .. }) => {
+                    parts.failed.push(PluginLoadFailure {
+                        plugin: plugin.plugin.id().to_string(),
+                        reason: LoadFailure::FilesChanged,
+                    });
+                },
+                // The warning is in the log: the plugin is left out.
+                _ => {},
+            }
+        }
+        let env = plugin_env(home, vars);
+
+        for (plugin, manifest, wasm) in read {
+            let id = manifest.plugin().id().to_string();
+            let loaded = match process.load_wasm(manifest, wasm, &env) {
+                Ok(loaded) => Arc::new(loaded),
+                Err(error) => {
+                    log::warn!("the plugin {id} was not loaded: {error}");
+                    parts.failed.push(PluginLoadFailure {
+                        plugin: id,
+                        reason: LoadFailure::Refused(error.to_string()),
+                    });
+                    continue;
+                },
+            };
+
+            parts.add_parts(&loaded, plugin);
+        }
+
+        parts
+    }
+
+    /// The readers of Agents mode: these parts and their registry. The
+    /// agents are not listed by the registry yet: the caller lists them
+    /// once it took out the hidden ones.
+    pub(crate) fn into_readers(self) -> Readers {
+        let agents: Vec<Box<dyn Agent>> = self
+            .agents
+            .into_iter()
+            .map(|agent| Box::new(agent) as Box<dyn Agent>)
+            .collect();
+
+        let registry =
+            otty_agents_plugins::registry_of(&agents, &self.providers);
+        Readers {
+            agents,
+            providers: self.providers,
+            registry,
+            running: self.running,
+            language_receivers: Arc::from(self.language_receivers),
+            failed: self.failed,
+        }
+    }
+
+    /// Adds the parts of `plugin` that `installed` has on.
+    fn add_parts(
+        &mut self,
+        plugin: &Arc<RunningPlugin>,
+        installed: &PartsToLoad,
+    ) {
+        let mut running = RunningParts {
+            plugin: plugin.manifest().plugin().id().to_string(),
+            log: plugin.log().clone(),
+            parts: Vec::new(),
+        };
+
+        for part in &installed.on {
+            let icon = installed.icons.get(part).cloned();
+
+            match part.kind() {
+                PartKind::Agent => {
+                    let Some(agent) =
+                        PluginAgent::new(Arc::clone(plugin), part.id())
+                    else {
+                        continue;
+                    };
+                    running.parts.push((part.clone(), agent.health().clone()));
+                    self.agents.push(match icon {
+                        Some(icon) => agent.with_icon(icon),
+                        None => agent,
+                    });
+                },
+                PartKind::Provider => {
+                    let Some(provider) =
+                        PluginProvider::new(Arc::clone(plugin), part.id())
+                    else {
+                        continue;
+                    };
+                    running
+                        .parts
+                        .push((part.clone(), provider.health().clone()));
+                    self.providers.push(match icon {
+                        Some(icon) => provider.with_icon(icon),
+                        None => provider,
+                    });
+                },
+            }
+        }
+
+        let is_on = !running.parts.is_empty();
+        if is_on && plugin.has_language_receiver() {
+            self.language_receivers.push(Arc::clone(plugin));
+        }
+        self.running.push(running);
+    }
+}
+
+/// What the parts of the plugins see: the home folder `home` and each of
+/// the variables `vars` that is set. An empty value counts as not set.
+fn plugin_env(home: PathBuf, vars: &[(String, String)]) -> Environment {
+    vars.iter()
+        .filter(|(_, value)| !value.is_empty())
+        .fold(Environment::new(home), |env, (name, value)| {
+            env.with_var(name, value)
+        })
+}
+
+/// The manifest Plugins mode read of `plugin` and the bytes of its
+/// `.wasm`, read now: each must be the file OTTY installed.
+fn checked_files(
+    plugin: &PartsToLoad,
+) -> Result<(Manifest, Vec<u8>), InstalledFilesError> {
+    let manifest = plugin.manifest.clone()?;
+    let wasm = InstalledFiles::read_wasm(&plugin.folder, &plugin.plugin)?;
+
+    Ok((manifest, wasm))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use otty_app_testing::temp_dir::TempDir;
+    use otty_plugin_manifest::PartRef;
+    use otty_plugin_process::fixtures::in_thread_process;
+    use otty_plugin_releases::MANIFEST_FILE;
+    use otty_plugin_releases::fixtures::installed_in;
+    use otty_plugin_types::InstalledPlugin;
+
+    use super::*;
+    use crate::testing::{example_copy, parts_to_load, parts_to_load_with};
+
+    fn load(home: &TempDir, cache: &TempDir, on: Vec<PartRef>) -> PluginParts {
+        let process = in_thread_process(cache.path());
+        let installed = [parts_to_load(&example_copy(), &on)];
+
+        PluginParts::load(&process, &installed, home.path().to_path_buf(), &[])
+    }
+
+    /// A copy of the built example plugin in `folder`, installed as OTTY
+    /// records it: the hashes of its files are those of the copy.
+    fn installed_copy(folder: &Path) -> InstalledPlugin {
+        std::fs::create_dir_all(folder).expect("the folder");
+        for name in [
+            MANIFEST_FILE,
+            "example.wasm",
+            "example-agent.svg",
+            "example-cloud.svg",
+        ] {
+            std::fs::copy(example_copy().join(name), folder.join(name))
+                .expect("a file of the plugin");
+        }
+
+        installed_in(folder)
+    }
+
+    /// The readers of `installed`, loaded with a cache in `cache`.
+    fn readers_of(
+        home: &TempDir,
+        cache: &TempDir,
+        installed: &[PartsToLoad],
+    ) -> Readers {
+        let process = in_thread_process(cache.path());
+
+        PluginParts::load(&process, installed, home.path().to_path_buf(), &[])
+            .into_readers()
+    }
+
+    /// Issue 07: the parts that are on fill the registry with the names and
+    /// icons of the manifest; a part that is off adds nothing.
+    #[test]
+    fn the_parts_that_are_on_fill_the_registry() {
+        let home = TempDir::new("plugin-parts-home");
+        let cache = TempDir::new("plugin-parts-cache");
+
+        let parts = load(&home, &cache, vec![PartRef::agent("example-agent")]);
+        let readers = parts.into_readers();
+
+        let agent = readers
+            .registry
+            .agent(&otty_agents::AgentId::new("example-agent"))
+            .expect("the agent part's entry");
+        assert_eq!(agent.name(), "Example Agent");
+        assert!(agent.icon().is_some());
+        assert!(
+            readers
+                .registry
+                .provider(&otty_agents::ProviderId::new("example-cloud"))
+                .is_none()
+        );
+        assert!(readers.providers.is_empty());
+        let ids: Vec<_> = readers
+            .agents
+            .iter()
+            .map(|agent| agent.entry().id().as_str().to_string())
+            .collect();
+        assert_eq!(ids, ["example-agent"]);
+    }
+
+    #[test]
+    fn a_provider_part_that_is_on_serves_its_hosts() {
+        let home = TempDir::new("plugin-parts-provider-home");
+        let cache = TempDir::new("plugin-parts-provider-cache");
+
+        let parts =
+            load(&home, &cache, vec![PartRef::provider("example-cloud")]);
+        let readers = parts.into_readers();
+
+        let provider = readers
+            .registry
+            .provider_of_host("api.example.com")
+            .expect("the provider part's entry");
+        assert_eq!(provider.name(), "Example Cloud");
+        assert_eq!(readers.providers.len(), 1);
+        assert!(readers.agents.is_empty());
+    }
+
+    /// A plugin whose folder is gone by the load, after Plugins mode read
+    /// its manifest, is left out.
+    #[test]
+    fn a_folder_with_no_plugin_is_left_out() {
+        let home = TempDir::new("plugin-parts-none-home");
+        let cache = TempDir::new("plugin-parts-none-cache");
+        let mut gone =
+            parts_to_load(&example_copy(), &[PartRef::agent("example-agent")]);
+        gone.folder = home.path().join("no-such-plugin");
+        let installed = [gone];
+
+        let readers = readers_of(&home, &cache, &installed);
+
+        assert!(readers.agents.is_empty());
+        assert!(readers.providers.is_empty());
+        assert!(readers.failed.is_empty());
+    }
+
+    /// Issue 17 of spec 2026-11-23-accounts-apart-from-profiles: a plugin
+    /// whose manifest reads but whose `.wasm` does not load is left out,
+    /// and the readers say which plugin failed and the host's reason, so
+    /// Plugins mode shows it broken.
+    #[test]
+    fn a_plugin_that_does_not_load_is_named_with_why() {
+        let home = TempDir::new("plugin-parts-failed-home");
+        let cache = TempDir::new("plugin-parts-failed-cache");
+        let folder = home.path().join("example");
+        std::fs::create_dir_all(&folder).expect("the folder");
+        std::fs::copy(
+            example_copy().join(MANIFEST_FILE),
+            folder.join(MANIFEST_FILE),
+        )
+        .expect("the manifest");
+        std::fs::write(folder.join("example.wasm"), b"not a component")
+            .expect("the wasm");
+        let installed =
+            [parts_to_load(&folder, &[PartRef::agent("example-agent")])];
+
+        let readers = readers_of(&home, &cache, &installed);
+
+        assert!(readers.agents.is_empty());
+        assert!(readers.running.is_empty());
+        assert_eq!(readers.failed.len(), 1);
+        assert_eq!(readers.failed[0].plugin, "example");
+        assert!(
+            matches!(&readers.failed[0].reason, LoadFailure::Refused(reason) if !reason.is_empty()),
+            "{:?}",
+            readers.failed[0].reason
+        );
+    }
+
+    /// Issue 23 of spec 2026-11-25-agents-review: a plugin whose manifest
+    /// changed after OTTY installed it, as by a program that rewrites it,
+    /// is not loaded: its parts serve nothing, and the
+    /// readers say its files changed.
+    #[test]
+    fn a_plugin_whose_manifest_changed_is_not_loaded() {
+        let home = TempDir::new("plugin-parts-changed-manifest-home");
+        let cache = TempDir::new("plugin-parts-changed-manifest-cache");
+        let folder = home.path().join("example");
+        let plugin = installed_copy(&folder);
+        let manifest = folder.join(MANIFEST_FILE);
+        let text = std::fs::read_to_string(&manifest).expect("the manifest");
+        std::fs::write(&manifest, format!("{text}\n# wider\n"))
+            .expect("a changed manifest");
+        let installed = parts_to_load_with(
+            &folder,
+            plugin,
+            &[PartRef::agent("example-agent")],
+        );
+
+        let readers = readers_of(&home, &cache, &[installed]);
+
+        assert!(readers.agents.is_empty());
+        assert!(readers.running.is_empty());
+        assert_eq!(
+            readers.failed,
+            [PluginLoadFailure {
+                plugin: String::from("example"),
+                reason: LoadFailure::FilesChanged,
+            }]
+        );
+    }
+
+    /// Issue 23: a plugin whose `.wasm` changed after OTTY installed it is
+    /// not loaded either, even when it changed after Plugins mode read
+    /// the plugin's files for its list.
+    #[test]
+    fn a_plugin_whose_wasm_changed_is_not_loaded() {
+        let home = TempDir::new("plugin-parts-changed-wasm-home");
+        let cache = TempDir::new("plugin-parts-changed-wasm-cache");
+        let folder = home.path().join("example");
+        let installed = parts_to_load_with(
+            &folder,
+            installed_copy(&folder),
+            &[PartRef::agent("example-agent")],
+        );
+        let wasm = folder.join("example.wasm");
+        let mut bytes = std::fs::read(&wasm).expect("the wasm");
+        // An empty custom section at the end: the same component in other
+        // bytes.
+        bytes.extend_from_slice(&[0, 8, 7]);
+        bytes.extend_from_slice(b"changed");
+        std::fs::write(&wasm, bytes).expect("a changed wasm");
+
+        let readers = readers_of(&home, &cache, &[installed]);
+
+        assert!(readers.agents.is_empty());
+        assert_eq!(
+            readers.failed,
+            [PluginLoadFailure {
+                plugin: String::from("example"),
+                reason: LoadFailure::FilesChanged,
+            }]
+        );
+    }
+
+    /// Issue 23: a plugin whose files are the ones OTTY installed loads.
+    #[test]
+    fn a_plugin_whose_files_match_loads() {
+        let home = TempDir::new("plugin-parts-matching-home");
+        let cache = TempDir::new("plugin-parts-matching-cache");
+        let folder = home.path().join("example");
+        let installed = parts_to_load_with(
+            &folder,
+            installed_copy(&folder),
+            &[PartRef::agent("example-agent")],
+        );
+
+        let readers = readers_of(&home, &cache, &[installed]);
+
+        assert!(readers.failed.is_empty());
+        assert_eq!(readers.agents.len(), 1);
+        assert_eq!(readers.running.len(), 1);
+    }
+
+    /// Issue 02 of spec 2026-11-27-plugins-on-trust: a plugin has full
+    /// access, so its parts see every variable of OTTY's environment that
+    /// is set, whether their manifest names it or not.
+    #[test]
+    fn the_parts_see_every_variable_that_is_set() {
+        let vars = [
+            (
+                String::from("EXAMPLE_AGENT_HOME"),
+                String::from("/data/agent"),
+            ),
+            (String::from("PATH"), String::from("/usr/bin")),
+            (String::from("EMPTY"), String::new()),
+        ];
+
+        let env = plugin_env(PathBuf::from("/home/dev"), &vars);
+
+        let seen: Vec<_> = env.vars().collect();
+        assert_eq!(
+            seen,
+            [("EXAMPLE_AGENT_HOME", "/data/agent"), ("PATH", "/usr/bin")]
+        );
+    }
+}

@@ -1,6 +1,9 @@
+use std::time::Instant;
+
 use iced::Point;
 use otty_app_domain::mode::Mode;
-use otty_app_i18n::{self as i18n, Key};
+use otty_app_domain::web_page::{PageOpenError, WebPage};
+use otty_app_i18n as i18n;
 use otty_containers::{Discovery, EngineAddress, EngineInfo};
 
 use super::actions::event::{ActionsIntent, ActionsOutcome};
@@ -18,11 +21,14 @@ use super::{actions, create, inspector, run};
 /// Containers mode is active (spec Decision 14); the reducer itself does no
 /// I/O. After every intent the inspector follows the selection, the open tab
 /// and whether it is on screen: see [`InspectorIntent::FollowSelection`].
+/// `now` is the time the intent is handled at: an engine search that ended
+/// shortly before it is still trusted.
 pub(super) fn reduce(
     state: &mut ContainersState,
     intent: ContainersIntent,
+    now: Instant,
 ) -> Vec<ContainersOutcome> {
-    let mut outcomes = reduce_intent(state, intent);
+    let mut outcomes = reduce_intent(state, intent, now);
 
     outcomes.extend(reduce_inspector(state, InspectorIntent::FollowSelection));
     outcomes
@@ -31,11 +37,12 @@ pub(super) fn reduce(
 fn reduce_intent(
     state: &mut ContainersState,
     intent: ContainersIntent,
+    now: Instant,
 ) -> Vec<ContainersOutcome> {
     match intent {
         ContainersIntent::FromPage { page, intent } => {
             if state.place() == Some(&page) {
-                reduce_intent(state, *intent)
+                reduce_intent(state, *intent, now)
             } else {
                 log::debug!(
                     "containers intent of a page no longer open dropped"
@@ -44,18 +51,18 @@ fn reduce_intent(
             }
         },
         ContainersIntent::ModeChanged(Mode::Containers) => {
-            reduce_intent(state, ContainersIntent::Enter)
+            reduce_intent(state, ContainersIntent::Enter, now)
         },
         ContainersIntent::ModeChanged(_) => {
-            reduce_intent(state, ContainersIntent::Leave)
+            reduce_intent(state, ContainersIntent::Leave, now)
         },
+        ContainersIntent::LoadInBackground => search_at_start(state),
         ContainersIntent::Enter => {
             state.set_active(true);
-            state.start_search();
 
             // The timer did not run in the other mode, so the open form asks
             // about its folders now rather than in up to 2 seconds.
-            let mut outcomes = vec![ContainersOutcome::Discover];
+            let mut outcomes = search_unless_fresh(state, now);
             outcomes.extend(reduce_run(state, RunIntent::RecheckFolders));
             outcomes
         },
@@ -73,11 +80,11 @@ fn reduce_intent(
             Vec::new()
         },
         ContainersIntent::DiscoveryFinished(discovery) => {
-            take_search_result(state, discovery)
+            take_search_result(state, discovery, now)
         },
         ContainersIntent::EngineSearchTick => search_behind_the_card(state),
         ContainersIntent::BackgroundSearchFinished(discovery) => {
-            finish_search_behind_the_card(state, discovery)
+            finish_search_behind_the_card(state, discovery, now)
         },
         ContainersIntent::ListsLoaded { engine, lists } => {
             if !state.apply_lists(&engine, lists) {
@@ -102,9 +109,8 @@ fn reduce_intent(
         },
         ContainersIntent::OpenPortLink { row, link } => state
             .port_url_of_row(row, link)
-            .map(ContainersOutcome::OpenUrl)
-            .into_iter()
-            .collect(),
+            .map(|url| open_link(&url))
+            .unwrap_or_default(),
         ContainersIntent::SortBy(column) => {
             state.sort_by(column);
             Vec::new()
@@ -128,12 +134,14 @@ fn reduce_intent(
         ContainersIntent::CopyCommand(command) => {
             vec![ContainersOutcome::CopyToClipboard(command)]
         },
-        ContainersIntent::OpenLink(url) => {
-            vec![ContainersOutcome::OpenUrl(url)]
-        },
+        ContainersIntent::OpenLink(url) => open_link(&url),
         ContainersIntent::LinkOpened(result) => link_opened(result),
         ContainersIntent::SelectInspectorTab(tab) => {
             state.select_inspector_tab(tab);
+            Vec::new()
+        },
+        ContainersIntent::ToggleInspectorTabList => {
+            state.toggle_inspector_tab_list();
             Vec::new()
         },
         ContainersIntent::ListChanged { engine, resource } => {
@@ -236,7 +244,7 @@ fn follow_link(
     target: LinkTarget,
 ) -> Vec<ContainersOutcome> {
     match target {
-        LinkTarget::Url(url) => vec![ContainersOutcome::OpenUrl(url)],
+        LinkTarget::Url(url) => open_link(&url),
         LinkTarget::Item(resource, id) => {
             if let Some(engine) =
                 state.place().map(|place| place.engine().clone())
@@ -254,13 +262,24 @@ fn follow_link(
 
 /// What an attempt to open a page leads to: nothing when the browser
 /// started; the user is told when it could not be started.
-fn link_opened(result: Result<(), String>) -> Vec<ContainersOutcome> {
+fn link_opened(result: Result<(), PageOpenError>) -> Vec<ContainersOutcome> {
     let Err(error) = result else {
         return Vec::new();
     };
 
-    let text = i18n::with_error(Key::TplLinkOpenFailed, &error);
-    vec![ContainersOutcome::Failed(text)]
+    vec![ContainersOutcome::Failed(i18n::link_open_failed(error))]
+}
+
+/// Open `url`, such as the `http` page of a published port or the `https`
+/// page of a fix, in the browser. A text that is no `http` or `https` page
+/// with a host is not opened and is told as a link that could not open.
+fn open_link(url: &str) -> Vec<ContainersOutcome> {
+    match WebPage::parse(url) {
+        Ok(page) => vec![ContainersOutcome::OpenUrl(page)],
+        Err(error) => {
+            vec![ContainersOutcome::Failed(i18n::link_open_failed(error))]
+        },
+    }
 }
 
 /// An engine event changed `resource`: reload it while Containers mode is
@@ -328,6 +347,39 @@ fn apply_reloaded_list(
     .collect()
 }
 
+/// OTTY started: search for engines with the mode away, so the tree and the
+/// lists are there when the mode opens; nothing when a search was asked
+/// already or the mode is on screen.
+fn search_at_start(state: &mut ContainersState) -> Vec<ContainersOutcome> {
+    if state.is_active() || state.has_searched() {
+        return Vec::new();
+    }
+
+    state.start_search();
+    state.set_loading_in_background(true);
+    vec![ContainersOutcome::Discover]
+}
+
+/// Containers mode opened at `now`. A search on its way loads the lists when
+/// it ends. A search that ended within the period of the engine search timer
+/// is kept and only the lists are loaded again, since no engine events came
+/// while the mode was away. An older one is done again, as the timer of the
+/// no-engine card would; the engines found before stay shown meanwhile.
+fn search_unless_fresh(
+    state: &mut ContainersState,
+    now: Instant,
+) -> Vec<ContainersOutcome> {
+    if state.is_search_on_its_way() {
+        return Vec::new();
+    }
+    if state.is_search_fresh(now) {
+        return load_every_engine(state);
+    }
+
+    state.start_search();
+    vec![ContainersOutcome::Discover]
+}
+
 /// An engine stopped answering: search again, unless a search runs, so the
 /// tree and the no-engine card show what is left (ticket 10).
 fn search_after_lost_engine(
@@ -369,6 +421,7 @@ fn search_behind_the_card(
 fn finish_search_behind_the_card(
     state: &mut ContainersState,
     discovery: Discovery,
+    now: Instant,
 ) -> Vec<ContainersOutcome> {
     state.set_background_search_running(false);
 
@@ -377,22 +430,29 @@ fn finish_search_behind_the_card(
         return Vec::new();
     }
 
-    take_search_result(state, discovery)
+    take_search_result(state, discovery, now)
 }
 
-/// Take a finished engine search and load the lists of every engine. A place
-/// lost with its engine takes the row menu of its list with it.
+/// Take a finished engine search and load the lists of every engine: while
+/// Containers mode is active, and once for the search of the start of OTTY.
+/// A place lost with its engine takes the row menu of its list with it.
 fn take_search_result(
     state: &mut ContainersState,
     discovery: Discovery,
+    now: Instant,
 ) -> Vec<ContainersOutcome> {
-    let is_place_lost = state.finish_search(discovery);
+    let is_place_lost = state.finish_search(discovery, now);
+    let is_start = state.take_loading_in_background();
 
     let mut outcomes = Vec::new();
     if is_place_lost {
         outcomes.extend(reduce_actions(state, ActionsIntent::CloseRowMenu));
     }
-    outcomes.extend(load_every_engine(state));
+    if is_start {
+        outcomes.extend(lists_of_every_engine(state));
+    } else {
+        outcomes.extend(load_every_engine(state));
+    }
     outcomes
 }
 
@@ -427,6 +487,11 @@ fn load_every_engine(state: &ContainersState) -> Vec<ContainersOutcome> {
         return Vec::new();
     }
 
+    lists_of_every_engine(state)
+}
+
+/// Ask to load the lists of every engine.
+fn lists_of_every_engine(state: &ContainersState) -> Vec<ContainersOutcome> {
     state
         .engines()
         .iter()
@@ -593,10 +658,12 @@ fn open_row_menu(
 #[cfg(test)]
 mod tests {
     use otty_app_domain::mode::Mode;
+    use otty_app_domain::web_page::WebPageError;
     use otty_app_i18n::{self as i18n, Key, Locale};
     use otty_containers::{
         Container, EngineInfo, EngineKind, Image, Network, Volume, fixtures,
     };
+    use otty_ui_kit::components::data_table::SortDirection;
     use otty_ui_kit::components::tag_search::TagSearchAction;
 
     use super::*;
@@ -606,9 +673,10 @@ mod tests {
         EngineTreeViewModel, MainAreaViewModel, StatusBarViewModel,
     };
     use crate::run::types::RunEdit;
-    use crate::sort::{SortOrder, TableSort};
+    use crate::sort::default_sort;
     use crate::state::ListLoad;
     use crate::table_search::{COMPOSE_KEY, keys, keys_in};
+    use crate::testing::{reduce, web_page};
     use crate::types::{
         ActionRequest, ContainersError, EngineAction, InspectorTab,
         LoadedLists, Place,
@@ -731,9 +799,7 @@ mod tests {
 
         assert_eq!(
             outcomes,
-            vec![ContainersOutcome::OpenUrl(String::from(
-                "https://podman.io"
-            ))]
+            vec![ContainersOutcome::OpenUrl(web_page("https://podman.io"))]
         );
     }
 
@@ -746,6 +812,94 @@ mod tests {
         assert!(state.is_active());
         assert_eq!(state.search(), &Search::Searching);
         assert_eq!(outcomes, vec![ContainersOutcome::Discover]);
+    }
+
+    #[test]
+    fn at_start_the_engines_are_looked_for_with_the_mode_away() {
+        let mut state = ContainersState::default();
+
+        let started = reduce(&mut state, ContainersIntent::LoadInBackground);
+        let again = reduce(&mut state, ContainersIntent::LoadInBackground);
+
+        assert!(!state.is_active());
+        assert_eq!(started, vec![ContainersOutcome::Discover]);
+        assert!(again.is_empty(), "a search is on its way");
+    }
+
+    /// The search of the start loads the lists once, so the mode shows them
+    /// when it opens; a later search with the mode away loads nothing.
+    #[test]
+    fn the_engines_found_at_start_have_their_lists_loaded_once() {
+        let mut state = ContainersState::default();
+        let _ = reduce(&mut state, ContainersIntent::LoadInBackground);
+        let found = || {
+            ContainersIntent::DiscoveryFinished(fixtures::discovery(&[
+                EngineKind::Docker,
+            ]))
+        };
+
+        let at_start = reduce(&mut state, found());
+        let later = reduce(&mut state, found());
+
+        assert_eq!(at_start, vec![ContainersOutcome::LoadLists(docker())]);
+        assert!(later.is_empty());
+        assert_eq!(state.engines().len(), 1);
+    }
+
+    #[test]
+    fn opening_the_mode_soon_after_a_search_loads_the_lists_without_one() {
+        let mut state = ContainersState::default();
+        for intent in [
+            ContainersIntent::LoadInBackground,
+            ContainersIntent::DiscoveryFinished(fixtures::discovery(&[
+                EngineKind::Docker,
+            ])),
+        ] {
+            let _ = reduce(&mut state, intent);
+        }
+
+        let opened = reduce(&mut state, ContainersIntent::Enter);
+
+        assert_eq!(opened, vec![ContainersOutcome::LoadLists(docker())]);
+    }
+
+    /// Older than the period of the engine search timer, the result of the
+    /// search may be out of date: opening the mode searches again, and the
+    /// engines found before stay on screen meanwhile.
+    #[test]
+    fn opening_the_mode_after_the_period_searches_again() {
+        let mut state = ContainersState::default();
+        for intent in [
+            ContainersIntent::LoadInBackground,
+            ContainersIntent::DiscoveryFinished(fixtures::discovery(&[
+                EngineKind::Docker,
+            ])),
+        ] {
+            let _ = reduce(&mut state, intent);
+        }
+        state.age_search_by(crate::ENGINE_SEARCH_PERIOD);
+
+        let opened = reduce(&mut state, ContainersIntent::Enter);
+
+        assert_eq!(opened, vec![ContainersOutcome::Discover]);
+        assert_eq!(state.engines().len(), 1);
+    }
+
+    #[test]
+    fn opening_the_mode_while_the_search_of_the_start_runs_waits_for_it() {
+        let mut state = ContainersState::default();
+        let _ = reduce(&mut state, ContainersIntent::LoadInBackground);
+
+        let opened = reduce(&mut state, ContainersIntent::Enter);
+        let found = reduce(
+            &mut state,
+            ContainersIntent::DiscoveryFinished(fixtures::discovery(&[
+                EngineKind::Docker,
+            ])),
+        );
+
+        assert!(opened.is_empty(), "{opened:?}");
+        assert_eq!(found, vec![ContainersOutcome::LoadLists(docker())]);
     }
 
     #[test]
@@ -926,7 +1080,7 @@ mod tests {
 
         assert_eq!(
             sent,
-            vec![ContainersOutcome::OpenUrl(String::from(
+            vec![ContainersOutcome::OpenUrl(web_page(
                 "http://localhost:18080"
             ))]
         );
@@ -945,7 +1099,7 @@ mod tests {
 
         assert_eq!(
             sent,
-            vec![ContainersOutcome::OpenUrl(String::from(
+            vec![ContainersOutcome::OpenUrl(web_page(
                 "http://localhost:18081"
             ))]
         );
@@ -958,9 +1112,9 @@ mod tests {
             reduce(state, ContainersIntent::OpenPortLink { row, link: 0 })
         };
         let opens = |port: u16| {
-            vec![ContainersOutcome::OpenUrl(format!(
+            vec![ContainersOutcome::OpenUrl(web_page(&format!(
                 "http://localhost:{port}"
-            ))]
+            )))]
         };
         let mut state = loaded_state();
 
@@ -968,7 +1122,7 @@ mod tests {
 
         let page = docker_page(ResourceKind::Containers);
         assert_eq!(state.sort(&page).column(), PORTS);
-        assert_eq!(state.sort(&page).order(), SortOrder::Ascending);
+        assert_eq!(state.sort(&page).direction(), SortDirection::Ascending);
         assert_eq!(
             shown_containers(&state),
             [
@@ -986,7 +1140,7 @@ mod tests {
 
         let _ = reduce(&mut state, ContainersIntent::SortBy(PORTS));
 
-        assert_eq!(state.sort(&page).order(), SortOrder::Descending);
+        assert_eq!(state.sort(&page).direction(), SortDirection::Descending);
         assert_eq!(
             shown_containers(&state),
             [
@@ -1107,9 +1261,9 @@ mod tests {
         let second = state.sort(&docker_page(ResourceKind::Images));
 
         assert_eq!(first.column(), 3);
-        assert_eq!(first.order(), SortOrder::Descending);
+        assert_eq!(first.direction(), SortDirection::Descending);
         assert_eq!(second.column(), 3);
-        assert_eq!(second.order(), SortOrder::Ascending);
+        assert_eq!(second.direction(), SortDirection::Ascending);
     }
 
     #[test]
@@ -2267,7 +2421,7 @@ mod tests {
         open(&mut state, ResourceKind::Volumes);
 
         type_text(&mut state, "dr");
-        search_does(&mut state, TagSearchAction::Complete);
+        search_does(&mut state, TagSearchAction::Pick(0));
 
         assert_eq!(input_of(&state, ResourceKind::Volumes), "Driver:");
         assert_eq!(input_of(&state, ResourceKind::Containers), "");
@@ -2539,7 +2693,7 @@ mod tests {
 
         assert_eq!(
             sent,
-            vec![ContainersOutcome::OpenUrl(String::from(
+            vec![ContainersOutcome::OpenUrl(web_page(
                 "http://localhost:18081"
             ))]
         );
@@ -2919,7 +3073,7 @@ mod tests {
 
         assert_eq!(
             sent,
-            vec![ContainersOutcome::OpenUrl(String::from(
+            vec![ContainersOutcome::OpenUrl(web_page(
                 "http://localhost:18081"
             ))]
         );
@@ -2979,7 +3133,7 @@ mod tests {
         assert_eq!(state.table_search(&podman_containers).input(), "");
         assert_eq!(
             state.sort(&podman_containers),
-            TableSort::default_for(ResourceKind::Containers)
+            default_sort(ResourceKind::Containers)
         );
 
         find_engines(&mut state, &[EngineKind::Docker, EngineKind::Podman]);
@@ -3239,16 +3393,49 @@ mod tests {
 
         let outcomes = reduce(
             &mut state,
-            ContainersIntent::LinkOpened(Err(String::from(
-                "cannot run xdg-open: not found",
-            ))),
+            ContainersIntent::LinkOpened(Err(PageOpenError::NotStarted {
+                program: String::from("xdg-open"),
+                reason: String::from("not found"),
+            })),
         );
 
-        let expected = i18n::with_error(
-            Key::TplLinkOpenFailed,
-            "cannot run xdg-open: not found",
-        );
+        let expected = i18n::link_open_failed("cannot run xdg-open: not found");
         assert_eq!(outcomes, vec![ContainersOutcome::Failed(expected)]);
+    }
+
+    /// Issue 06 of spec 2026-11-25-agents-review: only `http` and `https`
+    /// pages with a host open.
+    #[test]
+    fn a_link_that_is_no_web_page_is_told_and_not_opened() {
+        let mut state = ContainersState::default();
+        let file = String::from("file:///home/user/payload.desktop");
+
+        let outcomes = reduce(&mut state, ContainersIntent::OpenLink(file));
+
+        let expected = i18n::link_open_failed(WebPageError::NotAWebPage(
+            String::from("file"),
+        ));
+        assert_eq!(outcomes, vec![ContainersOutcome::Failed(expected)]);
+    }
+
+    /// Issue 06 of spec 2026-11-25-agents-review: the page of a port is an
+    /// `http` page, on an IPv6 address in brackets too.
+    #[test]
+    fn the_http_page_of_a_port_on_an_ipv6_address_opens() {
+        let mut state = ContainersState::default();
+        let target = LinkTarget::Url(String::from("http://[fd00::5]:8443"));
+
+        let outcomes = reduce(
+            &mut state,
+            ContainersIntent::Inspector(InspectorIntent::LinkPressed(target)),
+        );
+
+        assert_eq!(
+            outcomes,
+            vec![ContainersOutcome::OpenUrl(web_page(
+                "http://[fd00::5]:8443"
+            ))]
+        );
     }
 
     #[test]
@@ -3471,7 +3658,7 @@ mod tests {
 
         assert_eq!(
             effects,
-            vec![ContainersOutcome::OpenUrl(String::from(
+            vec![ContainersOutcome::OpenUrl(web_page(
                 "http://localhost:18081"
             ))]
         );
@@ -3499,6 +3686,29 @@ mod tests {
         tab: InspectorTab,
     ) -> Vec<ContainersOutcome> {
         reduce(state, ContainersIntent::SelectInspectorTab(tab))
+    }
+
+    /// In a narrow panel the tabs are a drop-down: a press opens its list,
+    /// a pick or another list closes it.
+    #[test]
+    fn the_list_of_the_tabs_opens_and_a_pick_or_another_list_closes_it() {
+        let mut state = loaded_state();
+        open(&mut state, ResourceKind::Containers);
+        let is_open =
+            |state: &ContainersState| state.is_inspector_tab_list_open();
+
+        let _ = reduce(&mut state, ContainersIntent::ToggleInspectorTabList);
+        let opened = is_open(&state);
+        let _ = select_tab(&mut state, InspectorTab::Inspect);
+        let picked = is_open(&state);
+        let tab = state.inspector_tab();
+        let _ = reduce(&mut state, ContainersIntent::ToggleInspectorTabList);
+        open(&mut state, ResourceKind::Images);
+
+        assert!(opened);
+        assert!(!picked, "a pick closes the list");
+        assert_eq!(tab, InspectorTab::Inspect);
+        assert!(!is_open(&state), "another list closes it");
     }
 
     /// The form waits behind the card through the searches that find nothing

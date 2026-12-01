@@ -2,9 +2,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use iced::{Point, Size};
+use iced::Point;
 use otty_app_domain::exit_behavior::ExitBehavior;
 use otty_app_domain::quick_launch::{CommandSpec, NodePath, QuickLaunch};
+use otty_ui_kit::components::context_menu::MenuPlace;
 
 use crate::types::{
     CommandLaunchOptions, ContextMenuTarget, DropTarget, InlineEditKind,
@@ -18,8 +19,9 @@ pub(crate) struct QuickLaunchState {
     data: QuickLaunchFile,
     dirty: bool,
     persist_in_flight: bool,
-    /// Whether a save failed since the last good one; the user is told only
-    /// about the first.
+    /// Whether the last save failed, so the tree on screen is not saved.
+    /// The save is not tried again on ticks; the next edit saves the whole
+    /// tree. The user is told only about the first failure of a run.
     persist_failing: bool,
     selected_path: Option<NodePath>,
     hovered_path: Option<NodePath>,
@@ -90,19 +92,33 @@ impl QuickLaunchState {
         self.persist_in_flight
     }
 
+    /// Start a save of the tree as it is now. An edit made while the save
+    /// runs marks the tree dirty again, so the next tick saves it after.
     pub(crate) fn begin_persist(&mut self) {
         self.persist_in_flight = true;
+        self.dirty = false;
+    }
+
+    /// Add `imported`, the launches of an imported file, in a new folder at
+    /// the end of the top of the tree on screen, unsaved edits included,
+    /// and save it as any edit is saved. The rows the user had keep their
+    /// places, so selection and hover stay right.
+    pub(crate) fn add_imported(&mut self, imported: &QuickLaunchFile) {
+        let tree = std::mem::take(&mut self.data);
+        self.data = tree.with_imported(imported);
+
+        self.dirty = true;
     }
 
     pub(crate) fn complete_persist(&mut self) {
         self.persist_in_flight = false;
         self.persist_failing = false;
-        self.dirty = false;
     }
 
-    /// End a failed save; the next tick tries again. Return whether this is
-    /// the first failure since the last good save, the one to tell the user
-    /// about.
+    /// End a failed save. It is not tried again on ticks, which would fail
+    /// the same way (a second OTTY only reads state.db); the next edit
+    /// saves the whole tree. Return whether this is the first failure since
+    /// the last good save, the one to log and tell the user about.
     pub(crate) fn fail_persist(&mut self) -> bool {
         self.persist_in_flight = false;
 
@@ -421,9 +437,8 @@ impl std::fmt::Debug for SecretPromptState {
 #[derive(Debug, Default, Clone)]
 pub(crate) struct ContextMenuState {
     target: ContextMenuTarget,
-    cursor: Point,
-    /// Size of the main area when the menu opened; the menu stays inside.
-    area_size: Size,
+    /// The pointer when the menu opened and the main area it stays inside.
+    place: MenuPlace,
 }
 
 impl ContextMenuState {
@@ -431,12 +446,8 @@ impl ContextMenuState {
         self.target.clone()
     }
 
-    pub(crate) fn cursor(&self) -> Point {
-        self.cursor
-    }
-
-    pub(crate) fn area_size(&self) -> Size {
-        self.area_size
+    pub(crate) fn place(&self) -> MenuPlace {
+        self.place
     }
 
     pub(crate) fn with_target(mut self, target: ContextMenuTarget) -> Self {
@@ -444,13 +455,8 @@ impl ContextMenuState {
         self
     }
 
-    pub(crate) fn with_cursor(mut self, cursor: Point) -> Self {
-        self.cursor = cursor;
-        self
-    }
-
-    pub(crate) fn with_area_size(mut self, area_size: Size) -> Self {
-        self.area_size = area_size;
+    pub(crate) fn with_place(mut self, place: MenuPlace) -> Self {
+        self.place = place;
         self
     }
 }

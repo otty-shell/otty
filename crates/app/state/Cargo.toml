@@ -1,0 +1,53 @@
+[package]
+name = "otty-app-state"
+homepage = "https://otty.run"
+repository = "https://github.com/otty-shell/otty"
+description = "Everything the OTTY app remembers, in one SQLite database: settings, launches, pinned modes, plugins, agents and prices"
+readme = "README.md"
+authors = ["Ilya Shvyryalkin <ilyashvy@gmail.com>"]
+version = "0.1.0"
+license = "Apache-2.0"
+edition = { workspace = true }
+rust-version = { workspace = true }
+
+# A helper crate that owns `state.db`: the file, the schema and every query
+# (issue 08 of spec 2026-11-27-plugins-on-trust). SQL does not leave it.
+# Its functions take and give the plain values the features already use, so
+# it depends on the core crates of those features and on the crates of their
+# values. Only the io crates of the features and the binary depend on it, and
+# only it uses `rusqlite_migration`: crate dependency limits in deny.toml.
+# Its own clippy.toml has no I/O bans: it reads and writes the database file.
+[dependencies]
+log = { workspace = true }
+# The agents setup and the list prices of Agents mode.
+otty-agents = { path = "../../agents/core", version = "0.1.0" }
+otty-app-agents = { path = "../features/agents/core", version = "0.1.0" }
+# The modes and the launches the domain names.
+otty-app-domain = { path = "../domain", version = "0.1.0" }
+# The tree of saved launches.
+otty-app-quick-launch = { path = "../features/quick-launch/core", version = "0.1.0" }
+# The settings of the Settings dialog.
+otty-app-settings = { path = "../features/settings/core", version = "0.1.0" }
+# The kinds and versions of the parts of an installed plugin.
+otty-plugin-manifest = { path = "../../plugins/manifest", version = "0.1.0" }
+# The installed plugins.
+otty-plugin-types = { path = "../../plugins/types", version = "0.1.0" }
+# SQLite from its C source, as otty-plugin-operations builds it, so no second copy
+# is built. No statement cache: its `cache` feature needs `hashlink`, which
+# is not in the build.
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
+# The schema steps, kept in `PRAGMA user_version` (approved by the owner
+# 2026-11-30).
+rusqlite_migration = { version = "2.9.0", default-features = false }
+# The values of `setting` and `app_value` and the lists kept as JSON
+# columns.
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+# A language and a theme for the settings the tests save.
+otty-app-i18n = { path = "../i18n", version = "0.1.0" }
+otty-app-theme = { path = "../theme", version = "0.1.0" }
+# The folder each test keeps its database in.
+otty-app-testing = { path = "../testing", version = "0.1.0" }

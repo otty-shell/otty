@@ -1,11 +1,12 @@
 //! `NotificationList`: the popup list of past notifications.
 
 use iced::widget::text::Wrapping;
-use iced::widget::{column, container, row, scrollable, svg, text};
-use iced::{Alignment, Border, Element, Length, Padding};
+use iced::widget::{column, container, mouse_area, row, scrollable, svg, text};
+use iced::{Alignment, Border, Element, Length, Padding, mouse};
 
 use super::icon_button::{IconButton, IconButtonSize};
 use super::icon_hover::IconHover;
+use super::notice::NoticeTone;
 use super::{glyph, menu, scrollbar};
 use crate::palette::UiPalette;
 use crate::{fonts, radius, spacing};
@@ -18,28 +19,15 @@ const LIST_MAX_HEIGHT: f32 = 420.0;
 const LIST_PADDING: f32 = menu::MENU_PADDING;
 /// Text size of the title.
 const TITLE_SIZE: f32 = 13.0;
-/// Text size of a notification.
-const TEXT_SIZE: f32 = 12.5;
 /// Text size of the age under a notification.
 const AGE_SIZE: f32 = 12.0;
-/// Edge of the error icon of a row.
+/// Edge of the icon of a row.
 const ICON_SIZE: f32 = 14.0;
 /// Gap between the icon and the text of a row.
 const ROW_GAP: f32 = 10.0;
-/// Left padding of a row and of the header (`padding: 0 10px`, as menu
-/// items).
-const ROW_PADDING_X: f32 = 10.0;
 /// Right padding of a row and of the header, the same for both so that the
 /// crosses of the rows line up under the broom.
 const ROW_PADDING_RIGHT: f32 = spacing::SPACE_1;
-
-/// One past notification: its text, how long ago it came, and the message
-/// its cross sends.
-struct Row<Message> {
-    text: String,
-    age: String,
-    on_remove: Message,
-}
 
 /// The Clear all button: its icon, its tooltip and its message, if any.
 struct Clear<Message> {
@@ -49,57 +37,74 @@ struct Clear<Message> {
 }
 
 /// Popup list of past notifications: a header with the title and a Clear
-/// all icon button, then one row per notification with the error icon, its
-/// text, a muted age such as "3 min ago" and a cross that removes it. The
-/// caller adds the rows newest first. A row lights up while the pointer is
-/// over it, but a press on it sends nothing; only its cross does. Many rows
-/// scroll; no rows show the empty text.
+/// all icon button, then one [`NotificationRow`] per notification with its
+/// icon, its text, a muted age such as "3 min ago" and a cross that removes
+/// it. The caller adds the rows newest first. Many rows scroll; no rows
+/// show the empty text.
 ///
-/// Components never bundle icons, so the caller passes the error icon and
-/// the Clear all icon, such as a broom.
+/// Components never bundle icons, so the caller passes the error icon, the
+/// check of [`NotificationList::success_icon`] and the Clear all icon, such
+/// as a broom.
 ///
 /// # Example
 ///
 /// ```
 /// use iced::Element;
 /// use iced::widget::svg;
-/// use otty_ui_kit::components::notification_list::NotificationList;
+/// use otty_ui_kit::components::notification_list::{
+///     NotificationList, NotificationRow,
+/// };
 /// use otty_ui_kit::palette::UiPalette;
 ///
 /// #[derive(Clone)]
 /// enum Message {
 ///     Clear,
 ///     Remove(u64),
+///     Open(u64),
 /// }
 ///
 /// let palette = UiPalette::otty_dark();
 /// let error = svg::Handle::from_memory(&b"<svg/>"[..]);
+/// let check = svg::Handle::from_memory(&b"<svg/>"[..]);
 /// let broom = svg::Handle::from_memory(&b"<svg/>"[..]);
 /// let list: Element<'_, Message> =
 ///     NotificationList::new("Notifications", error, &palette)
+///         .success_icon(check)
 ///         .clear(broom, "Clear all", Some(Message::Clear))
 ///         .remove_label("Remove")
 ///         .empty("No notifications")
 ///         .row(
-///             "Could not save the pinned modes: disk full",
-///             "just now",
-///             Message::Remove(1),
+///             NotificationRow::new(
+///                 "Plugin OpenCode reloaded",
+///                 "just now",
+///                 Message::Remove(2),
+///             )
+///             .success(),
 ///         )
 ///         .row(
+///             NotificationRow::new(
+///                 "Plugin asked to run a command",
+///                 "just now",
+///                 Message::Remove(1),
+///             )
+///             .on_press(Message::Open(1)),
+///         )
+///         .row(NotificationRow::new(
 ///             "Could not stop web-1: busy",
 ///             "3 min ago",
 ///             Message::Remove(0),
-///         )
+///         ))
 ///         .into();
 /// ```
 pub struct NotificationList<Message> {
     title: String,
     icon: svg::Handle,
+    success_icon: Option<svg::Handle>,
     palette: UiPalette,
     clear: Option<Clear<Message>>,
     remove_label: String,
     empty: String,
-    rows: Vec<Row<Message>>,
+    rows: Vec<NotificationRow<Message>>,
 }
 
 impl<Message> NotificationList<Message> {
@@ -113,12 +118,20 @@ impl<Message> NotificationList<Message> {
         Self {
             title: title.into(),
             icon,
+            success_icon: None,
             palette: palette.clone(),
             clear: None,
             remove_label: String::new(),
             empty: String::new(),
             rows: Vec::new(),
         }
+    }
+
+    /// Sets the check the rows of finished actions show. Without it they
+    /// show the icon given to [`NotificationList::new`].
+    pub fn success_icon(mut self, icon: svg::Handle) -> Self {
+        self.success_icon = Some(icon);
+        self
     }
 
     /// Shows a Clear all icon button with `icon` in the header; `label` is
@@ -150,19 +163,9 @@ impl<Message> NotificationList<Message> {
         self
     }
 
-    /// Appends a row with the notification `text` and its `age`, such as
-    /// "just now". Its cross sends `on_remove`.
-    pub fn row(
-        mut self,
-        text: impl Into<String>,
-        age: impl Into<String>,
-        on_remove: Message,
-    ) -> Self {
-        self.rows.push(Row {
-            text: text.into(),
-            age: age.into(),
-            on_remove,
-        });
+    /// Appends `row` under the rows added before.
+    pub fn row(mut self, row: NotificationRow<Message>) -> Self {
+        self.rows.push(row);
         self
     }
 }
@@ -177,24 +180,84 @@ impl<'a, Message: Clone + 'a> From<NotificationList<Message>>
         let body = if value.rows.is_empty() {
             empty_view(value.empty, &palette)
         } else {
-            rows_view(value.rows, &value.icon, &value.remove_label, &palette)
+            let icons = RowIcons {
+                success: value
+                    .success_icon
+                    .unwrap_or_else(|| value.icon.clone()),
+                error: value.icon,
+            };
+            rows_view(value.rows, &icons, &value.remove_label, &palette)
         };
 
-        let background = palette.surface_overlay();
-        let shadow = palette.shadow_popover();
         container(column![header, body].width(Length::Fill))
             .width(LIST_WIDTH)
             .padding(LIST_PADDING)
-            .style(move |_| container::Style {
-                background: Some(background.into()),
-                border: Border {
-                    radius: radius::RADIUS_MD.into(),
-                    ..Border::default()
-                },
-                shadow,
-                ..container::Style::default()
-            })
+            .style(menu::surface_style(&palette))
             .into()
+    }
+}
+
+/// One past notification of a [`NotificationList`]: its text, how long ago
+/// it came, and the message its cross sends. It shows the error icon in
+/// `status-error` unless it tells of a finished action. It lights up while
+/// the pointer is over it, but a press on it sends nothing, only its cross
+/// does, unless it was given a message of its own.
+pub struct NotificationRow<Message> {
+    tone: NoticeTone,
+    text: String,
+    age: String,
+    on_remove: Message,
+    on_press: Option<Message>,
+}
+
+impl<Message> NotificationRow<Message> {
+    /// Creates an error row with `text` and its `age`, such as "just now",
+    /// whose cross sends `on_remove`.
+    pub fn new(
+        text: impl Into<String>,
+        age: impl Into<String>,
+        on_remove: Message,
+    ) -> Self {
+        Self {
+            tone: NoticeTone::Error,
+            text: text.into(),
+            age: age.into(),
+            on_remove,
+            on_press: None,
+        }
+    }
+
+    /// Makes it the row of a finished action, such as "Plugin OpenCode
+    /// reloaded": the check of [`NotificationList::success_icon`] in
+    /// `status-ok` in place of the error icon.
+    pub fn success(mut self) -> Self {
+        self.tone = NoticeTone::Success;
+        self
+    }
+
+    /// Makes a press on the row send `message`, such as opening the place
+    /// it tells about; the pointer turns into a hand over it. Its cross
+    /// still sends only its own message.
+    pub fn on_press(mut self, message: Message) -> Self {
+        self.on_press = Some(message);
+        self
+    }
+}
+
+/// The icons of the rows: the error mark and the check.
+struct RowIcons {
+    error: svg::Handle,
+    success: svg::Handle,
+}
+
+impl RowIcons {
+    /// Returns the icon of a row that tells `tone`: the check of a
+    /// success, else the mark of the list.
+    fn of(&self, tone: NoticeTone) -> svg::Handle {
+        match tone {
+            NoticeTone::Success => self.success.clone(),
+            _ => self.error.clone(),
+        }
     }
 }
 
@@ -226,7 +289,7 @@ fn header_view<'a, Message: Clone + 'a>(
             top: 0.0,
             right: ROW_PADDING_RIGHT,
             bottom: spacing::SPACE_1,
-            left: ROW_PADDING_X,
+            left: menu::ITEM_PADDING_X,
         })
         .into()
 }
@@ -238,31 +301,27 @@ fn empty_view<'a, Message: 'a>(
 ) -> Element<'a, Message> {
     container(
         text(empty)
-            .size(TEXT_SIZE)
+            .size(menu::ITEM_TEXT_SIZE)
             .font(fonts::UI)
             .color(palette.text_muted())
             .wrapping(Wrapping::Word),
     )
-    .padding(Padding::from([spacing::SPACE_3, ROW_PADDING_X]))
+    .padding(Padding::from([spacing::SPACE_3, menu::ITEM_PADDING_X]))
     .into()
 }
 
 /// Builds the rows in a scroller that stops growing at
 /// [`LIST_MAX_HEIGHT`].
 fn rows_view<'a, Message: Clone + 'a>(
-    rows: Vec<Row<Message>>,
-    icon: &svg::Handle,
+    rows: Vec<NotificationRow<Message>>,
+    icons: &RowIcons,
     remove_label: &str,
     palette: &UiPalette,
 ) -> Element<'a, Message> {
     let mut list = column![].width(Length::Fill);
     for notification in rows {
-        list = list.push(row_view(
-            notification,
-            icon.clone(),
-            remove_label,
-            palette,
-        ));
+        let icon = icons.of(notification.tone);
+        list = list.push(row_view(notification, icon, remove_label, palette));
     }
 
     container(
@@ -275,26 +334,20 @@ fn rows_view<'a, Message: Clone + 'a>(
     .into()
 }
 
-/// Builds one row: the error icon, then the text with its age under it,
-/// then the cross, centered on them. Long text wraps before the cross. The
-/// row lights up while the pointer is over it.
+/// Builds one row: the icon of its tone, then the text with its age under it,
+/// then the cross, the icon and the cross centered on the text. Long text
+/// wraps before the cross. The row lights up while the pointer is over it.
 fn row_view<'a, Message: Clone + 'a>(
-    notification: Row<Message>,
+    notification: NotificationRow<Message>,
     icon: svg::Handle,
     remove_label: &str,
     palette: &UiPalette,
 ) -> Element<'a, Message> {
-    let icon_color = palette.status_error();
-    let icon =
-        svg(icon)
-            .width(ICON_SIZE)
-            .height(ICON_SIZE)
-            .style(move |_, _| svg::Style {
-                color: Some(icon_color),
-            });
+    let icon_color = notification.tone.icon_color(palette);
+    let icon = glyph::tinted(icon, ICON_SIZE, icon_color);
     let words = column![
         text(notification.text)
-            .size(TEXT_SIZE)
+            .size(menu::ITEM_TEXT_SIZE)
             .font(fonts::UI)
             .color(palette.text_body())
             .wrapping(Wrapping::WordOrGlyph),
@@ -307,7 +360,7 @@ fn row_view<'a, Message: Clone + 'a>(
     .width(Length::Fill);
     let content = row![icon, words]
         .spacing(ROW_GAP)
-        .align_y(Alignment::Start)
+        .align_y(Alignment::Center)
         .width(Length::Fill);
 
     // No hover background on the cross: the lit row already has one, and
@@ -328,14 +381,21 @@ fn row_view<'a, Message: Clone + 'a>(
             top: spacing::SPACE_2,
             right: ROW_PADDING_RIGHT,
             bottom: spacing::SPACE_2,
-            left: ROW_PADDING_X,
+            left: menu::ITEM_PADDING_X,
         })
         .style(pointer.container_style(
             row_style(palette, false),
             row_style(palette, true),
         ));
+    let watched = pointer.watch(lit_row);
 
-    pointer.watch(lit_row)
+    match notification.on_press {
+        Some(message) => mouse_area(watched)
+            .on_press(message)
+            .interaction(mouse::Interaction::Pointer)
+            .into(),
+        None => watched,
+    }
 }
 
 /// Style of a row: the `surface-hover` of menu items while the pointer is
@@ -353,19 +413,21 @@ fn row_style(palette: &UiPalette, is_lit: bool) -> container::Style {
 
 #[cfg(test)]
 mod tests {
-    use iced::{Event, Point, mouse};
+    use iced::{Point, Size};
     use iced_test::selector::Candidate;
     use iced_test::{Simulator, simulator};
 
     use super::*;
     use crate::components::glyph;
     use crate::size;
-    use crate::testing::TempDir;
+    use crate::testing::pictures::draws;
+    use crate::testing::temp_dir::TempDir;
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     enum Message {
         Clear,
         Remove(u64),
+        Open(u64),
     }
 
     /// A list whose rows send `Remove` with their id from their cross.
@@ -377,7 +439,11 @@ mod tests {
                 .remove_label("Remove")
                 .empty("No notifications");
         for (id, text, age) in rows {
-            list = list.row(*text, *age, Message::Remove(*id));
+            list = list.row(NotificationRow::new(
+                *text,
+                *age,
+                Message::Remove(*id),
+            ));
         }
 
         list
@@ -406,6 +472,43 @@ mod tests {
 
         ui.point_at(Point::new(controls_x(), title.center_y()));
         let _ = ui.simulate(simulator::click());
+    }
+
+    /// Issue 35: a finished action joins the list with the check of its
+    /// tone, an error with the error icon.
+    #[test]
+    fn given_success_row_then_it_shows_the_check() {
+        let palette = UiPalette::otty_dark();
+        let check = glyph::cross();
+
+        let list =
+            NotificationList::new("Notifications", glyph::plus(), &palette)
+                .success_icon(check.clone())
+                .row(
+                    NotificationRow::new(
+                        "Plugin OpenCode reloaded",
+                        "just now",
+                        Message::Clear,
+                    )
+                    .success(),
+                )
+                .row(NotificationRow::new(
+                    "disk full",
+                    "just now",
+                    Message::Clear,
+                ));
+        let icons = RowIcons {
+            error: list.icon.clone(),
+            success: list.success_icon.clone().expect("the check"),
+        };
+        let tones: Vec<NoticeTone> =
+            list.rows.iter().map(|row| row.tone).collect();
+
+        assert_eq!(tones, [NoticeTone::Success, NoticeTone::Error]);
+        assert_eq!(icons.of(NoticeTone::Success), check);
+        assert_eq!(icons.of(NoticeTone::Error), glyph::plus());
+        let mut ui = simulator(list);
+        assert!(ui.find("Plugin OpenCode reloaded").is_ok());
     }
 
     #[test]
@@ -450,6 +553,39 @@ mod tests {
 
         let messages: Vec<Message> = ui.into_messages().collect();
         assert_eq!(messages, vec![Message::Remove(3)]);
+    }
+
+    /// A row that leads somewhere sends its message on a press of its
+    /// text; its cross still only removes it, and a row without one sends
+    /// nothing.
+    #[test]
+    fn given_pressable_row_when_pressed_then_its_message_is_sent() {
+        let palette = UiPalette::otty_dark();
+        let list =
+            NotificationList::new("Notifications", glyph::plus(), &palette)
+                .remove_label("Remove")
+                .row(
+                    NotificationRow::new(
+                        "Plugin asked to run a command",
+                        "just now",
+                        Message::Remove(4),
+                    )
+                    .on_press(Message::Open(4)),
+                )
+                .row(NotificationRow::new(
+                    "disk full",
+                    "1 h ago",
+                    Message::Remove(2),
+                ));
+        let mut ui = simulator(list);
+
+        ui.click("Plugin asked to run a command")
+            .expect("row should show");
+        ui.click("disk full").expect("row should show");
+        press_cross(&mut ui, "Plugin asked to run a command", "just now");
+
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert_eq!(messages, vec![Message::Open(4), Message::Remove(4)]);
     }
 
     #[test]
@@ -525,25 +661,12 @@ mod tests {
         ]
     }
 
-    /// Draws the hover list with the pointer at `pointer`, or with no
-    /// pointer, and checks it against the picture saved in `reference`;
-    /// the first call saves the picture.
-    fn drawn_list_matches(
-        pointer: Option<Point>,
-        reference: &std::path::Path,
-    ) -> bool {
-        let mut ui = simulator(hover_list());
-        if let Some(position) = pointer {
-            ui.point_at(position);
-            let _ = ui.simulate([Event::Mouse(mouse::Event::CursorMoved {
-                position,
-            })]);
-        }
+    /// A window for the list, as [`draws`] places it.
+    const WINDOW: Size = Size::new(LIST_WIDTH + 80.0, LIST_MAX_HEIGHT + 80.0);
 
-        ui.snapshot(&iced::Theme::Dark)
-            .expect("list should draw")
-            .matches_hash(reference)
-            .expect("reference should be readable")
+    /// The hover list, for [`draws`].
+    fn drawn_hover_list() -> Element<'static, ()> {
+        Element::from(hover_list()).map(|_| ())
     }
 
     /// A row lights up wherever the pointer is on it, the padding too, and
@@ -556,12 +679,16 @@ mod tests {
         let idle = folder.path().join("idle");
         let [on_text, on_padding, on_second_row, on_title] = pointer_spots();
 
-        assert!(drawn_list_matches(Some(on_text), &lit));
-        assert!(drawn_list_matches(Some(on_padding), &lit));
-        assert!(!drawn_list_matches(Some(on_second_row), &lit));
-        assert!(drawn_list_matches(None, &idle));
-        assert!(drawn_list_matches(Some(on_title), &idle));
-        assert!(!drawn_list_matches(None, &lit));
+        let matches = |pointer: Option<Point>, reference: &std::path::Path| {
+            draws(&drawn_hover_list, WINDOW, pointer, reference)
+        };
+
+        assert!(matches(Some(on_text), &lit));
+        assert!(matches(Some(on_padding), &lit));
+        assert!(!matches(Some(on_second_row), &lit));
+        assert!(matches(None, &idle));
+        assert!(matches(Some(on_title), &idle));
+        assert!(!matches(None, &lit));
     }
 
     /// A lit row has the hover surface of menu items, as the other rows of

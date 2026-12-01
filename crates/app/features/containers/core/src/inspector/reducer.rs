@@ -248,10 +248,10 @@ mod tests {
     use super::*;
     use crate::event::{ContainersIntent, ContainersOutcome};
     use crate::links::LinkTarget;
-    use crate::reducer::reduce as reduce_containers;
     use crate::run::event::RunIntent;
     use crate::state::ContainersState;
     use crate::table_search::keys;
+    use crate::testing::reduce as reduce_containers;
     use crate::types::{
         ContainersError, LoadedList, LoadedLists, OpenList, Place, ResourceKind,
     };
@@ -279,6 +279,7 @@ mod tests {
         InspectorCtx {
             is_on_screen,
             tab,
+            is_tab_list_open: false,
             lists_version: 1,
             open: Some(OpenList {
                 engine,
@@ -469,6 +470,7 @@ mod tests {
         let nothing_open = InspectorCtx {
             is_on_screen: true,
             tab: InspectorTab::Logs,
+            is_tab_list_open: false,
             lists_version: 0,
             open: None,
         };
@@ -3107,7 +3109,7 @@ mod tests {
         );
         assert_eq!(
             outcomes,
-            vec![ContainersOutcome::OpenUrl(String::from(
+            vec![ContainersOutcome::OpenUrl(crate::testing::web_page(
                 "http://localhost:18081"
             ))]
         );

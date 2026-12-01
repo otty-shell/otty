@@ -1,6 +1,10 @@
 use std::time::Instant;
 
 use iced::Task;
+use otty_app_agents::AgentsIntent;
+use otty_app_domain::mode::Mode;
+use otty_app_domain::place::AppPlace;
+use otty_app_domain::plugins::PluginsPlace;
 use otty_app_notifications::{
     Notifications, NotificationsCtx, NotificationsIntent, NotificationsOutcome,
 };
@@ -34,13 +38,27 @@ impl Delivery for NotificationsIntent {
             NotificationsOutcome::ListClosed => {
                 deliver(app, TerminalIntent::FocusActive)
             },
+            // A press on a notification with a place shows it, wherever
+            // the user was: the page of a plugin in Plugins mode, or the
+            // profile or the account in Agents mode whose page shows the
+            // need.
+            NotificationsOutcome::OpenPlace(AppPlace::Plugin { plugin }) => {
+                super::open_plugins_mode(app, PluginsPlace::Plugin(plugin))
+            },
+            NotificationsOutcome::OpenPlace(place) => super::show_mode_then(
+                app,
+                Mode::Agents,
+                AgentsIntent::OpenPlace(place),
+            ),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+
     use iced_test::simulator;
+    use otty_app_domain::place::AppPlace;
 
     use super::*;
     use crate::dispatch;
@@ -61,6 +79,74 @@ mod tests {
 
         let mut ui = simulator(view(&app));
         assert!(ui.find("disk full").is_ok());
+        assert_eq!(app.notifications.unseen_count(), 1);
+    }
+
+    /// Issue 01 of spec 2026-11-25-agents-review: a press on the row of a
+    /// notification that names a profile closes the list and shows Agents
+    /// mode, wherever the user was; the feature opens the profile there.
+    #[test]
+    fn a_press_on_a_notification_with_a_place_shows_agents_mode() {
+        let mut app = app();
+        let _ = deliver(
+            &mut app,
+            NotificationsIntent::PushWithPlace {
+                text: String::from("Plugin OpenAI asked to run a command"),
+                place: AppPlace::AgentsProfile {
+                    profile: String::from("default:codex"),
+                },
+            },
+        );
+        let _ = deliver(&mut app, NotificationsIntent::OpenList);
+        let before = app.modes.active();
+
+        // The first notification of a run has the id 0.
+        let _ = deliver(&mut app, NotificationsIntent::Open(0));
+
+        assert_ne!(before, Mode::Agents);
+        assert_eq!(app.modes.active(), Mode::Agents);
+        assert!(!app.notifications.is_list_open());
+    }
+
+    /// Issue 23 of spec 2026-11-25-agents-review: a press on a
+    /// notification that names a plugin, such as one whose files changed
+    /// outside OTTY, shows Plugins mode, wherever the user was; the mode
+    /// selects the plugin there.
+    #[test]
+    fn a_press_on_a_notification_with_a_plugin_shows_plugins_mode() {
+        let mut app = app();
+        let _ = deliver(
+            &mut app,
+            NotificationsIntent::PushWithPlace {
+                text: String::from(
+                    "The files of plugin Example changed outside OTTY",
+                ),
+                place: AppPlace::Plugin {
+                    plugin: String::from("example"),
+                },
+            },
+        );
+        let before = app.modes.active();
+
+        let _ = deliver(&mut app, NotificationsIntent::Open(0));
+
+        assert_ne!(before, Mode::Plugins);
+        assert_eq!(app.modes.active(), Mode::Plugins);
+    }
+
+    /// Issue 01: a press on a notification with no place changes nothing.
+    #[test]
+    fn a_press_on_a_notification_without_a_place_stays() {
+        let mut app = app();
+        let _ = deliver(
+            &mut app,
+            NotificationsIntent::Push(String::from("disk full")),
+        );
+        let before = app.modes.active();
+
+        let _ = deliver(&mut app, NotificationsIntent::Open(0));
+
+        assert_eq!(app.modes.active(), before);
         assert_eq!(app.notifications.unseen_count(), 1);
     }
 

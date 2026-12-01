@@ -1,11 +1,13 @@
 //! The notifications list, opened by the bell in the header.
 
-use iced::widget::{Space, container, mouse_area, opaque, stack, svg};
-use iced::{Element, Length, Padding, alignment, mouse};
+use iced::widget::{container, opaque, svg};
+use iced::{Element, Length, Padding, alignment};
 use otty_app_i18n::{self as i18n, Key};
 use otty_app_theme::icons;
 use otty_app_theme::theme::ThemeProps;
-use otty_ui_kit::components::notification_list::NotificationList;
+use otty_ui_kit::components::notification_list::{
+    NotificationList, NotificationRow,
+};
 use otty_ui_kit::spacing;
 
 use crate::event::NotificationsIntent;
@@ -38,6 +40,7 @@ pub(crate) fn view<'a>(
         svg::Handle::from_memory(icons::NOTICE_ERROR),
         palette,
     )
+    .success_icon(svg::Handle::from_memory(icons::NOTICE_DONE))
     .clear(
         svg::Handle::from_memory(icons::BROOM),
         i18n::t(Key::NotificationsClear),
@@ -46,7 +49,18 @@ pub(crate) fn view<'a>(
     .remove_label(i18n::t(Key::NotificationRemove))
     .empty(i18n::t(Key::NotificationsEmpty));
     for row in vm.rows {
-        list = list.row(row.text, row.age, NotificationsIntent::Remove(row.id));
+        let mut line = NotificationRow::new(
+            row.text,
+            row.age,
+            NotificationsIntent::Remove(row.id),
+        );
+        if row.is_done {
+            line = line.success();
+        }
+        if row.opens {
+            line = line.on_press(NotificationsIntent::Open(row.id));
+        }
+        list = list.row(line);
     }
     let list: Element<'a, NotificationsIntent> = list.into();
 
@@ -62,17 +76,9 @@ pub(crate) fn view<'a>(
         .align_x(alignment::Horizontal::Right)
         .align_y(alignment::Vertical::Top);
 
-    let dismiss_layer =
-        mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
-            .on_press(NotificationsIntent::CloseList)
-            .on_right_press(NotificationsIntent::CloseList)
-            .on_middle_press(NotificationsIntent::CloseList)
-            .interaction(mouse::Interaction::Idle);
-
-    stack![dismiss_layer, positioned]
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+    // A press away from the list reaches what lies under it; the frame
+    // closes the list then.
+    positioned.into()
 }
 
 #[cfg(test)]
@@ -100,6 +106,8 @@ mod tests {
                 .iter()
                 .map(|(id, text, age)| NotificationListRowViewModel {
                     id: *id,
+                    is_done: false,
+                    opens: false,
                     text,
                     age: String::from(*age),
                 })
@@ -236,36 +244,56 @@ mod tests {
         assert!(intents.is_empty());
     }
 
+    /// Issue 01 of spec 2026-11-25-agents-review: a press on a row that
+    /// leads to a place asks to open it; its cross still only removes it.
     #[test]
-    fn a_click_outside_the_list_closes_it() {
-        let intents = drive(list(&[(0, "disk full", "just now")]), |ui| {
-            ui.point_at(Point::new(200.0, 600.0));
-            let _ = ui.simulate(iced_test::simulator::click());
+    fn a_press_on_a_row_with_a_place_asks_to_open_it() {
+        let mut vm = list(&[
+            (5, "Plugin OpenAI asked to run a command", "just now"),
+            (2, "disk full", "just now"),
+        ]);
+        vm.rows[0].opens = true;
+
+        let intents = drive(vm, |ui| {
+            ui.click("Plugin OpenAI asked to run a command")
+                .expect("row should show");
+            let cross = notification_row_cross(
+                ui,
+                "Plugin OpenAI asked to run a command",
+                "just now",
+            );
+            click_at(ui, cross);
         });
 
         assert!(matches!(
             intents.as_slice(),
-            [NotificationsIntent::CloseList]
+            [NotificationsIntent::Open(5), NotificationsIntent::Remove(5)]
         ));
     }
 
-    /// A middle or right press away from the list closes it, as a left
-    /// press does.
+    /// A press of any button away from the list sends nothing of the
+    /// list: it reaches what lies under it, and the frame closes the list.
     #[test]
-    fn a_middle_or_right_press_outside_the_list_closes_it() {
-        let middle = drive(list(&[]), |ui| {
-            ui.point_at(Point::new(200.0, 600.0));
-            let _ = ui.simulate(middle_click());
-        });
-        let right = drive(list(&[]), |ui| {
-            ui.point_at(Point::new(200.0, 600.0));
-            let _ = ui.simulate(right_click());
-        });
+    fn a_press_outside_the_list_sends_nothing_of_it() {
+        let presses: [fn(&mut Simulator<'_, NotificationsIntent>); 3] = [
+            |ui| {
+                let _ = ui.simulate(iced_test::simulator::click());
+            },
+            |ui| {
+                let _ = ui.simulate(middle_click());
+            },
+            |ui| {
+                let _ = ui.simulate(right_click());
+            },
+        ];
 
-        assert!(matches!(
-            middle.as_slice(),
-            [NotificationsIntent::CloseList]
-        ));
-        assert!(matches!(right.as_slice(), [NotificationsIntent::CloseList]));
+        for press in presses {
+            let intents = drive(list(&[(0, "disk full", "just now")]), |ui| {
+                ui.point_at(Point::new(200.0, 600.0));
+                press(ui);
+            });
+
+            assert!(intents.is_empty(), "{intents:?}");
+        }
     }
 }

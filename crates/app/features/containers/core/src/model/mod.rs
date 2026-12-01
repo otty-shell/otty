@@ -21,14 +21,13 @@ mod tests {
 
     use super::*;
     use crate::event::{ContainersIntent, ContainersOutcome};
-    use crate::reducer::reduce;
     use crate::run::event::RunIntent;
     use crate::run::types::RunEdit;
     use crate::run::{RunFormViewModel, RunPanelViewModel};
     use crate::state::ContainersState;
     use crate::testing::{
         add_tag, build, docker, found, highlighted, labels, lists, load,
-        open_labels, podman, press_root, table, two_tags_of_one_image,
+        open_labels, podman, press_root, reduce, table, two_tags_of_one_image,
         type_text,
     };
     use crate::types::{ContainersError, NoEngineCase, ResourceKind};

@@ -1,0 +1,36 @@
+[package]
+name = "otty-plugin-registry"
+homepage = "https://otty.run"
+repository = "https://github.com/otty-shell/otty"
+description = "The tool of the OTTY plugin registry: its rules and the format of registry.json"
+readme = "README.md"
+authors = ["Ilya Shvyryalkin <ilyashvy@gmail.com>"]
+version = "0.1.0"
+license = "Apache-2.0"
+publish = false
+edition = { workspace = true }
+rust-version = { workspace = true }
+
+# Local files only, and no engine: the registry's workflows install the
+# tool with `cargo install`, so it must build quickly and must not depend
+# on wasmtime, the network or any crate under `crates/app/` (issue 03 of
+# spec 2026-11-27-plugins-on-trust).
+[dependencies]
+# The manifest of a plugin, its id rule and the contracts its `.wasm`
+# exports, read by the rule OTTY reads them with.
+otty-plugin-manifest = { path = "../manifest", version = "0.1.0" }
+# The GitHub repository of a plugin, "Official" for `otty-shell`, and the
+# size limits of a plugin's files OTTY installs with.
+otty-plugin-types = { path = "../types", version = "0.1.0" }
+# The plugin versions of the registry, semver, read and written in
+# `registry.json`.
+semver = { version = "1.0.28", features = ["serde"] }
+serde = { workspace = true }
+# `registry.json`.
+serde_json = { workspace = true }
+# The SHA-256 of each file of a version. The version otty-plugin-host uses,
+# so no second copy is built.
+sha2 = { version = "0.11.1", default-features = false }
+thiserror = { workspace = true }
+# The author file `plugins/<id>.toml` and `Cargo.lock`: only reading.
+toml = { version = "1.2.1", default-features = false, features = ["std", "parse", "serde"] }

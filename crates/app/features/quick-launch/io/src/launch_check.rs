@@ -9,13 +9,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use iced::Task;
+use otty_app_background::on_own_thread;
+use otty_app_domain::folder_path::expand_home;
 use otty_app_domain::quick_launch::{
     CommandSpec, CustomCommand, NodePath, QuickLaunch, SshCommand,
 };
-use otty_app_i18n::{self as i18n, Key};
+use otty_app_login_shell::{find_on_path, is_executable_file};
 use otty_app_quick_launch::{
-    LaunchRequest, QuickLaunchIntent, QuickLaunchSetupOutcome, SshSecretKind,
-    SshSecretRequest,
+    LaunchError, LaunchRequest, QuickLaunchIntent, QuickLaunchSetupOutcome,
+    SshSecretKind, SshSecretRequest,
 };
 use otty_app_shell::with_shell_integration;
 use otty_libterm::pty::{self, SSHAuth, Session, SessionError};
@@ -27,63 +29,40 @@ use thiserror::Error;
 /// How long an SSH launch waits for the server before it gives up.
 const QUICK_LAUNCH_SSH_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// Why a launch can not run, found by the check before it runs.
+/// Why the check of a launch stopped: the server asks for a secret the
+/// user types, or the launch can not run.
 #[derive(Debug, Error)]
-enum LaunchError {
-    /// A custom command has no program.
-    #[error("{}", i18n::t(Key::ErrProgramRequired))]
-    ProgramRequired,
-    /// An SSH command has no host.
-    #[error("{}", i18n::t(Key::ErrHostRequired))]
-    HostRequired,
-    /// An SSH command uses port zero.
-    #[error("{}", i18n::t(Key::ErrSshPortPositive))]
-    SshPortNotPositive,
-    /// An SSH connection attempt failed.
-    #[error("{}", i18n::ssh_connection_failed(.0))]
-    SshConnectionFailed(String),
+enum CheckStop {
     /// An SSH connection needs a passphrase or password from the user.
-    #[error("{}", secret_prompt_title(.0.kind()))]
-    SshSecretRequired(SshSecretRequest),
-    /// A configured working directory does not exist.
-    #[error("{}", i18n::working_directory_not_found(.0))]
-    WorkingDirectoryNotFound(String),
-    /// A configured working path is not a directory.
-    #[error("{}", i18n::working_directory_not_directory(.0))]
-    WorkingDirectoryNotDirectory(String),
-    /// A configured SSH identity file does not exist.
-    #[error("{}", i18n::identity_file_not_found(.0))]
-    IdentityFileNotFound(String),
-    /// A configured SSH identity path is not a file.
-    #[error("{}", i18n::identity_file_not_file(.0))]
-    IdentityFileNotFile(String),
-    /// A program name could not be resolved through `PATH`.
-    #[error("{}", i18n::program_not_found_in_path(.0))]
-    ProgramNotFoundInPath(String),
-    /// An explicit program path does not exist.
-    #[error("{}", i18n::program_not_found(.0))]
-    ProgramNotFound(String),
-    /// An explicit program path points to a directory.
-    #[error("{}", i18n::program_is_directory(.0))]
-    ProgramIsDirectory(String),
-    /// An explicit program path is not executable.
-    #[error("{}", i18n::program_not_executable(.0))]
-    ProgramNotExecutable(String),
+    #[error("the SSH server asks for a secret")]
+    SecretRequired(SshSecretRequest),
+    /// The launch can not run.
+    #[error(transparent)]
+    Failed(#[from] LaunchError),
 }
 
-/// Check `request` in the background and build its terminal settings from
-/// `base`; the answer comes back as [`QuickLaunchIntent::SetupCompleted`].
+/// Check `request` on a thread of its own, as an SSH login waits for the
+/// server, and build its terminal settings from `base`; the answer comes
+/// back as [`QuickLaunchIntent::SetupCompleted`], canceled when the thread
+/// stopped before it answered.
 /// A launch of a plain zsh or bash gets the OTTY shell integration, whose
-/// files are written to the app's config folder `config_dir`.
+/// files are written to OTTY's integration folder `integration_dir`; a
+/// `ZDOTDIR` naming one of `otty_zdotdirs`, OTTY's own folders, is not the
+/// user's.
 pub fn prepare(
     request: LaunchRequest,
     base: Settings,
-    config_dir: &Path,
+    integration_dir: &Path,
+    otty_zdotdirs: &[PathBuf],
 ) -> Task<QuickLaunchIntent> {
-    let integration_dir = config_dir.to_path_buf();
+    let integration_dir = integration_dir.to_path_buf();
+    let otty_zdotdirs = otty_zdotdirs.to_vec();
+    let path = request.path().to_vec();
+    let launch_id = request.launch_id();
 
-    Task::perform(
-        async move {
+    on_own_thread(
+        String::from("the check of a launch"),
+        move || {
             prepare_launch(
                 request.command().clone(),
                 request.path().to_vec(),
@@ -92,8 +71,10 @@ pub fn prepare(
                 request.secret(),
                 request.cancel(),
                 &integration_dir,
+                &otty_zdotdirs,
             )
         },
+        move || QuickLaunchSetupOutcome::Canceled { path, launch_id },
         setup_finished,
     )
 }
@@ -108,7 +89,7 @@ fn setup_finished(outcome: QuickLaunchSetupOutcome) -> QuickLaunchIntent {
 /// the prepared launch or why not. `secret` is the SSH key passphrase or
 /// password typed by the user; it lives only in memory for this launch. The
 /// shell integration of a plain zsh or bash is written to
-/// `integration_dir`.
+/// `integration_dir`, with `otty_zdotdirs` as OTTY's own folders.
 fn prepare_launch(
     command: QuickLaunch,
     path: NodePath,
@@ -117,6 +98,7 @@ fn prepare_launch(
     secret: Option<&str>,
     cancel: &Arc<AtomicBool>,
     integration_dir: &Path,
+    otty_zdotdirs: &[PathBuf],
 ) -> QuickLaunchSetupOutcome {
     if cancel.load(Ordering::Relaxed) {
         return QuickLaunchSetupOutcome::Canceled { path, launch_id };
@@ -127,7 +109,7 @@ fn prepare_launch(
             path,
             launch_id,
             command: Box::new(command),
-            error: format!("{error}"),
+            error,
         };
     }
 
@@ -139,8 +121,14 @@ fn prepare_launch(
         return probe_failure_outcome(path, launch_id, command, error);
     }
 
-    let session = command_session(&command, secret, cancel, integration_dir);
-    let settings = settings_for_session(base, session);
+    let session = command_session(
+        &command,
+        secret,
+        cancel,
+        integration_dir,
+        otty_zdotdirs,
+    );
+    let settings = base.clone().with_session(session);
 
     if cancel.load(Ordering::Relaxed) {
         return QuickLaunchSetupOutcome::Canceled { path, launch_id };
@@ -182,7 +170,7 @@ fn probe_launch_runtime(
     command: &QuickLaunch,
     secret: Option<&str>,
     cancel: &Arc<AtomicBool>,
-) -> Result<(), LaunchError> {
+) -> Result<(), CheckStop> {
     match command.spec() {
         CommandSpec::Custom { .. } => Ok(()),
         CommandSpec::Ssh { ssh } => probe_ssh_session(ssh, secret, cancel),
@@ -195,10 +183,10 @@ fn probe_failure_outcome(
     path: NodePath,
     launch_id: u64,
     command: QuickLaunch,
-    error: LaunchError,
+    stop: CheckStop,
 ) -> QuickLaunchSetupOutcome {
-    match error {
-        LaunchError::SshSecretRequired(request) => {
+    match stop {
+        CheckStop::SecretRequired(request) => {
             QuickLaunchSetupOutcome::SecretRequired {
                 path,
                 launch_id,
@@ -206,11 +194,11 @@ fn probe_failure_outcome(
                 request,
             }
         },
-        _ => QuickLaunchSetupOutcome::Failed {
+        CheckStop::Failed(error) => QuickLaunchSetupOutcome::Failed {
             path,
             launch_id,
             command: Box::new(command),
-            error: format!("{error}"),
+            error,
         },
     }
 }
@@ -219,7 +207,7 @@ fn probe_ssh_session(
     ssh: &SshCommand,
     secret: Option<&str>,
     cancel: &Arc<AtomicBool>,
-) -> Result<(), LaunchError> {
+) -> Result<(), CheckStop> {
     let options = ssh_session(ssh, secret, cancel);
     let mut builder = pty::ssh()
         .with_host(options.host())
@@ -241,12 +229,12 @@ fn probe_ssh_session(
     Ok(())
 }
 
-/// Map an SSH session error to a launch error. Missing or wrong secrets
-/// become a request to ask the user again.
+/// Map an SSH session error to why the check stopped. Missing or wrong
+/// secrets become a request to ask the user again.
 fn ssh_connection_error(
     err: SessionError,
     options: &SSHSessionOptions,
-) -> LaunchError {
+) -> CheckStop {
     let key_target = || match options.auth() {
         SSHAuth::KeyFile {
             private_key_path, ..
@@ -276,10 +264,14 @@ fn ssh_connection_error(
             password_target(),
             true,
         ),
-        _ => return LaunchError::SshConnectionFailed(format!("{err}")),
+        _ => {
+            return CheckStop::Failed(LaunchError::SshConnectionFailed(
+                format!("{err}"),
+            ));
+        },
     };
 
-    LaunchError::SshSecretRequired(request)
+    CheckStop::SecretRequired(request)
 }
 
 fn command_session(
@@ -287,10 +279,11 @@ fn command_session(
     secret: Option<&str>,
     cancel: &Arc<AtomicBool>,
     integration_dir: &Path,
+    otty_zdotdirs: &[PathBuf],
 ) -> SessionKind {
     match command.spec() {
         CommandSpec::Custom { custom } => SessionKind::from_local_options(
-            custom_session(custom, integration_dir),
+            custom_session(custom, integration_dir, otty_zdotdirs),
         ),
         CommandSpec::Ssh { ssh } => {
             SessionKind::from_ssh_options(ssh_session(ssh, secret, cancel))
@@ -301,10 +294,11 @@ fn command_session(
 /// Build the local session of a custom launch. A launch of a plain zsh or
 /// bash, with no arguments, gets the OTTY shell integration written to
 /// `integration_dir`, so the Files panel and the session row follow it like
-/// a shell tab.
+/// a shell tab; `otty_zdotdirs` are OTTY's own folders.
 fn custom_session(
     custom: &CustomCommand,
     integration_dir: &Path,
+    otty_zdotdirs: &[PathBuf],
 ) -> LocalSessionOptions {
     let mut options = LocalSessionOptions::default()
         .with_program(&expand_home_dir(custom.program()))
@@ -323,7 +317,11 @@ fn custom_session(
         return options;
     }
 
-    match with_shell_integration(options.clone(), integration_dir) {
+    match with_shell_integration(
+        options.clone(),
+        integration_dir,
+        otty_zdotdirs,
+    ) {
         Ok(integrated) => integrated,
         Err(err) => {
             log::warn!("shell integration for a launch failed: {err}");
@@ -414,18 +412,12 @@ fn find_program_path(program: &str) -> Result<PathBuf, LaunchError> {
         return validate_program_path(&path, &program);
     }
 
-    let paths: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|value| std::env::split_paths(&value).collect())
-        .unwrap_or_default();
+    let path = std::env::var_os("PATH");
 
-    for dir in paths {
-        let candidate = dir.join(&program);
-        if is_executable_path(&candidate) {
-            return Ok(candidate);
-        }
+    match find_on_path(path.as_deref(), Path::new("."), &program) {
+        Some(found) => Ok(found),
+        None => Err(LaunchError::ProgramNotFoundInPath(program)),
     }
-
-    Err(LaunchError::ProgramNotFoundInPath(program))
 }
 
 fn validate_program_path(
@@ -440,30 +432,11 @@ fn validate_program_path(
         return Err(LaunchError::ProgramIsDirectory(label.to_string()));
     }
 
-    if !is_executable_path(path) {
+    if !is_executable_file(path) {
         return Err(LaunchError::ProgramNotExecutable(label.to_string()));
     }
 
     Ok(path.to_path_buf())
-}
-
-fn is_executable_path(path: &Path) -> bool {
-    if !path.is_file() {
-        return false;
-    }
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::metadata(path)
-            .map(|meta| meta.permissions().mode() & 0o111 != 0)
-            .unwrap_or(false)
-    }
-
-    #[cfg(not(unix))]
-    {
-        true
-    }
 }
 
 /// Replace a leading `~`, `$HOME` or `${HOME}` with the user's home
@@ -473,40 +446,23 @@ fn expand_home_dir(path: &str) -> String {
     expand_home_prefix(path, home.as_deref())
 }
 
+/// Replace a leading `~`, `$HOME` or `${HOME}` in `path` with `home`. The
+/// two variables stand for the home folder as `~` does, so they are read
+/// as `~` first.
 fn expand_home_prefix(path: &str, home: Option<&str>) -> String {
     let Some(home) = home else {
         return path.to_string();
     };
 
-    for prefix in ["~", "$HOME", "${HOME}"] {
-        let Some(rest) = path.strip_prefix(prefix) else {
-            continue;
-        };
+    let variable_as_tilde = ["$HOME", "${HOME}"].iter().find_map(|variable| {
+        let rest = path.strip_prefix(variable)?;
+        (rest.is_empty() || rest.starts_with('/')).then(|| format!("~{rest}"))
+    });
+    let path_from_tilde = variable_as_tilde.as_deref().unwrap_or(path);
 
-        if rest.is_empty() || rest.starts_with('/') {
-            return format!("{home}{rest}");
-        }
-    }
-
-    path.to_string()
-}
-
-/// Return `base` with the session the launch starts. The binary builds
-/// the settings of its other terminals the same way.
-fn settings_for_session(base: &Settings, session: SessionKind) -> Settings {
-    let mut settings = base.clone();
-    settings.engine = settings.engine.clone().with_session(session);
-
-    settings
-}
-
-/// Title of the dialog that asks for an SSH secret of the given kind.
-fn secret_prompt_title(kind: SshSecretKind) -> &'static str {
-    match kind {
-        SshSecretKind::KeyPassphrase => {
-            i18n::t(Key::SecretPromptPassphraseTitle)
-        },
-        SshSecretKind::Password => i18n::t(Key::SecretPromptPasswordTitle),
+    match expand_home(path_from_tilde, Path::new(home)) {
+        Some(expanded) => expanded.to_string_lossy().into_owned(),
+        None => path.to_string(),
     }
 }
 
@@ -635,7 +591,8 @@ mod tests {
 
         let cancel = Arc::new(AtomicBool::new(false));
         let folder = TempDir::new("launch-htop");
-        let session = command_session(&command, None, &cancel, folder.path());
+        let session =
+            command_session(&command, None, &cancel, folder.path(), &[]);
         let SessionKind::Local(options) = session else {
             panic!("expected local session");
         };
@@ -661,12 +618,14 @@ mod tests {
         let folder = TempDir::new("launch-zsh");
         let dir = folder.path();
 
-        let options = custom_session(&custom_command("/usr/bin/zsh", &[]), dir);
+        let options =
+            custom_session(&custom_command("/usr/bin/zsh", &[]), dir, &[]);
 
         assert_eq!(options.program(), "/usr/bin/zsh");
+        assert_eq!(options.args(), ["-l"]);
         assert_eq!(
             options.envs().get("ZDOTDIR"),
-            Some(&dir.to_string_lossy().to_string()),
+            Some(&dir.join("zsh").to_string_lossy().to_string()),
         );
         assert_eq!(options.working_directory(), &Some(PathBuf::from("/tmp")));
     }
@@ -679,6 +638,7 @@ mod tests {
         let options = custom_session(
             &custom_command("/usr/bin/zsh", &["-c", "make"]),
             &dir,
+            &[],
         );
 
         assert_eq!(options.args(), &[String::from("-c"), String::from("make")]);
@@ -744,7 +704,7 @@ mod tests {
         );
 
         // `tool` is not a shell, so nothing is written to this folder.
-        let options = custom_session(&custom, &std::env::temp_dir());
+        let options = custom_session(&custom, &std::env::temp_dir(), &[]);
 
         assert_eq!(options.program(), &format!("{home}/bin/tool"));
         assert_eq!(
@@ -849,7 +809,7 @@ mod tests {
         let error =
             ssh_connection_error(SessionError::PassphraseRequired, &options);
 
-        let LaunchError::SshSecretRequired(request) = error else {
+        let CheckStop::SecretRequired(request) = error else {
             panic!("expected secret request");
         };
         assert_eq!(request.kind(), SshSecretKind::KeyPassphrase);
@@ -867,7 +827,7 @@ mod tests {
         let error =
             ssh_connection_error(SessionError::WrongPassphrase, &options);
 
-        let LaunchError::SshSecretRequired(request) = error else {
+        let CheckStop::SecretRequired(request) = error else {
             panic!("expected secret request");
         };
         assert_eq!(request.kind(), SshSecretKind::KeyPassphrase);
@@ -884,7 +844,7 @@ mod tests {
         let error =
             ssh_connection_error(SessionError::PasswordRequired, &options);
 
-        let LaunchError::SshSecretRequired(request) = error else {
+        let CheckStop::SecretRequired(request) = error else {
             panic!("expected secret request");
         };
         assert_eq!(request.kind(), SshSecretKind::Password);
@@ -902,7 +862,7 @@ mod tests {
         let error =
             ssh_connection_error(SessionError::PasswordRejected, &options);
 
-        let LaunchError::SshSecretRequired(request) = error else {
+        let CheckStop::SecretRequired(request) = error else {
             panic!("expected secret request");
         };
         assert_eq!(request.kind(), SshSecretKind::Password);
@@ -917,7 +877,10 @@ mod tests {
 
         let error = ssh_connection_error(SessionError::NoAddresses, &options);
 
-        assert!(matches!(error, LaunchError::SshConnectionFailed(_)));
+        assert!(matches!(
+            error,
+            CheckStop::Failed(LaunchError::SshConnectionFailed(_))
+        ));
     }
 
     #[test]
@@ -932,7 +895,7 @@ mod tests {
             vec![String::from("Server")],
             7,
             ssh_command_launch(None),
-            LaunchError::SshSecretRequired(request.clone()),
+            CheckStop::SecretRequired(request.clone()),
         );
 
         let QuickLaunchSetupOutcome::SecretRequired {
@@ -955,7 +918,7 @@ mod tests {
             vec![String::from("Server")],
             7,
             ssh_command_launch(None),
-            LaunchError::HostRequired,
+            CheckStop::Failed(LaunchError::HostRequired),
         );
 
         assert!(matches!(outcome, QuickLaunchSetupOutcome::Failed { .. }));
@@ -986,6 +949,7 @@ mod tests {
             None,
             &Arc::new(AtomicBool::new(true)),
             TempDir::new("launch-prepare").path(),
+            &[],
         );
 
         assert!(matches!(
@@ -1021,6 +985,7 @@ mod tests {
             None,
             &Arc::new(AtomicBool::new(false)),
             TempDir::new("launch-prepare").path(),
+            &[],
         );
 
         let QuickLaunchSetupOutcome::Prepared {
@@ -1063,10 +1028,12 @@ mod tests {
             None,
             &Arc::new(AtomicBool::new(false)),
             TempDir::new("launch-prepare").path(),
+            &[],
         );
 
-        let expected =
-            i18n::program_not_found_in_path("otty-v3-test-bin-does-not-exist");
+        let expected = LaunchError::ProgramNotFoundInPath(String::from(
+            "otty-v3-test-bin-does-not-exist",
+        ));
         assert!(matches!(
             outcome,
             QuickLaunchSetupOutcome::Failed { error, .. } if error == expected

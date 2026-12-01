@@ -13,7 +13,7 @@ rust-version = { workspace = true }
 # A feature crate: helper crates, otty-ui-* and libraries only. No other
 # feature, no binary, no io crate, no tokio and no notify. The bans of
 # crates/app/features/clippy.toml apply: otty-app-quick-launch-io reads and
-# writes the launches file and checks a launch before it runs.
+# writes the saved launches and checks a launch before it runs.
 # `otty-ui-term` gives the terminal settings a prepared launch hands to the
 # tabs. iced's `tokio` feature gives the tick, `iced::time::every`; it adds
 # no crate.

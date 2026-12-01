@@ -5,14 +5,15 @@
 //! A value that names something OTTY can show is a link; `links.rs` holds
 //! the rules. A value that names nothing in the engine's lists stays text.
 
+use otty_app_domain::text_order::compare_text;
 use otty_app_i18n::{self as i18n, Key};
 use otty_containers::{
     Container, ContainerNetwork, Image, Mount, MountKind, Network, PortMapping,
-    Volume, compare_text,
+    Volume,
 };
 
 use super::format::{
-    NO_VALUE, date_time_text, port_text, short_id, shown_ports, size_text,
+    NO_VALUE, date_time_text, port_text, short_id, shown_ports,
 };
 use super::links::{
     LinkTarget, compose_target, container_image_target, container_target,
@@ -70,7 +71,7 @@ pub(crate) fn container_fields(
 
     present(vec![
         (
-            Key::ContainersColumnImage,
+            Key::ContainersFieldImage,
             vec![piece(container.image(), image)],
         ),
         (Key::ContainersColumnId, text(short_id(container.id()))),
@@ -104,7 +105,10 @@ pub(crate) fn image_fields(
 
     present(vec![
         (Key::ContainersColumnId, text(short_id(image.id()))),
-        (Key::ContainersColumnSize, text(&size_text(image.size()))),
+        (
+            Key::ContainersColumnSize,
+            text(&i18n::byte_size(image.size())),
+        ),
         (Key::ContainersColumnUsedBy, joined(users)),
         (
             Key::ContainersFieldCreated,
@@ -120,7 +124,7 @@ pub(crate) fn volume_fields(
     containers: &[Container],
 ) -> Vec<Field> {
     present(vec![
-        (Key::ContainersColumnDriver, text(volume.driver())),
+        (Key::ContainersFieldDriver, text(volume.driver())),
         (Key::ContainersFieldMountpoint, text(volume.mountpoint())),
         (
             Key::ContainersFieldCompose,
@@ -141,7 +145,7 @@ pub(crate) fn network_fields(
     containers: &[Container],
 ) -> Vec<Field> {
     present(vec![
-        (Key::ContainersColumnDriver, text(network.driver())),
+        (Key::ContainersFieldDriver, text(network.driver())),
         (Key::ContainersColumnScope, text(network.scope())),
         (Key::ContainersColumnSubnet, text_or_empty(network.subnet())),
         (
@@ -369,7 +373,7 @@ mod tests {
         assert_eq!(
             texts(&fields),
             vec![
-                field(Key::ContainersColumnImage, "busybox:1.37"),
+                field(Key::ContainersFieldImage, "busybox:1.37"),
                 field(Key::ContainersColumnId, "850b6438a531"),
                 field(Key::ContainersColumnPorts, "18081:8080/tcp"),
                 field(Key::ContainersNetworks, "otty-fx-net"),
@@ -411,7 +415,7 @@ mod tests {
         assert_eq!(
             labels,
             vec![
-                i18n::t(Key::ContainersColumnImage),
+                i18n::t(Key::ContainersFieldImage),
                 i18n::t(Key::ContainersColumnId),
                 i18n::t(Key::ContainersNetworks),
                 i18n::t(Key::ContainersFieldCommand),
@@ -429,7 +433,7 @@ mod tests {
         let fields = fields_of(&resources, "otty-fx-web-1");
 
         assert_eq!(
-            value_of(&fields, Key::ContainersColumnImage),
+            value_of(&fields, Key::ContainersFieldImage),
             vec![link(
                 "busybox:1.37",
                 item(ResourceKind::Images, &busybox_key(&resources))
@@ -505,7 +509,7 @@ mod tests {
         let fields = container_fields(running, &[], &[], &[]);
 
         assert_eq!(
-            value_of(&fields, Key::ContainersColumnImage),
+            value_of(&fields, Key::ContainersFieldImage),
             vec![plain("busybox:1.37")]
         );
         assert_eq!(
@@ -544,7 +548,7 @@ mod tests {
         let fields = container_fields(&web, &images, &[], &[]);
 
         assert_eq!(
-            value_of(&fields, Key::ContainersColumnImage),
+            value_of(&fields, Key::ContainersFieldImage),
             vec![link(
                 "app:2",
                 item(ResourceKind::Images, images[1].row_key())
@@ -668,7 +672,7 @@ mod tests {
         assert_eq!(
             texts(&fields),
             vec![
-                field(Key::ContainersColumnDriver, "local"),
+                field(Key::ContainersFieldDriver, "local"),
                 field(
                     Key::ContainersFieldMountpoint,
                     "/var/lib/docker/volumes/otty-fx-data/_data"
@@ -738,7 +742,7 @@ mod tests {
         assert_eq!(
             texts(&fields),
             vec![
-                field(Key::ContainersColumnDriver, "bridge"),
+                field(Key::ContainersFieldDriver, "bridge"),
                 field(Key::ContainersColumnScope, "local"),
                 field(Key::ContainersColumnSubnet, "192.168.160.0/20"),
                 field(Key::ContainersFieldGateway, "192.168.160.1"),
@@ -790,7 +794,7 @@ mod tests {
         assert_eq!(
             texts(&fields),
             vec![
-                field(Key::ContainersColumnDriver, "null"),
+                field(Key::ContainersFieldDriver, "null"),
                 field(Key::ContainersColumnScope, "local"),
             ]
         );

@@ -11,6 +11,20 @@ use crate::event::ExplorerOutcome;
 use crate::interaction::{InlineEdit, InlineEditKind};
 use crate::state::ExplorerState;
 
+/// Why a typed name is refused; its text is what the name field shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+enum NameError {
+    /// Nothing was typed.
+    #[error("{}", i18n::t(Key::FilesNameEmpty))]
+    Empty,
+    /// The name is a path or the folder itself or its parent.
+    #[error("{}", i18n::t(Key::FilesNameInvalid))]
+    Invalid,
+    /// An entry of the folder has the name already.
+    #[error("{}", i18n::t(Key::FilesNameTaken))]
+    Taken,
+}
+
 /// Show the name field for `kind` and give it the keyboard. A new entry
 /// opens its folder first, and reads it when it was never read; a rename
 /// starts from the old name.
@@ -70,7 +84,7 @@ pub(crate) fn submit(state: &mut ExplorerState) -> Vec<ExplorerOutcome> {
         },
         Ok(None) => Vec::new(),
         Err(reason) => {
-            edit.error = Some(i18n::t(reason).to_string());
+            edit.error = Some(reason.to_string());
             state.set_inline_edit(Some(edit));
 
             Vec::new()
@@ -96,18 +110,18 @@ fn check(
     state: &ExplorerState,
     kind: &InlineEditKind,
     name: &str,
-) -> Result<Option<DiskOperation>, Key> {
+) -> Result<Option<DiskOperation>, NameError> {
     if name.is_empty() {
-        return Err(Key::FilesNameEmpty);
+        return Err(NameError::Empty);
     }
     if !is_single_path_part(name) {
-        return Err(Key::FilesNameInvalid);
+        return Err(NameError::Invalid);
     }
 
     match kind {
         InlineEditKind::NewFile { parent } => {
             if is_taken(state, parent, name) {
-                return Err(Key::FilesNameTaken);
+                return Err(NameError::Taken);
             }
 
             let operation = state.folder_on_disk(parent).map(|folder| {
@@ -119,7 +133,7 @@ fn check(
         },
         InlineEditKind::NewFolder { parent } => {
             if is_taken(state, parent, name) {
-                return Err(Key::FilesNameTaken);
+                return Err(NameError::Taken);
             }
 
             let operation = state.folder_on_disk(parent).map(|folder| {
@@ -137,7 +151,7 @@ fn check(
                 return Ok(None);
             }
             if is_taken(state, parent, name) {
-                return Err(Key::FilesNameTaken);
+                return Err(NameError::Taken);
             }
 
             let operation = state.node_path(path).and_then(|from| {
