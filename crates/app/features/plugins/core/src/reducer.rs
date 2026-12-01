@@ -98,7 +98,7 @@ pub(crate) fn reduce(
         },
         PluginsIntent::AddPlugin => {
             state.show(Dialog::AddPlugin);
-            vec![PluginsOutcome::RefreshCatalog]
+            vec![PluginsOutcome::ReadCatalog]
         },
         PluginsIntent::AddFromFolder => {
             state.show(Dialog::AddFolder {
@@ -307,7 +307,7 @@ fn open(state: &mut PluginsState, place: PluginsPlace) -> Vec<PluginsOutcome> {
     match place {
         PluginsPlace::AddPlugin => {
             state.show(Dialog::AddPlugin);
-            vec![PluginsOutcome::RefreshCatalog]
+            vec![PluginsOutcome::ReadCatalog]
         },
         PluginsPlace::Plugin(plugin) => {
             state.select(Some(plugin));
@@ -855,8 +855,8 @@ mod tests {
     }
 
     /// Spec "What the UI shows": Add plugin of the need opens the catalog,
-    /// and asks for it again (issue 10 of spec
-    /// 2026-11-27-plugins-on-trust).
+    /// and reads it again at once, however recently it was read (issue 10
+    /// of spec 2026-11-27-plugins-on-trust).
     #[test]
     fn add_plugin_of_a_need_opens_the_catalog() {
         let mut state = PluginsState::new(Vec::new());
@@ -866,13 +866,13 @@ mod tests {
         let _ = reduce(&mut state, PluginsIntent::Back);
         let pressed = reduce(&mut state, PluginsIntent::AddPlugin);
 
-        assert_eq!(outcomes, [PluginsOutcome::RefreshCatalog]);
-        assert_eq!(pressed, [PluginsOutcome::RefreshCatalog]);
+        assert_eq!(outcomes, [PluginsOutcome::ReadCatalog]);
+        assert_eq!(pressed, [PluginsOutcome::ReadCatalog]);
         assert_eq!(state.dialog(), Some(&Dialog::AddPlugin));
     }
 
     /// Issue 10: Plugins mode asks for the catalog again each time it
-    /// opens; the io crate reads it at most once an hour.
+    /// opens; the io crate reads it then at most once an hour.
     #[test]
     fn plugins_mode_asks_for_the_catalog_when_it_opens() {
         let mut state = PluginsState::new(Vec::new());

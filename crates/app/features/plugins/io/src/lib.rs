@@ -7,8 +7,9 @@
 //! mode, a plugin whose version the kept catalog blocks marked so. Every
 //! other function runs on a thread of its own, since it may reach the
 //! registry, copy files or compile a plugin, and answers with a
-//! [`PluginsIntent`](otty_app_plugins::PluginsIntent): [`refresh_catalog`]
-//! reads the catalog at most once an hour; [`find_in_catalog`] and
+//! [`PluginsIntent`](otty_app_plugins::PluginsIntent): [`read_catalog`]
+//! reads the catalog at once and [`refresh_catalog`] at most once an
+//! hour; [`find_in_catalog`] and
 //! [`find_local`] find a plugin for the install dialog; [`install`],
 //! [`set_part_on`] and [`remove`] change the installed plugins; [`check_update`] and [`check_updates_if_due`] check for newer
 //! versions; [`reload`] reads the folder of a local plugin again and
@@ -35,5 +36,5 @@ pub use installed::{SharedInstaller, plugins_folder};
 pub use watch::PluginsWatch;
 pub use work::{
     check_update, check_updates_if_due, find_in_catalog, find_local, install,
-    refresh_catalog, reinstall, reload, remove, set_part_on,
+    read_catalog, refresh_catalog, reinstall, reload, remove, set_part_on,
 };

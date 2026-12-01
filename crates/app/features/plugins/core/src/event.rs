@@ -182,8 +182,13 @@ pub enum PluginsOutcome {
     /// plugin from folder….
     FocusField(Id),
     /// Read the catalog of the registry again, when an hour has passed
-    /// since it was last read; answer [`PluginsIntent::CatalogRead`].
+    /// since it was last read: Plugins mode opened; answer
+    /// [`PluginsIntent::CatalogRead`].
     RefreshCatalog,
+    /// Read the catalog of the registry at once: Add plugin opened, so the
+    /// user sees what was published a minute ago; answer
+    /// [`PluginsIntent::CatalogRead`].
+    ReadCatalog,
     /// Find the newest version of the plugin with this id in the catalog;
     /// answer [`PluginsIntent::Found`].
     FindInCatalog(String),

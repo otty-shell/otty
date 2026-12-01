@@ -45,6 +45,9 @@ impl Delivery for PluginsIntent {
             PluginsOutcome::RefreshCatalog => {
                 plugins_io::refresh_catalog(installer).map(AppEvent::Plugins)
             },
+            PluginsOutcome::ReadCatalog => {
+                plugins_io::read_catalog(installer).map(AppEvent::Plugins)
+            },
             PluginsOutcome::FindInCatalog(id) => {
                 plugins_io::find_in_catalog(installer, id)
                     .map(AppEvent::Plugins)

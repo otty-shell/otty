@@ -81,9 +81,10 @@ authors. Install from a link that is not in the registry is removed
   - the stored source kind of a registry plugin is `'registry'` (owner,
     2026-12-01: `0001_first.sql` edited, the old `state.db` is deleted
     once);
-  - Check for updates uses the catalog in memory; Plugins mode opening,
-    Add plugin opening and the daily check refresh it, at most once an
-    hour;
+  - Add plugin opening and Check for updates read the catalog at once;
+    Plugins mode opening and the daily check at most once an hour (owner,
+    2026-12-01, after a catalog read just before a publish hid the new
+    plugins for an hour);
   - a reinstall never downgrades;
   - Install on a tile downloads every file before the install dialog;
   - the catalog shows every plugin, one with no runnable version says why

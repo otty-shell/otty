@@ -46,7 +46,7 @@
 //!     ctx,
 //! );
 //!
-//! assert_eq!(opened, vec![PluginsOutcome::RefreshCatalog]);
+//! assert_eq!(opened, vec![PluginsOutcome::ReadCatalog]);
 //! assert!(plugins.has_dialog());
 //! assert_eq!(
 //!     install,

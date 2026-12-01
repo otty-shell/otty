@@ -28,7 +28,7 @@ type RedoAnswer = (
 );
 
 /// Reads the catalog of the registry again when an hour has passed since
-/// it was last read or tried, and answers [`PluginsIntent::CatalogRead`]
+/// it was last read or tried (Plugins mode opened), and answers [`PluginsIntent::CatalogRead`]
 /// with the catalog as it is now and the installed plugins with what it
 /// says of them, so a version it blocks stops loading at once.
 pub fn refresh_catalog(shared: &SharedInstaller) -> Task<PluginsIntent> {
@@ -39,6 +39,26 @@ pub fn refresh_catalog(shared: &SharedInstaller) -> Task<PluginsIntent> {
             shared
                 .with(|installer| {
                     installer.refresh_catalog(SystemTime::now());
+                    Ok((installer.catalog(), Some(listed(installer))))
+                })
+                .unwrap_or_else(|_| (CatalogListing::missing(), None))
+        },
+        || (CatalogListing::missing(), None),
+        |(catalog, plugins)| PluginsIntent::CatalogRead { catalog, plugins },
+    )
+}
+
+/// Reads the catalog of the registry at once, however recently it was
+/// read: Add plugin opened. Answers [`PluginsIntent::CatalogRead`] as
+/// [`refresh_catalog`] does.
+pub fn read_catalog(shared: &SharedInstaller) -> Task<PluginsIntent> {
+    let shared = shared.clone();
+
+    on_own_thread(
+        move |_| {
+            shared
+                .with(|installer| {
+                    installer.read_catalog_now(SystemTime::now());
                     Ok((installer.catalog(), Some(listed(installer))))
                 })
                 .unwrap_or_else(|_| (CatalogListing::missing(), None))
@@ -134,8 +154,8 @@ pub fn remove(shared: &SharedInstaller, plugin: String) -> Task<PluginsIntent> {
     )
 }
 
-/// Check for updates of the plugin `plugin`; answers
-/// [`PluginsIntent::Checked`].
+/// Check for updates of the plugin `plugin`, with the catalog read at
+/// once, since the user asks; answers [`PluginsIntent::Checked`].
 pub fn check_update(
     shared: &SharedInstaller,
     plugin: String,
@@ -145,7 +165,11 @@ pub fn check_update(
     checks(
         shared,
         true,
-        move |installer| vec![installer.check_update(&plugin)],
+        move |installer| {
+            installer.read_catalog_now(SystemTime::now());
+
+            vec![installer.check_update(&plugin)]
+        },
         move || {
             vec![UpdateReport::failed(&stopped_plugin, InstallError::Stopped)]
         },

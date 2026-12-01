@@ -69,6 +69,7 @@ disallowed-methods = [
     # allowed to read the keyring and Restart plugins; nothing else.
     { path = "otty_plugin_releases::Installer::open", reason = "in otty, plugins are installed in otty-app-plugins-io" },
     { path = "otty_plugin_releases::Installer::refresh_catalog", reason = "in otty, plugins are installed in otty-app-plugins-io" },
+    { path = "otty_plugin_releases::Installer::read_catalog_now", reason = "in otty, plugins are installed in otty-app-plugins-io" },
     { path = "otty_plugin_releases::Installer::find_in_catalog", reason = "in otty, plugins are installed in otty-app-plugins-io" },
     { path = "otty_plugin_releases::Installer::find_local", reason = "in otty, plugins are installed in otty-app-plugins-io" },
     { path = "otty_plugin_releases::Installer::install", reason = "in otty, plugins are installed in otty-app-plugins-io" },

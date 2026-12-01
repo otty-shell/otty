@@ -1,6 +1,7 @@
 //! The catalog of the registry (ADR 0002, point 2; issue 10 of spec
 //! 2026-11-27-plugins-on-trust): `registry.json` on GitHub Pages, read at
-//! most once an hour and kept in the plugin records, so the next start
+//! once when the user opens Add plugin or checks for updates, on its own
+//! at most once an hour, and kept in the plugin records, so the next start
 //! knows which versions are blocked even with no network. With no network
 //! the kept one stays and the listing says it could not be refreshed. It
 //! is read with the types of `otty-plugin-registry`, which writes it.
@@ -67,9 +68,9 @@ impl Catalog {
     }
 
     /// Reads the catalog again when an hour has passed since the last
-    /// try, at `now` seconds since 1970, and keeps it in `records`. A
-    /// catalog that can not be read, such as with no network or a broken
-    /// one, leaves the one read before in place and marks it stale.
+    /// try, at `now` seconds since 1970, and keeps it in `records`: the
+    /// reads OTTY makes on its own, when Plugins mode opens and with the
+    /// daily check.
     pub(crate) fn refresh(
         &mut self,
         http: &dyn HttpClient,
@@ -82,6 +83,21 @@ impl Catalog {
         if !is_due {
             return;
         }
+
+        self.read_now(http, records, now);
+    }
+
+    /// Reads the catalog at once, at `now` seconds since 1970, and keeps
+    /// it in `records`: the reads the user asks for, Add plugin and Check
+    /// for updates. A catalog that can not be read, such as with no
+    /// network or a broken one, leaves the one read before in place and
+    /// marks it stale.
+    pub(crate) fn read_now(
+        &mut self,
+        http: &dyn HttpClient,
+        records: &dyn PluginRecords,
+        now: u64,
+    ) {
         self.last_try = Some(now);
 
         let (registry, text) = match read_catalog(http) {
@@ -317,6 +333,21 @@ mod tests {
 
         assert!(!within_the_hour);
         assert!(!after_a_start);
+        assert!(catalog.plugin("other").is_some());
+    }
+
+    /// Add plugin and Check for updates read the catalog at once, however
+    /// recently it was read: a version published a minute ago shows.
+    #[test]
+    fn a_read_now_does_not_wait_for_the_hour() {
+        let registry = FakeRegistry::new();
+        registry.publish("example", REPO, vec![FakeVersion::example("0.1.0")]);
+        let kept = KeptRecords::default();
+        let mut catalog = refreshed(&registry, &kept, hours(0));
+        registry.publish("other", REPO, vec![FakeVersion::example("0.1.0")]);
+
+        catalog.read_now(&registry.client(), &kept.mock(), hours(0) + 60);
+
         assert!(catalog.plugin("other").is_some());
     }
 }

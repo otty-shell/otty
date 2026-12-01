@@ -4,7 +4,8 @@ Installs, updates and removes OTTY plugins. A plugin comes from the
 catalog of the plugin registry, by its id, or from a local folder that
 holds a built copy; OTTY carries no plugin of its own and installs nothing
 from a link that is not in the registry. It reads the catalog,
-`registry.json`, at most once an hour and keeps the last one it read, so
+`registry.json`, at once when the user opens Add plugin or checks for
+updates, on its own at most once an hour, and keeps the last one it read, so
 a version the registry blocks is not loaded even at a start with no
 network. It picks the newest version that is not yanked or blocked and
 whose contracts this OTTY knows, downloads its files and refuses them

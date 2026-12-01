@@ -149,8 +149,9 @@ what it brings, and **Install**. A plugin that is installed shows a muted **Inst
 **Install**. While OTTY looks for a plugin, every **Install** is off. The tiles stand side by side
 while they fit, and one under another in a narrow window.
 
-OTTY reads the catalog when Plugins mode opens, when **Add plugin…** opens and with the daily update
-check, at most once an hour, and keeps the last catalog it read. With no network it shows that one
+OTTY reads the catalog each time **Add plugin…** opens, so a plugin published a minute ago shows. When
+Plugins mode opens and with the daily update check it reads it at most once an hour. It keeps the
+last catalog it read. With no network it shows that one
 and says "The catalog could not be refreshed. It shows the plugins OTTY read before." With no
 network and no catalog kept, it says "The catalog is not available. Check the connection and try
 again later. A plugin from a folder still installs."
@@ -265,8 +266,7 @@ it. A plugin that reads and loads fine keeps its own icon.
 Once a day, and when you press **Check for updates**, OTTY looks in the catalog for a newer version
 of each plugin added from the registry and takes the newest one it can run. Nothing is downloaded to
 find out: the catalog lists the versions and the contracts each uses. The daily check reads the
-catalog again first, at most once an hour; **Check for updates** uses the catalog read when Plugins
-mode opened. What it did is a notification at the top of the window, kept in the list under the
+catalog again first, at most once an hour; **Check for updates** reads it again at once. What it did is a notification at the top of the window, kept in the list under the
 bell:
 
 | The new version                          | What happens                                                                         |

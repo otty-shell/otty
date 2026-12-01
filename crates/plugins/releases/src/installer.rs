@@ -103,10 +103,22 @@ impl Installer {
 
     /// Reads the catalog of the registry again when an hour has passed
     /// since it was last read or tried, at `now`, and keeps it in the
-    /// records. With no network the catalog read before stays, and
+    /// records: Plugins mode opening and the daily check. With no network the catalog read before stays, and
     /// [`Installer::catalog`] says it could not be refreshed.
     pub fn refresh_catalog(&mut self, now: SystemTime) {
         self.catalog.refresh(
+            self.http.as_ref(),
+            self.records.as_ref(),
+            seconds_of(now),
+        );
+    }
+
+    /// Reads the catalog of the registry at once, however recently it was
+    /// read, at `now`, and keeps it in the records: Add plugin and Check
+    /// for updates, which the user asks for. With no network the catalog
+    /// read before stays, as with [`Installer::refresh_catalog`].
+    pub fn read_catalog_now(&mut self, now: SystemTime) {
+        self.catalog.read_now(
             self.http.as_ref(),
             self.records.as_ref(),
             seconds_of(now),
