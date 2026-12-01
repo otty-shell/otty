@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use crate::agent::{Agent, AgentId, agent_of};
 use crate::profile::{Profile, ProfileStatus};
+use crate::profile_check::free_profile_name;
 use crate::program_place::ProgramPlace;
 
 /// What the user changed in the default profile of one agent. A part that
@@ -86,6 +87,12 @@ impl DefaultProfileChanges {
 /// its commands set the agent's config folder variable only when it is
 /// not.
 ///
+/// No two profiles have one name, in any letter case. A default profile
+/// the user did not name is named after its agent, or, when another
+/// profile has that name, after its agent with the first free number,
+/// such as "Codex 2". Two names the user gave stay as they are, even the
+/// same: the user renames one.
+///
 /// ```
 /// use std::path::Path;
 ///
@@ -133,6 +140,7 @@ pub fn profiles(
         }
     }
 
+    give_default_profiles_free_names(&mut list, default_changes);
     list
 }
 
@@ -212,19 +220,59 @@ fn default_profile(
     Some(profile)
 }
 
+/// Make the name of each default profile of `list` that is named after its
+/// agent, as the user did not name it in `default_changes`, free of the
+/// names of the other profiles. The names the user gave stay, and of two
+/// default profiles named after agents with one name the earlier one keeps
+/// it.
+fn give_default_profiles_free_names(
+    list: &mut [Profile],
+    default_changes: &[DefaultProfileChanges],
+) {
+    let is_named_by_user = |profile: &Profile| {
+        !profile.is_default()
+            || default_changes.iter().any(|changes| {
+                changes.agent() == profile.agent() && changes.name().is_some()
+            })
+    };
+
+    for index in 0..list.len() {
+        if is_named_by_user(&list[index]) {
+            continue;
+        }
+
+        let taken: Vec<&str> = list
+            .iter()
+            .enumerate()
+            .filter(|&(other, profile)| {
+                other < index || (other > index && is_named_by_user(profile))
+            })
+            .map(|(_, profile)| profile.name())
+            .collect();
+        let name = free_profile_name(list[index].name(), &taken);
+
+        list[index].rename(name);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
 
     use super::*;
+    use crate::agent::AgentEntry;
     use crate::command::AgentCommand;
     use crate::profile::ProfileId;
     use crate::testing::{
-        MockAgent, TempDir, mock_entry, test_agents, write_file,
+        MockAgent, TempDir, made_up_part, mock_entry, test_agents, write_file,
     };
 
     fn codex_id() -> AgentId {
         AgentId::new("codex")
+    }
+
+    fn copy_id() -> AgentId {
+        AgentId::new("codex-copy")
     }
 
     fn make_dir(path: &Path) -> PathBuf {
@@ -341,6 +389,98 @@ mod tests {
                 codex_work,
                 codex_home,
             ]
+        );
+    }
+
+    /// The owner's rule of 2026-12-01: no two profiles have one name, in
+    /// any letter case. The default profile is named after its agent by
+    /// OTTY, so it makes way for the name the user gave.
+    #[test]
+    fn a_default_profile_takes_a_number_when_a_profile_has_its_name() {
+        let temp = TempDir::new();
+        let codex_dir = make_dir(&temp.path().join(".codex"));
+        let agents = test_agents(temp.path());
+        let work = Profile::added(
+            ProfileId::new("codex-work"),
+            codex_id(),
+            "codex",
+            temp.path().join(".codex-work"),
+        );
+
+        let list =
+            profiles(&agents, &[], std::slice::from_ref(&work), no_program);
+
+        assert_eq!(
+            list,
+            [Profile::default_for(codex_id(), "Codex 2", codex_dir), work]
+        );
+    }
+
+    /// Two plugins may name their agents alike: the default profile of
+    /// the later agent takes the first number no profile has.
+    #[test]
+    fn of_two_agents_with_one_name_the_later_default_profile_takes_a_number() {
+        let temp = TempDir::new();
+        let codex_dir = make_dir(&temp.path().join(".codex"));
+        let copy_dir = make_dir(&temp.path().join(".codex-copy"));
+        let mut copy = MockAgent::new();
+        copy.expect_entry().return_const(AgentEntry::new(
+            copy_id(),
+            "Codex",
+            "codex-copy",
+            "Made-up Labs",
+            made_up_part("codex-copy"),
+        ));
+        copy.expect_default_config_dir()
+            .return_const(Some(copy_dir.clone()));
+        let mut agents = test_agents(temp.path());
+        agents.push(Box::new(copy));
+        let taken = Profile::added(
+            ProfileId::new("codex-work"),
+            codex_id(),
+            "Codex 2",
+            temp.path().join(".codex-work"),
+        );
+
+        let list =
+            profiles(&agents, &[], std::slice::from_ref(&taken), no_program);
+
+        assert_eq!(
+            list,
+            [
+                Profile::default_for(codex_id(), "Codex", codex_dir),
+                Profile::default_for(copy_id(), "Codex 3", copy_dir),
+                taken,
+            ]
+        );
+    }
+
+    /// Two equal names the user gave, kept from before the rule, stay as
+    /// they are: the user renames one of them.
+    #[test]
+    fn equal_names_the_user_gave_stay_as_they_are() {
+        let temp = TempDir::new();
+        let codex_dir = make_dir(&temp.path().join(".codex"));
+        let agents = test_agents(temp.path());
+        let changes =
+            [DefaultProfileChanges::new(codex_id()).with_name("Work")];
+        let work = Profile::added(
+            ProfileId::new("codex-work"),
+            codex_id(),
+            "work",
+            temp.path().join(".codex-work"),
+        );
+
+        let list = profiles(
+            &agents,
+            &changes,
+            std::slice::from_ref(&work),
+            no_program,
+        );
+
+        assert_eq!(
+            list,
+            [Profile::default_for(codex_id(), "Work", codex_dir), work]
         );
     }
 

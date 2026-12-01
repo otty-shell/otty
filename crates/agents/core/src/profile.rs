@@ -185,6 +185,12 @@ impl Profile {
         self
     }
 
+    /// Give the profile another name, such as the free name OTTY gives a
+    /// default profile when another profile has its agent's name.
+    pub(crate) fn rename(&mut self, name: String) {
+        self.name = name;
+    }
+
     fn new(
         id: ProfileId,
         agent: AgentId,

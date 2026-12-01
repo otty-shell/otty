@@ -1,5 +1,7 @@
-//! The checks of what the user typed for a profile: its name and its
-//! config folder.
+//! The rules of a profile's name and its config folder: the checks of what
+//! the user typed, and the free name OTTY gives a profile it names on its
+//! own. No two profiles have one name, in any letter case: the sessions
+//! table tells them apart by their names only.
 
 use std::path::Path;
 
@@ -21,7 +23,8 @@ pub enum ProfileInputError {
 }
 
 /// Checks the name typed for a profile: it is not empty and no other
-/// profile has it. Spaces at the ends do not count.
+/// profile has it. Spaces at the ends and letter case do not count, so
+/// "work" is the name "Work".
 ///
 /// `editing` is the profile being edited, if any; its own name is not
 /// "another profile's".
@@ -46,8 +49,8 @@ pub fn check_profile_name(
         return Err(ProfileInputError::EmptyName);
     }
 
-    let is_taken =
-        other_profiles(profiles, editing).any(|profile| profile.name() == name);
+    let is_taken = other_profiles(profiles, editing)
+        .any(|profile| is_same_name(profile.name(), name));
     if is_taken {
         return Err(ProfileInputError::NameTaken);
     }
@@ -76,6 +79,27 @@ pub fn check_profile_config_dir(
     Ok(())
 }
 
+/// `base`, when no name of `taken` is the same, or else `base` with the
+/// first number from 2 that makes it free: "Claude Code 2", "Claude Code
+/// 3", and so on. Names are the same as [`check_profile_name`] sees them.
+pub(crate) fn free_profile_name(base: &str, taken: &[&str]) -> String {
+    let is_free =
+        |name: &str| !taken.iter().any(|other| is_same_name(other, name));
+
+    if is_free(base) {
+        return base.to_string();
+    }
+
+    let mut number = 2;
+    loop {
+        let name = format!("{base} {number}");
+        if is_free(&name) {
+            return name;
+        }
+        number += 1;
+    }
+}
+
 /// The profiles of `profiles` other than the one being edited, found by
 /// its id.
 fn other_profiles<'a>(
@@ -85,6 +109,15 @@ fn other_profiles<'a>(
     profiles.iter().copied().filter(move |profile| {
         !editing.is_some_and(|editing| editing.is_same_profile(profile))
     })
+}
+
+/// Whether `one` and `other` are one name: spaces at the ends and letter
+/// case do not count.
+fn is_same_name(one: &str, other: &str) -> bool {
+    let one = one.trim().chars().flat_map(char::to_lowercase);
+    let other = other.trim().chars().flat_map(char::to_lowercase);
+
+    one.eq(other)
 }
 
 #[cfg(test)]
@@ -167,6 +200,57 @@ mod tests {
             check_profile_name("Codex", Some(profiles[1]), &profiles),
             Err(ProfileInputError::NameTaken)
         );
+    }
+
+    /// The owner's rule of 2026-12-01: the sessions table tells two
+    /// profiles apart by their names only, so "work" is the name "Work".
+    #[test]
+    fn the_name_of_another_profile_in_other_letter_case_is_refused() {
+        let profiles = profiles();
+        let profiles: Vec<&Profile> = profiles.iter().collect();
+
+        assert_eq!(
+            check_profile_name("semrush", None, &profiles),
+            Err(ProfileInputError::NameTaken)
+        );
+        assert_eq!(
+            check_profile_name(" CLAUDE CODE ", None, &profiles),
+            Err(ProfileInputError::NameTaken)
+        );
+    }
+
+    #[test]
+    fn the_edited_profile_may_change_only_the_letter_case_of_its_name() {
+        let profiles = profiles();
+        let profiles: Vec<&Profile> = profiles.iter().collect();
+
+        assert_eq!(
+            check_profile_name("SEMRUSH", Some(profiles[1]), &profiles),
+            Ok(())
+        );
+        assert_eq!(
+            check_profile_name("codex", Some(profiles[1]), &profiles),
+            Err(ProfileInputError::NameTaken)
+        );
+    }
+
+    #[test]
+    fn a_free_name_is_kept_as_it_is() {
+        let name = free_profile_name("Claude Code", &["Codex", "Semrush"]);
+
+        assert_eq!(name, "Claude Code");
+    }
+
+    #[test]
+    fn a_taken_name_gets_the_first_free_number_from_two() {
+        let second = free_profile_name("Claude Code", &["Claude Code"]);
+        let third = free_profile_name(
+            "Claude Code",
+            &["claude code", "CLAUDE CODE 2", "Claude Code 4"],
+        );
+
+        assert_eq!(second, "Claude Code 2");
+        assert_eq!(third, "Claude Code 3");
     }
 
     #[test]
