@@ -15,8 +15,9 @@
 //!   running;
 //! - `crash-at-next-load`: the call answers, and the process aborts when
 //!   the next load arrives, before it begins it;
-//! - `close-input`: the call answers, then the process closes its stdin
-//!   and lives on, so OTTY can no longer write to it;
+//! - `close-input`: the process closes its stdin, then the call answers,
+//!   and the process lives on, so OTTY can no longer write to it. It
+//!   closes before it answers so the next write is sure to fail;
 //! - a folder that starts with `late`: the answer comes after 300 ms, so
 //!   answers come in another order than the calls.
 //!
@@ -251,11 +252,14 @@ fn main() {
                     std::process::exit(0);
                 }
                 // The reader itself closes its stdin, so no read holds the
-                // pipe open.
+                // pipe open. It closes it before it answers: the test sends
+                // its next request once the answer comes, and that write
+                // must fail, not wait in the pipe of a process that no
+                // longer reads it.
                 if profile.folder == "close-input" {
+                    close_stdin();
                     let found = Ok::<_, CallError>(ProfileStatus::Found);
                     answering.answer(id, serde_json::json!(found));
-                    close_stdin();
                     loop {
                         thread::park();
                     }
