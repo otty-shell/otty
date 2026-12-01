@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use otty_plugin_host::agents::agent::HostError;
-use otty_plugin_host::{CallError, FileInfo, LoadKind, PluginLog};
+use otty_plugin_host::{CallError, FileInfo, PluginLog};
 use otty_plugin_manifest::{Environment, Manifest, PartRef};
 
 use crate::call_batch::CallBatch;
@@ -41,11 +41,6 @@ impl RunningPlugin {
     /// process tells it; it is kept when the process starts again.
     pub fn log(&self) -> &PluginLog {
         &self.log
-    }
-
-    /// Whether the component was compiled now or read from the cache.
-    pub fn load_kind(&self) -> LoadKind {
-        self.loaded.load_kind
     }
 
     /// Whether the plugin exports the language receiver: its texts come in

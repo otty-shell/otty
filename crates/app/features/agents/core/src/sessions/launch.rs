@@ -37,8 +37,12 @@ pub enum LaunchThen {
         /// The project folder the agent works in.
         folder: PathBuf,
     },
-    /// A new pane next to the focused pane of the tab in front.
+    /// A new pane named `title` next to the focused pane of the tab in
+    /// front.
     Split {
+        /// The name of the pane: the session title, as the tab of
+        /// [`LaunchThen::Tab`] has.
+        title: String,
         /// The project folder the agent works in.
         folder: PathBuf,
     },
@@ -74,8 +78,12 @@ pub(crate) fn launched(
             folder,
             command,
         }],
-        LaunchThen::Split { folder } => {
-            vec![AgentsOutcome::OpenSplit { folder, command }]
+        LaunchThen::Split { title, folder } => {
+            vec![AgentsOutcome::OpenSplit {
+                title,
+                folder,
+                command,
+            }]
         },
         LaunchThen::Copy => vec![AgentsOutcome::CopyCommand(command)],
     }

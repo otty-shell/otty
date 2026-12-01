@@ -8,6 +8,7 @@
 //! 2026-11-23-accounts-apart-from-profiles, Decision 3). The block only
 //! adds it up.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use otty_agents::{
@@ -164,7 +165,7 @@ pub(crate) fn group_usage(
     }
 
     if tab == UsageTab::ByProject {
-        name_projects(&mut groups, subject.home);
+        name_projects(&mut groups, subject);
     }
 
     groups.sort_by(|a, b| {
@@ -209,20 +210,39 @@ fn is_in_project(part: &ProjectModelTokens, project: Option<&Path>) -> bool {
     project.is_none_or(|project| part.project() == Some(project))
 }
 
-/// Names the rows of By project, keyed by their folders, after those
-/// folders as in `home`, the folders of the same name told apart. The row
-/// of the tokens with no project keeps its "—".
-fn name_projects(groups: &mut [UsageGroup], home: &Path) {
-    let folders: Vec<&Path> = groups
+/// Names the rows of By project, keyed by their folders, as the list of
+/// projects of `subject` names them, so a project has one name whatever
+/// the period. A folder that is no project is named after the folder as
+/// in its home folder, the other such folders of the same name told
+/// apart. The row of the tokens with no project keeps its "—".
+fn name_projects(groups: &mut [UsageGroup], subject: &UsageSubject<'_>) {
+    let others: Vec<&Path> = groups
         .iter()
         .filter(|group| group.key != UNKNOWN)
         .map(|group| Path::new(group.key.as_str()))
+        .filter(|folder| !subject.project_names.contains_key(folder))
         .collect();
-    let names = distinct_folder_names(&folders, Some(home));
+    let other_names: HashMap<&Path, String> = others
+        .iter()
+        .copied()
+        .zip(distinct_folder_names(&others, Some(subject.home)))
+        .collect();
+    let names: Vec<Option<String>> = groups
+        .iter()
+        .map(|group| {
+            let folder = Path::new(group.key.as_str());
+            subject
+                .project_names
+                .get(folder)
+                .or_else(|| other_names.get(folder))
+                .cloned()
+        })
+        .collect();
 
-    let projects = groups.iter_mut().filter(|group| group.key != UNKNOWN);
-    for (group, name) in projects.zip(names) {
-        group.name = name;
+    for (group, name) in groups.iter_mut().zip(names) {
+        if let Some(name) = name {
+            group.name = name;
+        }
     }
 }
 

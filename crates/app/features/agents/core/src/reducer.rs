@@ -57,7 +57,11 @@ pub(super) fn reduce(
         },
         AgentsIntent::ReadersChanged(readers) => {
             state.replace_readers(readers);
-            reads::load_profiles(state)
+            // A read on its way used the agents before: another one follows.
+            if !state.start_profiles_reload() {
+                return Vec::new();
+            }
+            vec![AgentsOutcome::LoadProfiles]
         },
         AgentsIntent::PluginNotesChanged(notes) => {
             state.set_plugin_notes(notes);
@@ -511,6 +515,30 @@ mod tests {
         assert!(!state.profiles().is_loaded());
         assert_eq!(entered, vec![AgentsOutcome::LoadProfiles]);
         assert!(again.is_empty(), "a read is on its way");
+    }
+
+    /// Review 8: the agents changed while a read of the profiles was on its
+    /// way, which read them with the agents before, so another read
+    /// follows it, as at start, when the first read has no agents yet.
+    #[test]
+    fn readers_changed_during_a_read_reads_the_profiles_again() {
+        let mut state =
+            AgentsState::new(agents(), crate::testing::registry(), env());
+        let _ = reduce(&mut state, AgentsIntent::Enter);
+
+        let changed = reduce(
+            &mut state,
+            AgentsIntent::ReadersChanged(crate::types::AgentReaders {
+                agents: agents(),
+                registry: crate::testing::registry(),
+                env: env(),
+            }),
+        );
+        let loaded =
+            reduce(&mut state, profiles_loaded(&[(claude(), connected())]));
+
+        assert!(changed.is_empty(), "a read is on its way");
+        assert!(loaded.contains(&AgentsOutcome::LoadProfiles), "{loaded:?}");
     }
 
     #[test]

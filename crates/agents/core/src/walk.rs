@@ -129,7 +129,7 @@ mod tests {
             (
                 SourceId::ProviderPart,
                 Err(SourceError::NotAvailable(
-                    crate::error::Unavailable::NoLogin,
+                    crate::error::Unavailable::NoBill,
                 )),
             ),
             (SourceId::AgentPart, Ok(42)),
@@ -146,7 +146,7 @@ mod tests {
         );
         assert_eq!(
             answer.earlier_failures()[0].error(),
-            &SourceError::NotAvailable(crate::error::Unavailable::NoLogin)
+            &SourceError::NotAvailable(crate::error::Unavailable::NoBill)
         );
     }
 

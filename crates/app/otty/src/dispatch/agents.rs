@@ -32,8 +32,9 @@ pub(crate) enum AgentPlace {
     /// The login tab of OTTY's own login `login`: the feature is told which
     /// tab it is, and asks for the accounts of the login once it closes.
     LoginTab { title: String, login: OwnLogin },
-    /// A new pane on the right of the focused pane of the tab in front.
-    Split,
+    /// A new pane named `title` on the right of the focused pane of the
+    /// tab in front.
+    Split { title: String },
 }
 
 /// The session of an agent's command, built off the UI thread, and where
@@ -252,9 +253,16 @@ impl Delivery for AgentsIntent {
                 &folder,
                 &command,
             ),
-            AgentsOutcome::OpenSplit { folder, command } => {
-                build_agent_session(app, AgentPlace::Split, &folder, &command)
-            },
+            AgentsOutcome::OpenSplit {
+                title,
+                folder,
+                command,
+            } => build_agent_session(
+                app,
+                AgentPlace::Split { title },
+                &folder,
+                &command,
+            ),
             // A shell tab like New terminal, whose shell starts in the
             // folder, as Open in terminal of Files does.
             AgentsOutcome::OpenFolder(folder) => deliver(
@@ -360,7 +368,7 @@ pub(crate) fn open_agent_session(
             };
             Task::batch([opened, watched])
         },
-        AgentPlace::Split => {
+        AgentPlace::Split { title } => {
             let settings = terminal::base_settings(app).with_session(session);
 
             super::show_mode_then(
@@ -369,6 +377,7 @@ pub(crate) fn open_agent_session(
                 TerminalIntent::SplitFocusedPaneWith {
                     axis: pane_grid::Axis::Vertical,
                     settings: Box::new(settings),
+                    title,
                 },
             )
         },
@@ -794,13 +803,19 @@ mod tests {
         let asked = AgentsIntent::read(
             &mut app,
             AgentsOutcome::OpenSplit {
+                title: String::from("Fix the tabs"),
                 folder: PathBuf::from("/work/otty"),
                 command: codex_command(),
             },
         );
         let _ = open_agent_session(
             &mut app,
-            built(AgentPlace::Split, "/work/otty"),
+            built(
+                AgentPlace::Split {
+                    title: String::from("Fix the tabs"),
+                },
+                "/work/otty",
+            ),
         );
 
         assert!(!before);
@@ -809,6 +824,7 @@ mod tests {
         assert_eq!(app.tabs.len(), 1);
         assert_eq!(app.terminal.pane_count(), Some(2));
         assert_eq!(app.modes.active(), Mode::Terminal);
+        assert_eq!(app.tabs.active_tab_title(), Some("Fix the tabs"));
     }
 
     /// The agent never reports its folder, as a shell does, so Files and

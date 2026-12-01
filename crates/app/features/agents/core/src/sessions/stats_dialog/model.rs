@@ -499,7 +499,7 @@ mod tests {
         let _ = reduce(
             &mut state,
             session_stats_loaded(Err(SourceError::NotAvailable(
-                Unavailable::NoSessionFile(SessionId::new("c1")),
+                Unavailable::NoSessionFiles,
             ))),
         );
 
@@ -507,7 +507,7 @@ mod tests {
             body(&state),
             StatsBodyViewModel::Failed(i18n::with_error(
                 Key::TplAgentsStatsFailed,
-                "not available: no session file of c1"
+                "not available: no session files"
             ))
         );
     }
@@ -551,15 +551,13 @@ mod tests {
         }
         let mut state = state_with(connected());
         session_dialog(&mut state);
-        let no_file = SourceError::NotAvailable(Unavailable::NoSessionFile(
-            SessionId::new("c1"),
-        ));
+        let no_file = SourceError::NotAvailable(Unavailable::NoSessionFiles);
         let _ = reduce(&mut state, session_stats_loaded(Err(no_file.clone())));
 
         i18n::set_locale(Locale::Ru);
 
         let reason = crate::failure_text::source_error_text(&no_file);
-        assert_ne!(reason, "not available: no session file of c1");
+        assert_ne!(reason, "not available: no session files");
         assert_eq!(
             body(&state),
             StatsBodyViewModel::Failed(i18n::with_error(

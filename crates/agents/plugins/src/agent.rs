@@ -34,7 +34,6 @@ use crate::values::part_profile;
 pub struct PluginAgent {
     part: Arc<CalledPart>,
     entry: AgentEntry,
-    tested_version: Option<String>,
     default_folder: Option<PathBuf>,
     folder_variable: String,
     sessions: Arc<PluginSessions>,
@@ -47,12 +46,6 @@ impl PluginAgent {
     /// with this.
     pub fn health(&self) -> &PartHealth {
         self.part.health()
-    }
-
-    /// The newest version of the agent the part was checked with, as its
-    /// manifest names it.
-    pub fn tested_version(&self) -> Option<&str> {
-        self.tested_version.as_deref()
     }
 
     /// The agent part `id` of `plugin`; `None` when the plugin has no such
@@ -96,14 +89,13 @@ impl PluginAgent {
         let spend = PluginSpend::new(
             Arc::clone(&part),
             Arc::clone(&sessions),
-            tested_version.clone(),
+            tested_version,
             Arc::clone(&writes_cost),
         );
 
         Some(Self {
             part,
             entry,
-            tested_version,
             default_folder,
             folder_variable,
             sessions,
@@ -331,7 +323,6 @@ mod tests {
         let part = entry.part();
         assert!(entry.keyring_services().is_empty());
         assert_eq!((part.plugin(), part.part()), ("example", AGENT));
-        assert_eq!(agent.tested_version(), Some("1.4.2"));
     }
 
     /// Spec 2026-11-23, Decision 4: the default profile is the part's

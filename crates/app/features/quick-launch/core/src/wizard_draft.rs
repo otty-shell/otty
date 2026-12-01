@@ -72,6 +72,9 @@ pub(crate) fn build_command(
                 port.parse::<u16>()
                     .map_err(|_| QuickLaunchWizardError::InvalidPort)?
             };
+            if port == 0 {
+                return Err(QuickLaunchWizardError::InvalidPort);
+            }
 
             CommandSpec::Ssh {
                 ssh: SshCommand::new(
@@ -162,6 +165,19 @@ mod tests {
         editor.set_port(String::from("not-a-port"));
 
         let result = build_command(&editor);
+        assert!(matches!(result, Err(QuickLaunchWizardError::InvalidPort)));
+    }
+
+    #[test]
+    fn port_zero_is_refused() {
+        let mut editor = WizardEditorState::new(vec![]);
+        editor.set_title(String::from("SSH"));
+        editor.set_command_type(QuickLaunchType::Ssh);
+        editor.set_host(String::from("example.com"));
+        editor.set_port(String::from("0"));
+
+        let result = build_command(&editor);
+
         assert!(matches!(result, Err(QuickLaunchWizardError::InvalidPort)));
     }
 }

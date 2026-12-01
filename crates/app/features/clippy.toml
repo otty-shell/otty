@@ -24,6 +24,11 @@ disallowed-methods = [
     # Processes run in the io crate or the binary.
     { path = "std::process::Command::new", reason = "a feature runs no process; its io crate or the binary does it" },
 
+    # Threads start in the io crates, through otty-app-background, or in the
+    # binary; a feature asks for slow work with an outcome.
+    { path = "std::thread::spawn", reason = "a feature starts no thread; its io crate does the work through otty-app-background" },
+    { path = "std::thread::Builder::spawn", reason = "a feature starts no thread; its io crate does the work through otty-app-background" },
+
     # The environment is read in the binary.
     { path = "std::env::var", reason = "a feature reads no environment; the binary does it and passes the value" },
     { path = "std::env::var_os", reason = "a feature reads no environment; the binary does it and passes the value" },

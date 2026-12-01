@@ -36,11 +36,11 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
+use otty_plugin_host::CallError;
 use otty_plugin_host::agents::agent::{
     Profile, ProfileStatus, ReadError, RecordCounts, Spend,
 };
 use otty_plugin_host::agents::prices::ModelPrice;
-use otty_plugin_host::{CallError, LoadKind};
 use otty_plugin_process::frame::{read_frame, write_frame};
 use otty_plugin_process::message::{
     AgentCall, FromProcess, LoadAnswer, PartCall, Request, ToProcess,
@@ -203,7 +203,6 @@ fn main() {
                 }
                 loaded.insert(plugin);
                 let answer = LoadAnswer {
-                    load_kind: LoadKind::Cached,
                     has_language_receiver: false,
                 };
                 answering

@@ -261,7 +261,7 @@ mod tests {
     }
 
     fn not_available() -> SourceError {
-        SourceError::NotAvailable(Unavailable::ProgramNotFound("claude"))
+        SourceError::NotAvailable(Unavailable::NoSessionFiles)
     }
 
     #[test]

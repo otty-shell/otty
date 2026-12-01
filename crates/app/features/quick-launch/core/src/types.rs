@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use otty_app_domain::quick_launch::{NodePath, QuickLaunch};
+use otty_app_domain::quick_launch::{CommandSpec, NodePath, QuickLaunch};
 use otty_ui_kit::components::token_field::TokenList;
 use otty_ui_term::settings::Settings;
 use otty_ui_tree::TreeNode;
@@ -138,6 +138,21 @@ impl QuickLaunchFile {
     /// ```
     pub fn clashing_title(&self) -> Option<&str> {
         self.root.clashing_title()
+    }
+
+    /// The name of the first launch over SSH on port 0, at any depth, such
+    /// as in an export file edited by hand; `None` when every port is from
+    /// 1 up, as a saved tree must have.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use otty_app_quick_launch::QuickLaunchFile;
+    ///
+    /// assert_eq!(QuickLaunchFile::default().launch_on_port_zero(), None);
+    /// ```
+    pub fn launch_on_port_zero(&self) -> Option<&str> {
+        self.root.launch_on_port_zero()
     }
 
     /// Return a node by path.
@@ -349,6 +364,20 @@ impl QuickLaunchFolder {
         self.children.iter().find_map(|child| match child {
             QuickLaunchNode::Folder(folder) => folder.clashing_title(),
             QuickLaunchNode::Command(_) => None,
+        })
+    }
+
+    /// The name of the first launch over SSH on port 0 in this folder or a
+    /// folder below it.
+    fn launch_on_port_zero(&self) -> Option<&str> {
+        self.children.iter().find_map(|child| match child {
+            QuickLaunchNode::Folder(folder) => folder.launch_on_port_zero(),
+            QuickLaunchNode::Command(launch) => match launch.spec() {
+                CommandSpec::Ssh { ssh } if ssh.port() == 0 => {
+                    Some(launch.title())
+                },
+                _ => None,
+            },
         })
     }
 

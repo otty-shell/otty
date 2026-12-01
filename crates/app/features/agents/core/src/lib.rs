@@ -809,7 +809,7 @@ mod tests {
         assert!(matches!(
             outcomes.as_slice(),
             [AgentsOutcome::Launch(LaunchAsk {
-                then: LaunchThen::Split { folder },
+                then: LaunchThen::Split { folder, .. },
                 ..
             })] if folder == &PathBuf::from("/work/otty")
         ));

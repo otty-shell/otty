@@ -1,34 +1,9 @@
-//! The parts of a plugin: the domains they belong to, their kinds and
-//! how a call names one.
+//! The parts of a plugin: their kinds, each an extension point of a
+//! domain of OTTY, and how a call names one.
 
 use std::fmt;
 
 use crate::contract::Contract;
-
-/// A domain of OTTY that plugins extend, with extension points of its
-/// own (issue 21). Each domain names its parts in the manifest under its
-/// key, such as `[[agents.agent]]`, so two domains may each have a
-/// point with the same name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Domain {
-    /// Agents mode: coding agents and the providers they pay through.
-    Agents,
-}
-
-impl Domain {
-    /// The key of the domain in the manifest, such as `agents`.
-    pub fn key(self) -> &'static str {
-        match self {
-            Domain::Agents => "agents",
-        }
-    }
-}
-
-impl fmt::Display for Domain {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.key())
-    }
-}
 
 /// The kind of a plugin part: one extension point of one domain, with its
 /// own versioned contract (spec 2026-11-19-agent-plugins, Decision 3).
@@ -56,13 +31,6 @@ pub enum PartKind {
 impl PartKind {
     /// Every kind, in the order the manifest lists them.
     pub const ALL: [PartKind; 2] = [PartKind::Agent, PartKind::Provider];
-
-    /// The domain the kind belongs to.
-    pub fn domain(self) -> Domain {
-        match self {
-            PartKind::Agent | PartKind::Provider => Domain::Agents,
-        }
-    }
 
     /// The name of the extension point within its domain, such as
     /// `agent`; the kind in plain words, as in "agent part".
@@ -176,12 +144,9 @@ mod tests {
     }
 
     #[test]
-    fn a_kind_is_a_domain_and_a_point() {
-        assert_eq!(PartKind::Agent.domain(), Domain::Agents);
-        assert_eq!(PartKind::Provider.domain(), Domain::Agents);
+    fn a_kind_names_its_extension_point() {
         assert_eq!(PartKind::Agent.point(), "agent");
         assert_eq!(PartKind::Provider.point(), "provider");
-        assert_eq!(Domain::Agents.key(), "agents");
     }
 
     #[test]

@@ -71,6 +71,11 @@ deny = [
     { crate = "otty-plugin-host", wrappers = ["otty-plugin-process", "otty-plugin-releases", "otty-agents-plugins", "otty-app-plugins-io", "otty-app-plugin-host"] },
     { crate = "otty-plugin-process", wrappers = ["otty-agents-plugins", "otty-app-agents-io", "otty-app-plugins-io", "otty-app-plugin-host", "otty"] },
     { crate = "otty-plugin-releases", wrappers = ["otty-app-agents-io", "otty-app-plugins-io"] },
+    # The plugin process of the app, `otty --plugin-host`, starts processes
+    # and threads and builds the engine: only the binary runs it, and the
+    # Agents io crate runs it on threads of its tests. A core crate never
+    # reaches the engine through it.
+    { crate = "otty-app-plugin-host", wrappers = ["otty-app-agents-io", "otty"] },
     # The file and SQLite operations of plugins: only OTTY's plugin host and
     # the SDK's test host serve them, with the same code. The crate takes
     # plain values, so it builds without wasmtime (the wasmtime limit below

@@ -260,7 +260,10 @@ fn continue_in_split(
         return Vec::new();
     };
 
-    let then = LaunchThen::Split { folder };
+    let then = LaunchThen::Split {
+        title: entry.session().title().to_string(),
+        folder,
+    };
 
     ask_launch(state, entry.profile(), Some(entry.session()), then)
 }
@@ -572,6 +575,7 @@ mod tests {
         assert_eq!(
             with_pane,
             vec![AgentsOutcome::OpenSplit {
+                title: String::from("Title of c1"),
                 folder: PathBuf::from("/work/otty"),
                 command: resume_c1(),
             }]

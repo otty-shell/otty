@@ -13,12 +13,12 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use otty_plugin_host::CallKind;
 use otty_plugin_host::agents::agent::{AgentFunction, PlaceItem, Profile};
 use otty_plugin_host::agents::prices::{ModelPrice, ProviderRef};
 use otty_plugin_host::agents::provider::{
     Account, DayRange, LoginFolder, ProviderFunction,
 };
-use otty_plugin_host::{CallKind, LoadKind};
 use otty_plugin_manifest::{Environment, PartRef};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -31,7 +31,7 @@ use crate::refusal::Refusal;
 /// binary that was updated meanwhile is another build, and exits. It has
 /// no time in it, so a build can be reproduced.
 pub const BUILD_ID: &str = concat!(
-    "protocol-7/",
+    "protocol-8/",
     env!("CARGO_PKG_VERSION"),
     "/",
     env!("OTTY_PLUGIN_BUILD_COMMIT")
@@ -353,8 +353,6 @@ impl std::fmt::Debug for GivenKey {
 /// What the process answers a load.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoadAnswer {
-    /// Whether the component was compiled now or read from the cache.
-    pub load_kind: LoadKind,
     /// Whether the plugin exports the language receiver.
     pub has_language_receiver: bool,
 }

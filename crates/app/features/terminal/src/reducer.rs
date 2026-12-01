@@ -27,8 +27,9 @@ struct Split {
     tab_id: u64,
     pane: pane_grid::Pane,
     axis: pane_grid::Axis,
-    /// What the new pane starts in place of the tab's own settings.
-    settings: Option<Settings>,
+    /// What the new pane starts in place of the tab's own settings, and
+    /// the name it opens with.
+    settings: Option<(Settings, String)>,
 }
 
 /// Reduce a terminal intent into state updates and the outcomes the binary
@@ -133,7 +134,11 @@ pub(super) fn reduce(
             axis,
             None,
         ),
-        SplitFocusedPaneWith { axis, settings } => {
+        SplitFocusedPaneWith {
+            axis,
+            settings,
+            title,
+        } => {
             if !state.active_tab().is_some_and(|tab| tab.runs_locally()) {
                 return Vec::new();
             }
@@ -144,7 +149,7 @@ pub(super) fn reduce(
                 next_terminal_id,
                 ctx,
                 axis,
-                Some(*settings),
+                Some((*settings, title)),
             )
         },
         ClosePane { tab_id, pane } => {
@@ -414,7 +419,7 @@ fn reduce_split_focused_pane(
     next_terminal_id: &mut u64,
     ctx: &TerminalCtx,
     axis: pane_grid::Axis,
-    settings: Option<Settings>,
+    settings: Option<(Settings, String)>,
 ) -> Vec<TerminalOutcome> {
     let Some(tab_id) = state.active_tab_id() else {
         return Vec::new();
@@ -455,12 +460,13 @@ fn reduce_split_pane(
 
     let outcomes =
         with_terminal_tab(state, tab_id, move |tab| match settings {
-            Some(settings) => tab.split_pane_with(
+            Some((settings, title)) => tab.split_pane_with(
                 pane,
                 axis,
                 terminal_id,
                 equalize_panes,
                 settings,
+                title,
             ),
             None => tab.split_pane(pane, axis, terminal_id, equalize_panes),
         });
@@ -1856,6 +1862,7 @@ mod tests {
         TerminalIntent::SplitFocusedPaneWith {
             axis: pane_grid::Axis::Vertical,
             settings: Box::new(settings_with_program(program)),
+            title: String::from(program),
         }
     }
 
@@ -1879,6 +1886,28 @@ mod tests {
         );
         assert!(focuses_a_terminal(&outcomes));
         assert_eq!(workspace.terminal_to_tab.get(&101), Some(&1));
+    }
+
+    /// Review 8: an agent continued in a split runs without the shell
+    /// integration, so its pane keeps the name it opened with: the agent's,
+    /// not the one of the tab's shell. The tab shows it while that pane has
+    /// the focus.
+    #[test]
+    fn a_split_with_its_own_settings_is_named_by_its_title() {
+        let mut workspace = one_scripted_tab();
+
+        let _ = workspace.reduce(
+            TerminalIntent::SplitFocusedPaneWith {
+                axis: pane_grid::Axis::Vertical,
+                settings: Box::new(settings_with_program("claude")),
+                title: String::from("Claude Code"),
+            },
+            &default_ctx(),
+        );
+
+        let tab = workspace.state.tab(1).expect("the tab");
+        assert_eq!(tab.terminals()[&101].title(), "Claude Code");
+        assert_eq!(tab.title(), "Claude Code");
     }
 
     /// A pane of another machine must not run a program of this one.
@@ -2243,6 +2272,7 @@ mod tests {
             TerminalIntent::SplitFocusedPaneWith {
                 axis: pane_grid::Axis::Vertical,
                 settings: Box::new(settings_in_folder("agent", "/work/otty")),
+                title: String::from("agent"),
             },
             &default_ctx(),
         );

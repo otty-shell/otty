@@ -9,7 +9,7 @@ use std::fmt;
 
 use semver::{Comparator, Op, Prerelease, Version, VersionReq};
 
-use crate::part::{Domain, PartKind};
+use crate::part::PartKind;
 
 /// The contract versions this OTTY knows: the list to change when a
 /// version is added (spec 2026-11-19-agent-plugins, Decision 3).
@@ -61,12 +61,6 @@ impl Contract {
             Contract::Provider => "agents.provider",
             Contract::Language => "language",
         }
-    }
-
-    /// The domain whose extension point the contract is; `None` for a
-    /// contract of no domain, such as the language receiver.
-    pub fn domain(self) -> Option<Domain> {
-        self.part_kind().map(PartKind::domain)
     }
 
     /// The name of the interface a component exports for this contract,
@@ -211,8 +205,6 @@ mod tests {
         assert_eq!(Contract::Agent.key(), "agents.agent");
         assert_eq!(Contract::Provider.key(), "agents.provider");
         assert_eq!(Contract::Language.key(), "language");
-        assert_eq!(Contract::Agent.domain(), Some(Domain::Agents));
-        assert_eq!(Contract::Language.domain(), None);
         assert_eq!(Contract::Agent.export_name(), "otty:agents-agent/agent");
         assert_eq!(
             Contract::Provider.export_name(),

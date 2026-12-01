@@ -102,7 +102,8 @@ impl ExportFile {
     /// Read the file from its `text`. A file of a later format is refused
     /// by its version; text that is no export file is refused with what
     /// the JSON reader said; a tree of launches with two of one name in
-    /// one folder, which could never be saved, is refused by that name.
+    /// one folder, or with a launch over SSH on port 0, which could never
+    /// be saved, is refused by that name.
     pub fn from_json(text: &str) -> Result<Self, ExportFileError> {
         let versioned: Versioned =
             serde_json::from_str(text).map_err(|error| {
@@ -117,6 +118,9 @@ impl ExportFile {
         })?;
         if let Some(title) = file.quick_launches.clashing_title() {
             return Err(ExportFileError::ClashingTitle(title.to_string()));
+        }
+        if let Some(title) = file.quick_launches.launch_on_port_zero() {
+            return Err(ExportFileError::PortZero(title.to_string()));
         }
 
         Ok(file)
@@ -146,6 +150,10 @@ pub enum ExportFileError {
         "two launches or folders of one folder in the file are named {0:?}"
     )]
     ClashingTitle(String),
+    /// The launch of this name connects over SSH on port 0, which is no
+    /// port.
+    #[error("the launch {0:?} in the file connects over SSH on port 0")]
+    PortZero(String),
 }
 
 #[cfg(test)]
@@ -153,7 +161,9 @@ mod tests {
     use otty_app_theme::theme::BuiltinTheme;
 
     use super::*;
-    use crate::testing::{json_of, launches_with, local_launch};
+    use crate::testing::{
+        folder, json_of, launches_with, local_launch, ssh_launch,
+    };
 
     /// The settings of the tests: zsh and the light theme.
     fn settings() -> SettingsData {
@@ -224,6 +234,29 @@ mod tests {
         assert_eq!(
             read.err(),
             Some(ExportFileError::ClashingTitle(String::from("Twice")))
+        );
+    }
+
+    /// Review 8: state.db keeps SSH ports from 1 to 65535, so a file with
+    /// a launch on port 0, as after an edit by hand, could never be saved
+    /// and is refused before anything of it is taken.
+    #[test]
+    fn a_file_with_an_ssh_launch_on_port_zero_is_refused() {
+        let launches = launches_with(vec![folder(
+            "servers",
+            false,
+            vec![ssh_launch("router", 0, None)],
+        )]);
+        let text = ExportFile::new(&settings(), launches, None)
+            .expect("the file is made")
+            .to_json()
+            .expect("the file turns into text");
+
+        let read = ExportFile::from_json(&text);
+
+        assert_eq!(
+            read.err(),
+            Some(ExportFileError::PortZero(String::from("router")))
         );
     }
 

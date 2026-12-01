@@ -388,13 +388,22 @@ impl TerminalTabState {
         equalize_panes: bool,
     ) -> StateCommand {
         let settings = self.terminal_settings.clone();
+        let title = self.default_title.clone();
 
-        self.split_pane_with(pane, axis, terminal_id, equalize_panes, settings)
+        self.split_pane_with(
+            pane,
+            axis,
+            terminal_id,
+            equalize_panes,
+            settings,
+            title,
+        )
     }
 
     /// Split the given pane as [`Self::split_pane`] does, with a new
     /// terminal that starts the session of `settings` in place of the
-    /// tab's own. The tab keeps its own settings for later splits.
+    /// tab's own and opens named `title`. The tab keeps its own settings
+    /// for later splits.
     pub(super) fn split_pane_with(
         &mut self,
         pane: pane_grid::Pane,
@@ -402,6 +411,7 @@ impl TerminalTabState {
         terminal_id: u64,
         equalize_panes: bool,
         settings: Settings,
+        title: String,
     ) -> StateCommand {
         let source_terminal = self.pane_terminal_id(pane).and_then(|id| {
             self.terminals
@@ -445,7 +455,7 @@ impl TerminalTabState {
             terminal_id,
             TerminalEntry::new(
                 terminal,
-                self.default_title.clone(),
+                title,
                 start_folder,
                 self.machine.home.as_deref(),
             ),

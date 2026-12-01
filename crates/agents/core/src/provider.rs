@@ -57,14 +57,6 @@ impl ProviderRef {
         }
     }
 
-    /// The host, when the provider is named by the host of its server.
-    pub fn as_host(&self) -> Option<&str> {
-        match self {
-            Self::Host(host) => Some(host),
-            Self::Id(_) => None,
-        }
-    }
-
     /// The id or the host as text, such as `example-cloud` or
     /// `api.example.com`: what the app shows for a provider no entry
     /// names.

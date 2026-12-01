@@ -26,6 +26,11 @@ disallowed-methods = [
     # Processes run in an io crate.
     { path = "std::process::Command::new", reason = "a helper crate runs no processes" },
 
+    # Threads start in the io crates, through otty-app-background, or in the
+    # binary.
+    { path = "std::thread::spawn", reason = "a helper crate starts no thread; an io crate does the work through otty-app-background" },
+    { path = "std::thread::Builder::spawn", reason = "a helper crate starts no thread; an io crate does the work through otty-app-background" },
+
     # Files are read and written in an io crate or otty-app-shell.
     { path = "std::fs::read", reason = "a helper crate reads and writes no files" },
     { path = "std::fs::read_to_string", reason = "a helper crate reads and writes no files" },

@@ -273,9 +273,7 @@ mod tests {
         let _ = reduce(&mut state, loaded(Ok(some_stats())));
         let read_ok =
             state.dialogs().stats().map(|dialog| dialog.read().clone());
-        let no_file = SourceError::NotAvailable(Unavailable::NoSessionFile(
-            SessionId::new("x1"),
-        ));
+        let no_file = SourceError::NotAvailable(Unavailable::NoSessionFiles);
         let _ = reduce(&mut state, loaded(Err(no_file)));
         let failed =
             state.dialogs().stats().map(|dialog| dialog.read().clone());
@@ -284,7 +282,7 @@ mod tests {
         assert_eq!(
             failed,
             Some(StatsRead::SessionFailed(SourceError::NotAvailable(
-                Unavailable::NoSessionFile(SessionId::new("x1"))
+                Unavailable::NoSessionFiles
             )))
         );
     }

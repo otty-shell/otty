@@ -329,6 +329,48 @@ mod tests {
         );
     }
 
+    /// Review 8: ~/work/api is named "work/api" in the list of projects,
+    /// next to ~/api, so the By project tab of a profile names it so too,
+    /// even when only it has tokens in the period.
+    #[test]
+    fn a_project_has_one_name_on_the_by_project_tab_and_in_the_list() {
+        let api = "/home/user/work/api";
+        let tokens =
+            ModelTokens::new(Some("gpt-5"), TokenCount::new(1_000, 0, 0), 1);
+        let part = ProjectModelTokens::new(Some(PathBuf::from(api)), tokens);
+        let spent = Spend::new(
+            vec![
+                DaySpend::new(jiff::civil::date(2026, 11, 16), Vec::new())
+                    .with_parts(vec![part]),
+            ],
+            Vec::new(),
+        );
+        let mut state = codex_with(connected(), Vec::new(), spent);
+        read(
+            &mut state,
+            &codex(),
+            vec![
+                session("c1", api, 500),
+                session("c2", "/home/user/api", 400),
+            ],
+        );
+        let _ =
+            reduce(&mut state, AgentsIntent::ShowUsageTab(UsageTab::ByProject));
+
+        let usage = page(&state).usage.expect("the usage shows");
+
+        let rows: Vec<(&str, &str)> = usage
+            .rows
+            .iter()
+            .map(|row| (row.key.as_str(), row.name.as_str()))
+            .collect();
+        assert_eq!(rows, [(api, "work/api")]);
+        assert_eq!(
+            crate::model::project::project_name(&state, Path::new(api)),
+            "work/api"
+        );
+    }
+
     /// Codex of `status` with no sessions, `accounts` found in its folder
     /// and the usage of each of them read and failed, selected.
     fn unused_codex_with(

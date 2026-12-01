@@ -103,6 +103,9 @@ pub enum TerminalIntent {
         /// Settings of the terminal of the new pane, with the session it
         /// starts.
         settings: Box<Settings>,
+        /// The name the new pane opens with, such as the agent's: a program
+        /// started without the shell integration keeps it.
+        title: String,
     },
     /// Close the given pane.
     ClosePane {
@@ -233,9 +236,10 @@ impl fmt::Debug for TerminalIntent {
                 .debug_struct("SplitFocusedPane")
                 .field("axis", axis)
                 .finish(),
-            Self::SplitFocusedPaneWith { axis, .. } => f
+            Self::SplitFocusedPaneWith { axis, title, .. } => f
                 .debug_struct("SplitFocusedPaneWith")
                 .field("axis", axis)
+                .field("title", title)
                 .finish(),
             Self::ClosePane { tab_id, pane } => f
                 .debug_struct("ClosePane")

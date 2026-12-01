@@ -14,6 +14,7 @@
 //! their money are made of, kind by kind (issue 16). The last good numbers
 //! stay, greyed, after a failed count.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -24,6 +25,7 @@ use otty_app_i18n::{self as i18n, Key};
 use super::UNKNOWN;
 use super::breakdown::Breakdown;
 use super::money::{MoneyKind, is_priced_estimate, money_cell_text};
+use super::project::project_names;
 use super::time_text::{date_text, date_time_text, local_now};
 use super::tokens::count_failed_text;
 use super::usage_groups::{
@@ -261,6 +263,9 @@ pub(crate) struct UsageSubject<'a> {
     pub(crate) prices: Option<&'a FetchedPrices>,
     /// The home folder, which a project in it is named after.
     pub(crate) home: &'a Path,
+    /// The name of every project, keyed by its folder, as the list of
+    /// projects names it, so By project names a project the same way.
+    pub(crate) project_names: HashMap<&'a Path, String>,
     /// The user's time zone; UTC when it is not known.
     pub(crate) time_zone: Option<&'a TimeZone>,
 }
@@ -281,6 +286,7 @@ impl<'a> UsageSubject<'a> {
             tabs,
             prices: state.prices().last_good(),
             home: state.env().home(),
+            project_names: project_names(state),
             time_zone: state.time_zone(),
         }
     }

@@ -32,6 +32,6 @@ pub use crate::manifest::{
     AgentPart, MANIFEST_FILE, Manifest, ManifestError, ManifestPart,
     PluginInfo, ProviderPart,
 };
-pub use crate::part::{Domain, PartKind, PartRef};
+pub use crate::part::{PartKind, PartRef};
 pub use crate::plugin_page::is_plugin_page;
 pub use crate::version::PluginVersion;

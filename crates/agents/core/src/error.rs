@@ -13,7 +13,6 @@ use crate::agent::AgentId;
 use crate::given_key::KeyRef;
 use crate::part_need::PartNeed;
 use crate::record_format::FormatChange;
-use crate::session::SessionId;
 
 /// Why a source gave no answer. Any of these moves on to the next source
 /// (spec Decision 5).
@@ -111,9 +110,6 @@ pub enum Unavailable {
     /// No plugin part reads a bill of the account.
     #[error("the agent has no bill")]
     NoBill,
-    /// The profile holds no login the part could read with.
-    #[error("no login")]
-    NoLogin,
     /// A key the user gave after a part asked for it is not where the user
     /// said: its file is missing or its variable is not set.
     #[error("{}", key_missing_text(.0))]
@@ -133,18 +129,9 @@ pub enum Unavailable {
     /// No copy of the price table was kept yet.
     #[error("no kept prices")]
     NoKeptPrices,
-    /// No session file has the session.
-    #[error("no session file of {}", .0.as_str())]
-    NoSessionFile(SessionId),
     /// The agent wrote no session file yet.
     #[error("no session files")]
     NoSessionFiles,
-    /// A folder the source reads is a file.
-    #[error("{} is not a folder", .0.display())]
-    NotAFolder(PathBuf),
-    /// The program, named here, is not found.
-    #[error("{0} is not found")]
-    ProgramNotFound(&'static str),
     /// The read stopped before it gave an answer. No source of this crate
     /// gives it: the app gives it for a read whose thread ended before it
     /// sent the answer back.

@@ -1620,8 +1620,6 @@ pub enum Key {
     TplAgentsNoStatistics,
     /// Why the bill is not available: the agent has none.
     AgentsNoBill,
-    /// Why the limits are not available: the profile holds no login a plugin part could read with.
-    AgentsNoLogin,
     /// Why the bill is not available: the admin key file is missing. Placeholder: `{path}`.
     TplAgentsKeyFileMissing,
     /// Why the bill is not available: the admin key file is empty. Placeholder: `{path}`.
@@ -1634,14 +1632,10 @@ pub enum Key {
     TplAgentsVariableEmpty,
     /// Why the kept prices are not available: no copy was kept yet.
     AgentsNoKeptPrices,
-    /// Why the statistics of a session are not available: no file has it. Placeholder: `{id}`.
-    TplAgentsNoSessionFile,
     /// Why the limits are not available: the agent wrote no session file yet.
     AgentsNoSessionFiles,
     /// Why a source is not available, or the config folder of a new profile can not be used: the path is not a folder. Placeholder: `{path}`.
     TplAgentsNotAFolder,
-    /// Why a source is not available: its program is not found. Placeholder: `{program}`.
-    TplAgentsProgramMissing,
     /// Why a read gave no answer: it stopped before it ended.
     AgentsReadStopped,
     /// What is unexpected in an answer: the HTTP status of the server. Placeholder: `{code}`.
@@ -2112,7 +2106,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 968] = [
+    pub(super) const ALL: [Self; 965] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2859,17 +2853,14 @@ impl Key {
         Self::TplAgentsFailureUnreadable,
         Self::TplAgentsNoStatistics,
         Self::AgentsNoBill,
-        Self::AgentsNoLogin,
         Self::TplAgentsKeyFileMissing,
         Self::TplAgentsKeyFileEmpty,
         Self::AgentsKeyVariableNotValid,
         Self::TplAgentsVariableNotSet,
         Self::TplAgentsVariableEmpty,
         Self::AgentsNoKeptPrices,
-        Self::TplAgentsNoSessionFile,
         Self::AgentsNoSessionFiles,
         Self::TplAgentsNotAFolder,
-        Self::TplAgentsProgramMissing,
         Self::AgentsReadStopped,
         Self::TplAgentsServerAnswered,
         Self::AgentsAnswerNotJsonObject,

@@ -1,5 +1,6 @@
 //! View models and menus the view tests draw.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use otty_agents::{Account, FetchedPrices, Profile};
@@ -31,6 +32,7 @@ pub(crate) fn usage_subject<'a>(
         tabs: &UsageTab::PROFILE_PAGE,
         prices,
         home: Path::new("/home/user"),
+        project_names: HashMap::new(),
         time_zone: None,
     }
 }

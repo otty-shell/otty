@@ -507,6 +507,8 @@ pub enum AgentsOutcome {
     /// reports it only while that tab is a terminal tab on this computer
     /// ([`AgentsCtx::has_local_pane`](crate::AgentsCtx)).
     OpenSplit {
+        /// The name of the new pane: the session title.
+        title: String,
         /// The project folder the agent works in.
         folder: PathBuf,
         /// The program, arguments and variables that continue the session.

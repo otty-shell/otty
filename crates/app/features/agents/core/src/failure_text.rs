@@ -70,7 +70,6 @@ pub(crate) fn unavailable_text(reason: &Unavailable) -> String {
             &[("agent", agent.as_str())],
         ),
         Unavailable::NoBill => i18n::t(Key::AgentsNoBill).to_string(),
-        Unavailable::NoLogin => i18n::t(Key::AgentsNoLogin).to_string(),
         Unavailable::KeyMissing(KeyRef::File(path)) => i18n::filled(
             Key::TplAgentsKeyFileMissing,
             &[("path", &path.display().to_string())],
@@ -94,19 +93,8 @@ pub(crate) fn unavailable_text(reason: &Unavailable) -> String {
         Unavailable::NoKeptPrices => {
             i18n::t(Key::AgentsNoKeptPrices).to_string()
         },
-        Unavailable::NoSessionFile(session) => i18n::filled(
-            Key::TplAgentsNoSessionFile,
-            &[("id", session.as_str())],
-        ),
         Unavailable::NoSessionFiles => {
             i18n::t(Key::AgentsNoSessionFiles).to_string()
-        },
-        Unavailable::NotAFolder(path) => i18n::filled(
-            Key::TplAgentsNotAFolder,
-            &[("path", &path.display().to_string())],
-        ),
-        Unavailable::ProgramNotFound(program) => {
-            i18n::filled(Key::TplAgentsProgramMissing, &[("program", program)])
         },
         Unavailable::ReadStopped => i18n::t(Key::AgentsReadStopped).to_string(),
         Unavailable::NoLogIn => i18n::t(Key::AgentsNoLogIn).to_string(),
@@ -234,8 +222,8 @@ fn unexpected_text(reason: &Unexpected) -> String {
 mod tests {
     use std::path::PathBuf;
 
+    use otty_agents::AgentId;
     use otty_agents::fixtures::format_change;
-    use otty_agents::{AgentId, SessionId};
     use otty_app_i18n::Locale;
     use otty_app_testing::alone::is_alone;
     use otty_plugin_types::PluginFailureKind;
@@ -272,17 +260,13 @@ mod tests {
             ))),
             not_available(Unavailable::NoStatistics(AgentId::new("coder"))),
             not_available(Unavailable::NoBill),
-            not_available(Unavailable::NoLogin),
             not_available(Unavailable::KeyMissing(key_file.clone())),
             not_available(Unavailable::KeyMissing(key_variable.clone())),
             not_available(Unavailable::KeyEmpty(key_file)),
             not_available(Unavailable::KeyEmpty(key_variable)),
             not_available(Unavailable::KeyVariableNotValid),
             not_available(Unavailable::NoKeptPrices),
-            not_available(Unavailable::NoSessionFile(SessionId::new("a1"))),
             not_available(Unavailable::NoSessionFiles),
-            not_available(Unavailable::NotAFolder(path.clone())),
-            not_available(Unavailable::ProgramNotFound("coder")),
             not_available(Unavailable::ReadStopped),
             not_available(Unavailable::NoLogIn),
             unexpected(Unexpected::ServerStatus(502)),

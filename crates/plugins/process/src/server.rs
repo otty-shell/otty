@@ -395,7 +395,6 @@ fn load(
         });
     }));
     let answer = LoadAnswer {
-        load_kind: plugin.load_kind(),
         has_language_receiver: plugin.has_language_receiver(),
     };
 

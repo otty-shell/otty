@@ -481,7 +481,7 @@ mod tests {
             opened.borrow_mut().push(path.to_path_buf());
             if path.ends_with("b.jsonl") {
                 return Err(SourceError::NotAvailable(
-                    crate::error::Unavailable::NoLogin,
+                    crate::error::Unavailable::NoSessionFiles,
                 ));
             }
             Ok(folder.read(path))
@@ -501,7 +501,7 @@ mod tests {
         assert_eq!(
             failed,
             Err(SourceError::NotAvailable(
-                crate::error::Unavailable::NoLogin
+                crate::error::Unavailable::NoSessionFiles
             ))
         );
         assert_eq!(folder.opened.borrow().clone(), ["b.jsonl"]);
