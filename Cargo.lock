@@ -4694,6 +4694,7 @@ dependencies = [
  "thiserror 2.0.18",
  "toml",
  "url",
+ "wasmparser 0.254.2",
 ]
 
 [[package]]
@@ -4721,6 +4722,20 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.18",
+]
+
+[[package]]
+name = "otty-plugin-registry"
+version = "0.1.0"
+dependencies = [
+ "otty-plugin-manifest",
+ "otty-plugin-types",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "thiserror 2.0.18",
+ "toml",
 ]
 
 [[package]]

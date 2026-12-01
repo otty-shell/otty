@@ -9,21 +9,17 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
-use otty_plugin_host::{ContractError, ExportedApi};
 pub use otty_plugin_manifest::MANIFEST_FILE;
-use otty_plugin_manifest::Manifest;
+use otty_plugin_manifest::{ContractError, ExportedApi, Manifest};
 use otty_plugin_types::{
     DiskWork, FileHashes, InstallError, InstallPlan, InstallStep,
-    MAX_ICON_BYTES, PlanFiles, ReleaseFile, Source,
+    MAX_ICON_BYTES, MAX_MANIFEST_BYTES, MAX_WASM_BYTES, PlanFiles, ReleaseFile,
+    Source,
 };
 
 use crate::github::Release;
 use crate::http::{HttpClient, HttpError};
 use crate::icon::check_icon;
-/// The largest `.wasm` OTTY installs.
-pub const MAX_WASM_BYTES: u64 = 20 * 1024 * 1024;
-/// The largest manifest OTTY reads.
-pub(crate) const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 
 /// The release `release` of the repository `source`, whose manifest
 /// `manifest` was downloaded as `manifest_bytes` and whose `.wasm`,

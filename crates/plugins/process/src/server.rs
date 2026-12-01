@@ -431,8 +431,8 @@ fn compile(
 
 #[cfg(test)]
 mod tests {
-    use otty_plugin_host::{ContractError, LoadError};
-    use otty_plugin_manifest::{ManifestError, PartRef};
+    use otty_plugin_host::LoadError;
+    use otty_plugin_manifest::{ContractError, ManifestError, PartRef};
 
     use super::*;
     use crate::testing::{MINIMAL_MANIFEST, TempDir, host_fixture};

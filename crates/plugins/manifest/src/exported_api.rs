@@ -1,16 +1,19 @@
 //! The contracts a component exports, read from its export names and
 //! checked against the parts of its manifest. The manifest names no
 //! contract: the SDK a plugin is built with decides the versions, and they
-//! are in the `.wasm`.
+//! are in the `.wasm`. The names are read with `wasmparser` alone, so the
+//! host and the registry's tool read them by one rule, and the tool builds
+//! without wasmtime.
 
 use std::collections::BTreeMap;
 use std::fmt;
 
-use otty_plugin_manifest::{Contract, ContractVersion, Manifest};
 use semver::Version;
-use wasmtime::wasmparser::{BinaryReaderError, Parser, Payload};
+use wasmparser::{BinaryReaderError, Parser, Payload};
 
+use crate::contract::{Contract, ContractVersion};
 use crate::contract_error::ContractError;
+use crate::manifest::Manifest;
 
 /// The contracts a component exports, each in the version it exports,
 /// read from its export names such as `otty:agents-agent/agent@0.1.0`.
@@ -20,6 +23,11 @@ pub struct ExportedApi {
 }
 
 impl ExportedApi {
+    /// Every exported contract with its version, ordered by contract.
+    pub fn versions(&self) -> &BTreeMap<Contract, ContractVersion> {
+        &self.versions
+    }
+
     /// The exported version of `contract`, if the component exports it.
     pub fn version_of(&self, contract: Contract) -> Option<ContractVersion> {
         self.versions.get(&contract).copied()
@@ -30,8 +38,7 @@ impl ExportedApi {
     /// twice or with a version that is not semver.
     ///
     /// ```
-    /// use otty_plugin_host::ExportedApi;
-    /// use otty_plugin_manifest::Contract;
+    /// use otty_plugin_manifest::{Contract, ExportedApi};
     ///
     /// let exported = ExportedApi::of_exports(
     ///     ["otty:agents-agent/agent@0.1.3", "wasi:cli/run@0.2.0"].into_iter(),
@@ -74,7 +81,8 @@ impl ExportedApi {
 
     /// The contracts the component in the bytes `wasm` exports, read
     /// without compiling it: an install or an update check reads a
-    /// release's `.wasm` before anything else is done with it.
+    /// release's `.wasm` before anything else is done with it, and the
+    /// registry's tool reads a built one.
     pub fn of_wasm(wasm: &[u8]) -> Result<Self, ContractError> {
         let unreadable = |error: BinaryReaderError| {
             ContractError::Unreadable(error.to_string())
@@ -155,12 +163,11 @@ impl fmt::Display for ExportedApi {
 
 #[cfg(test)]
 mod tests {
-    use otty_plugin_manifest::{Manifest, PartKind, PartRef};
-
     use super::*;
+    use crate::part::{PartKind, PartRef};
     use crate::testing::{
-        TEST_PLUGIN_MANIFEST, TempDir, contract_version, example_wasm, fixture,
-        fixture_with_agent_0_2,
+        OPENAI_MANIFEST, OPENCODE_MANIFEST, host_example_wasm, host_fixture,
+        with_agent_0_2,
     };
 
     fn exports(names: &[&str]) -> ExportedApi {
@@ -168,17 +175,11 @@ mod tests {
     }
 
     fn agent_only() -> Manifest {
-        Manifest::parse(TEST_PLUGIN_MANIFEST).expect("valid")
+        Manifest::parse(OPENCODE_MANIFEST).expect("valid")
     }
 
     fn agent_and_provider() -> Manifest {
-        let text = format!(
-            "{TEST_PLUGIN_MANIFEST}\n[[agents.provider]]\nid = \
-             \"test-provider\"\nname = \"Test provider\"\nicon = \
-             \"test.svg\"\nhosts = [\"example.com\"]\n"
-        );
-
-        Manifest::parse(&text).expect("valid")
+        Manifest::parse(OPENAI_MANIFEST).expect("valid")
     }
 
     #[test]
@@ -246,7 +247,7 @@ mod tests {
             error,
             ContractError::NeedsNewerOtty {
                 contract: Contract::Agent,
-                version: contract_version(0, 2),
+                version: ContractVersion::new(0, 2),
             }
         );
         assert_eq!(
@@ -266,7 +267,7 @@ mod tests {
             checked,
             Err(ContractError::NeedsNewerOtty {
                 contract: Contract::Provider,
-                version: contract_version(0, 3),
+                version: ContractVersion::new(0, 3),
             })
         );
     }
@@ -279,13 +280,11 @@ mod tests {
         let error = checked.expect_err("refused");
         assert_eq!(
             error,
-            ContractError::PartWithoutContract(PartRef::provider(
-                "test-provider"
-            ))
+            ContractError::PartWithoutContract(PartRef::provider("openai"))
         );
         assert_eq!(
             error.to_string(),
-            "The provider part `test-provider` needs the `agents.provider` \
+            "The provider part `openai` needs the `agents.provider` \
              contract, but the .wasm does not export it"
         );
     }
@@ -327,8 +326,8 @@ mod tests {
     /// compiling it, as an install or an update check needs.
     #[test]
     fn the_contracts_of_a_wasm_are_read_from_its_bytes() {
-        let example = std::fs::read(example_wasm()).expect("example");
-        let minimal = std::fs::read(fixture("minimal")).expect("minimal");
+        let example = host_example_wasm();
+        let minimal = host_fixture("minimal");
 
         let example = ExportedApi::of_wasm(&example).expect("a component");
         let minimal = ExportedApi::of_wasm(&minimal).expect("a component");
@@ -342,15 +341,13 @@ mod tests {
 
     #[test]
     fn a_wasm_that_exports_a_newer_agent_contract_reads_as_one() {
-        let folder = TempDir::new();
-        let path = fixture_with_agent_0_2("minimal", folder.path());
-        let bytes = std::fs::read(path).expect("the test plugin");
+        let bytes = with_agent_0_2(host_fixture("minimal"));
 
         let exported = ExportedApi::of_wasm(&bytes).expect("a component");
 
         assert_eq!(
             exported.version_of(Contract::Agent),
-            Some(contract_version(0, 2))
+            Some(ContractVersion::new(0, 2))
         );
     }
 

@@ -117,7 +117,15 @@ impl fmt::Display for PartRef {
 
 /// Whether `id` is a valid plugin or part id: lowercase ASCII letters,
 /// digits and dashes, not empty, with no dash at either end.
-pub(crate) fn is_valid_id(id: &str) -> bool {
+///
+/// ```
+/// use otty_plugin_manifest::is_valid_id;
+///
+/// assert!(is_valid_id("open-ai"));
+/// assert!(!is_valid_id("Open_AI"));
+/// assert!(!is_valid_id("-openai"));
+/// ```
+pub fn is_valid_id(id: &str) -> bool {
     let allowed = !id.is_empty()
         && id.bytes().all(|byte| {
             byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'

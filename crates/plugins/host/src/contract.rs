@@ -1,6 +1,7 @@
 //! The one place that maps each contract version a component exports to
 //! the bindings this OTTY keeps for it. Which contracts a component
-//! exports, and in which versions, is read by [`ExportedApi`].
+//! exports, and in which versions, is read by [`ExportedApi`] of
+//! `otty-plugin-manifest`.
 //!
 //! The bindings read the WIT files of `otty-plugin-sdk`, a module per
 //! version, such as `agents::agent::v0_1` for `otty:agents-agent@0.1.0`. A
@@ -11,13 +12,12 @@
 //! of `AgentCalls` converts between the 0.1 types and them with `From`. The
 //! old version stays as long as plugins use it.
 
-use otty_plugin_manifest::{Contract, ContractVersion};
+use otty_plugin_manifest::{Contract, ContractVersion, ExportedApi};
 use wasmtime::component::InstancePre;
 
 use crate::agents::agent::AgentExports;
 use crate::agents::provider::ProviderExports;
 use crate::calls::CallState;
-use crate::exported_api::ExportedApi;
 use crate::language::LanguageExports;
 use crate::load_error::LoadError;
 

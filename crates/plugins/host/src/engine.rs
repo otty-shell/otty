@@ -7,7 +7,7 @@ use std::sync::{Arc, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use otty_plugin_manifest::{Environment, Manifest};
+use otty_plugin_manifest::{Environment, ExportedApi, Manifest};
 use wasmtime::component::{HasSelf, Linker};
 use wasmtime::{Config, Engine};
 
@@ -15,7 +15,6 @@ use crate::cache::CompiledCache;
 use crate::calls::CallState;
 use crate::contract::ContractExports;
 use crate::engine_error::EngineError;
-use crate::exported_api::ExportedApi;
 use crate::imports::refused_imports;
 use crate::load_error::LoadError;
 use crate::operations::v0_1::Operations;
@@ -270,11 +269,10 @@ fn ticks_behind(elapsed: Duration, moved: u64) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use otty_plugin_manifest::PartRef;
+    use otty_plugin_manifest::{ContractError, PartRef};
 
     use super::*;
     use crate::cache::LoadKind;
-    use crate::contract_error::ContractError;
     use crate::testing::{
         TEST_PLUGIN_MANIFEST, TempDir, fixture, fixture_with_agent_0_2,
         load_fixture, test_env,

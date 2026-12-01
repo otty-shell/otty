@@ -21,6 +21,7 @@
 //! no engine, network or disk code, so the app's core crates show the
 //! values without building them.
 
+mod file_limits;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
 mod icon_problem;
@@ -39,7 +40,10 @@ mod source;
 mod update_report;
 mod user_agent;
 
-pub use crate::icon_problem::{IconProblem, MAX_ICON_BYTES};
+pub use crate::file_limits::{
+    MAX_ICON_BYTES, MAX_MANIFEST_BYTES, MAX_WASM_BYTES,
+};
+pub use crate::icon_problem::IconProblem;
 pub use crate::install_error::{DiskWork, InstallError};
 pub use crate::install_plan::{InstallPlan, PlanFiles, ReleaseFile};
 pub use crate::install_step::InstallStep;

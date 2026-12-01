@@ -10,9 +10,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use mockall::mock;
-use otty_plugin_host::{ContractError, PluginEngine};
+use otty_plugin_host::PluginEngine;
 use otty_plugin_manifest::{
-    Contract, ContractVersion, Environment, Manifest, PartRef,
+    Contract, ContractError, ContractVersion, Environment, Manifest, PartRef,
 };
 use otty_plugin_types::{
     InstallError, InstallStep, InstalledPlugin, PluginRecords,

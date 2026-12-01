@@ -2,9 +2,8 @@
 //! plugin process as it is (issue 17 of spec
 //! 2026-11-27-agents-review-followups); the installer keeps its text.
 
+use otty_plugin_manifest::ContractError;
 use serde::{Deserialize, Serialize};
-
-use crate::contract_error::ContractError;
 
 /// Why a plugin was not loaded, in plain words. A reason of wasmtime or
 /// the system is kept as its text.

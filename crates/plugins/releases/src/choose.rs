@@ -6,15 +6,14 @@
 
 use otty_plugin_manifest::Manifest;
 use otty_plugin_types::{
-    InstallError, InstallPlan, InstallStep, InstalledPlugin, RepositoryUrl,
-    SkippedRelease, Source,
+    InstallError, InstallPlan, InstallStep, InstalledPlugin,
+    MAX_MANIFEST_BYTES, MAX_WASM_BYTES, RepositoryUrl, SkippedRelease, Source,
 };
 
 use crate::github::{Release, releases_api, releases_of};
 use crate::http::{HttpClient, HttpError};
 use crate::package::{
-    self, MANIFEST_FILE, MAX_MANIFEST_BYTES, MAX_WASM_BYTES, check_contracts,
-    download, sha256_hex,
+    self, MANIFEST_FILE, check_contracts, download, sha256_hex,
 };
 
 /// The largest releases list OTTY reads.

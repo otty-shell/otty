@@ -65,9 +65,8 @@ pub enum Refusal {
 
 #[cfg(test)]
 mod tests {
-    use otty_plugin_host::ContractError;
     use otty_plugin_manifest::{
-        Contract, ContractVersion, PartRef, ProgramPlaceError,
+        Contract, ContractError, ContractVersion, PartRef, ProgramPlaceError,
     };
 
     use super::*;

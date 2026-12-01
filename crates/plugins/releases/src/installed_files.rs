@@ -12,11 +12,10 @@ use std::path::Path;
 use otty_plugin_manifest::Manifest;
 use otty_plugin_types::{
     InstallError, InstalledFilesError, InstalledPlugin, MAX_ICON_BYTES,
+    MAX_MANIFEST_BYTES, MAX_WASM_BYTES,
 };
 
-use crate::package::{
-    MANIFEST_FILE, MAX_MANIFEST_BYTES, MAX_WASM_BYTES, read_limited, sha256_hex,
-};
+use crate::package::{MANIFEST_FILE, read_limited, sha256_hex};
 
 /// The manifest and the bytes of the `.wasm` of an installed plugin, each
 /// the file OTTY installed.

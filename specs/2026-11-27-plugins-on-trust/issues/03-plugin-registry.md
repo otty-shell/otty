@@ -120,17 +120,26 @@ version is at `{download}/{id}-v{version}/{name}`.
 
 ## The tool
 
-The checks and the build of `registry.json` are a small Rust crate in the
-registry repository (`otty-registry`), with tests for its rules: the
-version order, unchanged old versions, the manifest match, the build of
-`registry.json`. It works on local files only; the workflows do the git
-and GitHub steps and call it.
+The checks and the build of `registry.json` are the crate
+`otty-plugin-registry` in OTTY (`crates/plugins/registry`, owner,
+2026-12-01), so OTTY and the registry share one rule for the manifest,
+the contracts and the format of `registry.json`; OTTY reads the catalog
+with its types (issue 10). The workflows install it from a pinned OTTY
+commit (`cargo install --git https://github.com/otty-shell/otty --rev
+<commit> otty-plugin-registry`) and do the git, build and GitHub steps
+themselves. Its commands and the formats of `SHA256SUMS` and `CONTRACTS`
+are in its README.
 
-It parses the manifest with `otty-plugin-manifest` and reads the exported
-contracts with OTTY's own reader (`ExportedApi` of `otty-plugin-host`), as
-git dependencies on OTTY, so OTTY and the registry follow one rule. If
-that pulls wasmtime into the tool, the reader moves to a light crate of
-OTTY first; it is not copied.
+Decided while building it:
+
+- an old version may drop `yanked` only when it becomes `blocked`;
+  `blocked` never goes away;
+- no pre-release and no build metadata in versions;
+- `repository` is written exactly as `https://github.com/<owner>/<repo>`;
+- a blocked version is never built, since the build runs its code;
+- a plugin with no published version yet is left out of `registry.json`;
+- `registry.json` is read leniently: an unknown field or contract is
+  skipped, so an older OTTY keeps reading a newer catalog.
 
 ## The three plugins
 

@@ -2,8 +2,7 @@
 //! plugin is"): the installer checks each icon, and the text of a refusal
 //! is what Plugins mode shows.
 
-/// The largest icon OTTY keeps.
-pub const MAX_ICON_BYTES: u64 = 16 * 1024;
+use crate::file_limits::MAX_ICON_BYTES;
 
 /// Why an icon is refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

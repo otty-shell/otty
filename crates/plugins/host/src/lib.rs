@@ -6,14 +6,15 @@
 //! [`Manifest`](otty_plugin_manifest::Manifest), `otty-plugin.toml`, read and
 //! checked by `otty-plugin-manifest`: the plugin and its parts. The
 //! contract versions are not in it: the component exports them, as the
-//! SDK it was built with decides, and [`ExportedApi`] reads them.
+//! SDK it was built with decides, and
+//! [`ExportedApi`](otty_plugin_manifest::ExportedApi) reads them.
 //!
 //! The one [`PluginEngine`] compiles a plugin, or reads it from the disk
 //! cache, refuses imports other than `wasi:cli`, `wasi:io` and `otty:*`,
 //! and checks that every part has its contract exported, that every
 //! exported contract of a kind of part has a part, and that this OTTY
 //! knows every exported version. Why it did not is a [`LoadError`], with
-//! the [`ContractError`] of the exports; why the engine could not be set
+//! the [`ContractError`](otty_plugin_manifest::ContractError) of the exports; why the engine could not be set
 //! up, an [`EngineError`]. They cross the plugin process as values.
 //! A [`LoadedPlugin`] is then called part by part: a [`CallBatch`] holds a
 //! store with an empty WASI context and a 64 MiB memory cap, and each call
@@ -78,10 +79,8 @@ mod call_slots;
 mod call_terminals;
 mod calls;
 mod contract;
-mod contract_error;
 mod engine;
 mod engine_error;
-mod exported_api;
 mod failure_kind;
 mod https;
 mod imports;
@@ -106,10 +105,8 @@ pub use crate::cache::{LoadKind, wasm_hash};
 pub use crate::call_programs::TalkHandle;
 pub use crate::call_terminals::TerminalHandle;
 pub use crate::calls::{CallBatch, CallError, CallKind, WaitListener};
-pub use crate::contract_error::ContractError;
 pub use crate::engine::PluginEngine;
 pub use crate::engine_error::EngineError;
-pub use crate::exported_api::ExportedApi;
 pub use crate::load_error::LoadError;
 /// A file `files.list` found: its path, size and change time.
 pub use crate::operations::v0_1::otty::host::files::FileInfo;

@@ -14,13 +14,12 @@ rust-version = { workspace = true }
 [dependencies]
 # A warning when an old folder or compiled copy can not be removed.
 log = { workspace = true }
-# The contracts a `.wasm` exports, read before it is installed with the
-# parser wasmtime is built with, and why they are refused. Its `wasm_hash`
-# gives the SHA-256 of each plugin file, recorded per release tag, so the
+# Its `wasm_hash` gives the SHA-256 of each plugin file, recorded per release tag, so the
 # recorded hash of a `.wasm` is the name of its compiled copy.
 otty-plugin-host = { path = "../host", version = "0.1.0" }
 # The manifest, its contract versions and the plugin version (semver)
-# release tags are read as.
+# release tags are read as; the contracts a `.wasm` exports, read before it
+# is installed, and why they are refused.
 otty-plugin-manifest = { path = "../manifest", version = "0.1.0" }
 # The plain values it records and reports: the installed plugins, the
 # install plan, the steps of an install and the report of an update check;

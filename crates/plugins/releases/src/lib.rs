@@ -51,4 +51,4 @@ pub use crate::http::{HttpBody, HttpClient, HttpError, UreqClient};
 pub use crate::installed_files::InstalledFiles;
 pub use crate::installer::Installer;
 pub use crate::installer::updates::UPDATE_CHECK_EVERY;
-pub use crate::package::{MANIFEST_FILE, MAX_WASM_BYTES};
+pub use crate::package::MANIFEST_FILE;
