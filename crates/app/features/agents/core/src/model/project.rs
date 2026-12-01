@@ -228,8 +228,8 @@ pub(crate) fn session_columns() -> Vec<TableColumn> {
 }
 
 /// The cells of a session in the order of the columns: its title, its
-/// profile with the agent's `icon` as a link to the profile, its agent
-/// and how long ago it changed. The table draws only SVG icons, so an
+/// profile with the agent's `icon` as a link to the profile, and how long
+/// ago it changed. The table draws only SVG icons, so an
 /// agent with none shows the icon of Agents mode.
 fn cells(
     session: &TableSession<'_>,
@@ -244,7 +244,6 @@ fn cells(
             SessionColumn::Profile => {
                 TableCell::icon_link(icon.clone(), session.profile_name())
             },
-            SessionColumn::Agent => TableCell::muted(session.agent_name()),
             SessionColumn::Updated => TableCell::muted(i18n::time_ago_since(
                 now,
                 session.changed_at(),
@@ -305,7 +304,7 @@ mod tests {
     }
 
     #[test]
-    fn the_table_lists_each_session_with_its_agent_profile_and_age() {
+    fn the_table_lists_each_session_with_its_profile_and_age() {
         let state = otty();
 
         let project = project(&state);
@@ -327,13 +326,11 @@ mod tests {
                 vec![
                     TableCell::plain("Title of x1"),
                     profile("codex", "Codex"),
-                    TableCell::muted("Codex"),
                     TableCell::muted(i18n::t(Key::JustNow)),
                 ],
                 vec![
                     TableCell::plain("Title of c1"),
                     profile("claude-code", "Claude Code"),
-                    TableCell::muted("Claude Code"),
                     TableCell::muted(i18n::with_count(Key::TplMinutesAgo, 2)),
                 ],
             ]
@@ -343,10 +340,10 @@ mod tests {
     }
 
     /// Owner, issue 34: no Branch column; a session's branch is not shown.
-    /// Spec 2026-11-19, Decision 6: the Profile column, with the agent
-    /// icon and a link, comes before Agent.
+    /// Owner, 2026-12-01: no Agent column; the Profile column, with the
+    /// agent icon and a link (spec 2026-11-19, Decision 6), says it.
     #[test]
-    fn the_columns_are_title_profile_agent_and_updated() {
+    fn the_columns_are_title_profile_and_updated() {
         let titles: Vec<String> = session_columns()
             .iter()
             .map(|column| column.title().to_string())
@@ -357,7 +354,6 @@ mod tests {
             [
                 i18n::t(Key::AgentsColumnTitle),
                 i18n::t(Key::AgentsProfile),
-                i18n::t(Key::AgentsAgent),
                 i18n::t(Key::AgentsColumnUpdated),
             ]
         );

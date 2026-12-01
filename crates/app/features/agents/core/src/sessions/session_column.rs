@@ -9,26 +9,23 @@ use otty_app_i18n::Key;
 pub(crate) const TITLE_KEY: &str = "title";
 /// The key of the Profile column in the tag search.
 pub(crate) const PROFILE_KEY: &str = "profile";
-/// The key of the Agent column in the tag search.
-pub(crate) const AGENT_KEY: &str = "agent";
 
 /// A column of the sessions table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SessionColumn {
     /// The title of the session.
     Title,
-    /// Its profile, with the icon of its agent.
+    /// Its profile, with the icon of its agent, which also tells its
+    /// agent: no column of its own says the agent again.
     Profile,
-    /// Its agent.
-    Agent,
     /// How long ago it changed.
     Updated,
 }
 
 impl SessionColumn {
     /// Every column, in the order the table shows them.
-    pub(crate) const ALL: [Self; 4] =
-        [Self::Title, Self::Profile, Self::Agent, Self::Updated];
+    pub(crate) const ALL: [Self; 3] =
+        [Self::Title, Self::Profile, Self::Updated];
 
     /// Its position in the table.
     pub(crate) const fn index(self) -> usize {
@@ -40,7 +37,6 @@ impl SessionColumn {
         match self {
             Self::Title => Key::AgentsColumnTitle,
             Self::Profile => Key::AgentsProfile,
-            Self::Agent => Key::AgentsAgent,
             Self::Updated => Key::AgentsColumnUpdated,
         }
     }
@@ -51,7 +47,6 @@ impl SessionColumn {
         match self {
             Self::Title => Some(TITLE_KEY),
             Self::Profile => Some(PROFILE_KEY),
-            Self::Agent => Some(AGENT_KEY),
             Self::Updated => None,
         }
     }
@@ -60,14 +55,14 @@ impl SessionColumn {
     pub(crate) fn share(self) -> u16 {
         match self {
             Self::Title => 5,
-            Self::Profile | Self::Agent => 2,
+            Self::Profile => 2,
             Self::Updated => 1,
         }
     }
 
     /// Its least width in pixels, which keeps its title and a typical
     /// value readable: "Coder (Work)" with the agent icon in Profile, "12
-    /// min ago" in Updated. The four least widths and the "⋯" column (36
+    /// min ago" in Updated. The three least widths and the "⋯" column (36
     /// px) fit the sessions card of the smallest screen, 528 px inside the
     /// page and the card padding, so the table never scrolls sideways
     /// itself (issue 38, issue 25 of spec
@@ -77,7 +72,6 @@ impl SessionColumn {
         match self {
             Self::Title => 166,
             Self::Profile => 130,
-            Self::Agent => 100,
             Self::Updated => 96,
         }
     }

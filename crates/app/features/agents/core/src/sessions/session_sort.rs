@@ -34,9 +34,6 @@ pub(crate) fn sort_sessions(rows: &mut [TableSession<'_>], sort: ColumnSort) {
 
     rows.sort_by(|a, b| {
         let primary = match column {
-            SessionColumn::Agent => {
-                compare_text(a.agent_name(), b.agent_name())
-            },
             SessionColumn::Profile => {
                 compare_text(a.profile_name(), b.profile_name())
             },
@@ -89,10 +86,7 @@ mod tests {
 
     fn sorted_ids(sort: ColumnSort) -> Vec<String> {
         let project = project();
-        let mut rows = table_sessions(&project, |agent| match agent.as_str() {
-            "codex" => "Codex",
-            _ => "Claude Code",
-        });
+        let mut rows = table_sessions(&project);
 
         sort_sessions(&mut rows, sort);
 
@@ -149,24 +143,25 @@ mod tests {
     }
 
     #[test]
-    fn agents_and_profiles_sort_by_their_names_then_by_title() {
-        let by_agent =
-            sort_of(SessionColumn::Agent.index(), SortDirection::Ascending);
-        let by_profile =
+    fn profiles_sort_by_their_names_then_by_title() {
+        let ascending =
+            sort_of(SessionColumn::Profile.index(), SortDirection::Ascending);
+        let descending =
             sort_of(SessionColumn::Profile.index(), SortDirection::Descending);
 
-        assert_eq!(sorted_ids(by_agent), ["c2", "w1", "c1", "x1"]);
-        assert_eq!(sorted_ids(by_profile), ["x1", "w1", "c2", "c1"]);
+        assert_eq!(sorted_ids(ascending), ["c2", "c1", "w1", "x1"]);
+        assert_eq!(sorted_ids(descending), ["x1", "w1", "c2", "c1"]);
     }
 
-    /// Owner, issue 34: Updated is the fourth and last column, after the
-    /// Branch column went away.
+    /// Owner, issue 34: the Branch column went away. Owner, 2026-12-01:
+    /// the Agent column went away too, as the Profile column shows the
+    /// icon of the agent. Updated is the third and last column.
     #[test]
     fn updated_is_the_last_column_and_none_comes_after_it() {
         let by_title = pressed(newest_first(), SessionColumn::Title.index());
 
-        assert_eq!(SessionColumn::Updated.index(), 3);
-        assert_eq!(pressed(by_title, 4), by_title, "no such column");
+        assert_eq!(SessionColumn::Updated.index(), 2);
+        assert_eq!(pressed(by_title, 3), by_title, "no such column");
     }
 
     #[test]

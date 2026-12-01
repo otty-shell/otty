@@ -446,7 +446,7 @@ mod tests {
     fn a_tag_filters_the_table_of_its_project_and_each_project_keeps_its_own() {
         let mut state = otty_selected();
 
-        add_tag(&mut state, "Agent:Codex");
+        add_tag(&mut state, "Profile:Codex");
         let otty = shown_ids(&state);
         select_project(&mut state, "/work/site");
         let site = shown_ids(&state);
@@ -475,7 +475,7 @@ mod tests {
         let mut state = otty_selected();
         let _ = reduce(&mut state, AgentsIntent::SelectSession(1));
 
-        add_tag(&mut state, "Agent:Codex");
+        add_tag(&mut state, "Profile:Codex");
         let hidden = reduce(&mut state, AgentsIntent::ContinueSelected);
         search(&mut state, TagSearchAction::ClearTags);
         let _ = reduce(&mut state, AgentsIntent::Leave);

@@ -307,13 +307,11 @@ mod tests {
                 vec![
                     TableCell::plain("Fix the tabs"),
                     profile_cell("codex", "Codex (Work)"),
-                    TableCell::muted("Codex"),
                     TableCell::muted("5 min ago"),
                 ],
                 vec![
                     TableCell::plain("Add docs"),
                     profile_cell("claude-code", "Claude Code (Home)"),
-                    TableCell::muted("Claude Code"),
                     TableCell::muted("2 h ago"),
                 ],
             ],
@@ -420,7 +418,6 @@ mod tests {
                 vec![
                     TableCell::plain(format!("Session {index}")),
                     profile_cell("codex", "Codex (Work)"),
-                    TableCell::muted("Codex"),
                     TableCell::muted("5 min ago"),
                 ]
             })
@@ -567,7 +564,8 @@ mod tests {
         let search = TagSearch::default();
 
         let selected = sent(vm(&search, false), "Add docs");
-        let sorted = sent(vm(&search, false), i18n::t(Key::AgentsAgent));
+        let sorted =
+            sent(vm(&search, false), i18n::t(Key::AgentsColumnUpdated));
 
         assert_eq!(selected, vec![AgentsIntent::SelectSession(1)]);
         assert_eq!(sorted, vec![AgentsIntent::SortSessions(2)]);
@@ -754,7 +752,7 @@ mod tests {
         let mut tagged = TagSearch::default();
         let schema = TagSchema::new(sessions_table::keys(), Vec::new());
         for action in [
-            TagSearchAction::InputChanged(String::from("Agent:Codex")),
+            TagSearchAction::InputChanged(String::from("Profile:Codex")),
             TagSearchAction::Close,
             TagSearchAction::Apply,
         ] {
@@ -763,7 +761,7 @@ mod tests {
         let themes = ThemeManager::new();
         let mut ui = simulator(screen(vm(&tagged, false), &themes));
 
-        let label = Tag::new("agent", "Codex").label(&sessions_table::keys());
+        let label = Tag::new("profile", "Codex").label(&sessions_table::keys());
         ui.find(label.as_str()).expect("the tag should show");
         ui.click(i18n::t(Key::TagsClearAll))
             .expect("clear all should show");

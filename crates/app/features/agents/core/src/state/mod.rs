@@ -357,7 +357,7 @@ impl AgentsState {
             return Vec::new();
         };
 
-        let sessions = self.table_sessions(project);
+        let sessions = sessions_table::table_sessions(project);
         let search = self.table.search(project.folder());
         sessions_table::shown(sessions, search, self.table.sort())
     }
@@ -367,7 +367,7 @@ impl AgentsState {
     pub(crate) fn session_schema(&self) -> Option<TagSchema> {
         let project = self.selected_project()?;
 
-        let sessions = self.table_sessions(project);
+        let sessions = sessions_table::table_sessions(project);
         Some(sessions_table::schema(sessions, self.table.sort()))
     }
 
@@ -706,15 +706,6 @@ impl AgentsState {
     /// Select the project of `folder`.
     pub(crate) fn select_project(&mut self, folder: PathBuf) {
         self.selection = Some(Selection::Project(folder));
-    }
-
-    /// Every session of `project`, newest first, with the names of their
-    /// agents.
-    fn table_sessions<'a>(
-        &'a self,
-        project: &'a Project,
-    ) -> Vec<TableSession<'a>> {
-        sessions_table::table_sessions(project, |id| self.agent_name(id))
     }
 }
 

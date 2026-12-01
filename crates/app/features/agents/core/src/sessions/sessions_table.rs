@@ -8,16 +8,14 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use otty_agents::{AgentId, ProfileId, Project, ProjectSession, SessionId};
+use otty_agents::{ProfileId, Project, ProjectSession, SessionId};
 use otty_app_i18n as i18n;
 use otty_ui_kit::components::data_table::ColumnSort;
 use otty_ui_kit::components::tag_search::{
     SearchRow, TagKey, TagSchema, TagSearch, TagSearchAction,
 };
 
-use crate::sessions::session_column::{
-    AGENT_KEY, PROFILE_KEY, SessionColumn, TITLE_KEY,
-};
+use crate::sessions::session_column::{PROFILE_KEY, SessionColumn, TITLE_KEY};
 use crate::sessions::session_sort::{newest_first, pressed, sort_sessions};
 
 /// Which session a row stands for: the id of its profile and its own id.
@@ -46,22 +44,16 @@ impl SessionKey {
 }
 
 /// One session of a project as the table shows it: the session with its
-/// profile, and the name of its agent.
+/// profile.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct TableSession<'a> {
     entry: &'a ProjectSession,
-    agent_name: &'a str,
 }
 
 impl<'a> TableSession<'a> {
     /// The session with its profile.
     pub(crate) fn entry(&self) -> &'a ProjectSession {
         self.entry
-    }
-
-    /// The name of the session's agent, such as "Coder".
-    pub(crate) fn agent_name(&self) -> &'a str {
-        self.agent_name
     }
 
     /// The name of the session's profile.
@@ -89,7 +81,6 @@ impl<'a> TableSession<'a> {
     fn search_row(&self) -> SearchRow {
         SearchRow::new(self.title())
             .value(TITLE_KEY, self.title())
-            .value(AGENT_KEY, self.agent_name)
             .value(PROFILE_KEY, self.profile_name())
     }
 }
@@ -170,19 +161,12 @@ pub(crate) fn keys() -> Vec<TagKey> {
         .collect()
 }
 
-/// Every session of `project`, newest first, each with the name of its
-/// agent from `agent_name`.
-pub(crate) fn table_sessions<'a>(
-    project: &'a Project,
-    agent_name: impl Fn(&'a AgentId) -> &'a str,
-) -> Vec<TableSession<'a>> {
+/// Every session of `project`, newest first.
+pub(crate) fn table_sessions(project: &Project) -> Vec<TableSession<'_>> {
     project
         .sessions()
         .iter()
-        .map(|entry| TableSession {
-            entry,
-            agent_name: agent_name(entry.profile().agent()),
-        })
+        .map(|entry| TableSession { entry })
         .collect()
 }
 
@@ -241,25 +225,18 @@ mod tests {
         .remove(0)
     }
 
-    fn agent_name(agent: &AgentId) -> &str {
-        match agent.as_str() {
-            "codex" => "Codex",
-            _ => "Claude Code",
-        }
-    }
-
     /// The ids the table shows after `actions` in the search.
     fn shown_after(actions: &[TagSearchAction]) -> Vec<String> {
         let project = project();
         let sort = newest_first();
-        let schema = schema(table_sessions(&project, agent_name), sort);
+        let schema = schema(table_sessions(&project), sort);
         let mut table = SessionsTable::default();
         for action in actions {
             table.perform_search(project.folder(), action.clone(), &schema);
         }
 
         let search = table.search(project.folder());
-        shown(table_sessions(&project, agent_name), search, sort)
+        shown(table_sessions(&project), search, sort)
             .iter()
             .map(|session| session.id().as_str().to_string())
             .collect()
@@ -289,22 +266,22 @@ mod tests {
 
     #[test]
     fn each_key_filters_by_the_text_of_its_column() {
-        assert_eq!(shown_after(&tag("Agent:codex")), ["x1"]);
+        assert_eq!(shown_after(&tag("Profile:codex")), ["x1"]);
         assert_eq!(shown_after(&tag("Profile:work")), ["w1"]);
         assert_eq!(shown_after(&tag("Title:fix")), ["c1", "w1"]);
     }
 
     #[test]
     fn tags_of_two_keys_must_both_match() {
-        let mut actions = tag("Agent:Claude");
+        let mut actions = tag("Profile:Claude");
         actions.extend(tag("Title:docs"));
 
         assert_eq!(shown_after(&actions), ["w1", "c2"]);
     }
 
     /// Owner, issue 34: with the Branch column gone, the search has no
-    /// branch key either. The keys follow the columns: Profile comes
-    /// before Agent (spec 2026-11-19, Decision 6).
+    /// branch key either. Owner, 2026-12-01: with the Agent column gone,
+    /// it has no agent key either. The keys follow the columns.
     #[test]
     fn the_search_has_a_key_for_each_text_column() {
         assert_eq!(
@@ -312,7 +289,6 @@ mod tests {
             vec![
                 TagKey::new("title", i18n::t(Key::AgentsColumnTitle)),
                 TagKey::new("profile", i18n::t(Key::AgentsProfile)),
-                TagKey::new("agent", i18n::t(Key::AgentsAgent)),
             ]
         );
     }
@@ -320,8 +296,7 @@ mod tests {
     #[test]
     fn each_project_keeps_its_own_search() {
         let project = project();
-        let schema =
-            schema(table_sessions(&project, agent_name), newest_first());
+        let schema = schema(table_sessions(&project), newest_first());
         let mut table = SessionsTable::default();
 
         table.perform_search(
