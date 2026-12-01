@@ -75,12 +75,12 @@ agent and a made-up provider:
 | `*.svg`                          | One icon per part.                                                       |
 | `.github/workflows/check.yml`    | Tests and builds the plugin on every push; it releases nothing.          |
 
-The SDK is not on crates.io yet. The template takes it from the `agents` branch of the OTTY
+The SDK is not on crates.io yet. The template takes it from the `main` branch of the OTTY
 repository; once OTTY tags a release with it, depend on that tag instead:
 
 ```toml
 [dependencies]
-otty-plugin-sdk = { git = "https://github.com/otty-shell/otty", branch = "agents" }
+otty-plugin-sdk = { git = "https://github.com/otty-shell/otty", branch = "main" }
 # or, once OTTY tags a release with the SDK:
 # otty-plugin-sdk = { git = "https://github.com/otty-shell/otty", tag = "<OTTY release tag>" }
 ```
