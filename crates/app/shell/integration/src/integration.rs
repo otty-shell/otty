@@ -10,7 +10,9 @@
 //! their normal place. A bash tab starts as a login shell in POSIX mode with
 //! `ENV` naming the start file of the `bash` folder, which turns POSIX mode
 //! off, reads the user's start files and loads the hooks: a login bash
-//! ignores `--rcfile`.
+//! ignores `--rcfile`. The bash of macOS at `/bin/bash`, Apple's build of
+//! bash 3.2, never reads `ENV`, so its tab is a plain login bash without
+//! the integration.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -42,6 +44,10 @@ const ORIGINAL_ZDOTDIR: &str = "OTTY_ORIG_ZDOTDIR";
 /// The variable that tells the bash start file of OTTY the user's own
 /// `ENV`; without it, the user had none.
 const ORIGINAL_BASH_ENV: &str = "OTTY_BASH_ENV";
+
+/// The bash macOS ships: Apple's build of bash 3.2, which in POSIX mode
+/// reads the user's start files itself and never reads `ENV`.
+const APPLE_SYSTEM_BASH: &str = "/bin/bash";
 
 /// Build the session of the shell at `shell_path`, started in the home
 /// folder, with the OTTY shell integration whose files are written to
@@ -103,7 +109,8 @@ pub fn integrate(
 /// shell and reads the user's own start files. A `ZDOTDIR` OTTY inherited
 /// that names one of `otty_zdotdirs`, OTTY's own folders, or the zsh
 /// folder of `dir` is not the user's, so a zsh tab does not get it back.
-/// Other programs are returned unchanged.
+/// The bash of macOS at `/bin/bash` cannot load the integration, so it
+/// starts as a plain login shell. Other programs are returned unchanged.
 ///
 /// `dir` must be a folder only OTTY uses, never the user's config folder:
 /// the files there are written again when they differ from OTTY's.
@@ -112,7 +119,13 @@ pub fn with_shell_integration(
     dir: &Path,
     otty_zdotdirs: &[PathBuf],
 ) -> std::io::Result<LocalSessionOptions> {
-    integration_with(options, dir, otty_zdotdirs, &|name| env::var(name).ok())
+    integration_with(
+        options,
+        dir,
+        otty_zdotdirs,
+        cfg!(target_os = "macos"),
+        &|name| env::var(name).ok(),
+    )
 }
 
 /// Return the folder of OTTY's integration folder `dir` that zsh tabs get
@@ -131,13 +144,14 @@ pub fn zsh_integration_folder(dir: &Path) -> PathBuf {
     dir.join("zsh")
 }
 
-/// [`with_shell_integration`] with `own_var` giving the variables of
-/// OTTY's own environment that the shell must get back: `ZDOTDIR`,
-/// `OTTY_ORIG_ZDOTDIR` and `ENV`.
+/// [`with_shell_integration`] on macOS when `on_macos` is set, with
+/// `own_var` giving the variables of OTTY's own environment that the shell
+/// must get back: `ZDOTDIR`, `OTTY_ORIG_ZDOTDIR` and `ENV`.
 fn integration_with(
     options: LocalSessionOptions,
     dir: &Path,
     otty_zdotdirs: &[PathBuf],
+    on_macos: bool,
     own_var: &impl Fn(&str) -> Option<String>,
 ) -> std::io::Result<LocalSessionOptions> {
     match shell_name(options.program()).as_str() {
@@ -152,6 +166,9 @@ fn integration_with(
             );
 
             zsh_integration(options, &folder, &zdotdirs)
+        },
+        "bash" if on_macos && is_apple_system_bash(options.program()) => {
+            Ok(options.with_args(vec![String::from("-l")]))
         },
         "bash" => bash_integration(options, &dir.join("bash"), own_var),
         _ => Ok(options),
@@ -207,6 +224,12 @@ fn bash_integration(
     })
 }
 
+/// Whether `program` is the bash macOS ships at `/bin/bash`, which never
+/// reads `ENV`, so the bash start file of OTTY would never run in it.
+fn is_apple_system_bash(program: &str) -> bool {
+    Path::new(program) == Path::new(APPLE_SYSTEM_BASH)
+}
+
 /// Write `text` to `path` unless the file already holds it, so a shell
 /// that starts while the settings are applied never reads a file that is
 /// being written.
@@ -240,8 +263,19 @@ mod tests {
     }
 
     /// The integration of `options` in `dir` with `own` as OTTY's own
-    /// variables.
+    /// variables, on a system other than macOS.
     fn integrated(
+        options: LocalSessionOptions,
+        dir: &Path,
+        own: &[(&str, &str)],
+    ) -> LocalSessionOptions {
+        integrated_on(false, options, dir, own)
+    }
+
+    /// The integration of `options` in `dir` with `own` as OTTY's own
+    /// variables, on macOS when `on_macos` is set.
+    fn integrated_on(
+        on_macos: bool,
         options: LocalSessionOptions,
         dir: &Path,
         own: &[(&str, &str)],
@@ -253,7 +287,7 @@ mod tests {
 
         let otty_zdotdirs = [PathBuf::from(OTTY_CONFIG_FOLDER)];
 
-        integration_with(options, dir, &otty_zdotdirs, &|name| {
+        integration_with(options, dir, &otty_zdotdirs, on_macos, &|name| {
             own.get(name).cloned()
         })
         .expect("setup")
@@ -388,6 +422,41 @@ mod tests {
         assert!(with_own_env.removed_envs().is_empty());
     }
 
+    /// The bash of macOS at `/bin/bash` never reads `ENV` in POSIX mode,
+    /// so its tab starts as a plain login bash, without the integration:
+    /// no POSIX mode, no `ENV`, no files written. Elsewhere `/bin/bash` and
+    /// on macOS any other bash, such as Homebrew's, get the integration.
+    #[test]
+    fn the_bash_of_macos_starts_as_a_plain_login_shell() {
+        let dir = TempDir::new("integration-apple-bash");
+        let homebrew_dir = TempDir::new("integration-homebrew-bash");
+
+        let apple = integrated_on(
+            true,
+            shell_options("/bin/bash"),
+            dir.path(),
+            &[("ENV", "/home/user/.shrc")],
+        );
+        let homebrew = integrated_on(
+            true,
+            shell_options("/opt/homebrew/bin/bash"),
+            homebrew_dir.path(),
+            &[],
+        );
+
+        assert_eq!(apple.program(), "/bin/bash");
+        assert_eq!(apple.args(), ["-l"]);
+        assert!(apple.envs().get("ENV").is_none());
+        assert!(apple.removed_envs().is_empty());
+        assert_eq!(
+            apple.working_directory(),
+            &Some(PathBuf::from("/home/user/projects")),
+        );
+        assert!(files_in(dir.path()).is_empty());
+        assert_eq!(homebrew.args(), ["--posix", "-l"]);
+        assert!(homebrew.envs().get("ENV").is_some());
+    }
+
     #[test]
     fn given_other_program_when_integration_added_then_options_are_unchanged() {
         let temp_dir = TempDir::new("htop");
@@ -460,7 +529,7 @@ mod tests {
         use otty_app_testing::temp_dir::TempDir;
         use otty_ui_term::settings::LocalSessionOptions;
 
-        use super::{files_in, integrated};
+        use super::{files_in, integrated_on};
 
         /// The start of a block event the hooks print.
         const BLOCK_EVENT: &str = "\u{1b}Potty-dcs;block;";
@@ -472,7 +541,7 @@ mod tests {
         const MARKED_COMMAND: &str = "echo marked-command";
 
         /// The line the tab prints when it is asked what it read.
-        const REPORT: &str = r#"echo "READ=$READ;ZDOTDIR=${ZDOTDIR-unset};ORIG=${OTTY_ORIG_ZDOTDIR-unset};ENV=${ENV-unset};HISTFILE=${HISTFILE-unset};USER_HOOKS=${USER_HOOKS-};HOOKS=$(typeset -f _otty_precmd >/dev/null && echo on)""#;
+        const REPORT: &str = r#"echo "READ=$READ;ZDOTDIR=${ZDOTDIR-unset};ORIG=${OTTY_ORIG_ZDOTDIR-unset};ENV=${ENV-unset};HISTFILE=${HISTFILE-unset};USER_HOOKS=${USER_HOOKS-};HOOKS=$(typeset -f _otty_precmd >/dev/null && echo on);POSIX=$(shopt -qo posix 2>/dev/null && echo on)""#;
 
         /// A `.zshrc` as oh-my-zsh, powerlevel10k or starship set one up:
         /// a prompt of its own and precmd and preexec hooks of its own.
@@ -533,7 +602,26 @@ mod tests {
             let options = LocalSessionOptions::default()
                 .with_program(&program.to_string_lossy());
 
-            integrated(options, &place.integration, own)
+            integrated_on(
+                cfg!(target_os = "macos"),
+                options,
+                &place.integration,
+                own,
+            )
+        }
+
+        /// An installed bash the integration loads in. On macOS that is not
+        /// the system bash at `/bin/bash`, which never reads `ENV`, but one
+        /// from Homebrew.
+        fn integrated_bash() -> Option<PathBuf> {
+            if !cfg!(target_os = "macos") {
+                return installed_shell("bash");
+            }
+
+            ["/opt/homebrew/bin/bash", "/usr/local/bin/bash"]
+                .iter()
+                .map(PathBuf::from)
+                .find(|path| path.is_file())
         }
 
         /// What the tab of `options` prints when [`MARKED_COMMAND`] is
@@ -722,8 +810,8 @@ mod tests {
         /// command.
         #[test]
         fn a_bash_tab_reads_the_bash_profile_and_marks_commands() {
-            let Some(bash) = installed_shell("bash") else {
-                eprintln!("bash is not installed; skipped");
+            let Some(bash) = integrated_bash() else {
+                eprintln!("no bash with the integration is installed; skipped");
                 return;
             };
             let place = Place::new("real-bash");
@@ -740,6 +828,7 @@ mod tests {
 
             assert_eq!(reported(&printed, "READ"), " bash_profile");
             assert_eq!(reported(&printed, "ENV"), "unset");
+            assert_eq!(reported(&printed, "POSIX"), "");
             assert_eq!(
                 reported(&printed, "HISTFILE"),
                 place.home.join(".bash_history").to_string_lossy()
@@ -758,8 +847,8 @@ mod tests {
         /// bash itself would: `~/.profile`.
         #[test]
         fn a_bash_tab_without_a_bash_profile_reads_the_profile() {
-            let Some(bash) = installed_shell("bash") else {
-                eprintln!("bash is not installed; skipped");
+            let Some(bash) = integrated_bash() else {
+                eprintln!("no bash with the integration is installed; skipped");
                 return;
             };
             let place = Place::new("real-bash-profile");
@@ -777,8 +866,8 @@ mod tests {
         /// reads `~/.bashrc` then, and the hooks mark the command.
         #[test]
         fn a_bash_that_is_no_login_shell_reads_the_bashrc_and_marks_commands() {
-            let Some(bash) = installed_shell("bash") else {
-                eprintln!("bash is not installed; skipped");
+            let Some(bash) = integrated_bash() else {
+                eprintln!("no bash with the integration is installed; skipped");
                 return;
             };
             let place = Place::new("real-bash-rc");
@@ -797,6 +886,32 @@ mod tests {
             assert_eq!(reported(&printed, "READ"), " bashrc");
             assert_eq!(reported(&printed, "USER_HOOKS"), " prompt prompt");
             assert_command_is_marked(&printed);
+        }
+
+        /// The system bash of macOS starts as a plain login bash, as in
+        /// Terminal: it reads `~/.bash_profile` itself, is not in POSIX
+        /// mode, and has no hooks, because it never reads `ENV`.
+        #[cfg(target_os = "macos")]
+        #[test]
+        fn the_bash_of_macos_is_a_plain_login_shell() {
+            let place = Place::new("real-apple-bash");
+            start_file(
+                &place.home,
+                ".bash_profile",
+                "bash_profile",
+                BASH_PROFILE_WITH_HOOKS,
+            );
+            start_file(&place.home, ".bashrc", "bashrc", "");
+            let options = tab_of(Path::new("/bin/bash"), &place, &[]);
+
+            let printed = run_tab(&options, &place.home);
+
+            assert_eq!(reported(&printed, "READ"), " bash_profile");
+            assert_eq!(reported(&printed, "ENV"), "unset");
+            assert_eq!(reported(&printed, "POSIX"), "");
+            assert_eq!(reported(&printed, "HOOKS"), "");
+            assert_eq!(reported(&printed, "USER_HOOKS"), " prompt prompt");
+            assert!(events(&printed).is_empty());
         }
     }
 }

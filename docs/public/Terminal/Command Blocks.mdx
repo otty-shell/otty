@@ -122,6 +122,13 @@ as a login shell that reads your own startup files as usual, and loads the OTTY 
 | zsh   | Starts `zsh -l` with `ZDOTDIR` set to OTTY's `zsh` folder. The only file zsh reads there is a `.zshenv`, which at once puts your own `ZDOTDIR` back (or unsets it when you have none) and loads your `.zshenv`. zsh then reads your `.zprofile`, `.zshrc` and `.zlogin` from their usual place, and `zsh-hooks.zsh` loads at the first prompt, after them, so hooks and prompts of oh-my-zsh, powerlevel10k or starship keep working. Programs started in the tab never see OTTY's folder. | unchanged |
 | bash  | Starts `bash --posix -l` with `ENV` naming OTTY's start file, because a login bash ignores `--rcfile`. The start file unsets `ENV`, turns POSIX mode off, reads `/etc/profile` and the first of `~/.bash_profile`, `~/.bash_login` and `~/.profile`, as a login bash does, then `bash-hooks.bash`. The bash hooks use a small copy of [bash-preexec](https://github.com/rcaloras/bash-preexec) and keep your `PROMPT_COMMAND`. History stays in `~/.bash_history`. | unchanged |
 
+<Aside type="caution">
+The bash that comes with macOS at `/bin/bash` is version 3.2 and never reads `ENV`, so OTTY can't
+add its hooks there. A tab with it starts as a plain `bash -l`, as in Terminal, without command
+blocks. For blocks in bash on macOS, install a current bash, for example with `brew install bash`,
+and choose it in Settings.
+</Aside>
+
 The hooks load only in an interactive shell, and only once per shell. They need `od` and `tr`, which
 every Linux and macOS system has. To write the JSON they use `jq`, `python3`, `python` or `perl`,
 whichever is installed, and their own slower code when none is.
@@ -137,6 +144,7 @@ own zsh files, then delete them.
 | Where                                                  | Blocks                                       | What you get                                                               |
 | ------------------------------------------------------ | -------------------------------------------- | -------------------------------------------------------------------------- |
 | zsh or bash in an OTTY tab                             | <Badge text="yes" variant="success" />       | A block per command.                                                       |
+| The bash of macOS at `/bin/bash`                       | <Badge text="no" variant="caution" />        | A plain login bash; the history is one plain block.                        |
 | A full-screen program: `vim`, `htop`, `less`           | <Badge text="yes" variant="success" />       | The program takes the whole pane while it runs; then its command is a normal block again. |
 | Another shell: fish, nushell, PowerShell               | <Badge text="no" variant="caution" />        | The terminal works as usual; the history is one plain block.               |
 | A remote shell over SSH                                | <Badge text="no" variant="caution" />        | OTTY brings no hooks to the remote machine, so the whole remote session is one block. |
