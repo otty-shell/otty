@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use otty_plugin_manifest::{Environment, Manifest};
 use wasmtime::component::{HasSelf, Linker};
@@ -234,14 +234,23 @@ impl Starters {
     }
 }
 
-/// Starts the thread that moves the epoch on every [`TICK`] while the
-/// engine or one of its plugins lives.
+/// Starts the thread that moves the epoch on by one for every [`TICK`] of
+/// the clock while the engine or one of its plugins lives. A sleep may
+/// last much longer than a tick on a busy machine, so after each wake the
+/// thread catches up with the clock instead of counting its wakes.
 fn start_ticker(shared: Weak<EngineShared>) -> Result<(), EngineError> {
     thread::Builder::new()
         .name("otty-plugin-epoch".to_string())
         .spawn(move || {
+            let started = Instant::now();
+            let mut moved = 0;
+
             while let Some(shared) = shared.upgrade() {
-                shared.engine.increment_epoch();
+                let behind = ticks_behind(started.elapsed(), moved);
+                for _ in 0..behind {
+                    shared.engine.increment_epoch();
+                }
+                moved += behind;
                 drop(shared);
 
                 thread::sleep(TICK);
@@ -249,6 +258,14 @@ fn start_ticker(shared: Weak<EngineShared>) -> Result<(), EngineError> {
         })
         .map(|_| ())
         .map_err(|error| EngineError::Ticker(error.to_string()))
+}
+
+/// How many ticks the epoch is behind the clock: whole [`TICK`]s in
+/// `elapsed` since the ticker started, less the `moved` ones.
+fn ticks_behind(elapsed: Duration, moved: u64) -> u64 {
+    let due = elapsed.as_nanos() / TICK.as_nanos();
+
+    u64::try_from(due).unwrap_or(u64::MAX).saturating_sub(moved)
 }
 
 #[cfg(test)]
@@ -393,5 +410,18 @@ mod tests {
             .expect("refused");
 
         assert!(matches!(error, LoadError::Compile(_)));
+    }
+
+    /// A busy macOS runner wakes the ticker every ~45 ms instead of every
+    /// 10 ms; the epoch still follows the clock, so a 2 s deadline is not
+    /// stretched to 9 s.
+    #[test]
+    fn the_ticker_catches_up_with_the_clock_after_a_late_wake() {
+        assert_eq!(ticks_behind(Duration::ZERO, 0), 0);
+        assert_eq!(ticks_behind(Duration::from_millis(10), 0), 1);
+        assert_eq!(ticks_behind(Duration::from_millis(45), 0), 4);
+        assert_eq!(ticks_behind(Duration::from_millis(95), 4), 5);
+        assert_eq!(ticks_behind(Duration::from_millis(45), 4), 0);
+        assert_eq!(ticks_behind(Duration::from_millis(5), 4), 0);
     }
 }
