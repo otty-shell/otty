@@ -56,7 +56,6 @@ impl Delivery for NotificationsIntent {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
 
     use iced_test::simulator;
     use otty_app_domain::place::AppPlace;
@@ -94,8 +93,7 @@ mod tests {
             NotificationsIntent::PushWithPlace {
                 text: String::from("Plugin OpenAI asked to run a command"),
                 place: AppPlace::AgentsProfile {
-                    agent: String::from("codex"),
-                    folder: PathBuf::from("/home/user/.codex"),
+                    profile: String::from("default:codex"),
                 },
             },
         );

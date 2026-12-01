@@ -68,7 +68,7 @@ mod tests {
 
     use iced::{Point, Size};
     use iced_test::Simulator;
-    use otty_agents::{AgentId, Profile};
+    use otty_agents::{AgentId, Profile, ProfileId};
     use otty_app_theme::theme::ThemeManager;
     use otty_ui_kit::components::details_page::PADDING_X;
     use otty_ui_kit::components::screen_area::ScreenArea;
@@ -93,6 +93,7 @@ mod tests {
 
     fn work() -> Profile {
         Profile::added(
+            ProfileId::new("codex-work"),
             AgentId::new("codex"),
             "Codex (Work)",
             PathBuf::from("/home/user/.codex-work"),

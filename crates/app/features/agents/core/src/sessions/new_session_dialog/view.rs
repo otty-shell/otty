@@ -55,7 +55,9 @@ pub(crate) fn view(
         .map(|profile| NoteSelectOption::new(profile.name()))
         .collect();
     let picked = vm.profile.as_ref().and_then(|profile| {
-        vm.profiles.iter().position(|option| option == profile)
+        vm.profiles
+            .iter()
+            .position(|option| option.is_same_profile(profile))
     });
     let profiles: Vec<Profile> = vm.profiles;
     let mut profile = NoteSelect::new(options, picked, palette)

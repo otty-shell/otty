@@ -144,9 +144,9 @@ impl ProjectInfoViewModel {
             .shown()
             .iter()
             .filter(|shown| {
-                sessions
-                    .iter()
-                    .any(|entry| entry.profile() == shown.profile())
+                sessions.iter().any(|entry| {
+                    entry.profile().is_same_profile(shown.profile())
+                })
             })
             .map(|shown| ProjectProfileViewModel {
                 profile: shown.profile().clone(),

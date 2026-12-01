@@ -76,15 +76,15 @@ pub fn check_profile_config_dir(
     Ok(())
 }
 
-/// The profiles of `profiles` other than the one being edited.
+/// The profiles of `profiles` other than the one being edited, found by
+/// its id.
 fn other_profiles<'a>(
     profiles: &'a [&'a Profile],
     editing: Option<&'a Profile>,
 ) -> impl Iterator<Item = &'a Profile> {
-    profiles
-        .iter()
-        .copied()
-        .filter(move |profile| Some(*profile) != editing)
+    profiles.iter().copied().filter(move |profile| {
+        !editing.is_some_and(|editing| editing.is_same_profile(profile))
+    })
 }
 
 #[cfg(test)]
@@ -92,6 +92,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+    use crate::profile::ProfileId;
 
     fn claude_id() -> AgentId {
         AgentId::new("claude-code")
@@ -109,6 +110,7 @@ mod tests {
                 PathBuf::from("/home/user/.claude"),
             ),
             Profile::added(
+                ProfileId::new("semrush"),
                 claude_id(),
                 "Semrush",
                 PathBuf::from("/home/user/.claude-semrush"),
@@ -209,5 +211,31 @@ mod tests {
         assert_eq!(new, Ok(()));
         assert_eq!(other_agent, Ok(()));
         assert_eq!(own, Ok(()));
+    }
+
+    /// The profile being edited is found by its id: a copy from before a
+    /// rename, with the old name, is still the profile itself.
+    #[test]
+    fn the_edited_profile_under_its_old_name_is_no_other_profile() {
+        let profiles = profiles();
+        let profiles: Vec<&Profile> = profiles.iter().collect();
+        let before_rename = Profile::added(
+            ProfileId::new("semrush"),
+            claude_id(),
+            "Semrush (Old)",
+            PathBuf::from("/home/user/.claude-semrush"),
+        );
+
+        let name =
+            check_profile_name("Semrush", Some(&before_rename), &profiles);
+        let folder = check_profile_config_dir(
+            &claude_id(),
+            Path::new("/home/user/.claude-semrush"),
+            Some(&before_rename),
+            &profiles,
+        );
+
+        assert_eq!(name, Ok(()));
+        assert_eq!(folder, Ok(()));
     }
 }

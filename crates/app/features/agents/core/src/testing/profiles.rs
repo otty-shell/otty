@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use jiff::tz::TimeZone;
 use otty_agents::{
-    Account, AgentCommand, AgentSession, FoundAccounts, Profile, ProfileStatus,
-    Registry,
+    Account, AgentCommand, AgentSession, FoundAccounts, Profile, ProfileId,
+    ProfileStatus, Registry,
 };
 use otty_app_i18n::{self as i18n, Key};
 
@@ -32,6 +32,7 @@ pub(crate) fn claude() -> Profile {
 /// A Claude Code profile the user added, in `/home/user/.claude-work`.
 pub(crate) fn claude_work() -> Profile {
     Profile::added(
+        ProfileId::new("claude-code-work"),
         claude_id(),
         "Claude Code (Work)",
         PathBuf::from("/home/user/.claude-work"),
@@ -50,6 +51,7 @@ pub(crate) fn codex() -> Profile {
 /// A Codex profile the user added, in `/home/user/.codex-work`.
 pub(crate) fn codex_work() -> Profile {
     Profile::added(
+        ProfileId::new("codex-work"),
         codex_id(),
         "Codex (Work)",
         PathBuf::from("/home/user/.codex-work"),

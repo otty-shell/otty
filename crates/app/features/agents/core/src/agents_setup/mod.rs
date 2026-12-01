@@ -8,10 +8,10 @@
 //! It holds names and paths only, never a secret. `otty-app-agents-io`
 //! reads and writes it in OTTY's state database (`otty-app-state`). A default
 //! profile is kept under its agent's id with only the parts the user
-//! changed; an account by the plugin whose provider part found it and the
-//! part's id of the account (spec 2026-11-23-accounts-apart-from-profiles,
-//! "What OTTY stores"); a hidden profile by its agent and its config
-//! folder, so a default profile the user did not change can be hidden too.
+//! changed; an added profile with its id; an account by the plugin whose
+//! provider part found it and the part's id of the account (spec
+//! 2026-11-23-accounts-apart-from-profiles, "What OTTY stores"); a hidden
+//! profile by its id, which a new name or folder keeps.
 //!
 //! An own login is OTTY's own login of a provider part (spec
 //! 2026-11-23-accounts-apart-from-profiles, Decision 6), kept by its id;
@@ -32,17 +32,15 @@
 //! a plugin installed later under the same id starts with nothing (issue
 //! 07 of spec 2026-11-25-agents-review).
 
-mod hidden_profiles;
 mod saved_accounts;
 
 use std::path::{Path, PathBuf};
 
 use otty_agents::{
     Account, AgentId, DefaultProfileChanges, GivenKey, KeyRef, OwnLogin,
-    Profile,
+    Profile, ProfileId,
 };
 
-pub use self::hidden_profiles::HiddenProfile;
 pub use self::saved_accounts::SavedAccount;
 
 /// The agents setup: what the user set up in Agents mode and OTTY keeps in
@@ -55,10 +53,11 @@ pub use self::saved_accounts::SavedAccount;
 /// ```
 /// use std::path::PathBuf;
 ///
-/// use otty_agents::{AgentId, Profile};
+/// use otty_agents::{AgentId, Profile, ProfileId};
 /// use otty_app_agents::AgentsSetup;
 ///
 /// let work = Profile::added(
+///     ProfileId::new("6f0c1e2a"),
 ///     AgentId::new("coder"),
 ///     "Coder (Work)",
 ///     PathBuf::from("/home/user/.coder-work"),
@@ -73,7 +72,7 @@ pub struct AgentsSetup {
     default_changes: Vec<DefaultProfileChanges>,
     added: Vec<Profile>,
     accounts: Vec<SavedAccount>,
-    hidden_profiles: Vec<HiddenProfile>,
+    hidden_profiles: Vec<ProfileId>,
     own_logins: Vec<OwnLogin>,
     is_found_report_shown: bool,
     keyring_plugins: Vec<String>,
@@ -114,11 +113,6 @@ impl AgentsSetup {
         &self.accounts
     }
 
-    /// The profiles the user hid, of every agent.
-    pub fn hidden_profiles(&self) -> &[HiddenProfile] {
-        &self.hidden_profiles
-    }
-
     /// The plugins whose parts the user allowed to read the system
     /// keyring, each once.
     pub fn keyring_allowed_plugins(&self) -> &[String] {
@@ -145,12 +139,10 @@ impl AgentsSetup {
             .is_some_and(SavedAccount::is_hidden)
     }
 
-    /// Whether the user hid `profile`, by its agent and its config folder:
-    /// OTTY does not read it (spec 2026-11-19, Decision 7).
-    pub fn is_profile_hidden(&self, profile: &Profile) -> bool {
-        self.hidden_profiles
-            .iter()
-            .any(|hidden| hidden.is_of(profile))
+    /// Whether the user hid the profile `id`: OTTY does not read it (spec
+    /// 2026-11-19, Decision 7).
+    pub fn is_profile_hidden(&self, id: &ProfileId) -> bool {
+        self.hidden_profiles.contains(id)
     }
 
     /// Whether the Found by OTTY report was shown once: it opens by itself
@@ -191,14 +183,15 @@ impl AgentsSetup {
     /// name is `agent_name`, as the user left it: named `name`, in
     /// `config_dir`.
     ///
-    /// An added profile is replaced whole, in its place; one that is not
-    /// saved is added at the end. A default profile keeps only what
-    /// differs from the agent's own: a name other than the agent's name,
-    /// and the folder only when the user changed it, so a profile that
-    /// follows the agent's variable keeps following it; a folder the user
-    /// moved it to before stays.
+    /// An added profile is found by its id and replaced whole, in its
+    /// place, keeping its id; one that is not saved is added at the end. A
+    /// default profile keeps only what differs from the agent's own: a
+    /// name other than the agent's name, and the folder only when the user
+    /// changed it, so a profile that follows the agent's variable keeps
+    /// following it; a folder the user moved it to before stays.
     ///
-    /// A hidden profile moved to another folder stays hidden there.
+    /// The id stays, so a hidden profile stays hidden under its new name
+    /// and in its new folder.
     pub(crate) fn with_profile_edited(
         self,
         agent_name: &str,
@@ -206,29 +199,31 @@ impl AgentsSetup {
         name: String,
         config_dir: PathBuf,
     ) -> Self {
-        let agent = editing.agent().clone();
-        let moved = self.with_hidden_moved(editing, &config_dir);
-
         if editing.is_default() {
-            return moved
+            return self
                 .with_default_edited(agent_name, editing, &name, config_dir);
         }
 
-        let profile = Profile::added(agent, name, config_dir);
-        moved.with_added_replaced(editing, profile)
+        let profile = Profile::added(
+            editing.id().clone(),
+            editing.agent().clone(),
+            name,
+            config_dir,
+        );
+        self.with_added_replaced(profile)
     }
 
-    /// The same content without the added `profile`, and without its
-    /// hidden entry, so a profile added later in its folder is not born
-    /// hidden. Only the entries go: its config folder stays where it is.
-    /// A default profile can not be removed, so nothing changes for it.
+    /// The same content without the added `profile`, found by its id, and
+    /// without its hidden mark. Only the entry goes: its config folder
+    /// stays where it is. A default profile can not be removed, so nothing
+    /// changes for it.
     pub(crate) fn without_profile(mut self, profile: &Profile) -> Self {
         if profile.is_default() {
             return self;
         }
 
-        self.added.retain(|saved| !is_same_added(saved, profile));
-        self.hidden_profiles.retain(|hidden| !hidden.is_of(profile));
+        self.added.retain(|saved| !saved.is_same_profile(profile));
+        self.hidden_profiles.retain(|hidden| hidden != profile.id());
         self
     }
 
@@ -356,26 +351,35 @@ impl AgentsSetup {
         self
     }
 
-    /// The same content with the profile `hidden` hid at the end, as the
-    /// store keeps them.
-    pub fn with_hidden_profile(mut self, hidden: HiddenProfile) -> Self {
-        self.hidden_profiles.push(hidden);
+    /// The same content with the profile `id` hidden, as the store keeps
+    /// the mark: on the row of the added profile, or on the changes of the
+    /// default profile, which the store reads first.
+    pub fn with_hidden_profile(mut self, id: ProfileId) -> Self {
+        if !self.hidden_profiles.contains(&id) {
+            self.hidden_profiles.push(id);
+        }
         self
     }
 
     /// The same content with `profile` hidden or shown again, kept by its
-    /// agent and its config folder.
+    /// id. A hidden default profile gets changes of its own, even with
+    /// nothing else changed, so the store has a row for the mark.
     pub fn with_profile_hidden(
         mut self,
         profile: &Profile,
         is_hidden: bool,
     ) -> Self {
-        self.hidden_profiles.retain(|hidden| !hidden.is_of(profile));
-        if is_hidden {
-            self.hidden_profiles.push(HiddenProfile::of(profile));
+        self.hidden_profiles.retain(|hidden| hidden != profile.id());
+        if !is_hidden {
+            return self;
         }
 
-        self
+        let agent = profile.agent();
+        if profile.is_default() && self.default_changes_of(agent).is_none() {
+            self.default_changes
+                .push(DefaultProfileChanges::new(agent.clone()));
+        }
+        self.with_hidden_profile(profile.id().clone())
     }
 
     /// The same content with the default profile `editing`, of the agent
@@ -407,41 +411,14 @@ impl AgentsSetup {
         self.with_default_changes(changes)
     }
 
-    /// The same content with the hidden entry of `editing` moved to
-    /// `config_dir`, when the profile is hidden and moves there.
-    fn with_hidden_moved(
-        mut self,
-        editing: &Profile,
-        config_dir: &Path,
-    ) -> Self {
-        let is_moved = editing.config_dir() != config_dir;
-        if !is_moved || !self.is_profile_hidden(editing) {
-            return self;
-        }
-
-        let entry = HiddenProfile::new(
-            editing.agent().clone(),
-            config_dir.to_path_buf(),
-        );
-        self.hidden_profiles.retain(|hidden| !hidden.is_of(editing));
-        if !self.hidden_profiles.contains(&entry) {
-            self.hidden_profiles.push(entry);
-        }
-        self
-    }
-
-    /// The same content with the added profile `editing` replaced by
-    /// `profile`, in its place. A profile that is not saved is added at
-    /// the end.
-    fn with_added_replaced(
-        mut self,
-        editing: &Profile,
-        profile: Profile,
-    ) -> Self {
+    /// The same content with the added profile of the id of `profile`
+    /// replaced by `profile`, in its place. A profile that is not saved is
+    /// added at the end.
+    fn with_added_replaced(mut self, profile: Profile) -> Self {
         let position = self
             .added
             .iter()
-            .position(|saved| is_same_added(saved, editing));
+            .position(|saved| saved.is_same_profile(&profile));
 
         match position {
             Some(position) => self.added[position] = profile,
@@ -481,14 +458,6 @@ impl AgentsSetup {
     }
 }
 
-/// Whether `saved` and `profile` are one added profile: of one agent, with
-/// one name. Names are unique
-/// ([`check_profile_name`](otty_agents::check_profile_name)), so the agent
-/// and the name find one profile.
-fn is_same_added(saved: &Profile, profile: &Profile) -> bool {
-    saved.agent() == profile.agent() && saved.name() == profile.name()
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -511,11 +480,13 @@ mod tests {
                     .with_name("Codex (Home)"),
             )
             .with_added(Profile::added(
+                ProfileId::new("claude-code-work"),
                 claude_id(),
                 "Claude Code (Work)",
                 PathBuf::from("/home/user/.claude-work"),
             ))
             .with_added(Profile::added(
+                ProfileId::new("codex-work"),
                 codex_id(),
                 "Codex (Work)",
                 PathBuf::from("/home/user/.codex-work"),
@@ -541,6 +512,7 @@ mod tests {
     /// The added Claude Code (Work) profile of [`content`].
     fn claude_work() -> Profile {
         Profile::added(
+            ProfileId::new("claude-code-work"),
             claude_id(),
             "Claude Code (Work)",
             PathBuf::from("/home/user/.claude-work"),
@@ -641,6 +613,7 @@ mod tests {
     #[test]
     fn an_added_profile_is_replaced_in_its_place() {
         let edited = Profile::added(
+            ProfileId::new("claude-code-work"),
             claude_id(),
             "Claude Code (Office)",
             PathBuf::from("/data/claude-office"),
@@ -659,14 +632,72 @@ mod tests {
     }
 
     #[test]
+    fn renaming_a_profile_keeps_its_id() {
+        let saved = content().with_profile_edited(
+            "Claude Code",
+            &claude_work(),
+            String::from("Claude Code (Job)"),
+            PathBuf::from("/home/user/.claude-work"),
+        );
+
+        assert_eq!(saved.added()[0].name(), "Claude Code (Job)");
+        assert_eq!(saved.added()[0].id(), claude_work().id());
+    }
+
+    /// The owner, 2026-12-01: the folder is a changeable attribute of a
+    /// profile, not its identity; a hidden profile stays hidden in its new
+    /// folder, an added one and a default one.
+    #[test]
+    fn moving_a_profile_to_another_folder_keeps_its_id_and_hidden() {
+        let office = PathBuf::from("/data/claude-office");
+
+        let saved = content()
+            .with_profile_hidden(&claude_work(), true)
+            .with_profile_hidden(&default_claude(), true)
+            .with_profile_edited(
+                "Claude Code",
+                &claude_work(),
+                String::from("Claude Code (Work)"),
+                office.clone(),
+            )
+            .with_profile_edited(
+                "Claude Code",
+                &default_claude(),
+                String::from("Claude Code"),
+                PathBuf::from("/data/claude"),
+            );
+
+        assert_eq!(saved.added()[0].config_dir(), office);
+        assert_eq!(saved.added()[0].id(), claude_work().id());
+        assert!(saved.is_profile_hidden(claude_work().id()));
+        assert!(saved.is_profile_hidden(default_claude().id()));
+    }
+
+    /// A default profile hidden with nothing else changed gets changes of
+    /// its own, where the store keeps the mark.
+    #[test]
+    fn hiding_an_unchanged_default_profile_gives_it_changes() {
+        let saved =
+            AgentsSetup::default().with_profile_hidden(&default_claude(), true);
+
+        assert_eq!(
+            saved.default_changes(),
+            [DefaultProfileChanges::new(claude_id())]
+        );
+        assert!(saved.is_profile_hidden(default_claude().id()));
+    }
+
+    #[test]
     fn replacing_a_profile_that_is_not_saved_adds_it() {
         let profile = Profile::added(
+            ProfileId::new("codex-gone"),
             codex_id(),
             "Codex (New)",
             PathBuf::from("/data/codex"),
         );
 
         let gone = Profile::added(
+            ProfileId::new("codex-gone"),
             codex_id(),
             "Codex (Gone)",
             PathBuf::from("/data/codex"),
@@ -682,17 +713,26 @@ mod tests {
         assert_eq!(saved.added(), [profile]);
     }
 
+    /// A profile is removed by its id: a copy from before a rename removes
+    /// it, and another profile of the same name does not.
     #[test]
-    fn an_added_profile_is_removed_by_its_agent_and_name() {
-        let other_agent = Profile::added(
-            codex_id(),
+    fn an_added_profile_is_removed_by_its_id() {
+        let other = Profile::added(
+            ProfileId::new("other"),
+            claude_id(),
             "Claude Code (Work)",
+            PathBuf::from("/home/user/.claude-work"),
+        );
+        let before_rename = Profile::added(
+            ProfileId::new("claude-code-work"),
+            claude_id(),
+            "Claude Code (Old)",
             PathBuf::from("/home/user/.claude-work"),
         );
 
         let saved = content()
-            .without_profile(&other_agent)
-            .without_profile(&claude_work());
+            .without_profile(&other)
+            .without_profile(&before_rename);
 
         let names: Vec<_> = saved.added().iter().map(Profile::name).collect();
         assert_eq!(names, ["Codex (Work)"]);
@@ -734,52 +774,14 @@ mod tests {
         assert_eq!(saved.default_changes_of(&claude_id()), None);
     }
 
-    /// A profile added later in the same folder is not born hidden.
     #[test]
     fn removing_a_hidden_profile_forgets_it_was_hidden() {
         let saved = content().with_profile_hidden(&claude_work(), true);
 
         let removed = saved.without_profile(&claude_work());
 
-        assert!(!removed.is_profile_hidden(&claude_work()));
-        assert_eq!(removed.hidden_profiles(), []);
-    }
-
-    /// A hidden profile the user moves to another folder stays hidden
-    /// there, and its old folder is no longer kept hidden, for an added
-    /// profile and a default one.
-    #[test]
-    fn moving_a_hidden_profile_keeps_it_hidden_in_its_new_folder() {
-        let office = PathBuf::from("/data/claude-office");
-        let moved_added =
-            Profile::added(claude_id(), "Claude Code (Work)", office.clone());
-        let moved_default = Profile::default_for(
-            claude_id(),
-            "Claude Code",
-            PathBuf::from("/data/claude"),
-        );
-
-        let saved = content()
-            .with_profile_hidden(&claude_work(), true)
-            .with_profile_hidden(&default_claude(), true)
-            .with_profile_edited(
-                "Claude Code",
-                &claude_work(),
-                String::from("Claude Code (Work)"),
-                office,
-            )
-            .with_profile_edited(
-                "Claude Code",
-                &default_claude(),
-                String::from("Claude Code"),
-                PathBuf::from("/data/claude"),
-            );
-
-        assert!(saved.is_profile_hidden(&moved_added));
-        assert!(saved.is_profile_hidden(&moved_default));
-        assert!(!saved.is_profile_hidden(&claude_work()));
-        assert!(!saved.is_profile_hidden(&default_claude()));
-        assert_eq!(saved.hidden_profiles().len(), 2);
+        assert!(!removed.is_profile_hidden(claude_work().id()));
+        assert_eq!(removed, content().without_profile(&claude_work()));
     }
 
     #[test]

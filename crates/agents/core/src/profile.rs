@@ -1,4 +1,5 @@
-//! A profile: one agent with one config folder and a name (spec Decision 1).
+//! A profile: one agent with one config folder and a name (spec Decision 1),
+//! known by an id of its own.
 
 use std::path::{Path, PathBuf};
 
@@ -6,13 +7,59 @@ use crate::agent::AgentId;
 use crate::command::AgentCommand;
 use crate::part_need::{PartNeed, PartNeedAction};
 
-/// One agent together with one config folder and a name.
+/// The id of a profile. It stays the same when the user renames the
+/// profile or moves it to another config folder, as VS Code and Cursor
+/// keep an id for each profile. The default profile of an agent has an id
+/// made from the agent's id; a profile the user adds gets a new random id
+/// from the app.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ProfileId(String);
+
+impl ProfileId {
+    /// The id as text, as the app saves it.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// A profile id from its text, such as the random id the app gave a
+    /// profile the user added.
+    ///
+    /// ```
+    /// use otty_agents::ProfileId;
+    ///
+    /// assert_eq!(ProfileId::new("6f0c1e2a").as_str(), "6f0c1e2a");
+    /// ```
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
+    /// The id of the default profile of `agent`. It is made from the
+    /// agent's id, so it needs no saving; a random id of an added profile
+    /// never has its `default:` start.
+    ///
+    /// ```
+    /// use otty_agents::{AgentId, ProfileId};
+    ///
+    /// let id = ProfileId::default_of(&AgentId::new("coder"));
+    ///
+    /// assert_eq!(id.as_str(), "default:coder");
+    /// ```
+    pub fn default_of(agent: &AgentId) -> Self {
+        let agent = agent.as_str();
+
+        Self(format!("default:{agent}"))
+    }
+}
+
+/// One agent together with one config folder and a name, known by its id.
 ///
 /// Two profiles of the same agent are two config folders, such as "Coder"
 /// in `~/.coder`, the agent's default one, and "Coder (Work)" in
-/// `~/.coder-work`, which the user added.
+/// `~/.coder-work`, which the user added. The name and the folder can
+/// change; the id stays.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Profile {
+    id: ProfileId,
     agent: AgentId,
     name: String,
     config_dir: PathBuf,
@@ -21,6 +68,11 @@ pub struct Profile {
 }
 
 impl Profile {
+    /// The id of this profile, which a new name or folder keeps.
+    pub fn id(&self) -> &ProfileId {
+        &self.id
+    }
+
     /// The agent of this profile.
     pub fn agent(&self) -> &AgentId {
         &self.agent
@@ -50,19 +102,20 @@ impl Profile {
         self.is_in_default_config_dir
     }
 
-    /// Whether `other` is this profile, maybe under another name: the same
-    /// agent with the same config folder, which no two profiles of an agent
-    /// share.
+    /// Whether `other` is this profile, maybe under another name or in
+    /// another folder: the one with the same id.
     pub fn is_same_profile(&self, other: &Profile) -> bool {
-        self.is_at(&other.agent, &other.config_dir)
+        self.id == other.id
     }
 
-    /// Whether this is the profile of `agent` in `config_dir`.
+    /// Whether this is the profile of `agent` in `config_dir`. No two
+    /// profiles of an agent share a folder: they would be one login.
     pub fn is_at(&self, agent: &AgentId, config_dir: &Path) -> bool {
         self.agent == *agent && self.config_dir == config_dir
     }
 
-    /// The profile of an agent in its default config folder.
+    /// The profile of an agent in its default config folder, with the id
+    /// [`ProfileId::default_of`] the agent.
     ///
     /// The profile counts as being in the agent's default folder. The list
     /// of profiles ([`profiles`](crate::profiles)) checks this against the
@@ -86,10 +139,12 @@ impl Profile {
         name: impl Into<String>,
         config_dir: PathBuf,
     ) -> Self {
-        Self::new(agent, name.into(), config_dir, Origin::Default)
+        let id = ProfileId::default_of(&agent);
+
+        Self::new(id, agent, name.into(), config_dir, Origin::Default)
     }
 
-    /// A profile the user added.
+    /// A profile the user added, with the id `id` the app gave it.
     ///
     /// The profile counts as being outside the agent's default folder. The
     /// list of profiles ([`profiles`](crate::profiles)) checks this against
@@ -98,9 +153,10 @@ impl Profile {
     /// ```
     /// use std::path::PathBuf;
     ///
-    /// use otty_agents::{AgentId, Profile};
+    /// use otty_agents::{AgentId, Profile, ProfileId};
     ///
     /// let profile = Profile::added(
+    ///     ProfileId::new("6f0c1e2a"),
     ///     AgentId::new("writer"),
     ///     "Work",
     ///     PathBuf::from("/home/user/.writer-work"),
@@ -109,11 +165,12 @@ impl Profile {
     /// assert!(!profile.is_default());
     /// ```
     pub fn added(
+        id: ProfileId,
         agent: AgentId,
         name: impl Into<String>,
         config_dir: PathBuf,
     ) -> Self {
-        Self::new(agent, name.into(), config_dir, Origin::Added)
+        Self::new(id, agent, name.into(), config_dir, Origin::Added)
     }
 
     /// The same profile, knowing the agent's default config folder, or
@@ -129,12 +186,14 @@ impl Profile {
     }
 
     fn new(
+        id: ProfileId,
         agent: AgentId,
         name: String,
         config_dir: PathBuf,
         origin: Origin,
     ) -> Self {
         Self {
+            id,
             agent,
             name,
             config_dir,
@@ -205,35 +264,53 @@ mod tests {
         ProfileStatus::NotLoggedIn(Some(Box::new(need)))
     }
 
-    fn coder_profile(name: &str, folder: &str) -> Profile {
-        Profile::added(AgentId::new("coder"), name, PathBuf::from(folder))
+    fn coder_profile(id: &str, name: &str, folder: &str) -> Profile {
+        Profile::added(
+            ProfileId::new(id),
+            AgentId::new("coder"),
+            name,
+            PathBuf::from(folder),
+        )
     }
 
     #[test]
-    fn a_renamed_profile_is_the_same_profile() {
-        let profile = coder_profile("Work", "/home/user/.coder-work");
-        let renamed = coder_profile("Job", "/home/user/.coder-work");
+    fn a_renamed_or_moved_profile_is_the_same_profile() {
+        let profile = coder_profile("a1", "Work", "/home/user/.coder-work");
+        let renamed = coder_profile("a1", "Job", "/home/user/.coder-work");
+        let moved = coder_profile("a1", "Work", "/data/coder");
 
         assert!(profile.is_same_profile(&renamed));
+        assert!(profile.is_same_profile(&moved));
     }
 
     #[test]
-    fn another_folder_or_agent_is_another_profile() {
-        let profile = coder_profile("Work", "/home/user/.coder-work");
-        let other_folder = coder_profile("Work", "/home/user/.coder-home");
-        let other_agent = Profile::added(
-            AgentId::new("writer"),
-            "Work",
-            PathBuf::from("/home/user/.coder-work"),
+    fn another_id_is_another_profile() {
+        let profile = coder_profile("a1", "Work", "/home/user/.coder-work");
+        let other = coder_profile("b2", "Work", "/home/user/.coder-work");
+
+        assert!(!profile.is_same_profile(&other));
+    }
+
+    #[test]
+    fn the_default_profile_of_an_agent_has_an_id_made_from_the_agent() {
+        let coder = Profile::default_for(
+            AgentId::new("coder"),
+            "Coder",
+            PathBuf::from("/home/user/.coder"),
+        );
+        let renamed = Profile::default_for(
+            AgentId::new("coder"),
+            "Coder (Home)",
+            PathBuf::from("/data/coder"),
         );
 
-        assert!(!profile.is_same_profile(&other_folder));
-        assert!(!profile.is_same_profile(&other_agent));
+        assert_eq!(coder.id(), &ProfileId::default_of(&AgentId::new("coder")));
+        assert!(coder.is_same_profile(&renamed));
     }
 
     #[test]
     fn a_profile_is_at_its_agent_and_folder() {
-        let profile = coder_profile("Work", "/home/user/.coder-work");
+        let profile = coder_profile("a1", "Work", "/home/user/.coder-work");
         let folder = Path::new("/home/user/.coder-work");
 
         assert!(profile.is_at(&AgentId::new("coder"), folder));

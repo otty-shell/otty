@@ -44,7 +44,7 @@ pub(crate) fn set_profile_hidden(
 ) -> Vec<AgentsOutcome> {
     let is_on_screen = state
         .selected_profile()
-        .is_some_and(|selected| selected.profile() == profile);
+        .is_some_and(|selected| selected.profile().is_same_profile(profile));
 
     let Some(save) = state
         .change_saved(|_, saved| saved.with_profile_hidden(profile, is_hidden))

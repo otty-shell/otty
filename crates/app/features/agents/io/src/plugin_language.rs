@@ -61,7 +61,7 @@ fn told_language(
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use otty_agents::{AgentId, Profile, ProfileStatus};
+    use otty_agents::{AgentId, Profile, ProfileId, ProfileStatus};
     use otty_app_testing::temp_dir::TempDir;
     use otty_plugin_manifest::PartRef;
     use otty_plugin_process::fixtures::in_thread_process;
@@ -95,7 +95,12 @@ mod tests {
         std::fs::create_dir_all(&folder).expect("the folder");
         std::fs::write(folder.join("state.json"), "{}").expect("a file");
 
-        Profile::added(AgentId::new("example-agent"), "Example", folder)
+        Profile::added(
+            ProfileId::new("example"),
+            AgentId::new("example-agent"),
+            "Example",
+            folder,
+        )
     }
 
     /// Issue 20: a new language reaches the plugin that exports the

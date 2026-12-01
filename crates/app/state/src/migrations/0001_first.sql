@@ -89,26 +89,26 @@ CREATE TABLE plugin_part (
 ) STRICT, WITHOUT ROWID;
 
 -- ── Agents ─────────────────────────────────────────────────────
--- A default profile: only what the user changed.
+-- A default profile: only what the user changed. Its id is made from the
+-- agent, so it is not kept.
 CREATE TABLE profile_default_change (
     agent      TEXT PRIMARY KEY,
     name       TEXT,
     config_dir TEXT,
-    CHECK (name IS NOT NULL OR config_dir IS NOT NULL)
+    hidden     INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1)),
+    CHECK (name IS NOT NULL OR config_dir IS NOT NULL OR hidden = 1)
 ) STRICT, WITHOUT ROWID;
 
+-- The name and the folder can change; the id stays. Two profiles of an
+-- agent in one folder would be one login.
 CREATE TABLE profile_added (
+    id         TEXT PRIMARY KEY,
     agent      TEXT NOT NULL,
     config_dir TEXT NOT NULL,
     name       TEXT NOT NULL,
+    hidden     INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1)),
     position   INTEGER NOT NULL,       -- list order
-    PRIMARY KEY (agent, config_dir)
-) STRICT, WITHOUT ROWID;
-
-CREATE TABLE profile_hidden (
-    agent      TEXT NOT NULL,
-    config_dir TEXT NOT NULL,
-    PRIMARY KEY (agent, config_dir)
+    UNIQUE (agent, config_dir)
 ) STRICT, WITHOUT ROWID;
 
 CREATE TABLE account (

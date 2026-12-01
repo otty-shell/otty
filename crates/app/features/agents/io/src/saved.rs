@@ -67,7 +67,8 @@ mod tests {
     use std::path::PathBuf;
 
     use otty_agents::{
-        Account, AccountKind, AgentId, KeyRef, OwnLogin, Profile, ProviderId,
+        Account, AccountKind, AgentId, KeyRef, OwnLogin, Profile, ProfileId,
+        ProviderId,
     };
     use otty_plugin_manifest::PluginVersion;
     use otty_plugin_types::{InstalledPlugin, Source};
@@ -129,6 +130,7 @@ mod tests {
 
     fn work_profile() -> AgentsSetup {
         AgentsSetup::default().with_added(Profile::added(
+            ProfileId::new("codex-work"),
             AgentId::new("codex"),
             "Codex (Work)",
             PathBuf::from("/home/user/.codex-work"),

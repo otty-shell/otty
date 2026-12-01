@@ -616,7 +616,7 @@ pub enum ProfileAction {
 
 #[cfg(test)]
 mod tests {
-    use otty_agents::{AccountKind, AgentId};
+    use otty_agents::{AccountKind, AgentId, ProfileId};
 
     use super::*;
 
@@ -626,6 +626,7 @@ mod tests {
     #[test]
     fn only_the_triggers_of_a_menu_open_one() {
         let profile = Profile::added(
+            ProfileId::new("codex-work"),
             AgentId::new("codex"),
             "Codex (Work)",
             PathBuf::from("/home/user/.codex-work"),

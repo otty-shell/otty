@@ -9,11 +9,8 @@
 //! part, so each runs on a thread of its own. Only the folder of an own
 //! login is ever removed, never a profile folder, also through a link.
 
-use std::collections::hash_map::RandomState;
-use std::hash::{BuildHasher, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::SystemTime;
 
 use iced::Task;
 use otty_agents::{AgentId, OwnLogin, ProviderId, SourceError};
@@ -25,6 +22,7 @@ use otty_app_background::on_own_thread;
 
 use crate::background::read_stopped;
 use crate::plugin_parts::ProviderList;
+use crate::random_id::new_id;
 
 /// Make a new own login of the provider part `provider` of the plugin
 /// `plugin`, logged in with its agent part `agent`, with a fresh id, and
@@ -59,7 +57,7 @@ pub fn prepare_own_login(
     provider: ProviderId,
     agent: AgentId,
 ) -> Task<AgentsIntent> {
-    let login = OwnLogin::new(new_login_id(), plugin, provider, agent);
+    let login = OwnLogin::new(new_id(), plugin, provider, agent);
 
     ask_login_command(
         providers,
@@ -210,19 +208,6 @@ fn ask_login_command(
     )
 }
 
-/// A new id of an own login: 16 hex digits from the system's random seed
-/// of a hasher and the time, a plain folder name.
-fn new_login_id() -> String {
-    let mut hasher = RandomState::new().build_hasher();
-    let nanos = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |since| since.as_nanos());
-    hasher.write_u128(nanos);
-    hasher.write_u32(std::process::id());
-
-    format!("{:016x}", hasher.finish())
-}
-
 /// Make the empty folder of `login` in `plugins_folder`, and the folders
 /// before it. A folder that is there already is not taken.
 fn make_folder(
@@ -349,20 +334,6 @@ mod tests {
         let made = make_folder(plugins.path(), &login);
 
         assert!(made.is_err(), "{made:?}");
-    }
-
-    /// Each new own login gets an id of its own, a plain name.
-    #[test]
-    fn each_new_own_login_gets_a_new_plain_id() {
-        let ids: Vec<String> = (0..20).map(|_| new_login_id()).collect();
-
-        let mut unique = ids.clone();
-        unique.sort();
-        unique.dedup();
-        assert_eq!(unique.len(), ids.len(), "{ids:?}");
-        assert!(ids.iter().all(|id| {
-            id.len() == 16 && id.chars().all(|char| char.is_ascii_hexdigit())
-        }));
     }
 
     /// Decision 6: once the login tab closes, the provider part is asked

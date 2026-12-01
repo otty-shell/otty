@@ -186,7 +186,7 @@ pub use crate::prices::price_source::{FetchedPrices, KeptPrices, PriceSource};
 pub use crate::prices::price_table::{
     LongPromptPrice, ModelPrice, PriceTable, TokenPrices,
 };
-pub use crate::profile::{Profile, ProfileStatus};
+pub use crate::profile::{Profile, ProfileId, ProfileStatus};
 pub use crate::profile_check::{
     ProfileInputError, check_profile_config_dir, check_profile_name,
 };

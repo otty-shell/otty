@@ -280,7 +280,8 @@ fn agent_install(install: &ProgramInstall) -> AgentInstall {
 #[cfg(test)]
 mod tests {
     use otty_agents::{
-        PartNeedAction, ProgramPlace, find_program, profile_status, profiles,
+        PartNeedAction, ProfileId, ProgramPlace, find_program, profile_status,
+        profiles,
     };
 
     use super::*;
@@ -428,7 +429,12 @@ mod tests {
         write_program(&place);
         let logged_out = home.home().join(".example-agent-work");
         write_file(&logged_out.join("state.json"), "{}");
-        let work = Profile::added(AgentId::new(AGENT), "Work", logged_out);
+        let work = Profile::added(
+            ProfileId::new("work"),
+            AgentId::new(AGENT),
+            "Work",
+            logged_out,
+        );
         let agent = agent(&home);
         let full_path = place.display().to_string();
 
@@ -489,6 +495,7 @@ mod tests {
         let home = TemplateHome::new();
         let agent = agent(&home);
         let work = Profile::added(
+            ProfileId::new("work"),
             AgentId::new(AGENT),
             "Work",
             home.home().join(".example-agent-work"),

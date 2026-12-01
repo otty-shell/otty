@@ -85,7 +85,7 @@ fn folder_error(error: CreateConfigDirError) -> SaveError {
 mod tests {
     use std::path::Path;
 
-    use otty_agents::{AgentId, Profile};
+    use otty_agents::{AgentId, Profile, ProfileId};
     use otty_app_testing::task::task_outputs;
     use otty_app_testing::temp_dir::TempDir;
 
@@ -94,6 +94,7 @@ mod tests {
 
     fn semrush(folder: &Path) -> AgentsSetup {
         AgentsSetup::default().with_added(Profile::added(
+            ProfileId::new("semrush"),
             AgentId::new("claude-code"),
             "Semrush",
             folder.to_path_buf(),

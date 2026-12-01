@@ -51,6 +51,7 @@
 //! plugins are loaded ([`LoadedReaders`]), at start and on a thread of its
 //! own when they change. [`tell_language`] gives the plugins a language
 //! the user picked and tells the ones with the language receiver.
+//! [`new_profile_id`] makes the random id of a profile the user adds.
 //! The binary only calls them and wraps the intent into its message.
 
 mod account_usage;
@@ -66,6 +67,7 @@ mod plugin_language;
 mod plugin_parts;
 mod plugin_readers;
 mod prices;
+mod random_id;
 mod save;
 mod saved;
 mod spend;
@@ -92,6 +94,7 @@ pub use plugin_readers::{
     LoadedReaders, engine_setup, load_readers, plugin_variables, readers_now,
 };
 pub use prices::load_prices;
+pub use random_id::new_profile_id;
 pub use save::save_profiles;
 pub use spend::load_spend;
 pub use stats::{load_project_stats, load_session_stats};

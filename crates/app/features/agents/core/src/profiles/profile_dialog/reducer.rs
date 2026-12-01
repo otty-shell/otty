@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use otty_agents::{AgentId, Profile, proposed_config_dir};
+use otty_agents::{AgentId, Profile, ProfileId, proposed_config_dir};
 use otty_app_i18n::{self as i18n, Key};
 
 use super::event::{FolderChoice, ProfileDialogIntent};
@@ -10,13 +10,19 @@ use crate::event::AgentsOutcome;
 use crate::state::AgentsState;
 
 /// Open the dialog that adds a profile, with the first agent OTTY knows.
-pub(crate) fn open_add(state: &mut AgentsState) -> Vec<AgentsOutcome> {
+/// The profile gets the new id `id`, which the binary made.
+pub(crate) fn open_add(
+    state: &mut AgentsState,
+    id: ProfileId,
+) -> Vec<AgentsOutcome> {
     let Some(agent) = state.agents().first() else {
         return Vec::new();
     };
     let agent = agent.entry().id().clone();
 
-    state.dialogs_mut().open_profile(ProfileDialog::add(agent));
+    state
+        .dialogs_mut()
+        .open_profile(ProfileDialog::add(agent, id));
     Vec::new()
 }
 
@@ -32,8 +38,8 @@ pub(crate) fn open_edit(
 }
 
 /// Close the dialog after the write of the changes up to `written` held
-/// its change and select its profile, under its new name. Nothing happens
-/// while no dialog waits for such a save.
+/// its change and select its profile, by its id. Nothing happens while no
+/// dialog waits for such a save.
 pub(crate) fn close_after_save(state: &mut AgentsState, written: u64) {
     let is_saving = state
         .dialogs()
@@ -46,7 +52,7 @@ pub(crate) fn close_after_save(state: &mut AgentsState, written: u64) {
         return;
     };
 
-    state.select_named(dialog.agent().clone(), dialog.name().trim());
+    state.select_profile_id(dialog.id().clone());
 }
 
 /// Reduce what the user does in the open profile dialog. The checks of the
@@ -187,8 +193,9 @@ fn with_dialog_profile(
     let name = dialog.name().trim().to_string();
     match dialog.editing() {
         None => {
+            let id = dialog.id().clone();
             let agent = dialog.agent().clone();
-            saved.with_added(Profile::added(agent, name, config_dir))
+            saved.with_added(Profile::added(id, agent, name, config_dir))
         },
         Some(editing) => {
             let agent_name = state.agent_name(editing.agent());
@@ -223,8 +230,8 @@ mod tests {
     use crate::remove_dialog::RemoveDialogIntent;
     use crate::testing::{
         claude, claude_id, claude_work, codex, codex_id, codex_work, connected,
-        folder_looked_up, folder_query, reduce as reduce_agents,
-        with_agents_setup,
+        folder_looked_up, folder_query, new_profile_id,
+        reduce as reduce_agents, with_agents_setup,
     };
     use crate::types::{FolderAsker, FolderQuery};
 
@@ -267,8 +274,15 @@ mod tests {
         }]
     }
 
+    /// The Claude Code profile the dialog adds, with the new id the tests
+    /// give it.
     fn claude_added(name: &str, folder: &str) -> Profile {
-        Profile::added(claude_id(), name, PathBuf::from(folder))
+        Profile::added(
+            new_profile_id(),
+            claude_id(),
+            name,
+            PathBuf::from(folder),
+        )
     }
 
     fn opened_add(state: &mut AgentsState) -> Vec<AgentsOutcome> {
@@ -640,6 +654,36 @@ mod tests {
         );
     }
 
+    /// The owner, 2026-12-01: two profiles on one folder would be one
+    /// login, so a profile moved to the folder of another is refused.
+    #[test]
+    fn two_profiles_on_one_folder_are_refused() {
+        let saved = AgentsSetup::default()
+            .with_added(claude_work())
+            .with_added(codex_work());
+        let mut state = with_agents_setup(
+            &[
+                (claude(), connected()),
+                (claude_work(), connected()),
+                (codex_work(), connected()),
+            ],
+            saved,
+        );
+        let _ =
+            reduce_agents(&mut state, AgentsIntent::EditProfile(claude_work()));
+        type_path(&mut state, "/home/user/.claude");
+
+        let outcomes = send(&mut state, ProfileDialogIntent::Submitted);
+
+        assert!(outcomes.is_empty());
+        assert!(
+            state
+                .dialogs()
+                .profile()
+                .is_some_and(|dialog| !dialog.save_status().is_waiting())
+        );
+    }
+
     #[test]
     fn editing_an_added_profile_replaces_its_entry() {
         let saved = AgentsSetup::default().with_added(claude_work());
@@ -654,9 +698,11 @@ mod tests {
         assert_eq!(
             outcomes,
             save(
-                AgentsSetup::default().with_added(claude_added(
+                AgentsSetup::default().with_added(Profile::added(
+                    claude_work().id().clone(),
+                    claude_id(),
                     "Claude Code (Office)",
-                    "/home/user/.claude-work"
+                    PathBuf::from("/home/user/.claude-work")
                 )),
                 None
             )

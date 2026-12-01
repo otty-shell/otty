@@ -113,7 +113,7 @@ mod tests {
     use std::path::PathBuf;
     use std::time::Duration;
 
-    use otty_agents::{AgentId, TokenCount};
+    use otty_agents::{AgentId, ProfileId, TokenCount};
     use otty_app_testing::task::task_outputs;
     use otty_app_testing::temp_dir::TempDir;
 
@@ -152,6 +152,7 @@ mod tests {
             .expect("the file time");
 
         Profile::added(
+            ProfileId::new("example-test"),
             AgentId::new(EXAMPLE_AGENT),
             "Example (Test)",
             config_dir,
@@ -182,6 +183,7 @@ mod tests {
     #[test]
     fn a_profile_of_an_unknown_agent_counts_nothing() {
         let profile = Profile::added(
+            ProfileId::new("stranger"),
             AgentId::new("stranger"),
             "Stranger",
             PathBuf::from("/home/user/.stranger"),
@@ -228,6 +230,7 @@ mod tests {
     #[test]
     fn a_stopped_count_of_an_unknown_agent_counts_nothing() {
         let profile = Profile::added(
+            ProfileId::new("stranger"),
             AgentId::new("stranger"),
             "Stranger",
             PathBuf::from("/home/user/.stranger"),

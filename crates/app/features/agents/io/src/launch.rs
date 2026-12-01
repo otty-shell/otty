@@ -22,12 +22,13 @@ use otty_app_background::on_own_thread;
 /// use std::path::PathBuf;
 /// use std::sync::Arc;
 ///
-/// use otty_agents::{AgentId, Profile};
+/// use otty_agents::{AgentId, Profile, ProfileId};
 /// use otty_app_agents::{AgentList, LaunchAsk, LaunchThen};
 ///
 /// let agents: AgentList = Arc::from(Vec::new());
 /// let ask = LaunchAsk {
 ///     profile: Profile::added(
+///         ProfileId::new("coder"),
 ///         AgentId::new("coder"),
 ///         "Coder",
 ///         PathBuf::from("/home/u/.coder"),

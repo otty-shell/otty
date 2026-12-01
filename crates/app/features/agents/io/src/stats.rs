@@ -190,7 +190,9 @@ fn part(
 #[cfg(all(test, unix))]
 mod tests {
 
-    use otty_agents::{AgentId, SourceError, TokenCount, Unavailable};
+    use otty_agents::{
+        AgentId, ProfileId, SourceError, TokenCount, Unavailable,
+    };
     use otty_app_testing::task::task_outputs;
     use otty_app_testing::temp_dir::TempDir;
 
@@ -226,7 +228,12 @@ mod tests {
             &lines.join("\n"),
         );
 
-        Profile::added(AgentId::new(EXAMPLE_AGENT), name, config_dir)
+        Profile::added(
+            ProfileId::new(name),
+            AgentId::new(EXAMPLE_AGENT),
+            name,
+            config_dir,
+        )
     }
 
     /// The profile `Example (Test)` with the session `c1`.
@@ -253,6 +260,7 @@ mod tests {
 
     fn stranger() -> Profile {
         Profile::added(
+            ProfileId::new("stranger"),
             AgentId::new("stranger"),
             "Stranger",
             PathBuf::from("/home/user/.stranger"),

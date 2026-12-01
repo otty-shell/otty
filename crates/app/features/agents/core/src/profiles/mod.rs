@@ -18,7 +18,7 @@ pub(crate) mod spend;
 use std::path::Path;
 use std::time::SystemTime;
 
-use otty_agents::{AgentId, Profile, Project};
+use otty_agents::{AgentId, Profile, ProfileId, Project};
 
 use self::profile_state::ProfileState;
 use crate::agents_setup::AgentsSetup;
@@ -71,34 +71,20 @@ impl Profiles {
     }
 
     /// The shown profile `profile`, with what was read of it. A profile
-    /// is found by its agent and config folder, so a value from before an
-    /// edit of its name finds it too.
+    /// is found by its id, so a value from before an edit of its name or
+    /// its folder finds it too.
     pub(crate) fn get(&self, profile: &Profile) -> Option<&ProfileState> {
-        self.shown
-            .iter()
-            .find(|shown| shown.profile().is_same_profile(profile))
+        self.by_id(profile.id())
     }
 
-    /// The shown profile of `agent` named `name`.
-    pub(crate) fn named(
-        &self,
-        agent: &AgentId,
-        name: &str,
-    ) -> Option<&ProfileState> {
-        self.shown.iter().find(|shown| {
-            shown.profile().agent() == agent && shown.profile().name() == name
-        })
+    /// The shown profile `id`.
+    pub(crate) fn by_id(&self, id: &ProfileId) -> Option<&ProfileState> {
+        self.shown.iter().find(|shown| shown.profile().id() == id)
     }
 
-    /// The hidden profile of `agent` named `name`.
-    pub(crate) fn hidden_named(
-        &self,
-        agent: &AgentId,
-        name: &str,
-    ) -> Option<&Profile> {
-        self.hidden
-            .iter()
-            .find(|profile| profile.agent() == agent && profile.name() == name)
+    /// The hidden profile `id`.
+    pub(crate) fn hidden_by_id(&self, id: &ProfileId) -> Option<&Profile> {
+        self.hidden.iter().find(|profile| profile.id() == id)
     }
 
     /// Every profile, hidden ones too: the names and folders a new or
@@ -151,10 +137,13 @@ impl Profiles {
             .collect()
     }
 
-    /// Whether `profile` is still shown: an answer of a read of a profile
-    /// no longer shown is dropped.
+    /// Whether `profile` is still shown in the config folder that was
+    /// read: an answer of a read of a profile no longer shown, or of the
+    /// folder it left, is dropped.
     pub(crate) fn is_shown(&self, profile: &Profile) -> bool {
-        self.get(profile).is_some()
+        self.shown
+            .iter()
+            .any(|shown| is_read_of(shown.profile(), profile))
     }
 
     /// The version of the agent's program for `shown`: from its session
@@ -205,10 +194,11 @@ impl Profiles {
 
     /// Take the profiles a read at `read_at` found, `loaded` shown and
     /// `hidden` hidden, and return the profiles whose sessions to read. A
-    /// profile that was shown before, the same agent with the same config
-    /// folder, keeps its sessions and its tokens until they are read again,
-    /// so the lists do not go empty during a refresh or after an edit of
-    /// its name. A profile whose config folder is gone has nothing to read.
+    /// profile that was shown before in the same config folder keeps its
+    /// sessions and its tokens until they are read again, so the lists do
+    /// not go empty during a refresh or after an edit of its name; moved
+    /// to another folder, it starts with nothing read. A profile whose
+    /// config folder is gone has nothing to read.
     pub(crate) fn apply_read(
         &mut self,
         loaded: Vec<LoadedProfile>,
@@ -228,7 +218,7 @@ impl Profiles {
                 ProfileState::new(profile, status).with_version(version);
             let position = earlier
                 .iter()
-                .position(|old| old.profile().is_same_profile(shown.profile()));
+                .position(|old| is_read_of(shown.profile(), old.profile()));
             if let Some(position) = position {
                 shown.take_reads_of(earlier.swap_remove(position));
             }
@@ -256,7 +246,7 @@ impl Profiles {
     pub(crate) fn hide_as_saved(&mut self, saved: &AgentsSetup) {
         let (hidden, shown): (Vec<_>, Vec<_>) = std::mem::take(&mut self.shown)
             .into_iter()
-            .partition(|shown| saved.is_profile_hidden(shown.profile()));
+            .partition(|shown| saved.is_profile_hidden(shown.profile().id()));
 
         self.shown = shown;
         self.hidden
@@ -290,7 +280,11 @@ impl Profiles {
     /// Read the sessions of `profile` again the next time Agents mode
     /// opens: a session it started may have made a new project.
     pub(crate) fn read_sessions_later(&mut self, profile: Profile) {
-        if !self.sessions_wanted.contains(&profile) {
+        let is_wanted = self
+            .sessions_wanted
+            .iter()
+            .any(|wanted| wanted.is_same_profile(&profile));
+        if !is_wanted {
             self.sessions_wanted.push(profile);
         }
     }
@@ -401,12 +395,20 @@ impl Profiles {
     }
 }
 
-/// The profile `profile` among `shown`, to take what was read of it.
+/// The profile `profile` among `shown`, in the config folder that was
+/// read, to take what was read of it.
 fn shown_mut<'a>(
     shown: &'a mut [ProfileState],
     profile: &Profile,
 ) -> Option<&'a mut ProfileState> {
     shown
         .iter_mut()
-        .find(|shown| shown.profile().is_same_profile(profile))
+        .find(|shown| is_read_of(shown.profile(), profile))
+}
+
+/// Whether what was read of `read` belongs to `shown`: the same profile in
+/// the same config folder. The folder is what the agent reads, so what was
+/// read in a folder the profile left is not its own.
+fn is_read_of(shown: &Profile, read: &Profile) -> bool {
+    shown.is_same_profile(read) && shown.config_dir() == read.config_dir()
 }

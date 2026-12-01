@@ -177,6 +177,7 @@ mod tests {
             PluginProvider::made_up(id, &["coder"], calls)
         };
         let profile = otty_agents::Profile::added(
+            otty_agents::ProfileId::new("coder"),
             AgentId::new("coder"),
             "Coder",
             PathBuf::from("/home/user/.coder"),
@@ -211,6 +212,7 @@ mod tests {
             .expect_accounts()
             .returning(|_| Ok((vec![chatgpt_login("made-up")], Vec::new())));
         let profile = otty_agents::Profile::added(
+            otty_agents::ProfileId::new("coder"),
             AgentId::new("coder"),
             "Coder",
             PathBuf::from("/home/user/.coder"),

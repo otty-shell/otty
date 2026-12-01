@@ -165,7 +165,7 @@ impl AgentsOverlay {
 
 #[cfg(test)]
 mod tests {
-    use otty_agents::{AgentCommand, AgentId, Profile};
+    use otty_agents::{AgentCommand, AgentId, Profile, ProfileId};
 
     use super::*;
     use crate::folder_field::FolderFieldIntent;
@@ -197,6 +197,7 @@ mod tests {
         let new_session_folder =
             |intent| new_session(NewSessionDialogIntent::Folder(intent));
         let work = Profile::added(
+            ProfileId::new("codex-work"),
             AgentId::new("codex"),
             "Codex (Work)",
             std::path::PathBuf::from("/home/user/.codex-work"),

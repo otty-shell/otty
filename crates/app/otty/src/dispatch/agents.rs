@@ -83,8 +83,9 @@ impl Delivery for AgentsIntent {
     /// The feature reads where the pointer is and how big the main area
     /// is, where its menus open; whether the tab in front of Terminal mode
     /// has a pane on this computer, which Continue in a split splits; the
-    /// folder of that pane, where the New session dialog opens; and the
-    /// user's shell, which the commands it shows are written for.
+    /// folder of that pane, where the New session dialog opens; the user's
+    /// shell, which the commands it shows are written for; and a new random
+    /// id for a profile the user adds.
     fn parts(app: &mut App) -> (&mut Agents, AgentsCtx<'_>) {
         let ctx = AgentsCtx {
             cursor: app.sidebar.cursor(),
@@ -93,6 +94,7 @@ impl Delivery for AgentsIntent {
             local_folder: app.terminal.focused_local_folder(),
             shell: app.shell_session.program(),
             now: SystemTime::now(),
+            new_profile_id: agents_io::new_profile_id(),
         };
 
         (&mut app.agents, ctx)

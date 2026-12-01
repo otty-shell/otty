@@ -166,6 +166,7 @@ pub(crate) fn agents_ctx() -> AgentsCtx<'static> {
         local_folder: None,
         shell: "",
         now: SystemTime::now(),
+        new_profile_id: otty_agents::ProfileId::new("new-profile"),
     }
 }
 

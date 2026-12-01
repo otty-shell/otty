@@ -961,6 +961,7 @@ mod tests {
 
     fn work_profile() -> otty_agents::Profile {
         otty_agents::Profile::added(
+            otty_agents::ProfileId::new("codex-work"),
             otty_agents::AgentId::new("codex"),
             "Codex (Work)",
             std::path::PathBuf::from("/home/user/.codex-work"),

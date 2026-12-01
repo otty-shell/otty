@@ -218,6 +218,7 @@ mod tests {
 
     use super::*;
     use crate::command::AgentCommand;
+    use crate::profile::ProfileId;
     use crate::testing::{
         MockAgent, TempDir, mock_entry, test_agents, write_file,
     };
@@ -312,16 +313,19 @@ mod tests {
         let codex_dir = make_dir(&temp.path().join(".codex"));
         let agents = test_agents(temp.path());
         let codex_work = Profile::added(
+            ProfileId::new("codex-work"),
             codex_id(),
             "Codex (Work)",
             temp.path().join(".codex-work"),
         );
         let codex_home = Profile::added(
+            ProfileId::new("codex-home"),
             codex_id(),
             "Codex (Home)",
             temp.path().join(".codex-home"),
         );
         let future = Profile::added(
+            ProfileId::new("future"),
             AgentId::new("future-agent"),
             "Future",
             temp.path().join(".future"),
@@ -349,6 +353,7 @@ mod tests {
             DefaultProfileChanges::new(codex_id()).with_config_dir(moved_dir)
         ];
         let added = [Profile::added(
+            ProfileId::new("codex-old"),
             codex_id(),
             "Codex (Old)",
             temp.path().join(".codex"),
@@ -411,7 +416,12 @@ mod tests {
         let work = temp.path().join(".codex-work");
         codex_session_and_login(&work);
         let agents = test_agents(temp.path());
-        let added = Profile::added(codex_id(), "Codex (Work)", work.clone());
+        let added = Profile::added(
+            ProfileId::new("codex-work"),
+            codex_id(),
+            "Codex (Work)",
+            work.clone(),
+        );
         let list =
             profiles(&agents, &[], std::slice::from_ref(&added), no_program);
 
@@ -464,7 +474,12 @@ mod tests {
 
     /// An added profile of the made-up agent in the folder `folder`.
     fn mock_profile_in(folder: &Path) -> Profile {
-        Profile::added(AgentId::new("mock"), "Mock", folder.to_path_buf())
+        Profile::added(
+            ProfileId::new("mock"),
+            AgentId::new("mock"),
+            "Mock",
+            folder.to_path_buf(),
+        )
     }
 
     /// An added profile of the made-up agent in a folder that is not

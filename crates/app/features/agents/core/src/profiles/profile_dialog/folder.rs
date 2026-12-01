@@ -63,6 +63,8 @@ pub(crate) fn check_folder(
 mod tests {
     use std::path::PathBuf;
 
+    use otty_agents::ProfileId;
+
     use super::*;
     use crate::folder_field::full_folder;
 
@@ -86,6 +88,7 @@ mod tests {
     fn the_folder_of_another_profile_of_the_agent_is_taken() {
         let agent = AgentId::new("codex");
         let other = Profile::added(
+            ProfileId::new("codex-work"),
             agent.clone(),
             "Codex (Work)",
             PathBuf::from("/home/user/.codex-work"),

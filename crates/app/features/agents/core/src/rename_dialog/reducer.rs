@@ -59,29 +59,16 @@ pub(crate) fn reduce(
 }
 
 /// Close the dialog after the write of the changes up to `written` held
-/// its change: a renamed profile that was on screen stays on screen under
-/// its new name. Nothing happens while no dialog waits for such a save.
+/// its change. A renamed profile that was on screen stays on screen: it
+/// is selected by its id, which the new name keeps. Nothing happens while
+/// no dialog waits for such a save.
 pub(crate) fn close_after_save(state: &mut AgentsState, written: u64) {
-    if !state
+    let is_answered = state
         .dialogs()
         .rename()
-        .is_some_and(|dialog| dialog.save_status().is_answered_by(written))
-    {
-        return;
-    }
-    let Some(dialog) = state.dialogs_mut().take_rename() else {
-        return;
-    };
-
-    if let RenameTarget::Profile(profile) = dialog.target() {
-        let is_on_screen = state
-            .selected_profile()
-            .map(|shown| shown.profile())
-            .or(state.selected_hidden_profile())
-            .is_some_and(|selected| selected == profile);
-        if is_on_screen {
-            state.select_named(profile.agent().clone(), dialog.name().trim());
-        }
+        .is_some_and(|dialog| dialog.save_status().is_answered_by(written));
+    if is_answered {
+        let _ = state.dialogs_mut().take_rename();
     }
 }
 
@@ -162,11 +149,13 @@ mod tests {
         AccountAction, AgentsIntent, AgentsOutcome, ProfileAction,
     };
     use crate::model::LeftPanelViewModel;
+    use crate::profiles::profile_dialog::ProfileDialogIntent;
+    use crate::remove_dialog::RemoveDialogIntent;
     use crate::state::AgentsState;
     use crate::testing::{
-        chatgpt_login, claude, codex, codex_id, connected, now,
+        chatgpt_login, claude, codex, codex_id, codex_work, connected, now,
         open_account_menu, open_profile_menu, profiles_loaded_from, reduce,
-        save, with_accounts, with_profiles,
+        save, with_accounts, with_agents_setup, with_profiles,
     };
 
     fn with_chatgpt(saved: AgentsSetup) -> AgentsState {
@@ -305,6 +294,64 @@ mod tests {
         assert_eq!(
             state.selected_profile().map(|shown| shown.profile()),
             Some(&renamed)
+        );
+    }
+
+    /// Codex (Work) renamed to Codex (Office) and saved, before the
+    /// profiles are read again: its row still has the old name.
+    fn renamed_codex_work() -> AgentsState {
+        let mut state = with_agents_setup(
+            &[(codex_work(), connected())],
+            AgentsSetup::default().with_added(codex_work()),
+        );
+        rename_profile(&mut state, codex_work());
+        let _ = type_name(&mut state, "Codex (Office)");
+        let _ = reduce(&mut state, AgentsIntent::ProfilesSaved(Ok(())));
+        state
+    }
+
+    /// Review 8: Remove on the row of a profile just renamed removes it,
+    /// though the row still has its old name.
+    #[test]
+    fn removing_a_profile_right_after_a_rename_removes_it() {
+        let mut state = renamed_codex_work();
+
+        let _ = reduce(&mut state, AgentsIntent::RemoveProfile(codex_work()));
+        let outcomes = reduce(
+            &mut state,
+            AgentsIntent::RemoveDialog(RemoveDialogIntent::Confirmed),
+        );
+
+        assert_eq!(outcomes, vec![save(AgentsSetup::default())]);
+    }
+
+    /// Review 8: Edit on the row of a profile just renamed edits it, and
+    /// adds no second profile.
+    #[test]
+    fn editing_a_profile_right_after_a_rename_edits_it() {
+        let mut state = renamed_codex_work();
+
+        let _ = reduce(&mut state, AgentsIntent::EditProfile(codex_work()));
+        let _ = reduce(
+            &mut state,
+            AgentsIntent::ProfileDialog(ProfileDialogIntent::NameChanged(
+                String::from("Codex (Job)"),
+            )),
+        );
+        let outcomes = reduce(
+            &mut state,
+            AgentsIntent::ProfileDialog(ProfileDialogIntent::Submitted),
+        );
+
+        let job = Profile::added(
+            codex_work().id().clone(),
+            codex_id(),
+            "Codex (Job)",
+            PathBuf::from("/home/user/.codex-work"),
+        );
+        assert_eq!(
+            outcomes,
+            vec![save(AgentsSetup::default().with_added(job))]
         );
     }
 

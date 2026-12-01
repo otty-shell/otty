@@ -1,5 +1,6 @@
 //! What Agents mode keeps: what the user changed in the default profiles,
-//! the profiles the user added and hid, the accounts with the places of the
+//! the profiles the user added with their ids, which profiles the user
+//! hid, a mark on the row of the profile, the accounts with the places of the
 //! keys the user gave them, OTTY's own logins, the plugins allowed to read
 //! the system keyring, and that the Found by OTTY report was shown.
 //!
@@ -14,9 +15,9 @@ use std::path::PathBuf;
 
 use otty_agents::{
     AccountKey, AgentId, DefaultProfileChanges, GivenKey, KeyRef, OwnLogin,
-    Profile, ProviderId,
+    Profile, ProfileId, ProviderId,
 };
-use otty_app_agents::{AgentsSetup, HiddenProfile, SavedAccount};
+use otty_app_agents::{AgentsSetup, SavedAccount};
 use rusqlite::Connection;
 
 use crate::app_values::{self, FOUND_REPORT_SHOWN};
@@ -26,17 +27,22 @@ use crate::error::{StateError, path_text};
 pub(crate) fn read(connection: &Connection) -> Result<AgentsSetup, StateError> {
     let mut saved = AgentsSetup::default();
 
-    for changes in read_default_changes(connection)? {
+    for (changes, is_hidden) in read_default_changes(connection)? {
+        let id = ProfileId::default_of(changes.agent());
         saved = saved.with_default_changes(changes);
+        if is_hidden {
+            saved = saved.with_hidden_profile(id);
+        }
     }
-    for profile in read_added(connection)? {
+    for (profile, is_hidden) in read_added(connection)? {
+        let id = profile.id().clone();
         saved = saved.with_added(profile);
+        if is_hidden {
+            saved = saved.with_hidden_profile(id);
+        }
     }
     for account in read_accounts(connection)? {
         saved = saved.with_saved_account(account);
-    }
-    for hidden in read_hidden(connection)? {
-        saved = saved.with_hidden_profile(hidden);
     }
     for login in read_own_logins(connection)? {
         saved = saved.with_own_login(login);
@@ -64,7 +70,6 @@ pub(crate) fn write(
     for table in [
         "profile_default_change",
         "profile_added",
-        "profile_hidden",
         "account",
         "own_login",
         "keyring_allowed",
@@ -84,49 +89,46 @@ pub(crate) fn write(
     Ok(())
 }
 
-/// Insert the changes of the default profiles, the added profiles in
-/// their order and the hidden profiles.
+/// Insert the changes of the default profiles and the added profiles in
+/// their order, each with whether the user hid it.
 fn write_profiles(
     connection: &Connection,
     saved: &AgentsSetup,
 ) -> Result<(), StateError> {
     let mut insert_change = connection.prepare(
-        "INSERT INTO profile_default_change (agent, name, config_dir)
-         VALUES (?1, ?2, ?3)",
+        "INSERT INTO profile_default_change (agent, name, config_dir, hidden)
+         VALUES (?1, ?2, ?3, ?4)",
     )?;
     for changes in saved.default_changes() {
-        if changes.name().is_none() && changes.config_dir().is_none() {
+        let id = ProfileId::default_of(changes.agent());
+        let is_hidden = saved.is_profile_hidden(&id);
+        let is_unchanged =
+            changes.name().is_none() && changes.config_dir().is_none();
+        if is_unchanged && !is_hidden {
             continue;
         }
+
         let config_dir = changes.config_dir().map(path_text).transpose()?;
         insert_change.execute((
             changes.agent().as_str(),
             changes.name(),
             config_dir,
+            is_hidden,
         ))?;
     }
 
     let mut insert_added = connection.prepare(
-        "INSERT INTO profile_added (agent, config_dir, name, position)
-         VALUES (?1, ?2, ?3, ?4)",
+        "INSERT INTO profile_added (id, agent, config_dir, name, hidden, position)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
     for (position, profile) in (0_i64..).zip(saved.added()) {
         insert_added.execute((
+            profile.id().as_str(),
             profile.agent().as_str(),
             path_text(profile.config_dir())?,
             profile.name(),
+            saved.is_profile_hidden(profile.id()),
             position,
-        ))?;
-    }
-
-    // A profile hidden twice is kept once.
-    let mut insert_hidden = connection.prepare(
-        "INSERT OR IGNORE INTO profile_hidden (agent, config_dir) VALUES (?1, ?2)",
-    )?;
-    for hidden in saved.hidden_profiles() {
-        insert_hidden.execute((
-            hidden.agent().as_str(),
-            path_text(hidden.config_dir())?,
         ))?;
     }
 
@@ -214,12 +216,14 @@ fn write_plugin_choices(
     Ok(())
 }
 
-/// The changes of the default profiles, by agent.
+/// The changes of the default profiles, by agent, each with whether the
+/// user hid the profile.
 fn read_default_changes(
     connection: &Connection,
-) -> Result<Vec<DefaultProfileChanges>, StateError> {
+) -> Result<Vec<(DefaultProfileChanges, bool)>, StateError> {
     let mut statement = connection.prepare(
-        "SELECT agent, name, config_dir FROM profile_default_change ORDER BY agent",
+        "SELECT agent, name, config_dir, hidden FROM profile_default_change
+         ORDER BY agent",
     )?;
 
     let rows = statement
@@ -233,26 +237,32 @@ fn read_default_changes(
             if let Some(config_dir) = row.get::<_, Option<String>>(2)? {
                 changes = changes.with_config_dir(PathBuf::from(config_dir));
             }
-            Ok(changes)
+            Ok((changes, row.get::<_, bool>(3)?))
         })?
         .collect::<Result<_, _>>()?;
 
     Ok(rows)
 }
 
-/// The profiles the user added, in their order.
-fn read_added(connection: &Connection) -> Result<Vec<Profile>, StateError> {
+/// The profiles the user added, in their order, each with whether the
+/// user hid it.
+fn read_added(
+    connection: &Connection,
+) -> Result<Vec<(Profile, bool)>, StateError> {
     let mut statement = connection.prepare(
-        "SELECT agent, name, config_dir FROM profile_added ORDER BY position",
+        "SELECT id, agent, name, config_dir, hidden FROM profile_added
+         ORDER BY position",
     )?;
 
     let rows = statement
         .query_map([], |row| {
-            Ok(Profile::added(
-                AgentId::new(row.get::<_, String>(0)?),
-                row.get::<_, String>(1)?,
-                PathBuf::from(row.get::<_, String>(2)?),
-            ))
+            let profile = Profile::added(
+                ProfileId::new(row.get::<_, String>(0)?),
+                AgentId::new(row.get::<_, String>(1)?),
+                row.get::<_, String>(2)?,
+                PathBuf::from(row.get::<_, String>(3)?),
+            );
+            Ok((profile, row.get::<_, bool>(4)?))
         })?
         .collect::<Result<_, _>>()?;
 
@@ -332,26 +342,6 @@ fn read_given_keys(
     Ok(given_keys)
 }
 
-/// The profiles the user hid, by agent and config folder.
-fn read_hidden(
-    connection: &Connection,
-) -> Result<Vec<HiddenProfile>, StateError> {
-    let mut statement = connection.prepare(
-        "SELECT agent, config_dir FROM profile_hidden ORDER BY agent, config_dir",
-    )?;
-
-    let rows = statement
-        .query_map([], |row| {
-            Ok(HiddenProfile::new(
-                AgentId::new(row.get::<_, String>(0)?),
-                PathBuf::from(row.get::<_, String>(1)?),
-            ))
-        })?
-        .collect::<Result<_, _>>()?;
-
-    Ok(rows)
-}
-
 /// OTTY's own logins, in the order they were made.
 fn read_own_logins(
     connection: &Connection,
@@ -414,6 +404,63 @@ mod tests {
         assert_eq!(read, saved);
     }
 
+    /// The owner, 2026-12-01: each added profile keeps its id, and a
+    /// hidden mark stays with its profile, an added one and a default one
+    /// with nothing else changed.
+    #[test]
+    fn a_written_setup_reads_back_the_same_ids_and_hidden_marks() {
+        let folder = TempDir::new("state-profiles-ids");
+        let store = store_in(&folder);
+        let work = Profile::added(
+            ProfileId::new("6f0c1e2a"),
+            AgentId::new("codex"),
+            "Codex (Work)",
+            PathBuf::from("/home/user/.codex-work"),
+        );
+        let codex = Profile::default_for(
+            AgentId::new("codex"),
+            "Codex",
+            PathBuf::from("/home/user/.codex"),
+        );
+        let saved = AgentsSetup::default()
+            .with_added(work.clone())
+            .with_profile_hidden(&codex, true)
+            .with_profile_hidden(&work, true);
+
+        store
+            .write_agents_setup(&saved)
+            .expect("the profiles are saved");
+        let read = store.read_agents_setup().expect("the profiles are read");
+
+        assert_eq!(read.added()[0].id(), work.id());
+        assert!(read.is_profile_hidden(work.id()));
+        assert!(read.is_profile_hidden(codex.id()));
+        assert_eq!(read, saved);
+    }
+
+    /// Two profiles of an agent in one folder would be one login: the
+    /// store keeps the folder unique too.
+    #[test]
+    fn two_added_profiles_in_one_folder_are_refused() {
+        let folder = TempDir::new("state-profiles-one-folder");
+        let store = store_in(&folder);
+        let in_work = |id: &str, name: &str| {
+            Profile::added(
+                ProfileId::new(id),
+                AgentId::new("codex"),
+                name,
+                PathBuf::from("/home/user/.codex-work"),
+            )
+        };
+        let twice = AgentsSetup::default()
+            .with_added(in_work("a1", "Codex (Work)"))
+            .with_added(in_work("b2", "Codex (Job)"));
+
+        let written = store.write_agents_setup(&twice);
+
+        assert!(written.is_err(), "{written:?}");
+    }
+
     #[test]
     fn nothing_saved_reads_as_empty() {
         let folder = TempDir::new("state-profiles-empty");
@@ -435,6 +482,7 @@ mod tests {
             .write_agents_setup(&agents_setup_of("anthropic"))
             .expect("the first profiles are saved");
         let second = AgentsSetup::default().with_added(Profile::added(
+            ProfileId::new("codex-new"),
             AgentId::new("codex"),
             "Codex (New)",
             PathBuf::from("/data/codex"),
@@ -458,6 +506,7 @@ mod tests {
             .expect("the plugin is saved");
         let kept = AgentsSetup::default()
             .with_added(Profile::added(
+                ProfileId::new("codex-work"),
                 AgentId::new("codex"),
                 "Codex (Work)",
                 PathBuf::from("/home/user/.codex-work"),

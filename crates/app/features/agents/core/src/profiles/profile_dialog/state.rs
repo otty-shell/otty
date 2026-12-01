@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use otty_agents::{AgentId, Profile, ProfileInputError, check_profile_name};
+use otty_agents::{
+    AgentId, Profile, ProfileId, ProfileInputError, check_profile_name,
+};
 
 use super::event::FolderChoice;
 use super::folder::{FolderProblem, check_folder};
@@ -13,6 +15,7 @@ use crate::wait_status::WaitStatus;
 /// save went.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ProfileDialog {
+    id: ProfileId,
     editing: Option<Profile>,
     agent: AgentId,
     is_agent_list_open: bool,
@@ -25,6 +28,12 @@ pub(crate) struct ProfileDialog {
 }
 
 impl ProfileDialog {
+    /// The id of the profile: the new id of the profile added, or the id
+    /// of the one edited.
+    pub(crate) fn id(&self) -> &ProfileId {
+        &self.id
+    }
+
     /// The profile being edited; `None` while a profile is added.
     pub(crate) fn editing(&self) -> Option<&Profile> {
         self.editing.as_ref()
@@ -77,10 +86,11 @@ impl ProfileDialog {
         &self.save
     }
 
-    /// The dialog that adds a profile of `agent`. The folder starts as a
-    /// new folder.
-    pub(crate) fn add(agent: AgentId) -> Self {
+    /// The dialog that adds a profile of `agent`, which gets the new id
+    /// `id`. The folder starts as a new folder.
+    pub(crate) fn add(agent: AgentId, id: ProfileId) -> Self {
         Self {
+            id,
             editing: None,
             agent,
             is_agent_list_open: false,
@@ -106,7 +116,7 @@ impl ProfileDialog {
                 FolderAsker::ProfileDialog,
                 profile.config_dir().display().to_string(),
             ),
-            ..Self::add(profile.agent().clone())
+            ..Self::add(profile.agent().clone(), profile.id().clone())
         }
         .editing_profile(profile.clone())
     }

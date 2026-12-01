@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use otty_agents::{AgentId, Project, ProjectSession, SessionId};
+use otty_agents::{AgentId, ProfileId, Project, ProjectSession, SessionId};
 use otty_app_i18n as i18n;
 use otty_ui_kit::components::data_table::ColumnSort;
 use otty_ui_kit::components::tag_search::{
@@ -20,13 +20,12 @@ use crate::sessions::session_column::{
 };
 use crate::sessions::session_sort::{newest_first, pressed, sort_sessions};
 
-/// Which session a row stands for: the agent and the name of its profile,
-/// and its id. Profile names are unique, and the name finds the session
-/// again after the sessions are read again.
+/// Which session a row stands for: the id of its profile and its own id.
+/// The profile's id finds the session again after the sessions are read
+/// again, under a new name of the profile too.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SessionKey {
-    agent: AgentId,
-    profile: String,
+    profile: ProfileId,
     id: SessionId,
 }
 
@@ -34,16 +33,14 @@ impl SessionKey {
     /// The key of the session of `entry`.
     pub(crate) fn of(entry: &ProjectSession) -> Self {
         Self {
-            agent: entry.profile().agent().clone(),
-            profile: entry.profile().name().to_string(),
+            profile: entry.profile().id().clone(),
             id: entry.session().id().clone(),
         }
     }
 
     /// Whether `entry` is the session of this key.
     pub(crate) fn is_of(&self, entry: &ProjectSession) -> bool {
-        *entry.profile().agent() == self.agent
-            && entry.profile().name() == self.profile
+        *entry.profile().id() == self.profile
             && entry.session().id() == &self.id
     }
 }

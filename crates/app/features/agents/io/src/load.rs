@@ -150,7 +150,7 @@ fn read_profiles(
     );
     let (hidden_profiles, shown): (Vec<Profile>, Vec<Profile>) = found
         .into_iter()
-        .partition(|profile| saved.is_profile_hidden(profile));
+        .partition(|profile| saved.is_profile_hidden(profile.id()));
     let profiles: Vec<LoadedProfile> = shown
         .into_iter()
         .filter_map(|profile| {
@@ -277,10 +277,9 @@ fn missing_folders(sessions: &[AgentSession]) -> Vec<PathBuf> {
 #[cfg(all(test, unix))]
 mod tests {
     use otty_agents::{
-        AgentId, DefaultProfileChanges, OwnLogin, ProfileStatus, ProviderId,
-        SourceFailure,
+        AgentId, DefaultProfileChanges, OwnLogin, ProfileId, ProfileStatus,
+        ProviderId, SourceFailure,
     };
-    use otty_app_agents::HiddenProfile;
     use otty_app_testing::task::task_outputs;
     use otty_app_testing::temp_dir::TempDir;
 
@@ -325,7 +324,12 @@ mod tests {
 
     /// The profile `name` of the example agent the user added in `folder`.
     fn added(name: &str, folder: &Path) -> Profile {
-        Profile::added(AgentId::new(EXAMPLE_AGENT), name, folder.to_path_buf())
+        Profile::added(
+            ProfileId::new(name),
+            AgentId::new(EXAMPLE_AGENT),
+            name,
+            folder.to_path_buf(),
+        )
     }
 
     /// What Agents mode kept: the profiles `added`.
@@ -592,10 +596,9 @@ mod tests {
         let work = home.path().join(".example-agent-work");
         write(&work.join("auth.json"), LOGIN);
         let saved = with_added(vec![added("Example (Work)", &work)])
-            .with_hidden_profile(HiddenProfile::new(
-                AgentId::new(EXAMPLE_AGENT),
-                default.clone(),
-            ));
+            .with_hidden_profile(ProfileId::default_of(&AgentId::new(
+                EXAMPLE_AGENT,
+            )));
         let finds = login_env(&home, true);
 
         let loaded = read_profiles(
@@ -800,6 +803,7 @@ mod tests {
     #[test]
     fn a_profile_of_an_unknown_agent_has_no_way_to_read_sessions() {
         let profile = Profile::added(
+            ProfileId::new("stranger"),
             AgentId::new("stranger"),
             "Stranger",
             PathBuf::from("/home/user/.stranger"),
@@ -858,6 +862,7 @@ mod tests {
             PathBuf::from("/home/user/.codex"),
         );
         let stranger = Profile::added(
+            ProfileId::new("stranger"),
             AgentId::new("stranger"),
             "Stranger",
             PathBuf::from("/home/user/.stranger"),

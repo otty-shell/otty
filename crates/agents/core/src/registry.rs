@@ -175,7 +175,7 @@ mod tests {
     use otty_plugin_types::PluginPart;
 
     use super::*;
-    use crate::profile::Profile;
+    use crate::profile::{Profile, ProfileId};
     use crate::profiles;
     use crate::testing::{made_up_part, test_agents};
 
@@ -414,11 +414,13 @@ mod tests {
     fn the_saved_profiles_of_an_agent_come_back_with_its_entry() {
         let agent = AgentId::new("codex");
         let work = Profile::added(
+            ProfileId::new("codex-work"),
             agent.clone(),
             "Codex (Work)",
             PathBuf::from("/no/such/home/.codex-work"),
         );
         let old = Profile::added(
+            ProfileId::new("codex-old"),
             agent.clone(),
             "Codex (Old)",
             PathBuf::from("/no/such/home/.codex-old"),

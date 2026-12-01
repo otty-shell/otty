@@ -82,7 +82,7 @@ impl AgentsState {
     /// Whether the user hid `profile`, as the agents setup holds it.
     pub(crate) fn is_profile_hidden(&self, profile: &Profile) -> bool {
         self.saved()
-            .is_some_and(|saved| saved.is_profile_hidden(profile))
+            .is_some_and(|saved| saved.is_profile_hidden(profile.id()))
     }
 
     /// The keys the user gave for `account` after needs of plugin parts

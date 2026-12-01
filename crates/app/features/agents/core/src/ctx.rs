@@ -2,17 +2,20 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use iced::{Point, Size};
+use otty_agents::ProfileId;
 
 /// What the agents feature reads from outside while it reduces: where the
 /// pointer is and how big the main area is, so a menu opens at the pointer
 /// and stays inside the main area; whether Terminal mode has a pane to
 /// continue a session in a split; the folder of that pane, where the New
 /// session dialog opens; the user's shell, which a command shown or copied
-/// is written for; and the time on the computer's clock, which tells what
-/// is fresh and which the ages count up to. The binary builds it from the
-/// frame, the terminal, the shell session and the clock before every
-/// intent. It borrows the folder and the shell from the binary: the state
-/// copies them only when they changed, not on every hover.
+/// is written for; the time on the computer's clock, which tells what is
+/// fresh and which the ages count up to; and a new random id, which a
+/// profile the user adds gets. The binary builds it from the frame, the
+/// terminal, the shell session, the clock and the system's randomness
+/// before every intent. It borrows the folder and the shell from the
+/// binary: the state copies them only when they changed, not on every
+/// hover.
 ///
 /// # Example
 ///
@@ -20,6 +23,7 @@ use iced::{Point, Size};
 /// use std::time::SystemTime;
 ///
 /// use iced::{Point, Size};
+/// use otty_agents::ProfileId;
 /// use otty_app_agents::AgentsCtx;
 ///
 /// let ctx = AgentsCtx {
@@ -29,6 +33,7 @@ use iced::{Point, Size};
 ///     local_folder: None,
 ///     shell: "/bin/zsh",
 ///     now: SystemTime::now(),
+///     new_profile_id: ProfileId::new("6f0c1e2a"),
 /// };
 ///
 /// assert_eq!(ctx.cursor.x, 120.0);
@@ -52,4 +57,8 @@ pub struct AgentsCtx<'a> {
     pub shell: &'a str,
     /// The time the intent is handled at.
     pub now: SystemTime,
+    /// A new id no profile has: the id of a profile the Add profile
+    /// dialog opened by this intent adds. The feature makes no random id
+    /// itself.
+    pub new_profile_id: ProfileId,
 }

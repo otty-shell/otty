@@ -212,9 +212,9 @@ pub(crate) struct ProfileRowViewModel<'a> {
 impl<'a> ProfileRowViewModel<'a> {
     fn from_profile(state: &AgentsState, shown: &'a ProfileState) -> Self {
         let profile = shown.profile();
-        let is_selected = state
-            .selected_profile()
-            .is_some_and(|selected| selected.profile() == profile);
+        let is_selected = state.selected_profile().is_some_and(|selected| {
+            selected.profile().is_same_profile(profile)
+        });
         Self {
             profile,
             is_selected,
@@ -228,7 +228,7 @@ impl<'a> ProfileRowViewModel<'a> {
     fn hidden(state: &AgentsState, profile: &'a Profile) -> Self {
         let is_selected = state
             .selected_hidden_profile()
-            .is_some_and(|selected| selected == profile);
+            .is_some_and(|selected| selected.is_same_profile(profile));
 
         Self {
             profile,

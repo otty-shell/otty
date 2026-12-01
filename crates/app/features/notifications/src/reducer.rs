@@ -54,7 +54,6 @@ fn open(state: &mut NotificationsState, id: u64) -> Vec<NotificationsOutcome> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
     use otty_app_domain::place::AppPlace;
@@ -215,8 +214,7 @@ mod tests {
     /// The page of the default Codex profile in Agents mode.
     fn codex_profile() -> AppPlace {
         AppPlace::AgentsProfile {
-            agent: String::from("codex"),
-            folder: PathBuf::from("/home/user/.codex"),
+            profile: String::from("default:codex"),
         }
     }
 

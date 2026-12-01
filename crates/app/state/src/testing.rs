@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use otty_agents::{
     Account, AccountKind, AgentId, DefaultProfileChanges, KeyRef, OwnLogin,
-    Profile, ProviderId,
+    Profile, ProfileId, ProviderId,
 };
 use otty_app_agents::AgentsSetup;
 use otty_app_domain::exit_behavior::ExitBehavior;
@@ -109,11 +109,13 @@ pub(crate) fn agents_setup_of(plugin: &str) -> AgentsSetup {
                 .with_name("Codex (Home)"),
         )
         .with_added(Profile::added(
+            ProfileId::new("codex-work"),
             AgentId::new("codex"),
             "Codex (Work)",
             PathBuf::from("/home/user/.codex-work"),
         ))
         .with_added(Profile::added(
+            ProfileId::new("claude-code-work"),
             AgentId::new("claude-code"),
             "Claude Code (Work)",
             PathBuf::from("/home/user/.claude-work"),
@@ -135,9 +137,10 @@ pub(crate) fn agents_setup_of(plugin: &str) -> AgentsSetup {
         .with_account_hidden(&account(plugin, "org:b"), true)
         .with_profile_hidden(
             &Profile::added(
-                AgentId::new("codex"),
-                "Codex (Old)",
-                PathBuf::from("/home/user/.codex-old"),
+                ProfileId::new("claude-code-work"),
+                AgentId::new("claude-code"),
+                "Claude Code (Work)",
+                PathBuf::from("/home/user/.claude-work"),
             ),
             true,
         )

@@ -17,7 +17,8 @@ use iced::widget::svg;
 use iced::{Point, Size};
 use jiff::tz::TimeZone;
 use otty_agents::{
-    AgentEnv, AgentId, LogInWith, ProviderEntry, ProviderId, Registry,
+    AgentEnv, AgentId, LogInWith, ProfileId, ProviderEntry, ProviderId,
+    Registry,
 };
 use otty_app_domain::web_page::WebPage;
 use otty_plugin_types::PluginPart;
@@ -62,12 +63,18 @@ pub(crate) fn real_now() -> SystemTime {
     SystemTime::now()
 }
 
-/// Reduce `intent` at [`real_now`], as Agents mode does.
+/// Reduce `intent` at [`real_now`], as Agents mode does, with
+/// [`new_profile_id`] as the id of a profile it adds.
 pub(crate) fn reduce(
     state: &mut AgentsState,
     intent: AgentsIntent,
 ) -> Vec<AgentsOutcome> {
-    crate::reducer::reduce(state, intent, real_now())
+    crate::reducer::reduce(state, intent, real_now(), new_profile_id())
+}
+
+/// The id the tests give a profile the Add profile dialog adds.
+pub(crate) fn new_profile_id() -> ProfileId {
+    ProfileId::new("new-profile")
 }
 
 /// The ctx of an intent handled at [`real_now`], with the pointer at the
@@ -81,6 +88,7 @@ pub(crate) fn ctx() -> AgentsCtx<'static> {
         local_folder: None,
         shell: "",
         now: real_now(),
+        new_profile_id: new_profile_id(),
     }
 }
 

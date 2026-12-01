@@ -192,15 +192,21 @@ pub(crate) fn new_session_with(
 
 /// The terminal tab that starts `session` of `profile`, or a new session
 /// when there is none, in `folder`, once the agent gave its command. It is
-/// named after the session, or the profile for a new one. A profile that
-/// can not start gives no tab. The New session dialog starts its tab here
-/// too.
+/// named after the session, or the profile for a new one. The profile is
+/// found by its id and starts as it is shown now, in its folder now. A
+/// profile that can not start gives no tab. The New session dialog starts
+/// its tab here too.
 pub(crate) fn open_tab(
     state: &mut AgentsState,
     profile: &Profile,
     session: Option<&AgentSession>,
     folder: &Path,
 ) -> Vec<AgentsOutcome> {
+    let Some(shown) = state.profiles().get(profile) else {
+        return Vec::new();
+    };
+    let profile = &shown.profile().clone();
+
     let title = match session {
         Some(session) => session.title().to_string(),
         None => profile.name().to_string(),
@@ -331,16 +337,16 @@ mod tests {
     use std::path::PathBuf;
 
     use iced::{Point, Size};
-    use otty_agents::{AgentCommand, ProfileStatus};
+    use otty_agents::{AgentCommand, ProfileId, ProfileStatus};
     use otty_ui_kit::components::context_menu::MenuPlace;
 
     use super::*;
     use crate::event::AgentsIntent;
     use crate::sessions::session_column::SessionColumn;
     use crate::testing::{
-        claude, claude_work, codex, codex_work, connected, open_menu, open_tab,
-        read, reduce_launched as reduce, select_project, session,
-        two_agents_with_sessions, with_profiles,
+        claude, claude_id, claude_work, codex, codex_work, connected,
+        open_menu, open_tab, read, reduce_launched as reduce, select_project,
+        session, two_agents_with_sessions, with_profiles,
     };
     use crate::types::LoadedSessions;
 
@@ -752,6 +758,38 @@ mod tests {
         assert_eq!(open_menu(&state), None);
     }
 
+    /// A profile is found by its id, so a copy from before a move of its
+    /// folder starts the session as the profile is now: in its new folder.
+    #[test]
+    fn a_new_session_starts_with_the_profile_as_it_is_now() {
+        let mut state = with_profiles(&[(claude_work(), connected())]);
+        read(
+            &mut state,
+            &claude_work(),
+            vec![session("c1", "/work/otty", 1)],
+        );
+        select_project(&mut state, "/work/otty");
+        let before_move = Profile::added(
+            claude_work().id().clone(),
+            claude_id(),
+            "Claude Code (Old)",
+            PathBuf::from("/home/user/.claude-old"),
+        );
+
+        let outcomes =
+            reduce(&mut state, AgentsIntent::NewSessionWith(before_move));
+
+        assert_eq!(
+            outcomes,
+            vec![open_tab(
+                "Claude Code (Work)",
+                "/work/otty",
+                AgentCommand::new("claude")
+                    .with_env("CLAUDE_CONFIG_DIR", "/home/user/.claude-work"),
+            )]
+        );
+    }
+
     /// Coordinator, from issue 14: with more than one profile the plus
     /// opens the same list of the profiles as the chevron, at the pointer.
     #[test]
@@ -798,6 +836,7 @@ mod tests {
     #[test]
     fn a_profile_of_an_unknown_agent_starts_nothing() {
         let stranger = Profile::added(
+            ProfileId::new("stranger"),
             otty_agents::AgentId::new("stranger"),
             "Stranger",
             PathBuf::from("/home/user/.stranger"),

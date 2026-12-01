@@ -161,7 +161,7 @@ fn makes_project_stats(
         && project
             .sessions()
             .iter()
-            .any(|entry| entry.profile() == shown.profile())
+            .any(|entry| entry.profile().is_same_profile(shown.profile()))
 }
 
 #[cfg(test)]

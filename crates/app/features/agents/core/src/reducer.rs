@@ -1,6 +1,6 @@
 use std::time::SystemTime;
 
-use otty_agents::Profile;
+use otty_agents::{Profile, ProfileId};
 use otty_app_domain::mode::Mode;
 use otty_app_domain::plugins::PluginsPlace;
 
@@ -24,17 +24,21 @@ use crate::{
 /// reads and for the terminal tab with outcomes, which reads and when is
 /// decided in `reads.rs`, and each answer is checked for a real failure to
 /// tell (`real_failures.rs`). `now` is the time the intent is handled at:
-/// it tells what is fresh.
+/// it tells what is fresh. `new_profile_id` is the id a profile added
+/// with the dialog this intent opens gets.
 pub(super) fn reduce(
     state: &mut AgentsState,
     intent: AgentsIntent,
     now: SystemTime,
+    new_profile_id: ProfileId,
 ) -> Vec<AgentsOutcome> {
     match intent {
         AgentsIntent::ModeChanged(Mode::Agents) => {
-            reduce(state, AgentsIntent::Enter, now)
+            reduce(state, AgentsIntent::Enter, now, new_profile_id)
         },
-        AgentsIntent::ModeChanged(_) => reduce(state, AgentsIntent::Leave, now),
+        AgentsIntent::ModeChanged(_) => {
+            reduce(state, AgentsIntent::Leave, now, new_profile_id)
+        },
         AgentsIntent::Launched { ask, launched } => {
             crate::sessions::launch::launched(ask, launched)
         },
@@ -292,7 +296,9 @@ pub(super) fn reduce(
         AgentsIntent::RemoveDialog(intent) => {
             remove_dialog::reduce(state, intent)
         },
-        AgentsIntent::OpenAddProfile => profile_dialog::open_add(state),
+        AgentsIntent::OpenAddProfile => {
+            profile_dialog::open_add(state, new_profile_id)
+        },
         AgentsIntent::KeyDialog(intent) => key_dialog::reduce(state, intent),
         AgentsIntent::EditProfile(profile) => {
             let _ = state.close_menu();
@@ -766,7 +772,7 @@ mod tests {
     fn a_profile_selected_before_it_is_read_stays_until_the_read_after_it() {
         let mut state = with_profiles(&[(claude(), connected())]);
         let _ = reduce(&mut state, AgentsIntent::Refresh);
-        state.select_named(claude_work().agent().clone(), claude_work().name());
+        state.select_profile_id(claude_work().id().clone());
         let _ = state.profiles_mut().start_reload();
 
         let older =
@@ -1722,16 +1728,14 @@ mod tests {
             AgentsSetup::default(),
         );
         let work = AppPlace::AgentsProfile {
-            agent: String::from("codex"),
-            folder: codex_work().config_dir().to_path_buf(),
+            profile: codex_work().id().as_str().to_string(),
         };
         let login = AppPlace::AgentsAccount {
             plugin: chatgpt_login().plugin().to_string(),
             account: chatgpt_login().key().id().to_string(),
         };
         let gone = AppPlace::AgentsProfile {
-            agent: String::from("cursor"),
-            folder: PathBuf::from("/home/user/.cursor"),
+            profile: String::from("default:cursor"),
         };
 
         let _ = reduce(&mut state, AgentsIntent::OpenPlace(work));

@@ -662,7 +662,9 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use otty_agents::fixtures::given_secret;
-    use otty_agents::{Credits, Dollars, ModelPrice, MoneyByKind, PriceTable};
+    use otty_agents::{
+        Credits, Dollars, ModelPrice, MoneyByKind, PriceTable, ProfileId,
+    };
     use otty_plugin_host::agents::prices::PricedCost;
 
     use super::*;
@@ -690,7 +692,12 @@ mod tests {
 
     /// A profile of the agent `agent` in `folder`.
     fn profile_of(agent: &str, folder: &str) -> Profile {
-        Profile::added(AgentId::new(agent), folder, PathBuf::from(folder))
+        Profile::added(
+            ProfileId::new(folder),
+            AgentId::new(agent),
+            folder,
+            PathBuf::from(folder),
+        )
     }
 
     /// A subscription of the plugin `example` found in the Coder profile

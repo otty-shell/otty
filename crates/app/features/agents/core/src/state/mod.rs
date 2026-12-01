@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use jiff::tz::TimeZone;
 use otty_agents::{
-    Account, Agent, AgentEnv, AgentId, ApiPrices, OwnLogin, Profile, Project,
-    ProjectSession, Registry,
+    Account, Agent, AgentEnv, AgentId, ApiPrices, OwnLogin, Profile, ProfileId,
+    Project, ProjectSession, Registry,
 };
 use otty_app_domain::place::AppPlace;
 use otty_app_domain::plugins::PluginNotes;
@@ -254,11 +254,11 @@ impl AgentsState {
 
     /// The selected profile, while it is shown.
     pub(crate) fn selected_profile(&self) -> Option<&ProfileState> {
-        let Some(Selection::Profile { agent, name }) = &self.selection else {
+        let Some(Selection::Profile(id)) = &self.selection else {
             return None;
         };
 
-        self.profiles.named(agent, name)
+        self.profiles.by_id(id)
     }
 
     /// Whether All accounts is selected.
@@ -273,11 +273,11 @@ impl AgentsState {
 
     /// The selected hidden profile, while it is hidden.
     pub(crate) fn selected_hidden_profile(&self) -> Option<&Profile> {
-        let Some(Selection::Profile { agent, name }) = &self.selection else {
+        let Some(Selection::Profile(id)) = &self.selection else {
             return None;
         };
 
-        self.profiles.hidden_named(agent, name)
+        self.profiles.hidden_by_id(id)
     }
 
     /// The selected account, hidden or not, while it is found in a shown
@@ -321,12 +321,17 @@ impl AgentsState {
     }
 
     /// The profile a new session starts with: the one the user picked
-    /// last in the New session dialog, else the selected profile, else
-    /// the first one; each only while it can start. `None` while no
-    /// profile can start.
+    /// last in the New session dialog, as it is shown now, else the
+    /// selected profile, else the first one; each only while it can
+    /// start. `None` while no profile can start.
     pub(crate) fn new_session_profile(&self) -> Option<&Profile> {
         let can_start = |profile: &&Profile| self.profiles.can_start(profile);
-        let kept = self.kept_new_session_profile.as_ref().filter(can_start);
+        let kept = self
+            .kept_new_session_profile
+            .as_ref()
+            .and_then(|kept| self.profiles.get(kept))
+            .map(ProfileState::profile)
+            .filter(can_start);
         let selected = self
             .selected_profile()
             .map(ProfileState::profile)
@@ -463,15 +468,12 @@ impl AgentsState {
     /// of another mode, changes nothing.
     pub(crate) fn open_place(&mut self, place: &AppPlace) {
         match place {
-            AppPlace::AgentsProfile { agent, folder } => {
-                let agent = AgentId::new(agent.as_str());
+            AppPlace::AgentsProfile { profile } => {
+                let id = ProfileId::new(profile.as_str());
                 let profile = self
                     .profiles
-                    .shown()
-                    .iter()
-                    .map(ProfileState::profile)
-                    .find(|profile| profile.is_at(&agent, folder))
-                    .cloned();
+                    .by_id(&id)
+                    .map(|shown| shown.profile().clone());
                 if let Some(profile) = profile {
                     self.select_profile(&profile);
                 }
@@ -618,7 +620,7 @@ impl AgentsState {
     /// Select the profile `profile`.
     pub(crate) fn select_profile(&mut self, profile: &Profile) {
         self.usage.forget_rows();
-        self.select_named(profile.agent().clone(), profile.name());
+        self.select_profile_id(profile.id().clone());
     }
 
     /// Forget the selected profile, account or project when the latest read
@@ -650,19 +652,12 @@ impl AgentsState {
             return;
         };
 
-        self.selection = Some(Selection::Profile {
-            agent: first.profile().agent().clone(),
-            name: first.profile().name().to_string(),
-        });
+        self.selection = Some(Selection::Profile(first.profile().id().clone()));
     }
 
-    /// Select the profile of `agent` named `name`, which may be read only
-    /// later.
-    pub(crate) fn select_named(&mut self, agent: AgentId, name: &str) {
-        self.selection = Some(Selection::Profile {
-            agent,
-            name: name.to_string(),
-        });
+    /// Select the profile `id`, which may be read only later.
+    pub(crate) fn select_profile_id(&mut self, id: ProfileId) {
+        self.selection = Some(Selection::Profile(id));
     }
 
     /// The tab `tab_id` fixes what a profile needs: once it closes, the
@@ -746,7 +741,7 @@ enum Selection {
     Account(Account),
     /// The project in this folder.
     Project(PathBuf),
-    /// The profile of this agent with this name. Names are unique, and the
-    /// name finds the profile again after the profiles are read again.
-    Profile { agent: AgentId, name: String },
+    /// The profile of this id, which finds it again after the profiles are
+    /// read again, under a new name or in a new folder too.
+    Profile(ProfileId),
 }

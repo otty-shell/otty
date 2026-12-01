@@ -345,7 +345,7 @@ mod tests {
 
     use iced::{Point, Size};
     use iced_test::simulator;
-    use otty_agents::{AgentId, Profile};
+    use otty_agents::{AgentId, Profile, ProfileId};
     use otty_app_theme::theme::ThemeManager;
     use otty_ui_kit::components::context_menu::MenuPlace;
 
@@ -584,6 +584,7 @@ mod tests {
     #[test]
     fn the_profile_menu_edits_logs_in_and_removes_an_added_profile() {
         let work = Profile::added(
+            ProfileId::new("claude-code-work"),
             AgentId::new("claude-code"),
             "Claude Code (Work)",
             PathBuf::from("/home/user/.claude-work"),
@@ -620,6 +621,7 @@ mod tests {
     #[test]
     fn the_profile_menu_renames_opens_the_folder_and_hides() {
         let work = Profile::added(
+            ProfileId::new("claude-code-work"),
             AgentId::new("claude-code"),
             "Claude Code (Work)",
             PathBuf::from("/home/user/.claude-work"),

@@ -3,21 +3,16 @@
 //! notifications feature names a place of another feature without knowing
 //! its types.
 
-use std::path::PathBuf;
-
 /// A page of the app a notification leads to. A plain bag of names: the
 /// feature that owns the page finds it by them.
 ///
 /// # Examples
 ///
 /// ```
-/// use std::path::PathBuf;
-///
 /// use otty_app_domain::place::AppPlace;
 ///
 /// let profile = AppPlace::AgentsProfile {
-///     agent: String::from("codex"),
-///     folder: PathBuf::from("/home/user/.codex"),
+///     profile: String::from("default:codex"),
 /// };
 ///
 /// assert_ne!(
@@ -32,10 +27,9 @@ use std::path::PathBuf;
 pub enum AppPlace {
     /// The page of a profile in Agents mode.
     AgentsProfile {
-        /// The id of the profile's agent, such as `codex`.
-        agent: String,
-        /// The profile's config folder.
-        folder: PathBuf,
+        /// The id of the profile, which its name and its config folder
+        /// can change without, such as `default:codex`.
+        profile: String,
     },
     /// The page of an account in Agents mode.
     AgentsAccount {

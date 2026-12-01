@@ -243,6 +243,7 @@ mod tests {
 
     use super::*;
     use crate::agent::AgentId;
+    use crate::profile::ProfileId;
     use crate::testing::{
         MockAgent, at, mock_entry, no_prices, test_agents, utc_now,
     };
@@ -304,6 +305,7 @@ mod tests {
     /// A profile of an agent OTTY does not know.
     fn stranger() -> Profile {
         Profile::added(
+            ProfileId::new("stranger"),
             AgentId::new("stranger"),
             "Stranger",
             PathBuf::from("/home/user/.stranger"),

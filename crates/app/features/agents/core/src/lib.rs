@@ -90,6 +90,7 @@
 //!     local_folder: None,
 //!     shell: "/bin/zsh",
 //!     now: SystemTime::now(),
+//!     new_profile_id: otty_agents::ProfileId::new("6f0c1e2a"),
 //! };
 //!
 //! let mut agents = Agents::new(
@@ -189,7 +190,7 @@ pub use accounts::key_dialog::KeyDialogIntent;
 pub use accounts::key_dialog::key_place_field::KeyPlaceChoice;
 use accounts::naming::own_account_name;
 use accounts::{add_account_dialog, key_dialog};
-pub use agents_setup::{AgentsSetup, HiddenProfile, SavedAccount};
+pub use agents_setup::{AgentsSetup, SavedAccount};
 pub use command_line::agent_command_line;
 pub use ctx::AgentsCtx;
 pub use event::{
@@ -552,7 +553,7 @@ impl Component for Agents {
         self.state.set_local_folder(ctx.local_folder);
         self.state.set_shell(ctx.shell);
 
-        reducer::reduce(&mut self.state, intent, ctx.now)
+        reducer::reduce(&mut self.state, intent, ctx.now, ctx.new_profile_id)
     }
 
     /// The timer of the accounts while Agents mode is active, none while it
@@ -1011,6 +1012,7 @@ mod tests {
             local_folder: None,
             shell: "",
             now: crate::testing::real_now(),
+            new_profile_id: crate::testing::new_profile_id(),
         };
         let _ = feature.reduce(AgentsIntent::ToggleProjectSearch, ctx.clone());
 
