@@ -2,9 +2,45 @@ name: Lint
 
 on:
   pull_request:
+    # Changes that can not change how OTTY builds or behaves run no Rust
+    # checks: documentation, specs, Markdown, repository settings and the
+    # packaging scripts. Anything else, such as a .rs file, Cargo.toml,
+    # Cargo.lock, the Rust configuration, translations, WIT, SQL, icons or
+    # test fixtures, runs them.
+    paths-ignore:
+    - 'docs/**'
+    - 'specs/**'
+    - 'tasks/**'
+    - '**/*.md'
+    - '**/*.mdx'
+    - 'LICENSE'
+    - '.gitignore'
+    - '.pre-commit-config.yaml'
+    - '.github/CODEOWNERS'
+    - '.github/ISSUE_TEMPLATE/**'
+    - '.github/workflows/release-app.yml'
+    - 'scripts/linux/**'
+    - 'scripts/macos/**'
+    - 'scripts/screenshot/**'
   push:
     branches:
     - main
+    # The same list as for pull requests.
+    paths-ignore:
+    - 'docs/**'
+    - 'specs/**'
+    - 'tasks/**'
+    - '**/*.md'
+    - '**/*.mdx'
+    - 'LICENSE'
+    - '.gitignore'
+    - '.pre-commit-config.yaml'
+    - '.github/CODEOWNERS'
+    - '.github/ISSUE_TEMPLATE/**'
+    - '.github/workflows/release-app.yml'
+    - 'scripts/linux/**'
+    - 'scripts/macos/**'
+    - 'scripts/screenshot/**'
 
 # A new push to a pull request cancels the older run of the same pull request.
 concurrency:
