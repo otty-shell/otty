@@ -1,6 +1,6 @@
 ---
 title: Write a Plugin
-description: Write an OTTY plugin in Rust for a coding agent or a model provider - the template, the manifest, the SDK traits, the test host, trying a build and releasing it.
+description: Write an OTTY plugin in Rust for a coding agent or a model provider - the template, the manifest, the SDK traits, the test host, trying a build and publishing it in the plugin registry.
 sidebar:
   order: 18
 ---
@@ -8,12 +8,13 @@ sidebar:
 import { Aside, Steps } from '@astrojs/starlight/components';
 
 A plugin teaches OTTY an agent or a provider without any change to OTTY. It is a WebAssembly
-component written in Rust, kept in your own GitHub repository, and installed by its users from a
-link. When the agent changes its files, you ship a new release; OTTY picks it up.
+component written in Rust, kept in your own GitHub repository, and listed in the plugin registry,
+[`otty-shell/plugins`](https://github.com/otty-shell/plugins), whose catalog users install it from.
+When the agent changes its files, you add a new version to the registry; OTTY picks it up.
 
 <figure class="not-content">
 <svg viewBox="0 0 720 120" width="100%" role="img" aria-labelledby="plugin-flow-title" style="max-width: 720px; font-family: var(--sl-font); font-size: 13px;">
-  <title id="plugin-flow-title">Your repository, a tag such as v0.1.0, a GitHub release with otty-plugin.toml, the .wasm and the icons, then OTTY installs and updates it.</title>
+  <title id="plugin-flow-title">Your repository, a pull request to the registry with the version and its commit, the registry builds otty-plugin.toml, the .wasm and the icons from that commit, then OTTY installs and updates it from the catalog.</title>
   <defs>
     <marker id="plugin-flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 0 L 10 5 L 0 10 z" style="fill: var(--sl-color-gray-3);" />
@@ -23,10 +24,10 @@ link. When the agent changes its files, you ship a new release; OTTY picks it up
   <text x="85" y="48" text-anchor="middle" style="fill: var(--sl-color-white); font-weight: 600;">Your repository</text>
   <text x="85" y="68" text-anchor="middle" style="fill: var(--sl-color-gray-3);">from the template</text>
   <rect x="200" y="20" width="130" height="70" rx="6" style="fill: var(--sl-color-gray-6); stroke: var(--sl-color-hairline);" />
-  <text x="265" y="48" text-anchor="middle" style="fill: var(--sl-color-white); font-weight: 600;">Tag v0.1.0</text>
-  <text x="265" y="68" text-anchor="middle" style="fill: var(--sl-color-gray-3);">workflow builds</text>
+  <text x="265" y="48" text-anchor="middle" style="fill: var(--sl-color-white); font-weight: 600;">Pull request</text>
+  <text x="265" y="68" text-anchor="middle" style="fill: var(--sl-color-gray-3);">to the registry</text>
   <rect x="370" y="20" width="190" height="70" rx="6" style="fill: var(--sl-color-gray-6); stroke: var(--sl-color-hairline);" />
-  <text x="465" y="42" text-anchor="middle" style="fill: var(--sl-color-white); font-weight: 600;">GitHub release</text>
+  <text x="465" y="42" text-anchor="middle" style="fill: var(--sl-color-white); font-weight: 600;">Registry builds</text>
   <text x="465" y="60" text-anchor="middle" style="fill: var(--sl-color-gray-3);">otty-plugin.toml, &lt;id&gt;.wasm,</text>
   <text x="465" y="76" text-anchor="middle" style="fill: var(--sl-color-gray-3);">icons</text>
   <rect x="600" y="20" width="110" height="70" rx="6" style="fill: var(--sl-color-green-low); stroke: var(--sl-color-green);" />
@@ -72,7 +73,7 @@ agent and a made-up provider:
 | `src/needs.rs`                   | The needs the parts give, with their texts in OTTY's ten languages.      |
 | `fixtures/`                      | Made-up files that stand for the home folder in tests.                   |
 | `*.svg`                          | One icon per part.                                                       |
-| `.github/workflows/release.yml`  | Builds and releases the plugin on a version tag.                         |
+| `.github/workflows/check.yml`    | Tests and builds the plugin on every push; it releases nothing.          |
 
 The SDK is not on crates.io yet. The template takes it from the `agents` branch of the OTTY
 repository; once OTTY tags a release with it, depend on that tag instead:
@@ -90,7 +91,7 @@ otty-plugin-sdk = { git = "https://github.com/otty-shell/otty", branch = "agents
 [plugin]
 id = "example"                  # stable; a new id is a new plugin
 name = "Example"
-version = "0.1.11"              # equals the release tag without "v"
+version = "0.1.11"              # the version you list in the registry
 description = "A made-up agent and a made-up provider, the start of a new plugin."
 repository = "https://github.com/you/otty-plugin-example"
 license = "Apache-2.0"
@@ -104,7 +105,7 @@ description = "Finds Example Agent sessions, tokens and their money."  # one sen
 icon = "example-agent.svg"
 program = "example-agent"       # looked up on PATH
 program_places = ["~/.example/bin/example-agent"]  # where its installer puts it, when PATH has not
-tested_version = "1.4.2"        # newest agent version this release was checked with
+tested_version = "1.4.2"        # newest agent version this version was checked with
 folder_env = "EXAMPLE_AGENT_HOME"  # the variable that moves its config folder
 # keyring = ["Example Agent"]   # the keyring services it keeps keys in, named when OTTY asks to allow the keyring
 
@@ -136,7 +137,7 @@ them from the built `.wasm` ([below](#the-code)). The `description` of the plugi
 and of each part is optional, one short sentence with commas, not semicolons: Plugins mode shows the
 plugin's under its name and a part's on its card. A part at the top level, such as
 `[[agent]]`, is refused as an unknown field. A plugin may have any number of parts; a new part is a
-new release.
+new version.
 
 Ids use lowercase letters, digits and dashes. The `hosts` of a provider part are names in
 lowercase letters, such as `example.com`: an account known by a host, such as the server a key is
@@ -594,7 +595,7 @@ one codegen unit, stripped. The `.wasm` may be at most 20 MiB.
 1. Put the built `target/wasm32-wasip2/release/<crate>.wasm` as `<id>.wasm` in a folder with
    `otty-plugin.toml` and the icons.
 2. In OTTY, open Plugins mode (from **All modes**) → **Add plugin from folder…** (in the menu of the chevron next to `+` on the
-   left), type the folder, **Next**, **Install**. The checks and the install dialog are the same as for a release.
+   left), type the folder, **Next**, **Install**. The checks and the install dialog are the same as for a plugin of the catalog.
 3. After a rebuild, copy the new `.wasm` into the folder and press **Reload** on the plugin's page.
    A notification says "Plugin *Name* reloaded", or "Plugin *Name* updated to *version*" when you
    raised the version, or why the reload failed. When the new copy asks for more, OTTY shows what
@@ -605,26 +606,37 @@ one codegen unit, stripped. The `.wasm` may be at most 20 MiB.
 A plugin from a folder is marked **Local** and never updated on its own. **Show log** on its page
 shows what it wrote with `log::*` and to stderr.
 
-## Release
+## Publish in the registry
+
+OTTY installs only plugins of the registry, [`otty-shell/plugins`](https://github.com/otty-shell/plugins),
+and a local folder. You make no GitHub release: the registry builds every version from its commit.
 
 <Steps>
 
-1. Set `version` in `otty-plugin.toml`, commit, and push the tag `v<version>`, such as `v0.1.0`.
-   The template's workflow runs on such tags only; OTTY also takes a release tagged `0.1.0`, and
-   ignores other tags.
-2. The template's workflow checks that the tag is semver and equals the manifest's version, tests
-   and builds the plugin for `wasm32-wasip2`, and attaches `otty-plugin.toml`, `<id>.wasm` and the
-   icons to the release.
-3. Users paste your repository's link in **Add plugin…**. OTTY checks for new releases once a day.
+1. Set `version` in `otty-plugin.toml`, commit and push. Keep `Cargo.lock` and a
+   `rust-toolchain.toml` with an exact Rust version: the registry builds with `--locked` and that
+   Rust.
+2. Open a pull request to the registry that changes only `plugins/<id>.toml`, where `<id>` is the
+   `id` of your manifest: its name, description and repository for a new plugin, and one
+   `[[versions]]` with the version and the full commit it is built from. The registry's README has
+   the format.
+3. The registry's check builds the version and compares the manifest with what you listed. The OTTY
+   team reads the code since your previous version and merges.
+4. After the merge the registry builds the files from that commit, keeps them in a release that can
+   not change, and publishes its catalog. OTTY offers the plugin in **Add plugin…** and finds the new
+   version with its daily update check.
 
 </Steps>
 
-- A new release installs on its own, with no question, also when it has a new part: users trust
-  you with every release.
-- Never change the files of a published release: OTTY refuses a release whose files differ from what
-  it installed. Ship a new version instead.
+- A new version installs on its own, with no question, also when it has a new part: users trust
+  you with every version.
+- A version that is out never changes. Ship a new version instead; OTTY refuses a file whose
+  SHA-256 is not the one the catalog lists.
+- The registry may withdraw (yank) a version with a bug, and OTTY offers its users to update, or
+  block a harmful one, and OTTY stops loading it.
 - OTTY runs a plugin only when it knows every contract version its `.wasm` exports, and installs the
-  newest release it can run; the others show "Needs a newer OTTY". A newer SDK may bring a newer
+  newest version it can run; the others show "Needs a newer OTTY". The catalog lists the contracts
+  of every version, so OTTY knows this without downloading anything. A newer SDK may bring a newer
   contract: build with the oldest SDK that has what you need.
 
 ## Advice from the official plugins
@@ -646,6 +658,5 @@ The OTTY team reviews its own plugins against these rules; they are good rules f
 - Read tolerantly and count what you did not understand, so a format change shows as "format
   changed".
 
-The official plugins are built and released the same way as the template, each from its own
-repository: `otty-shell/anthropic-plugin`, `otty-shell/openai-plugin` and
+The official plugins are published in the registry the same way, each from its own repository: `otty-shell/anthropic-plugin`, `otty-shell/openai-plugin` and
 `otty-shell/opencode-plugin`. Their code is a good place to see these rules at work.

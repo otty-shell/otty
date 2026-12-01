@@ -3,6 +3,7 @@ use otty_app_agents::AgentsIntent;
 use otty_app_containers::ContainersIntent;
 use otty_app_modes::{Modes, ModesIntent, ModesOutcome};
 use otty_app_notifications::NotificationsIntent;
+use otty_app_plugins::PluginsIntent;
 use otty_app_terminal::TerminalIntent;
 
 use super::{Delivery, deliver};
@@ -26,7 +27,8 @@ impl Delivery for ModesIntent {
             // size the window has now and the active pane its keys; the
             // containers feature talks to the engines in Containers mode only;
             // the agents feature reads again what is stale when Agents mode
-            // opens. Both read what they show once at start, too.
+            // opens. Both read what they show once at start, too. Plugins
+            // mode asks for the catalog of the registry when it opens.
             // The sidebar hides the right panel in a mode without one.
             ModesOutcome::ModeChanged(mode) => Task::batch([
                 deliver(
@@ -38,6 +40,7 @@ impl Delivery for ModesIntent {
                 deliver(app, TerminalIntent::ModeChanged),
                 deliver(app, ContainersIntent::ModeChanged(mode)),
                 deliver(app, AgentsIntent::ModeChanged(mode)),
+                deliver(app, PluginsIntent::ModeChanged(mode)),
             ]),
             ModesOutcome::SavePinned(pinned) => {
                 otty_app_modes_io::save(&app.store, pinned).map(AppEvent::Modes)

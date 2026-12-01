@@ -27,14 +27,14 @@ pub(crate) fn store_in(folder: &TempDir) -> Store {
     Store::open(folder.path()).expect("the store should open")
 }
 
-/// The installed plugin `id` from a release, with two agent parts listed
+/// The installed plugin `id` from the registry, with two agent parts listed
 /// out of the order of their ids, a provider part that is off and serves a
 /// host, and the hashes of one tag.
 pub(crate) fn plugin(id: &str) -> InstalledPlugin {
     let version = PluginVersion::parse("0.1.0").expect("a version");
     let wasm = format!("{id}.wasm");
     let hashes = BTreeMap::from([(
-        String::from("v0.1.0"),
+        format!("{id}-v0.1.0"),
         FileHashes::from([(wasm.clone(), "ab".repeat(32))]),
     )]);
     let parts = vec![
@@ -61,11 +61,11 @@ pub(crate) fn plugin(id: &str) -> InstalledPlugin {
     InstalledPlugin::from_saved(
         id,
         &format!("Plugin {id}"),
-        Source::Release {
-            url: format!("https://github.com/someone/{id}"),
+        Source::Registry {
+            repository: format!("https://github.com/someone/{id}"),
         },
         version,
-        "v0.1.0",
+        &format!("{id}-v0.1.0"),
         &wasm,
         hashes,
         parts,

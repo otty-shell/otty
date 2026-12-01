@@ -1,25 +1,27 @@
 //! Plugins mode of the OTTY app (spec 2026-11-19-agent-plugins,
 //! Decision 12, "Install and update flow", "UI changes"; issue 30): the
 //! installed plugins in the left panel with a search by name, Add
-//! plugin… by a GitHub link or from the plugins OTTY recommends (issue 28
-//! of spec 2026-11-23-accounts-apart-from-profiles) and, in the menu
-//! under its chevron, Add plugin from folder…; the page of the
-//! selected plugin in the main area with a switch for each of its parts
-//! and their health; the install dialog with each part and the warning
-//! that a plugin gets full access to the computer (ADR 0002), and the
-//! daily update check, whose updates install on their own. Settings and the links and needs of Agents mode
-//! open the mode at a [`PluginsPlace`]. Two plugins may serve one id:
-//! every part that is on reads, and nothing is asked (issue 29). A right
-//! click on a plugin in the left panel opens its menu with the actions of
-//! its page (issue 37).
+//! plugin… with the catalog of the registry (issue 10 of spec
+//! 2026-11-27-plugins-on-trust) and, in the menu under its chevron, Add
+//! plugin from folder…; the page of the selected plugin in the main area
+//! with a switch for each of its parts and their health, and why the
+//! catalog yanked or blocked its version; the install dialog with each
+//! part and the warning that a plugin gets full access to the computer
+//! (ADR 0002), and the daily update check, whose updates install on their
+//! own. The mode asks for the catalog again each time it opens and with
+//! Add plugin…, and the io crate reads it at most once an hour. Settings
+//! and the links and needs of Agents mode open the mode at a
+//! [`PluginsPlace`]. Two plugins may serve one id: every part that is on
+//! reads, and nothing is asked (issue 29). A right click on a plugin in
+//! the left panel opens its menu with the actions of its page (issue 37).
 //!
 //! The mode touches no network and no disk. It reports what it needs as
 //! a [`PluginsOutcome`]; `otty-app-plugins-io` does it and answers with a
 //! [`PluginsIntent`]. When the installed plugins change, the mode reports
 //! [`PluginsOutcome::LoadParts`] and the binary loads the parts that are
-//! on into Agents mode, and [`PluginsOutcome::Notes`] with what Agents
-//! mode shows of the plugins: the parts that are off and the parts of
-//! broken plugins.
+//! on into Agents mode, leaving out a plugin whose version the catalog
+//! blocks, and [`PluginsOutcome::Notes`] with what Agents mode shows of
+//! the plugins: the parts that are off and the parts of broken plugins.
 //!
 //! [`PluginsPlace`]: otty_app_domain::plugins::PluginsPlace
 //!
@@ -30,7 +32,7 @@
 //!
 //! use otty_app_domain::plugins::PluginsPlace;
 //! use otty_app_plugins::{
-//!     Plugins, PluginsCtx, PluginsIntent, PluginsOutcome, URL_FIELD,
+//!     Plugins, PluginsCtx, PluginsIntent, PluginsOutcome,
 //! };
 //! use otty_app_slots::Component;
 //!
@@ -39,21 +41,16 @@
 //!
 //! let opened = plugins
 //!     .reduce(PluginsIntent::Open(PluginsPlace::AddPlugin), ctx.clone());
-//! let _ = plugins.reduce(
-//!     PluginsIntent::UrlChanged(String::from(
-//!         "https://github.com/otty-shell/otty-plugin-example",
-//!     )),
-//!     ctx.clone(),
+//! let install = plugins.reduce(
+//!     PluginsIntent::InstallFromCatalog(String::from("anthropic")),
+//!     ctx,
 //! );
-//! let find = plugins.reduce(PluginsIntent::Find, ctx);
 //!
-//! assert_eq!(opened, vec![PluginsOutcome::FocusField(URL_FIELD)]);
+//! assert_eq!(opened, vec![PluginsOutcome::RefreshCatalog]);
 //! assert!(plugins.has_dialog());
 //! assert_eq!(
-//!     find,
-//!     vec![PluginsOutcome::FindRelease(String::from(
-//!         "https://github.com/otty-shell/otty-plugin-example"
-//!     ))]
+//!     install,
+//!     vec![PluginsOutcome::FindInCatalog(String::from("anthropic"))]
 //! );
 //! ```
 
@@ -61,7 +58,6 @@ mod ctx;
 mod event;
 mod model;
 mod notes;
-mod recommended;
 mod reducer;
 mod state;
 #[cfg(test)]
@@ -75,7 +71,6 @@ use std::time::{Duration, SystemTime};
 
 pub use ctx::PluginsCtx;
 pub use event::{ChangeAnswer, PluginsIntent, PluginsOutcome};
-use iced::widget::Id;
 use iced::{Element, Subscription};
 use model::{
     DialogViewModel, MainViewModel, PluginMenuViewModel, SidePanelViewModel,
@@ -90,10 +85,6 @@ use otty_app_theme::theme::ThemeProps;
 use otty_ui_kit::components::menu::Menu;
 use state::PluginsState;
 pub use types::{ListedPlugin, PluginsSnapshot, RunningPart, RunningPlugin};
-
-/// The id of the GitHub link field of Add plugin…; the binary moves the
-/// keyboard focus to it when the dialog opens.
-pub const URL_FIELD: Id = view::URL_FIELD;
 
 /// How often the mode asks whether the daily update check is due.
 const UPDATE_TICK: Duration = Duration::from_secs(60 * 60);
@@ -124,12 +115,13 @@ impl Plugins {
     }
 
     /// The parts that are on of the installed plugins, to load into Agents
-    /// mode at start.
+    /// mode at start; none of a plugin whose version the kept catalog
+    /// blocks.
     pub fn parts_to_load(&self) -> Vec<PartsToLoad> {
         self.state
             .plugins()
             .iter()
-            .map(ListedPlugin::parts_to_load)
+            .filter_map(ListedPlugin::parts_to_load)
             .collect()
     }
 
@@ -148,8 +140,8 @@ impl Plugins {
         view::side_panel::view(vm, section, theme.theme.ui())
     }
 
-    /// The menu under the chevron of Add plugin: Add plugin… by a GitHub
-    /// link and Add plugin from folder…. The frame opens, places and
+    /// The menu under the chevron of Add plugin: Add plugin… from the
+    /// catalog and Add plugin from folder…. The frame opens, places and
     /// closes it, as the menus of the other section headers.
     pub fn add_menu(&self, theme: ThemeProps<'_>) -> Menu<PluginsIntent> {
         view::add_menu::menu(theme.theme.ui())
@@ -245,9 +237,10 @@ mod tests {
     use otty_app_i18n::{self as i18n, Key};
     use otty_app_slots::OverlayKind;
     use otty_app_theme::theme::ThemeManager;
+    use otty_plugin_types::VersionMark;
 
     use super::*;
-    use crate::testing::official_example;
+    use crate::testing::{official_example, with_id};
 
     /// Issue 30: the left panel lists the plugins and the main area shows
     /// the page of the selected one.
@@ -395,5 +388,28 @@ mod tests {
         assert_eq!(parts.len(), 1);
         assert_eq!(parts[0].on.len(), 2);
         assert!(plugins.notes().off_parts.is_empty());
+    }
+
+    /// Issue 10 of spec 2026-11-27-plugins-on-trust: a plugin whose
+    /// version the catalog blocks is not loaded at start, and its parts
+    /// show broken in Agents mode; a yanked one still loads.
+    #[test]
+    fn a_blocked_plugin_is_not_loaded_at_start() {
+        let blocked = official_example().with_mark(VersionMark::Blocked {
+            reason: String::from("steals keys"),
+        });
+        let yanked = with_id("kimi", "https://github.com/someone/kimi")
+            .with_mark(VersionMark::Yanked {
+                reason: String::from("a bug"),
+                can_update: false,
+            });
+        let plugins =
+            Plugins::new(vec![blocked, yanked], PathBuf::from("/home/user"));
+
+        let parts = plugins.parts_to_load();
+
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0].plugin.id(), "kimi");
+        assert_eq!(plugins.notes().broken_parts.len(), 2);
     }
 }

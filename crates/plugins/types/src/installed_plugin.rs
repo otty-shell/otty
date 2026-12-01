@@ -46,8 +46,8 @@ impl InstalledPlugin {
         &self.version
     }
 
-    /// The release tag of the installed version, or the version itself
-    /// for a local plugin.
+    /// The release tag of the registry of the installed version, such as
+    /// `example-v0.1.0`, or the version itself for a local plugin.
     pub fn tag(&self) -> &str {
         &self.tag
     }
@@ -125,11 +125,11 @@ impl InstalledPlugin {
     /// let plugin = InstalledPlugin::from_saved(
     ///     "example",
     ///     "Example",
-    ///     Source::Release {
-    ///         url: "https://github.com/someone/example".into(),
+    ///     Source::Registry {
+    ///         repository: "https://github.com/someone/example".into(),
     ///     },
     ///     version,
-    ///     "v0.1.0",
+    ///     "example-v0.1.0",
     ///     "example.wasm",
     ///     BTreeMap::new(),
     ///     vec![part],
@@ -307,8 +307,8 @@ mod tests {
         InstalledPlugin::from_saved(
             "example",
             "Example",
-            Source::Release {
-                url: "https://github.com/someone/example".into(),
+            Source::Registry {
+                repository: "https://github.com/someone/example".into(),
             },
             version,
             "v0.2.0",

@@ -42,8 +42,12 @@ impl Delivery for PluginsIntent {
 
         match outcome {
             PluginsOutcome::FocusField(id) => operation::focus(id),
-            PluginsOutcome::FindRelease(url) => {
-                plugins_io::find_release(installer, url).map(AppEvent::Plugins)
+            PluginsOutcome::RefreshCatalog => {
+                plugins_io::refresh_catalog(installer).map(AppEvent::Plugins)
+            },
+            PluginsOutcome::FindInCatalog(id) => {
+                plugins_io::find_in_catalog(installer, id)
+                    .map(AppEvent::Plugins)
             },
             PluginsOutcome::FindLocal(folder) => {
                 plugins_io::find_local(installer, folder).map(AppEvent::Plugins)
@@ -285,8 +289,8 @@ mod tests {
                 AgentId::new("coder"),
             )
         };
-        let source = |name: &str| Source::Release {
-            url: format!("https://github.com/someone/{name}"),
+        let source = |name: &str| Source::Registry {
+            repository: format!("https://github.com/someone/{name}"),
         };
         let example = installed(&example_manifest("0.1.0"), source("example"));
         let other_manifest = example_manifest("0.1.0").replacen(

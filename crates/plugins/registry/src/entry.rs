@@ -335,7 +335,7 @@ pub fn read_entries(folder: &Path) -> Result<Vec<Entry>, EntryError> {
 fn checked_repository(text: &str) -> Result<RepositoryUrl, EntryError> {
     let bad = || EntryError::BadRepository(text.to_string());
 
-    let repository = RepositoryUrl::parse(text).map_err(|_| bad())?;
+    let repository = RepositoryUrl::parse(text).ok_or_else(bad)?;
     if repository.to_string() != text {
         return Err(bad());
     }

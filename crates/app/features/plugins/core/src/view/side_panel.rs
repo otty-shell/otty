@@ -198,10 +198,10 @@ mod tests {
         ui.into_messages().collect()
     }
 
-    /// The owner, 2026-11-22: a press on the plus adds a plugin from a
-    /// repository, by its GitHub link.
+    /// The owner, 2026-11-22: a press on the plus adds a plugin from the
+    /// catalog of the registry.
     #[test]
-    fn a_press_on_the_plus_adds_a_plugin_from_a_repository() {
+    fn a_press_on_the_plus_adds_a_plugin_from_the_catalog() {
         let sent = click_header_at(PLUS_X);
 
         assert!(matches!(

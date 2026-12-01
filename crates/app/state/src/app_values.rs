@@ -13,6 +13,12 @@ pub(crate) const FOUND_REPORT_SHOWN: &str = "agents.found_report_shown";
 /// When the daily update check of the plugins last ran, in seconds since
 /// 1970.
 pub(crate) const LAST_UPDATE_CHECK: &str = "plugins.last_update_check";
+/// The text of the last catalog of the plugin registry OTTY read,
+/// `registry.json`, kept so the next start knows which plugin versions
+/// are blocked even with no network.
+pub(crate) const PLUGIN_CATALOG: &str = "plugins.catalog";
+/// When that catalog was read, in seconds since 1970.
+pub(crate) const PLUGIN_CATALOG_READ_AT: &str = "plugins.catalog_read_at";
 /// When the kept list prices were fetched, in seconds since 1970.
 pub(crate) const PRICES_FETCHED_AT: &str = "prices.fetched_at";
 /// The pinned modes were saved once, so no row of `pinned_mode` means the

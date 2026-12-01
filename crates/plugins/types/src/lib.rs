@@ -7,10 +7,12 @@
 //! [`ProcessStop`] says why OTTY starts the plugin process no more.
 //!
 //! The installer records each [`InstalledPlugin`] with its
-//! [`InstalledPart`]s, its [`Source`] and so its [`Trust`]. Before an
-//! install it gives an [`InstallPlan`], while it works an [`InstallStep`],
-//! after an update check an [`UpdateReport`], and when it refuses an
-//! [`InstallError`]. The errors of the engine and of the plugin process
+//! [`InstalledPart`]s, its [`Source`] and so its [`Trust`]. It lists the
+//! catalog of the registry as a [`CatalogListing`], says what the catalog
+//! says of an installed version as a [`VersionMark`], and keeps the last
+//! catalog it read as a [`KeptCatalog`]. Before an install it gives an
+//! [`InstallPlan`], while it works an [`InstallStep`], after an update
+//! check an [`UpdateReport`], and when it refuses an [`InstallError`]. The errors of the engine and of the plugin process
 //! live in their own crates; an install error keeps only the text of why a
 //! plugin did not compile.
 //!
@@ -21,6 +23,7 @@
 //! no engine, network or disk code, so the app's core crates show the
 //! values without building them.
 
+mod catalog;
 mod file_limits;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
@@ -40,12 +43,15 @@ mod source;
 mod update_report;
 mod user_agent;
 
+pub use crate::catalog::{
+    CatalogEntry, CatalogFreshness, CatalogListing, KeptCatalog, VersionMark,
+};
 pub use crate::file_limits::{
     MAX_ICON_BYTES, MAX_MANIFEST_BYTES, MAX_WASM_BYTES,
 };
 pub use crate::icon_problem::IconProblem;
 pub use crate::install_error::{DiskWork, InstallError};
-pub use crate::install_plan::{InstallPlan, PlanFiles, ReleaseFile};
+pub use crate::install_plan::InstallPlan;
 pub use crate::install_step::InstallStep;
 pub use crate::installed_files_error::InstalledFilesError;
 pub use crate::installed_plugin::{FileHashes, InstalledPart, InstalledPlugin};
@@ -56,5 +62,5 @@ pub use crate::plugin_records::PluginRecords;
 pub use crate::process_stop::ProcessStop;
 pub use crate::repository_url::{OFFICIAL_ORGANIZATION, RepositoryUrl};
 pub use crate::source::{Source, Trust};
-pub use crate::update_report::{SkippedRelease, UpdateOutcome, UpdateReport};
+pub use crate::update_report::{SkippedVersion, UpdateOutcome, UpdateReport};
 pub use crate::user_agent::USER_AGENT;

@@ -106,8 +106,8 @@ mod tests {
         let state = PluginsState::new(Vec::new());
         let plan = install_plan(
             &example_manifest("0.1.0"),
-            Source::Release {
-                url: String::from("https://github.com/someone/example"),
+            Source::Registry {
+                repository: String::from("https://github.com/someone/example"),
             },
         );
 

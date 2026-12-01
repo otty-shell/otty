@@ -10,7 +10,8 @@ use otty_app_plugins::ListedPlugin;
 use otty_plugin_manifest::{Manifest, PartRef};
 use otty_plugin_process::{PluginProcess, RequestError};
 use otty_plugin_releases::{
-    CompilerError, InstalledFiles, Installer, PluginCompiler, UreqClient,
+    CompilerError, HttpClient, InstalledFiles, Installer, PluginCompiler,
+    UreqClient,
 };
 use otty_plugin_types::{InstallError, InstalledPlugin, PluginRecords};
 
@@ -28,9 +29,10 @@ pub struct SharedInstaller {
 
 impl SharedInstaller {
     /// The installed plugins as `records` keep them, such as OTTY's state
-    /// store, with their files in the data folder `data_dir`. The
-    /// installer reaches GitHub with OTTY's client and checks and compiles
-    /// plugins in the plugin process `process` (issue 01 of spec
+    /// store, with their files in the data folder `data_dir`, and the last
+    /// catalog of the registry `records` keep. The installer reaches the
+    /// registry with OTTY's client and checks and compiles plugins in the
+    /// plugin process `process` (issue 01 of spec
     /// 2026-11-27-plugins-on-trust), so a plugin that crashes the compiler
     /// takes down that process only.
     pub fn open(
@@ -38,10 +40,21 @@ impl SharedInstaller {
         records: Arc<dyn PluginRecords>,
         process: PluginProcess,
     ) -> Self {
+        Self::open_with(data_dir, records, process, Box::new(UreqClient::new()))
+    }
+
+    /// The installed plugins as [`SharedInstaller::open`] opens them, with
+    /// the requests made by `http`: the tests give one with no network.
+    pub(crate) fn open_with(
+        data_dir: &Path,
+        records: Arc<dyn PluginRecords>,
+        process: PluginProcess,
+        http: Box<dyn HttpClient>,
+    ) -> Self {
         let opened = Installer::open(
             plugins_folder(data_dir),
             records,
-            Box::new(UreqClient::new()),
+            http,
             Box::new(ProcessCompiler { process }),
         );
         if let Err(error) = &opened {
@@ -120,7 +133,8 @@ pub fn plugins_folder(data_dir: &Path) -> PathBuf {
 /// Each installed plugin of `installer` with the manifest and the icons
 /// of its installed version, or why its manifest can not be read, such as
 /// files that changed outside OTTY (issue 23 of spec
-/// 2026-11-25-agents-review). The load into Agents mode takes the manifest
+/// 2026-11-25-agents-review), and what the catalog of the registry says of
+/// its version (issue 10 of spec 2026-11-27-plugins-on-trust). The load into Agents mode takes the manifest
 /// and the icons from here, so they are read once (issue 08 of spec
 /// 2026-11-27-agents-review-followups).
 pub(crate) fn listed(installer: &Installer) -> Vec<ListedPlugin> {
@@ -136,7 +150,9 @@ pub(crate) fn listed(installer: &Installer) -> Vec<ListedPlugin> {
                 .map(|manifest| part_icons(manifest, &folder, plugin))
                 .unwrap_or_default();
 
-            ListedPlugin::new(plugin.clone(), manifest, folder, icons)
+            let mark = installer.mark_of(plugin);
+
+            ListedPlugin::new(plugin.clone(), manifest, folder, icons, mark)
         })
         .collect()
 }
@@ -175,7 +191,7 @@ mod tests {
     use otty_plugin_host::LoadError;
     use otty_plugin_process::fixtures::in_thread_process;
     use otty_plugin_process::{Refusal, Unanswered};
-    use otty_plugin_types::DiskWork;
+    use otty_plugin_types::{DiskWork, KeptCatalog};
 
     use super::*;
 
@@ -188,6 +204,8 @@ mod tests {
             fn save(&self, plugins: &[InstalledPlugin]) -> Result<(), InstallError>;
             fn last_update_check(&self) -> Result<Option<u64>, InstallError>;
             fn save_last_update_check(&self, seconds: u64) -> Result<(), InstallError>;
+            fn kept_catalog(&self) -> Result<Option<KeptCatalog>, InstallError>;
+            fn keep_catalog(&self, catalog: &KeptCatalog) -> Result<(), InstallError>;
         }
     }
 

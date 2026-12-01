@@ -1,7 +1,8 @@
 # otty-app-plugins-io
 
 The I/O of Plugins mode: it opens the installed plugins, whose records OTTY
-keeps in its state database, finds, installs, updates, reloads and removes
+keeps in its state database with the last catalog of the registry it read,
+reads the catalog again, finds, installs, updates, reloads and removes
 plugins through `otty-plugin-releases` on a thread of its own, and turns the
 answers into the mode's intents. It also opens the repository of a plugin
 in the browser through `otty-app-browser`. It keeps the logs and the

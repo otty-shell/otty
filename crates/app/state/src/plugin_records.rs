@@ -1,13 +1,14 @@
-//! The store as the installer's plugin records: the installed plugins and
-//! the time of the last daily update check, with a failure of the store
-//! told as the installer tells a disk error.
+//! The store as the installer's plugin records: the installed plugins,
+//! the time of the last daily update check and the last catalog of the
+//! plugin registry read, with a failure of the store told as the installer
+//! tells a disk error.
 //!
 //! It stays apart from `store.rs` on purpose: it is the seam to the
 //! installer's contract and turns store errors into installer errors,
 //! which none of the store's own reads and writes do.
 
 use otty_plugin_types::{
-    DiskWork, InstallError, InstalledPlugin, PluginRecords,
+    DiskWork, InstallError, InstalledPlugin, KeptCatalog, PluginRecords,
 };
 
 use crate::error::StateError;
@@ -34,6 +35,16 @@ impl PluginRecords for Store {
     fn save_last_update_check(&self, seconds: u64) -> Result<(), InstallError> {
         self.write_last_update_check(seconds)
             .map_err(|error| disk_error(DiskWork::SaveUpdateCheckTime, &error))
+    }
+
+    fn kept_catalog(&self) -> Result<Option<KeptCatalog>, InstallError> {
+        self.read_plugin_catalog()
+            .map_err(|error| disk_error(DiskWork::ReadCatalog, &error))
+    }
+
+    fn keep_catalog(&self, catalog: &KeptCatalog) -> Result<(), InstallError> {
+        self.write_plugin_catalog(catalog)
+            .map_err(|error| disk_error(DiskWork::SaveCatalog, &error))
     }
 }
 
@@ -69,6 +80,30 @@ mod tests {
         assert_eq!(before, (Ok(Vec::new()), Ok(None)));
         assert_eq!(records.load(), Ok(installed.to_vec()));
         assert_eq!(records.last_update_check(), Ok(Some(1_763_600_000)));
+    }
+
+    /// Issue 10 of spec 2026-11-27-plugins-on-trust: the last catalog of
+    /// the registry read is kept, in place of the one before, and read
+    /// back at the next start.
+    #[test]
+    fn the_records_keep_the_last_catalog_read() {
+        let folder = TempDir::new("state-records-catalog");
+        let records: &dyn PluginRecords = &store_in(&folder);
+        let before = records.kept_catalog();
+
+        records
+            .keep_catalog(&KeptCatalog::new("{\"old\": 1}", 1_763_600_000))
+            .expect("kept");
+        records
+            .keep_catalog(&KeptCatalog::new("{\"new\": 2}", 1_763_700_000))
+            .expect("kept");
+        let reopened = store_in(&folder);
+
+        assert_eq!(before, Ok(None));
+        assert_eq!(
+            PluginRecords::kept_catalog(&reopened),
+            Ok(Some(KeptCatalog::new("{\"new\": 2}", 1_763_700_000)))
+        );
     }
 
     /// Review 5: a failed read or save of the time of the last update

@@ -8,15 +8,16 @@ sidebar:
 import { Aside } from '@astrojs/starlight/components';
 
 A **plugin** teaches OTTY to read one or more coding agents or model providers. It is a small
-WebAssembly program from its author's GitHub repository, or from a folder on your computer. A plugin
+WebAssembly program from the **plugin registry**, a catalog the OTTY team keeps, or from a folder on
+your computer. A plugin
 has **full access to your computer**, as an extension of VS Code or Zed has: it can read your files
 and keys, run programs and send requests. Install only plugins from authors you trust (see
 [Trust](#trust)).
 
 OTTY comes with no plugins. On the first start Plugins mode is empty and Agents mode says that no
 agent plugin is on, with **Manage plugins…**. You install the plugins you want, and they stay
-installed between starts. **Add plugin…** shows the plugins OTTY recommends, each with **Install**
-(see [Recommended plugins](#recommended-plugins)).
+installed between starts. **Add plugin…** shows the catalog of the registry, each plugin with
+**Install** (see [The catalog](#the-catalog)).
 
 ## Plugins mode
 
@@ -29,19 +30,20 @@ needs with their plugin selected.
 - **On the left**, the installed plugins under **Installed**, each with its icon, name and mark, a
   search field that keeps the plugins whose names hold what you type, and **Add plugin** in the
   header, a `+` with a chevron like the New session and New launch buttons of Terminal mode: `+`
-  opens **Add plugin…**, and the chevron opens a menu with **Add plugin…** (from a repository) and
+  opens **Add plugin…**, and the chevron opens a menu with **Add plugin…** (from the catalog) and
   **Add plugin from folder…**. A right click on a plugin opens a menu with the actions of its page:
-  **Check for updates** (or **Reload** for a local plugin, **Reinstall** for a broken one from a
-  repository), **Show log** and **Remove…**, which asks first as on the page. The right click does not
+  **Check for updates** (or **Reload** for a local plugin, **Reinstall** for a broken one from the
+  registry), **Show log** and **Remove…**, which asks first as on the page. The right click does not
   change which plugin is selected.
 - **In the main area**, the page of the selected plugin: its version with a small tag of who
-  reviewed it (**Official**, **Community** or **Local**; point at it for what it means), what the
+  made it (**Official**, **Community** or **Local**; point at it for what it means), what the
   plugin says it does, its authors and source, each of its parts as a card, and **Check for
   updates** (or **Reload** for a local plugin), **Show log** (what the plugin wrote to its log) and
-  **Remove**. The source is the link of the repository the plugin came from, which opens it in your
-  browser, or its folder for a local plugin. With nothing selected, or nothing installed, the main
+  **Remove**. The source is the link of the plugin's repository, which opens it in your browser, or
+  its folder for a local plugin. When the registry withdrew or blocked the installed version, the
+  page says why (see [Updates](#updates)). With nothing selected, or nothing installed, the main
   area says what to do and has both ways to add a plugin. With nothing installed, it says that
-  **Add plugin…** shows the plugins OTTY recommends.
+  **Add plugin…** shows the catalog.
 
 ## Plugins and parts
 
@@ -82,74 +84,81 @@ shows the same mark as a tag after its version; the **Community** tag is in the 
 
 | Mark          | Means                                                                                                  |
 | ------------- | ------------------------------------------------------------------------------------------------------ |
-| **Official**  | From a repository of the OTTY team (`github.com/otty-shell/`), reviewed by the team.                   |
-| **Community** | From anyone else's repository, reviewed by its author only.                                            |
+| **Official**  | From the registry, made by the OTTY team (`github.com/otty-shell/`).                                   |
+| **Community** | From the registry, made by someone else; the OTTY team read its code before it entered the registry.  |
 | **Local**     | From a folder on this computer: a plugin you built, such as an official plugin built from its repository. Never updated on its own. |
 
 After the mark, a sign says when a plugin needs a look:
 
 | Sign       | Means                                                                       |
 | ---------- | --------------------------------------------------------------------------- |
-| **failed** | The plugin is broken, a part is paused after three failures, or the latest check or change failed. |
+| **failed** | The plugin is broken or blocked, a part is paused after three failures, or the latest check or change failed. |
 | **off**    | Every part of the plugin is off.                                            |
 
 ## Add a plugin
 
 1. **Add plugin…** (`+` on the left, or **Add plugin…** in the menu of its chevron) → press
-   **Install** on one of the [recommended plugins](#recommended-plugins), or paste the link of the
-   plugin's GitHub repository, such as `https://github.com/owner/otty-plugin-name` → **Next**.
-   Only GitHub links work.
-2. OTTY takes the newest release with a semver tag (`v1.2.0` or `1.2.0`) that this OTTY can run;
-   pre-releases are skipped. A repository with no such release is refused.
-3. The install dialog shows the name, version and authors, how far the plugin is trusted (for a
-   community plugin, "Community plugin: reviewed by its author only" as a warning), the warning
-   "This plugin gets full access to your computer. Install only plugins from authors you trust.",
-   and each part as a card: its name, the tag of its kind and what it does. Press **Install**.
+   **Install** on a plugin of [the catalog](#the-catalog). There is no field for a link: OTTY
+   installs only what the registry lists, or a folder on your computer.
+2. OTTY takes the newest version this OTTY can run: not a pre-release, not withdrawn or blocked by
+   the registry, and using only contract versions this OTTY knows. A plugin with no such version is
+   refused: "This plugin has no version OTTY can install", or "Needs a newer OTTY (agents.agent
+   contract 0.2)".
+3. The install dialog shows the name, version and authors, who made the plugin (for a community
+   plugin, "Community plugin: made by its author, reviewed by the OTTY team for the registry" as a
+   warning), the warning "This plugin gets full access to your computer. Install only plugins from
+   authors you trust.", and each part as a card: its name, the tag of its kind and what it does.
+   Press **Install**.
 
-OTTY checks everything before it runs the plugin: the manifest, the size of the files (the `.wasm`
-at most 20 MiB), the icons (SVG, at most 16 KiB, no scripts, links or embedded images), and that the
-`.wasm` uses nothing but what OTTY gives plugins. A check that fails says why, and nothing is
-installed.
+OTTY checks everything before it runs the plugin: each downloaded file must have the SHA-256 the
+catalog lists, or the install is refused with "The file `example.wasm` is not the one the registry
+built. OTTY did not install it."; then the manifest, the size of the files (the `.wasm` at most
+20 MiB), the icons (SVG, at most 16 KiB, no scripts, links or embedded images), and that the `.wasm`
+uses nothing but what OTTY gives plugins. A check that fails says why, and nothing is installed.
 
 ### While it installs
 
-After **Next** or **Install**, the dialog shows how far OTTY is, next to its buttons,
-which are off until it ends. A download of a file shows a bar that fills, with a line such as
-"Downloading example.wasm, 1.2 MB of 4.7 MB" (when GitHub does not tell the size, the line says how
-much came and no bar shows). The other steps show a turning ring with their line:
+After **Install**, the dialog shows how far OTTY is, next to its buttons, which are off until it
+ends. A download of a file shows a bar that fills, with a line such as "Downloading example.wasm,
+1.2 MB of 4.7 MB" (when the server does not tell the size, the line says how much came and no bar
+shows). The other steps show a turning ring with their line:
 
 | Step                                  | Line                    |
 | ------------------------------------- | ----------------------- |
-| OTTY lists the releases of the repository | "Checking releases…"    |
 | OTTY reads the folder of a local plugin | "Reading the folder…"   |
 | OTTY checks the `.wasm` against the manifest | "Checking the plugin…"  |
 | OTTY compiles the plugin              | "Compiling the plugin…" |
 | OTTY puts the files in place          | "Installing…"           |
 
-The `otty-plugin.toml` and the `.wasm` download after **Next**, while OTTY picks the release; the
-icons download after **Install**. **Reload**, **Reinstall** and **Check for updates** show the same
-steps under the buttons of the plugin's page, and those buttons are off meanwhile. When a step
-fails, the progress goes and the reason shows as before. The daily update check shows nothing.
+Every file of the version downloads after **Install** on a tile, before the install dialog opens;
+the second **Install** compiles and puts the files in place. **Reload**, **Reinstall** and **Check
+for updates** show the same steps under the buttons of the plugin's page, and those buttons are off
+meanwhile. When a step fails, the progress goes and the reason shows as before. The daily update
+check shows nothing.
 
 **Add plugin from folder…** (in the menu of the chevron next to `+` on the left) installs a plugin
 built on this computer: type the folder that holds its `otty-plugin.toml`, its `.wasm` and its
 icons, then **Next** and **Install**. For a plugin of your own, see [Write a plugin](../write-a-plugin/#try-it-in-otty).
 
-### Recommended plugins
+### The catalog
 
-The **Add plugin** dialog starts with **Recommended**: a short list of plugins built into OTTY, so it
-shows with no network. Today it holds the three official plugins. Each is a tile with its icon (the
-first letter of its name), its name, one line on what it brings and **Install**. **Install** puts
-the link of the plugin's repository in the field and goes on as **Next** does: the same progress,
-then the same install dialog. A plugin that is installed shows a muted
-**Installed** in place of **Install**. While OTTY looks for a release, every **Install** is off. The
-tiles stand side by side while they fit, and one under another in a narrow window.
+The **Add plugin** dialog shows **Catalog**: every plugin of the plugin registry,
+[github.com/otty-shell/plugins](https://github.com/otty-shell/plugins). Each is a tile with its icon
+(the first letter of its name), its name, **Official** or **Community**, one line from the plugin on
+what it brings, and **Install**. A plugin that is installed shows a muted **Installed** in place of
+**Install**. While OTTY looks for a plugin, every **Install** is off. The tiles stand side by side
+while they fit, and one under another in a narrow window.
+
+OTTY reads the catalog when Plugins mode opens, when **Add plugin…** opens and with the daily update
+check, at most once an hour, and keeps the last catalog it read. With no network it shows that one
+and says "The catalog could not be refreshed. It shows the plugins OTTY read before." With no
+network and no catalog kept, it says "The catalog is not available. Check the connection and try
+again later. A plugin from a folder still installs."
 
 ## Install the official plugins
 
-Each [official plugin](../official-plugins/anthropic/) lives in its own repository of the OTTY
-team, which releases it, and each is in the [recommended plugins](#recommended-plugins) of **Add
-plugin…**:
+Each [official plugin](../official-plugins/anthropic/) lives in its own repository of the OTTY team
+and is in the catalog of the registry, marked **Official**:
 
 | Plugin                                           | Repository                                         |
 | ------------------------------------------------ | -------------------------------------------------- |
@@ -157,11 +166,9 @@ plugin…**:
 | [OpenAI](../official-plugins/openai/)            | `https://github.com/otty-shell/openai-plugin`    |
 | [OpenCode](../official-plugins/opencode/)        | `https://github.com/otty-shell/opencode-plugin`  |
 
-**Add plugin…** → **Install** on its tile (or paste the link of its repository → **Next**) →
-**Install** in the install dialog. It is marked
-**Official** and updates from the releases of its repository. To try a build of your own, build it
-from a copy of its repository as its README says and install the folder with **Add plugin from
-folder…**; it is then marked **Local**.
+**Add plugin…** → **Install** on its tile → **Install** in the install dialog. It updates from the
+registry. To try a build of your own, build it from a copy of its repository as its README says and
+install the folder with **Add plugin from folder…**; it is then marked **Local**.
 
 ## Trust
 
@@ -173,12 +180,19 @@ Anthropic and OpenAI plugins read limits by asking Claude Code and Codex themsel
 
 So the protection is where a plugin comes from:
 
+- **OTTY installs only what the registry lists.** Every plugin and every version of it enters the
+  [registry](https://github.com/otty-shell/plugins) through a pull request that the OTTY team
+  reviews. OTTY's own CI then builds the version from the reviewed commit and keeps the files in a
+  release that can not change; the author's own build is never used. There is no install from a
+  link; a folder on your computer stays for plugin authors.
 - **Install only plugins from authors you trust.** The install dialog says so every time. The
-  official plugins come from [github.com/otty-shell](https://github.com/otty-shell); a plugin from
-  anywhere else is your choice, so read what it does first.
-- **OTTY keeps the files you installed.** It remembers the SHA-256 of the files of each plugin at
-  install and refuses to load them if they change outside OTTY. A release whose files changed after
-  you installed it is refused too.
+  official plugins come from [github.com/otty-shell](https://github.com/otty-shell); a community
+  plugin is your choice, so read what it does first.
+- **OTTY keeps the files you installed.** Each downloaded file must have the SHA-256 the catalog
+  lists. OTTY remembers the SHA-256 of the files of each plugin at install and refuses to load them
+  if they change outside OTTY.
+- **The registry can stop a version.** A version with a bug is withdrawn, and a harmful one is
+  blocked: OTTY stops loading it as soon as it reads the catalog (see [Updates](#updates)).
 - **An update installs on its own,** as an update of an editor extension does. It can do anything
   the new version wants, so trust in the author covers its updates too.
 - **A plugin runs apart from your terminals.** All plugins run in one plugin process, so a plugin
@@ -225,8 +239,9 @@ place to look when a plugin gives no numbers.
 
 ## A broken plugin
 
-A plugin is **broken** when OTTY can not read the manifest of its installed version, or the plugin
-fails to load, as when its `.wasm` does not match its manifest. No part of it runs then. On the left
+A plugin is **broken** when OTTY can not read the manifest of its installed version, the plugin
+fails to load, as when its `.wasm` does not match its manifest, or the registry blocked its version
+(see [Updates](#updates)). No part of it runs then. On the left
 its icon is a plug with a small warning mark, in the warning color, and it is signed **failed**.
 Its page shows the same icon, its parts are **Failed** (a part you turned off stays **Off**), and
 the reason in the error color, such as "The manifest of version 0.1.9 can not be read: unknown
@@ -236,7 +251,10 @@ current version in place of the broken one:
 | The plugin              | Button        | What it does                                                                 |
 | ----------------------- | ------------- | ---------------------------------------------------------------------------- |
 | Local                   | **Reload**    | Reads its folder again, as **Reload** always does.                           |
-| From a repository       | **Reinstall** | Installs the newest release of its repository again, even the same version. A notification says "Plugin OpenAI reinstalled", or "Plugin OpenAI updated to 0.5.0" for a newer one. |
+| From the registry       | **Reinstall** | Installs the newest version of the catalog again, even the same version, but never an older one. A notification says "Plugin OpenAI reinstalled", or "Plugin OpenAI updated to 0.5.0" for a newer one. |
+
+A blocked plugin keeps **Check for updates** as its first button: a newer version that is not
+blocked replaces it.
 
 Parts keep their on or off state. In Agents mode a profile or an account whose plugin is broken
 shows the same icon in place of its own, with "Plugin OpenAI failed, see Plugins" when you point at
@@ -244,20 +262,30 @@ it. A plugin that reads and loads fine keeps its own icon.
 
 ## Updates
 
-Once a day, and when you press **Check for updates**, OTTY looks for a newer release of each plugin
-added from GitHub and takes the newest one it can run. What it did is a notification at the top of
-the window, kept in the list under the bell:
+Once a day, and when you press **Check for updates**, OTTY looks in the catalog for a newer version
+of each plugin added from the registry and takes the newest one it can run. Nothing is downloaded to
+find out: the catalog lists the versions and the contracts each uses. The daily check reads the
+catalog again first, at most once an hour; **Check for updates** uses the catalog read when Plugins
+mode opened. What it did is a notification at the top of the window, kept in the list under the
+bell:
 
-| The new release                          | What happens                                                                         |
+| The new version                          | What happens                                                                         |
 | ---------------------------------------- | ------------------------------------------------------------------------------------ |
 | Is newer                                 | Installs on its own, with no question, also when it has a new part. A notification says "Plugin OpenAI updated to 0.5.0". |
 | Needs a newer OTTY                       | Skipped. Its page says "0.6.0 needs a newer OTTY"; the installed version keeps running. |
-| Changed its files after you installed it | Refused: "The release v1.2.0 of OpenCode changed after it was installed. OTTY keeps the installed copy." |
+| Has a file that is not the one the catalog lists | Refused: "The file `openai.wasm` is not the one the registry built. OTTY did not install it." The installed version stays. |
 | There is nothing newer                   | After **Check for updates**, a notification says "Plugin OpenAI is up to date". The daily check says nothing. |
 
 When the check fails, an error notification says why, such as "Plugin OpenAI could not check for
-updates: GitHub refuses more requests from this computer for now. Try again in an hour.", and the
-plugin is signed **failed** on the left.
+updates: The plugin catalog is not available", and the plugin is signed **failed** on the left.
+
+The registry can mark the version you have:
+
+| The installed version | What you see                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------ |
+| **Withdrawn** (yanked): it has a bug | It keeps running. Its page says why in the warning color, such as "Version 0.2.0 was withdrawn from the registry. Update the plugin. Why: counts the limits wrong", and its first button is **Update**. With no newer version yet, the page says you can remove it. |
+| **Blocked**: it is harmful | OTTY stops loading it as soon as it reads that catalog, and at every start after that, even with no network: the kept catalog says it is blocked. The plugin is broken: its page says "Version 0.2.0 is blocked in the registry, so OTTY does not run it. Remove the plugin. Why: …". |
+| **No longer in the catalog** | It keeps working and gets no updates. |
 
 Parts keep their on or off state across updates, and a new part is on. Local plugins are never checked;
 **Reload** reads their folder again. A notification says "Plugin OpenCode reloaded" when the version
@@ -291,11 +319,12 @@ the provider part that finds it.
 | A plugin is updated               | Nothing moves. "Read by" shows the new version.                                       |
 | A part fails                      | The last good numbers stay, greyed. Need "*Plugin version* could not read …" with **Copy report**. |
 | A plugin needs a newer OTTY       | At install: "Needs a newer OTTY (agents.agent contract 0.2)". Installed plugins keep running. |
+| The registry blocked a version    | That plugin does not run, and its profiles and accounts show the broken plugin icon. |
 | A plugin is broken                | Its profiles and accounts that still show have the broken plugin icon. See [A broken plugin](#a-broken-plugin). |
 
 <Aside title="Where plugins are kept">
 The installed files are in `~/.local/share/otty/plugins/<id>/<version>/`, OTTY's own logins made
 with the plugin in `~/.local/share/otty/plugins/<id>/accounts/`, the compiled copies in
-`~/.cache/otty/plugins/`, and the list with the file hashes and your choices in OTTY's state database,
-`~/.local/share/otty/state.db`.
+`~/.cache/otty/plugins/`, and the list with the file hashes and your choices, and the last catalog of
+the registry OTTY read, in OTTY's state database, `~/.local/share/otty/state.db`.
 </Aside>

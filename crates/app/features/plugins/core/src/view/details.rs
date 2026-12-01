@@ -83,6 +83,9 @@ fn plugin_page<'a>(
     if let Some(broken) = broken(&page, palette) {
         blocks = blocks.push(broken);
     }
+    if let Some(yanked) = page.yanked.clone() {
+        blocks = blocks.push(small_text(yanked, palette.status_warn()));
+    }
     if let Some(news) = news(&page, palette) {
         blocks = blocks.push(news);
     }
@@ -375,6 +378,7 @@ mod tests {
             }],
             too_new: None,
             broken: None,
+            yanked: None,
             first_action: FirstAction::Reload,
             is_installer_working: false,
             error: None,
@@ -469,6 +473,29 @@ mod tests {
         assert!(matches!(
             sent.as_slice(),
             [PluginsIntent::Reinstall(id)] if id == "example"
+        ));
+    }
+
+    /// Issue 10 of spec 2026-11-27-plugins-on-trust: a yanked version
+    /// shows why and offers Update, with Remove next to it.
+    #[test]
+    fn a_yanked_version_shows_why_and_offers_update() {
+        let palette = UiPalette::otty_dark();
+        let mut page = example();
+        page.first_action = FirstAction::Update;
+        page.yanked = Some(String::from("Version 0.1.0 was withdrawn"));
+        let mut ui = simulator(page_view(page, &palette));
+
+        let reason = ui.find("Version 0.1.0 was withdrawn").is_ok();
+        let remove = ui.find(i18n::t(Key::PluginsRemove)).is_ok();
+        let _ = ui.click(i18n::t(Key::PluginsUpdate));
+
+        let sent: Vec<PluginsIntent> = ui.into_messages().collect();
+        assert!(reason);
+        assert!(remove);
+        assert!(matches!(
+            sent.as_slice(),
+            [PluginsIntent::CheckForUpdates(id)] if id == "example"
         ));
     }
 

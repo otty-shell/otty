@@ -342,7 +342,9 @@ mod tests {
         state.set_snapshot(running_example("", true, None));
         state.set_news(
             "example-fork",
-            PluginNews::Failed(String::from("GitHub refuses")),
+            PluginNews::Failed(String::from(
+                "The plugin catalog is not available",
+            )),
         );
 
         let vm = SidePanelViewModel::from_state(&state);

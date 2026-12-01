@@ -10,38 +10,26 @@ use otty_plugin_types::{DiskWork, InstallError, Trust};
 /// `error` in the user's language.
 pub(crate) fn error_text(error: &InstallError) -> String {
     match error {
-        InstallError::BadUrl(url) => {
-            i18n::filled(Key::TplPluginsErrorBadUrl, &[("url", url)])
+        InstallError::NoCatalog => {
+            i18n::t(Key::PluginsErrorNoCatalog).to_string()
         },
-        InstallError::RateLimited => {
-            i18n::t(Key::PluginsErrorRateLimited).to_string()
+        InstallError::NotInCatalog(id) => {
+            i18n::filled(Key::TplPluginsErrorNotInCatalog, &[("id", id)])
         },
-        InstallError::RepositoryNotFound(url) => {
-            i18n::filled(Key::TplPluginsErrorNotFound, &[("url", url)])
-        },
-        InstallError::Network(reason) => {
-            i18n::filled(Key::TplPluginsErrorNetwork, &[("error", reason)])
-        },
-        InstallError::UnexpectedAnswer(reason) => {
-            i18n::filled(Key::TplPluginsErrorUnexpected, &[("error", reason)])
-        },
-        InstallError::NoRelease => {
-            i18n::t(Key::PluginsErrorNoRelease).to_string()
+        InstallError::NoVersion => {
+            i18n::t(Key::PluginsErrorNoVersion).to_string()
         },
         InstallError::NeedsNewerOtty { contract, version } => i18n::filled(
             Key::TplPluginsErrorNeedsNewerOtty,
-            &[
-                ("contract", contract.key()),
-                ("version", &version.to_string()),
-            ],
+            &[("contract", contract), ("version", &version.to_string())],
         ),
         InstallError::Manifest(error) => i18n::filled(
             Key::TplPluginsErrorManifest,
             &[("error", &error.to_string())],
         ),
-        InstallError::VersionIsNotTag { tag, version } => i18n::filled(
-            Key::TplPluginsErrorVersionIsNotTag,
-            &[("tag", tag), ("version", version)],
+        InstallError::OtherVersion { expected, found } => i18n::filled(
+            Key::TplPluginsErrorOtherVersion,
+            &[("expected", expected), ("found", found)],
         ),
         InstallError::MissingFile(name) => {
             i18n::filled(Key::TplPluginsErrorMissingFile, &[("name", name)])
@@ -50,6 +38,9 @@ pub(crate) fn error_text(error: &InstallError) -> String {
             Key::TplPluginsErrorDownload,
             &[("name", name), ("error", reason)],
         ),
+        InstallError::HashMismatch { name } => {
+            i18n::filled(Key::TplPluginsErrorHashMismatch, &[("name", name)])
+        },
         InstallError::TooLarge { name, limit } => i18n::filled(
             Key::TplPluginsErrorTooLarge,
             &[("name", name), ("limit", &limit.to_string())],
@@ -65,10 +56,6 @@ pub(crate) fn error_text(error: &InstallError) -> String {
         InstallError::AlreadyInstalled(id) => {
             i18n::filled(Key::TplPluginsErrorAlreadyInstalled, &[("id", id)])
         },
-        InstallError::ReleaseChanged { tag, name } => i18n::filled(
-            Key::TplPluginsErrorReleaseChanged,
-            &[("tag", tag), ("name", name)],
-        ),
         InstallError::OtherPlugin { expected, found } => i18n::filled(
             Key::TplPluginsErrorOtherPlugin,
             &[("expected", expected), ("found", found)],
@@ -133,6 +120,8 @@ fn disk_error_text(doing: &DiskWork, reason: &str) -> String {
         },
         DiskWork::ReadUpdateCheckTime => Key::TplPluginsDiskReadUpdateCheckTime,
         DiskWork::SaveUpdateCheckTime => Key::TplPluginsDiskSaveUpdateCheckTime,
+        DiskWork::ReadCatalog => Key::TplPluginsDiskReadCatalog,
+        DiskWork::SaveCatalog => Key::TplPluginsDiskSaveCatalog,
         DiskWork::OpenFolder => Key::TplPluginsDiskOpenFolder,
         DiskWork::CreatePluginFolder => Key::TplPluginsDiskCreatePluginFolder,
         DiskWork::WritePluginFiles => Key::TplPluginsDiskWritePluginFiles,
@@ -153,7 +142,7 @@ fn disk_error_text(doing: &DiskWork, reason: &str) -> String {
 mod tests {
     use otty_app_i18n::Locale;
     use otty_app_testing::alone::is_alone;
-    use otty_plugin_manifest::{Contract, ContractVersion};
+    use otty_plugin_manifest::ContractVersion;
 
     use super::*;
 
@@ -163,7 +152,7 @@ mod tests {
     #[test]
     fn needs_a_newer_otty_names_the_contract_and_its_version() {
         let text = error_text(&InstallError::NeedsNewerOtty {
-            contract: Contract::Agent,
+            contract: String::from("agents.agent"),
             version: ContractVersion::new(0, 2),
         });
 
@@ -197,6 +186,8 @@ mod tests {
             DiskWork::SaveInstalledPlugins,
             DiskWork::ReadUpdateCheckTime,
             DiskWork::SaveUpdateCheckTime,
+            DiskWork::ReadCatalog,
+            DiskWork::SaveCatalog,
             DiskWork::OpenFolder,
             DiskWork::CreatePluginFolder,
             DiskWork::WritePluginFiles,

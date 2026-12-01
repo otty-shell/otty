@@ -1,18 +1,18 @@
 //! The views of Plugins mode: the left panel of the installed plugins,
 //! the Add plugin menu under its chevron and the menu of a plugin, the
 //! page of the selected plugin in the main area, and the dialogs over the
-//! window, Add plugin… with the plugins OTTY recommends.
+//! window, Add plugin… with the catalog of the registry.
 
 pub(crate) mod add_menu;
+mod catalog;
 pub(crate) mod details;
 mod forms;
 mod install;
 pub(crate) mod plugin_menu;
 mod progress;
-mod recommended;
 pub(crate) mod side_panel;
 
-pub(crate) use forms::{FOLDER_FIELD, URL_FIELD};
+pub(crate) use forms::FOLDER_FIELD;
 use iced::Element;
 use otty_ui_kit::palette::UiPalette;
 
@@ -25,12 +25,11 @@ pub(crate) fn dialog<'a>(
     palette: &UiPalette,
 ) -> Element<'a, PluginsIntent> {
     match vm {
-        DialogViewModel::AddUrl {
-            url,
+        DialogViewModel::AddPlugin {
+            catalog,
             error,
             progress,
-            recommended,
-        } => forms::add_url(url, error, progress, recommended, palette),
+        } => forms::add_plugin(catalog, error, progress, palette),
         DialogViewModel::AddFolder {
             folder,
             error,

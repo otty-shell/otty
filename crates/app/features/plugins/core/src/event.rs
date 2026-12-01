@@ -2,13 +2,15 @@ use std::path::PathBuf;
 
 use iced::widget::Id;
 use iced::widget::text_editor::Action;
+use otty_app_domain::mode::Mode;
 use otty_app_domain::place::AppPlace;
 use otty_app_domain::plugin_load::{PartsToLoad, PluginLoadFailure};
 use otty_app_domain::plugins::{PluginNotes, PluginsPlace};
 use otty_app_domain::web_page::{PageOpenError, WebPage};
 use otty_plugin_manifest::PartRef;
 use otty_plugin_types::{
-    InstallError, InstallPlan, InstallStep, UpdateOutcome, UpdateReport,
+    CatalogListing, InstallError, InstallPlan, InstallStep, UpdateOutcome,
+    UpdateReport,
 };
 
 use crate::types::{ListedPlugin, PluginsSnapshot};
@@ -36,19 +38,30 @@ pub enum PluginsIntent {
     SearchChanged(String),
     /// Cancel or the close cross of a dialog, or Esc: the dialog closes.
     Back,
-    /// Add plugin…: the field for a GitHub link.
+    /// The binary showed this mode: Plugins mode reads the catalog of the
+    /// registry again when it opens.
+    ModeChanged(Mode),
+    /// Add plugin…: the catalog of the registry.
     AddPlugin,
     /// Add plugin from folder…: the field for a folder.
     AddFromFolder,
-    /// The GitHub link was edited.
-    UrlChanged(String),
     /// The folder was edited.
     FolderChanged(String),
-    /// Next under the link or the folder: find the plugin there.
+    /// Next under the folder: find the plugin there.
     Find,
-    /// Install of a plugin OTTY recommends in Add plugin…: find the plugin
-    /// at the link of its GitHub repository, as Next under that link does.
-    InstallRecommended(String),
+    /// Install of a plugin of the catalog in Add plugin…: find the newest
+    /// version of the plugin with this id that this OTTY can install.
+    InstallFromCatalog(String),
+    /// The catalog was read, or kept from before, or is missing, with the
+    /// installed plugins as they are after it: a version it blocks is no
+    /// longer loaded.
+    CatalogRead {
+        /// The plugins of the catalog and how fresh it is.
+        catalog: CatalogListing,
+        /// The installed plugins with what the catalog says of them;
+        /// `None` when the work stopped before it answered.
+        plugins: Option<Vec<ListedPlugin>>,
+    },
     /// The plugin was found and checked, or why not.
     Found(Result<Box<InstallPlan>, InstallError>),
     /// Install of the install dialog.
@@ -165,12 +178,15 @@ pub enum PluginsIntent {
 /// [`PluginsIntent::Progressed`] before its answer.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PluginsOutcome {
-    /// Move the keyboard focus to this field, such as the GitHub link of
-    /// Add plugin….
+    /// Move the keyboard focus to this field, such as the folder of Add
+    /// plugin from folder….
     FocusField(Id),
-    /// Find the newest release of the GitHub repository at this link;
+    /// Read the catalog of the registry again, when an hour has passed
+    /// since it was last read; answer [`PluginsIntent::CatalogRead`].
+    RefreshCatalog,
+    /// Find the newest version of the plugin with this id in the catalog;
     /// answer [`PluginsIntent::Found`].
-    FindRelease(String),
+    FindInCatalog(String),
     /// Find the plugin in this folder; answer [`PluginsIntent::Found`].
     FindLocal(PathBuf),
     /// Install the plugin of the plan; answer [`PluginsIntent::Installed`].
@@ -192,10 +208,12 @@ pub enum PluginsOutcome {
     /// The plugin with this id was removed, its own login folders with it:
     /// Agents mode forgets those own logins.
     Removed(String),
-    /// Check the releases of a plugin; answer [`PluginsIntent::Checked`].
+    /// Look for a newer version of a plugin in the catalog; answer
+    /// [`PluginsIntent::Checked`].
     CheckUpdate(String),
     /// Run the daily update check when a day has passed since the last
-    /// one; answer [`PluginsIntent::Checked`].
+    /// one, which reads the catalog again; answer
+    /// [`PluginsIntent::Checked`].
     CheckUpdatesIfDue,
     /// Read the folder of a local plugin again; answer
     /// [`PluginsIntent::Reloaded`].

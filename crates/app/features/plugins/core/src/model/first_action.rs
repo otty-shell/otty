@@ -1,10 +1,12 @@
 //! The first action of a plugin, the same on its page and in its menu in
-//! the left panel: Reload for a local plugin, Reinstall for a broken one
-//! from a repository, else Check for updates; and the one rule for when it
-//! does nothing.
+//! the left panel: Reload for a local plugin, Check for updates for one
+//! the catalog blocks, Reinstall for a broken one from the registry,
+//! Update for one whose version the catalog yanked when a newer version
+//! runs here, else Check for updates; and the one rule for when it does
+//! nothing.
 
 use otty_app_i18n::{self as i18n, Key};
-use otty_plugin_types::Trust;
+use otty_plugin_types::{Trust, VersionMark};
 
 use super::broken_reason;
 use crate::event::PluginsIntent;
@@ -16,38 +18,57 @@ use crate::types::ListedPlugin;
 pub(crate) enum FirstAction {
     /// A local plugin is read from its folder again.
     Reload,
-    /// A broken plugin from a repository is installed again.
+    /// A broken plugin from the registry is installed again.
     Reinstall,
-    /// A healthy plugin from a repository looks for a newer version.
+    /// A plugin whose version the catalog yanked is updated to the newest
+    /// version that runs here.
+    Update,
+    /// A healthy plugin from the registry looks for a newer version.
     CheckForUpdates,
 }
 
 impl FirstAction {
     /// The first action of `plugin` in `state`: Reload for a local plugin,
-    /// broken or not, Reinstall for a broken one from a repository, else
-    /// Check for updates.
+    /// broken or not; Check for updates for one the catalog blocks, as a
+    /// newer version replaces it; Reinstall for a broken one from the
+    /// registry; Update for a yanked one with a newer version; else Check
+    /// for updates.
     pub(crate) fn of(state: &PluginsState, plugin: &ListedPlugin) -> Self {
+        let can_update = matches!(
+            plugin.mark(),
+            Some(VersionMark::Yanked {
+                can_update: true,
+                ..
+            })
+        );
+
         if plugin.installed().trust() == Trust::Local {
             Self::Reload
+        } else if plugin.is_blocked() {
+            Self::CheckForUpdates
         } else if broken_reason(state, plugin).is_some() {
             Self::Reinstall
+        } else if can_update {
+            Self::Update
         } else {
             Self::CheckForUpdates
         }
     }
 
-    /// Its label: "Reload", "Reinstall" or "Check for updates".
+    /// Its label: "Reload", "Reinstall", "Update" or "Check for updates".
     pub(crate) fn label(self) -> &'static str {
         let key = match self {
             Self::Reload => Key::PluginsReload,
             Self::Reinstall => Key::PluginsReinstall,
+            Self::Update => Key::PluginsUpdate,
             _ => Key::PluginsCheckForUpdates,
         };
 
         i18n::t(key)
     }
 
-    /// What a press on it sends for the plugin `plugin`.
+    /// What a press on it sends for the plugin `plugin`: Update installs
+    /// the newest version as Check for updates does.
     pub(crate) fn intent(self, plugin: String) -> PluginsIntent {
         match self {
             Self::Reload => PluginsIntent::Reload(plugin),
@@ -101,6 +122,36 @@ mod tests {
         let state = PluginsState::new(vec![released_example()]);
 
         assert_eq!(first_of(&state), FirstAction::CheckForUpdates);
+    }
+
+    /// Issue 10 of spec 2026-11-27-plugins-on-trust: a yanked version
+    /// offers Update when a newer version runs here, else Check for
+    /// updates, with Remove next to it; a blocked one, Check for updates
+    /// though it is broken.
+    #[test]
+    fn a_yanked_or_blocked_version_offers_its_action() {
+        let yanked = |can_update| {
+            PluginsState::new(vec![released_example().with_mark(
+                VersionMark::Yanked {
+                    reason: String::from("a bug"),
+                    can_update,
+                },
+            )])
+        };
+        let blocked = PluginsState::new(vec![released_example().with_mark(
+            VersionMark::Blocked {
+                reason: String::from("harm"),
+            },
+        )]);
+
+        assert_eq!(first_of(&yanked(true)), FirstAction::Update);
+        assert_eq!(first_of(&yanked(false)), FirstAction::CheckForUpdates);
+        assert_eq!(first_of(&blocked), FirstAction::CheckForUpdates);
+        assert_eq!(FirstAction::Update.label(), i18n::t(Key::PluginsUpdate));
+        assert!(matches!(
+            FirstAction::Update.intent(String::from("example")),
+            PluginsIntent::CheckForUpdates(id) if id == "example"
+        ));
     }
 
     #[test]

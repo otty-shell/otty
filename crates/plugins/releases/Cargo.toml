@@ -2,7 +2,7 @@
 name = "otty-plugin-releases"
 homepage = "https://otty.run"
 repository = "https://github.com/otty-shell/otty"
-description = "Installs, updates and removes OTTY plugins from GitHub Releases and local folders"
+description = "Installs, updates and removes OTTY plugins from the plugin registry and local folders"
 readme = "README.md"
 authors = ["Ilya Shvyryalkin <ilyashvy@gmail.com>"]
 version = "0.1.0"
@@ -17,21 +17,22 @@ log = { workspace = true }
 # Its `wasm_hash` gives the SHA-256 of each plugin file, recorded per release tag, so the
 # recorded hash of a `.wasm` is the name of its compiled copy.
 otty-plugin-host = { path = "../host", version = "0.1.0" }
-# The manifest, its contract versions and the plugin version (semver)
-# release tags are read as; the contracts a `.wasm` exports, read before it
-# is installed, and why they are refused.
+# The manifest, its contract versions and the plugin version (semver); the
+# contracts a `.wasm` exports, read before it is installed, and why they
+# are refused.
 otty-plugin-manifest = { path = "../manifest", version = "0.1.0" }
+# The format of `registry.json`, the catalog of the registry, read with the
+# types the registry's tool writes it with, and the address of each file of
+# a version (issue 10 of spec 2026-11-27-plugins-on-trust).
+otty-plugin-registry = { path = "../registry", version = "0.1.0" }
 # The plain values it records and reports: the installed plugins, the
 # install plan, the steps of an install and the report of an update check;
 # and the user agent of the requests.
 otty-plugin-types = { path = "../types", version = "0.1.0" }
-serde = { workspace = true }
-# The GitHub releases list.
-serde_json = { workspace = true }
 thiserror = { workspace = true }
-# The GitHub REST API and the release downloads, with no login. The version
-# and features otty-agents uses: rustls with ring and webpki-roots, no
-# OpenSSL.
+# The catalog of the registry and the files of its versions, with no login.
+# The version and features otty-agents uses: rustls with ring and
+# webpki-roots, no OpenSSL.
 ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 # Parses each plugin icon as SVG before it is kept (approved by the owner
 # 2026-11-20 as a direct dependency; already built for iced).

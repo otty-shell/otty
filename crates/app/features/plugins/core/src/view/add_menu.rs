@@ -1,5 +1,5 @@
-//! The Add plugin menu under the chevron of the Installed header: from a
-//! repository, by its GitHub link, or from a folder. The frame opens,
+//! The Add plugin menu under the chevron of the Installed header: from the
+//! catalog of the registry, or from a folder. The frame opens,
 //! places and closes it, as the menus of the other section headers.
 
 use otty_app_i18n::{self as i18n, Key};
@@ -10,12 +10,12 @@ use crate::event::PluginsIntent;
 
 /// The Add plugin menu: Add plugin… and Add plugin from folder….
 pub(crate) fn menu(palette: &UiPalette) -> Menu<PluginsIntent> {
-    let from_repository = MenuItem::new(i18n::t(Key::PluginsAddPlugin))
+    let from_catalog = MenuItem::new(i18n::t(Key::PluginsAddPlugin))
         .on_press(PluginsIntent::AddPlugin);
     let from_folder = MenuItem::new(i18n::t(Key::PluginsAddFromFolder))
         .on_press(PluginsIntent::AddFromFolder);
 
-    Menu::new(palette).item(from_repository).item(from_folder)
+    Menu::new(palette).item(from_catalog).item(from_folder)
 }
 
 #[cfg(test)]
@@ -34,9 +34,9 @@ mod tests {
         ui.into_messages().collect()
     }
 
-    /// The owner, 2026-11-22: the menu adds a plugin from a repository.
+    /// The owner, 2026-11-22: the menu adds a plugin from the catalog.
     #[test]
-    fn add_plugin_in_the_menu_adds_from_a_repository() {
+    fn add_plugin_in_the_menu_adds_from_the_catalog() {
         let sent = click(Key::PluginsAddPlugin);
 
         assert!(matches!(sent.as_slice(), [PluginsIntent::AddPlugin]));

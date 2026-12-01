@@ -144,10 +144,10 @@ mod tests {
         );
     }
 
-    /// The owner, 2026-11-22: the plus of Add plugin adds a plugin from a
-    /// repository, by its GitHub link, with no menu.
+    /// The owner, 2026-11-22: the plus of Add plugin adds a plugin from the
+    /// catalog of the registry, with no menu.
     #[test]
-    fn the_plus_of_add_plugin_opens_the_repository_dialog() {
+    fn the_plus_of_add_plugin_opens_the_catalog_dialog() {
         let mut app = plugins_app();
 
         let _ = update_input(

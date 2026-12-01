@@ -1,7 +1,7 @@
 //! What an update check or a reload did for one plugin, and the newer
-//! release it skipped because it needs a newer OTTY.
+//! version it skipped because it needs a newer OTTY.
 
-use otty_plugin_manifest::{Contract, ContractVersion, PluginVersion};
+use otty_plugin_manifest::{ContractVersion, PluginVersion};
 
 use crate::install_error::InstallError;
 
@@ -10,7 +10,7 @@ use crate::install_error::InstallError;
 pub struct UpdateReport {
     plugin_id: String,
     outcome: Result<UpdateOutcome, InstallError>,
-    too_new: Option<SkippedRelease>,
+    too_new: Option<SkippedVersion>,
 }
 
 impl UpdateReport {
@@ -24,9 +24,9 @@ impl UpdateReport {
         &self.outcome
     }
 
-    /// A newer release skipped because it needs a newer OTTY: the row
+    /// A newer version skipped because it needs a newer OTTY: the page
     /// says "0.6.0 needs a newer OTTY".
-    pub fn too_new(&self) -> Option<&SkippedRelease> {
+    pub fn too_new(&self) -> Option<&SkippedVersion> {
         self.too_new.as_ref()
     }
 
@@ -36,12 +36,12 @@ impl UpdateReport {
         Self::new(plugin_id, Err(error), None)
     }
 
-    /// What a check of `plugin_id` did, `outcome`, with the newest release
+    /// What a check of `plugin_id` did, `outcome`, with the newest version
     /// it skipped because it needs a newer OTTY, `too_new`.
     pub fn new(
         plugin_id: &str,
         outcome: Result<UpdateOutcome, InstallError>,
-        too_new: Option<SkippedRelease>,
+        too_new: Option<SkippedVersion>,
     ) -> Self {
         Self {
             plugin_id: plugin_id.to_string(),
@@ -65,44 +65,46 @@ pub enum UpdateOutcome {
     },
 }
 
-/// A newer release that was not installed because its `.wasm` exports a
-/// contract version this OTTY does not know.
+/// A newer version of the registry that was not installed because its
+/// `.wasm` exports a contract, or a version of one, this OTTY does not
+/// know. The catalog says which, so nothing is downloaded to find out.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SkippedRelease {
-    tag: String,
-    contract: Contract,
-    version: ContractVersion,
+pub struct SkippedVersion {
+    version: String,
+    contract: String,
+    contract_version: ContractVersion,
 }
 
-impl SkippedRelease {
-    /// The release tag, such as `v0.6.0`.
-    pub fn tag(&self) -> &str {
-        &self.tag
+impl SkippedVersion {
+    /// The plugin version, such as `0.6.0`.
+    pub fn version(&self) -> &str {
+        &self.version
     }
 
-    /// The release `tag`, skipped because it exports the contract
-    /// `contract` at `version`, which this OTTY does not know.
+    /// The plugin version `version`, skipped because it exports the
+    /// contract `contract`, such as `agents.agent`, at `contract_version`,
+    /// which this OTTY does not know.
     pub fn new(
-        tag: &str,
-        contract: Contract,
-        version: ContractVersion,
+        version: &str,
+        contract: &str,
+        contract_version: ContractVersion,
     ) -> Self {
         Self {
-            tag: tag.to_string(),
-            contract,
-            version,
+            version: version.to_string(),
+            contract: contract.to_string(),
+            contract_version,
         }
     }
 
     /// Why it was skipped: it needs a newer OTTY.
     ///
     /// ```
-    /// use otty_plugin_manifest::{Contract, ContractVersion};
-    /// use otty_plugin_types::{InstallError, SkippedRelease};
+    /// use otty_plugin_manifest::ContractVersion;
+    /// use otty_plugin_types::{InstallError, SkippedVersion};
     ///
-    /// let skipped = SkippedRelease::new(
-    ///     "v0.6.0",
-    ///     Contract::Agent,
+    /// let skipped = SkippedVersion::new(
+    ///     "0.6.0",
+    ///     "agents.agent",
     ///     ContractVersion::new(0, 2),
     /// );
     ///
@@ -113,8 +115,8 @@ impl SkippedRelease {
     /// ```
     pub fn needs_newer_otty(&self) -> InstallError {
         InstallError::NeedsNewerOtty {
-            contract: self.contract,
-            version: self.version,
+            contract: self.contract.clone(),
+            version: self.contract_version,
         }
     }
 }

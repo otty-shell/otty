@@ -1,0 +1,322 @@
+//! The catalog of the registry (ADR 0002, point 2; issue 10 of spec
+//! 2026-11-27-plugins-on-trust): `registry.json` on GitHub Pages, read at
+//! most once an hour and kept in the plugin records, so the next start
+//! knows which versions are blocked even with no network. With no network
+//! the kept one stays and the listing says it could not be refreshed. It
+//! is read with the types of `otty-plugin-registry`, which writes it.
+
+use std::time::Duration;
+
+use otty_plugin_registry::{Registry, RegistryError, RegistryPlugin};
+use otty_plugin_types::{
+    CatalogEntry, CatalogFreshness, CatalogListing, InstalledPlugin,
+    KeptCatalog, OFFICIAL_ORGANIZATION, PluginRecords, Source, Trust,
+    VersionMark,
+};
+
+use crate::choose::pick_version;
+use crate::http::{HttpClient, HttpError};
+
+/// How often the catalog is read at most.
+pub(crate) const READ_EVERY: Duration = Duration::from_secs(60 * 60);
+/// The largest catalog OTTY reads.
+const MAX_CATALOG_BYTES: u64 = 8 * 1024 * 1024;
+
+/// The catalog the installer works with: the last one read, when it was
+/// last tried, and whether that try failed.
+pub(crate) struct Catalog {
+    registry: Option<Registry>,
+    last_try: Option<u64>,
+    is_stale: bool,
+}
+
+impl Catalog {
+    /// The last catalog read, if any.
+    pub(crate) fn registry(&self) -> Option<&Registry> {
+        self.registry.as_ref()
+    }
+
+    /// The plugin `id` of the catalog.
+    pub(crate) fn plugin(&self, id: &str) -> Option<&RegistryPlugin> {
+        self.registry.as_ref()?.plugins().get(id)
+    }
+
+    /// The catalog `records` keep from the last read, as at start. One
+    /// that can not be read is left out, with a warning in the log.
+    pub(crate) fn kept(records: &dyn PluginRecords) -> Self {
+        let kept = match records.kept_catalog() {
+            Ok(kept) => kept,
+            Err(error) => {
+                log::warn!("the kept plugin catalog can not be read: {error}");
+                None
+            },
+        };
+        let registry = kept.as_ref().and_then(|kept| {
+            Registry::parse(kept.text())
+                .inspect_err(|error| {
+                    log::warn!("the kept plugin catalog is broken: {error}");
+                })
+                .ok()
+        });
+
+        Self {
+            last_try: registry.as_ref().and(kept.map(|kept| kept.read_at())),
+            registry,
+            is_stale: false,
+        }
+    }
+
+    /// Reads the catalog again when an hour has passed since the last
+    /// try, at `now` seconds since 1970, and keeps it in `records`. A
+    /// catalog that can not be read, such as with no network or a broken
+    /// one, leaves the one read before in place and marks it stale.
+    pub(crate) fn refresh(
+        &mut self,
+        http: &dyn HttpClient,
+        records: &dyn PluginRecords,
+        now: u64,
+    ) {
+        let is_due = self.last_try.is_none_or(|last| {
+            now.saturating_sub(last) >= READ_EVERY.as_secs()
+        });
+        if !is_due {
+            return;
+        }
+        self.last_try = Some(now);
+
+        let (registry, text) = match read_catalog(http) {
+            Ok(read) => read,
+            Err(error) => {
+                log::warn!(
+                    "the plugin catalog could not be refreshed: {error}"
+                );
+                self.is_stale = true;
+                return;
+            },
+        };
+
+        if let Err(error) = records.keep_catalog(&KeptCatalog::new(&text, now))
+        {
+            log::warn!("the plugin catalog was not kept: {error}");
+        }
+        self.registry = Some(registry);
+        self.is_stale = false;
+    }
+
+    /// The plugins of the catalog for the Add plugin dialog, official ones
+    /// first, then by name, with how fresh the catalog is.
+    pub(crate) fn listing(&self) -> CatalogListing {
+        let Some(registry) = &self.registry else {
+            return CatalogListing::missing();
+        };
+
+        let mut entries: Vec<CatalogEntry> = registry
+            .plugins()
+            .iter()
+            .map(|(id, plugin)| {
+                let trust = if plugin.is_official() {
+                    Trust::Official
+                } else {
+                    Trust::Community
+                };
+                CatalogEntry::new(
+                    id,
+                    plugin.name(),
+                    plugin.description(),
+                    trust,
+                )
+            })
+            .collect();
+        entries.sort_by_key(|entry| {
+            (
+                entry.trust() != Trust::Official,
+                entry.name().to_lowercase(),
+            )
+        });
+        let freshness = if self.is_stale {
+            CatalogFreshness::NotRefreshed
+        } else {
+            CatalogFreshness::Fresh
+        };
+
+        CatalogListing::new(entries, freshness)
+    }
+
+    /// What the catalog says of the installed version of `plugin`: yanked,
+    /// with whether a newer version can replace it, or blocked. A local
+    /// plugin, a plugin no longer in the catalog and a version the catalog
+    /// does not list have no mark.
+    pub(crate) fn mark_of(
+        &self,
+        plugin: &InstalledPlugin,
+    ) -> Option<VersionMark> {
+        if !matches!(plugin.source(), Source::Registry { .. }) {
+            return None;
+        }
+        let listed = self.plugin(plugin.id())?;
+        let installed = listed
+            .versions()
+            .iter()
+            .find(|version| version.version() == plugin.version().semver())?;
+
+        if let Some(reason) = installed.blocked() {
+            return Some(VersionMark::Blocked {
+                reason: reason.to_string(),
+            });
+        }
+        let reason = installed.yanked()?;
+        let newer = pick_version(listed, Some(plugin.version()));
+
+        Some(VersionMark::Yanked {
+            reason: reason.to_string(),
+            can_update: newer.version.is_some(),
+        })
+    }
+}
+
+/// Why the catalog could not be read; only the log tells it, and the kept
+/// catalog stays.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum CatalogError {
+    /// It could not be downloaded.
+    #[error("it could not be downloaded: {0}")]
+    Download(#[from] HttpError),
+    /// It is not UTF-8 text.
+    #[error("it is not text")]
+    NotText,
+    /// It is not a catalog, such as one with a field missing.
+    #[error("{0}")]
+    Format(#[from] RegistryError),
+}
+
+/// Where the registry publishes its catalog: the GitHub Pages of its
+/// repository, `plugins`, under the official organization.
+pub(crate) fn catalog_url() -> String {
+    format!("https://{OFFICIAL_ORGANIZATION}.github.io/plugins/registry.json")
+}
+
+/// The catalog at [`catalog_url`], and its text.
+fn read_catalog(
+    http: &dyn HttpClient,
+) -> Result<(Registry, String), CatalogError> {
+    let bytes = http
+        .get(&catalog_url())
+        .and_then(|body| body.read(MAX_CATALOG_BYTES, &|_, _| {}))?;
+
+    let text = String::from_utf8(bytes).map_err(|_| CatalogError::NotText)?;
+    let registry = Registry::parse(&text)?;
+
+    Ok((registry, text))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{FakeRegistry, FakeVersion, KeptRecords, hours};
+
+    const REPO: &str = "someone/otty-plugin-example";
+
+    /// The catalog `kept` keeps, read at `now` from `registry`.
+    fn refreshed(
+        registry: &FakeRegistry,
+        kept: &KeptRecords,
+        now: u64,
+    ) -> Catalog {
+        let records = kept.mock();
+        let mut catalog = Catalog::kept(&records);
+        catalog.refresh(&registry.client(), &records, now);
+
+        catalog
+    }
+
+    fn names(catalog: &Catalog) -> Vec<String> {
+        catalog
+            .listing()
+            .entries()
+            .iter()
+            .map(|entry| entry.name().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn a_good_catalog_is_listed_and_kept() {
+        let registry = FakeRegistry::new();
+        registry.publish("example", REPO, vec![FakeVersion::example("0.1.0")]);
+        registry.publish(
+            "anthropic",
+            "otty-shell/anthropic-plugin",
+            vec![FakeVersion::example("0.1.0").named("Anthropic")],
+        );
+        let kept = KeptRecords::default();
+
+        let catalog = refreshed(&registry, &kept, hours(0));
+
+        let listing = catalog.listing();
+        assert_eq!(names(&catalog), ["Anthropic", "Example"]);
+        assert_eq!(listing.entries()[0].trust(), Trust::Official);
+        assert_eq!(listing.entries()[1].trust(), Trust::Community);
+        assert_eq!(listing.freshness(), CatalogFreshness::Fresh);
+        assert_eq!(
+            kept.catalog().map(|catalog| catalog.text().to_string()),
+            Some(registry.catalog_text())
+        );
+    }
+
+    /// A broken catalog, or one with a field missing, leaves the one read
+    /// before in place, and the listing says it could not be refreshed.
+    #[test]
+    fn a_broken_catalog_keeps_the_one_read_before() {
+        let registry = FakeRegistry::new();
+        registry.publish("example", REPO, vec![FakeVersion::example("0.1.0")]);
+        let kept = KeptRecords::default();
+        let good = refreshed(&registry, &kept, hours(0));
+        let missing_field =
+            registry.catalog_text().replace("\"official\": false,", "");
+
+        for broken in [String::from("{ not json"), missing_field] {
+            registry.serve_catalog(&broken);
+
+            let mut catalog = Catalog::kept(&kept.mock());
+            catalog.refresh(&registry.client(), &kept.mock(), hours(2));
+
+            assert_eq!(names(&catalog), names(&good), "{broken}");
+            assert_eq!(
+                catalog.listing().freshness(),
+                CatalogFreshness::NotRefreshed
+            );
+        }
+    }
+
+    #[test]
+    fn with_no_network_and_nothing_kept_the_catalog_is_missing() {
+        let registry = FakeRegistry::new();
+        registry.go_offline();
+
+        let catalog = refreshed(&registry, &KeptRecords::default(), hours(0));
+
+        assert_eq!(catalog.listing(), CatalogListing::missing());
+        assert!(catalog.registry().is_none());
+    }
+
+    /// The catalog is read at most once an hour, also across a start:
+    /// the kept one counts from when it was read.
+    #[test]
+    fn the_catalog_is_read_at_most_once_an_hour() {
+        let registry = FakeRegistry::new();
+        registry.publish("example", REPO, vec![FakeVersion::example("0.1.0")]);
+        let kept = KeptRecords::default();
+        let mut catalog = refreshed(&registry, &kept, hours(0));
+        registry.publish("other", REPO, vec![FakeVersion::example("0.1.0")]);
+
+        catalog.refresh(&registry.client(), &kept.mock(), hours(0) + 1800);
+        let within_the_hour = catalog.plugin("other").is_some();
+        let mut restarted = Catalog::kept(&kept.mock());
+        restarted.refresh(&registry.client(), &kept.mock(), hours(0) + 1800);
+        let after_a_start = restarted.plugin("other").is_some();
+        catalog.refresh(&registry.client(), &kept.mock(), hours(1));
+
+        assert!(!within_the_hour);
+        assert!(!after_a_start);
+        assert!(catalog.plugin("other").is_some());
+    }
+}

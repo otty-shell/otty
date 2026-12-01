@@ -4,10 +4,9 @@
 
 /// Where an install, an update or a reload is.
 ///
-/// From a release: [`ListingReleases`](Self::ListingReleases), a
-/// [`Downloading`](Self::Downloading) for the manifest and the `.wasm` of
-/// each release looked at, [`Checking`](Self::Checking), then a download
-/// for each icon, [`Compiling`](Self::Compiling) and
+/// From the registry: a [`Downloading`](Self::Downloading) for each file of
+/// the version, [`Checking`](Self::Checking),
+/// [`Compiling`](Self::Compiling) and
 /// [`PuttingInPlace`](Self::PuttingInPlace). From a folder:
 /// [`ReadingFolder`](Self::ReadingFolder), `Checking`, `Compiling` and
 /// `PuttingInPlace`.
@@ -27,9 +26,7 @@
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InstallStep {
-    /// The releases of the repository are listed.
-    ListingReleases,
-    /// A file of a release is downloaded.
+    /// A file of a version of the registry is downloaded.
     Downloading {
         /// The file name, such as `example.wasm`.
         name: String,

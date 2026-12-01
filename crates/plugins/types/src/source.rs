@@ -4,13 +4,16 @@ use std::path::PathBuf;
 
 use crate::repository_url::RepositoryUrl;
 
-/// Where a plugin came from.
+/// Where a plugin came from: the registry or a local folder (ADR 0002,
+/// point 2). There is no install from a link that is not in the registry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
-    /// The GitHub releases of a repository; it updates from them.
-    Release {
-        /// The repository link.
-        url: String,
+    /// The catalog of the registry, under the plugin's id; it updates from
+    /// there. OTTY's CI built its files from the reviewed commit of
+    /// `repository`.
+    Registry {
+        /// The plugin's GitHub repository, as the catalog lists it.
+        repository: String,
     },
     /// A local folder its author builds it in; it changes only on Reload.
     Local {
@@ -20,12 +23,14 @@ pub enum Source {
 }
 
 impl Source {
-    /// "Official", "Community" or "Local".
+    /// "Official", "Community" or "Local". A plugin of the registry whose
+    /// repository is under the official organization is "Official", as the
+    /// catalog marks it.
     pub fn trust(&self) -> Trust {
         match self {
-            Source::Release { url } => {
-                let official = RepositoryUrl::parse(url)
-                    .is_ok_and(|url| url.is_official());
+            Source::Registry { repository } => {
+                let official = RepositoryUrl::parse(repository)
+                    .is_some_and(|url| url.is_official());
                 if official {
                     Trust::Official
                 } else {
@@ -41,15 +46,15 @@ impl Source {
     /// ```
     /// use otty_plugin_types::Source;
     ///
-    /// let source = Source::Release {
-    ///     url: String::from("https://github.com/someone/example"),
+    /// let source = Source::Registry {
+    ///     repository: String::from("https://github.com/someone/example"),
     /// };
     ///
     /// assert_eq!(source.origin(), "https://github.com/someone/example");
     /// ```
     pub fn origin(&self) -> String {
         match self {
-            Source::Release { url } => url.clone(),
+            Source::Registry { repository } => repository.clone(),
             Source::Local { folder } => folder.display().to_string(),
         }
     }
@@ -58,10 +63,11 @@ impl Source {
 /// How far a plugin is trusted, as Plugins mode marks it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Trust {
-    /// Its repository is under the official organization: reviewed by the
+    /// Its repository is under the official organization: made by the
     /// OTTY team.
     Official,
-    /// Any other repository: reviewed by its author only.
+    /// Any other repository of the registry: made by someone else, and
+    /// reviewed by the OTTY team before it entered the registry.
     Community,
     /// Installed from a local folder.
     Local,
@@ -74,14 +80,14 @@ mod tests {
 
     #[test]
     fn trust_follows_the_source() {
-        let release = |url: &str| Source::Release {
-            url: url.to_string(),
+        let registry = |repository: &str| Source::Registry {
+            repository: repository.to_string(),
         };
         let official = format!("https://github.com/{OFFICIAL_ORGANIZATION}/x");
 
-        assert_eq!(release(&official).trust(), Trust::Official);
+        assert_eq!(registry(&official).trust(), Trust::Official);
         assert_eq!(
-            release("https://github.com/someone/x").trust(),
+            registry("https://github.com/someone/x").trust(),
             Trust::Community
         );
         assert_eq!(

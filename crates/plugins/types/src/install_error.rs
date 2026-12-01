@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use otty_plugin_manifest::{Contract, ContractVersion, ManifestError, PartRef};
+use otty_plugin_manifest::{ContractVersion, ManifestError, PartRef};
 
 use crate::icon_problem::IconProblem;
 
@@ -13,54 +13,42 @@ use crate::icon_problem::IconProblem;
 /// each value is for the log.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum InstallError {
-    /// The pasted text is not a GitHub repository link.
-    #[error(
-        "`{0}` is not a GitHub repository link such as \
-         https://github.com/owner/repository"
-    )]
-    BadUrl(String),
-    /// GitHub refuses more requests without a login for now.
-    #[error(
-        "GitHub refuses more requests from this computer for now. Try again \
-         in an hour."
-    )]
-    RateLimited,
-    /// The repository is private or does not exist.
-    #[error("The repository {0} is private or does not exist")]
-    RepositoryNotFound(String),
-    /// GitHub could not be reached.
-    #[error("OTTY could not reach GitHub: {0}")]
-    Network(String),
-    /// GitHub answered something OTTY does not understand.
-    #[error("GitHub answered something unexpected: {0}")]
-    UnexpectedAnswer(String),
-    /// No release has a semver tag and a manifest.
-    #[error("This repository has no release OTTY can install")]
-    NoRelease,
+    /// No catalog of the registry was ever read: there was no network
+    /// when OTTY tried, and none is kept.
+    #[error("The plugin catalog is not available")]
+    NoCatalog,
+    /// The catalog has no plugin with this id.
+    #[error("The plugin `{0}` is not in the catalog")]
+    NotInCatalog(String),
+    /// The plugin has no version this OTTY can install: every one is
+    /// yanked or blocked.
+    #[error("This plugin has no version OTTY can install")]
+    NoVersion,
     /// The `.wasm` exports a contract version this OTTY does not know:
-    /// that of every release, or that of a folder.
+    /// that of every version of the catalog, or that of a folder.
     #[error("Needs a newer OTTY ({contract} contract {version})")]
     NeedsNewerOtty {
-        /// The contract.
-        contract: Contract,
+        /// The contract, such as `agents.agent`; a newer catalog may name
+        /// one this OTTY has no name for.
+        contract: String,
         /// The version the `.wasm` exports, without its patch.
         version: ContractVersion,
     },
     /// The manifest is refused.
     #[error("{0}")]
     Manifest(#[from] ManifestError),
-    /// The manifest's version is not the release tag.
+    /// The manifest's version is not the version of the catalog.
     #[error(
-        "The release {tag} holds the plugin version {version}; they must be \
-         the same"
+        "The manifest holds the plugin version {found}, the catalog lists \
+         {expected}"
     )]
-    VersionIsNotTag {
-        /// The release tag.
-        tag: String,
+    OtherVersion {
+        /// The version of the catalog.
+        expected: String,
         /// The manifest's version.
-        version: String,
+        found: String,
     },
-    /// A file the manifest names is not in the release or the folder.
+    /// A file the manifest names is not in the catalog or the folder.
     #[error("The plugin has no file `{0}`")]
     MissingFile(String),
     /// A file could not be downloaded.
@@ -70,6 +58,16 @@ pub enum InstallError {
         name: String,
         /// Why, in plain words.
         reason: String,
+    },
+    /// A downloaded file is not the one the catalog lists: its SHA-256
+    /// differs, so it is not what the registry built.
+    #[error(
+        "The file `{name}` is not the one the registry built. OTTY did not \
+         install it."
+    )]
+    HashMismatch {
+        /// The file name.
+        name: String,
     },
     /// A file is larger than OTTY allows.
     #[error("The file `{name}` is larger than {limit} bytes")]
@@ -98,17 +96,6 @@ pub enum InstallError {
     /// The plugin is already installed from the same place.
     #[error("The plugin `{0}` is already installed")]
     AlreadyInstalled(String),
-    /// A release tag OTTY installed before now serves other files.
-    #[error(
-        "The release {tag} of {name} changed after it was installed. OTTY \
-         keeps the installed copy."
-    )]
-    ReleaseChanged {
-        /// The release tag.
-        tag: String,
-        /// The plugin's name.
-        name: String,
-    },
     /// A newer copy has another plugin id.
     #[error("The new copy is the plugin `{found}`, not `{expected}`")]
     OtherPlugin {
@@ -188,6 +175,10 @@ pub enum DiskWork {
     ReadUpdateCheckTime,
     /// Saving when the plugins were last checked for updates.
     SaveUpdateCheckTime,
+    /// Reading the catalog of the registry that OTTY keeps.
+    ReadCatalog,
+    /// Saving the catalog of the registry that OTTY read.
+    SaveCatalog,
     /// Opening the folder of a plugin installed from a folder.
     OpenFolder,
     /// Creating the folder the new files of a plugin are written to.
@@ -218,6 +209,10 @@ impl fmt::Display for DiskWork {
             Self::SaveUpdateCheckTime => formatter.write_str(
                 "save when the plugins were last checked for updates",
             ),
+            Self::ReadCatalog => {
+                formatter.write_str("read the kept plugin catalog")
+            },
+            Self::SaveCatalog => formatter.write_str("save the plugin catalog"),
             Self::OpenFolder => formatter.write_str("open the folder"),
             Self::CreatePluginFolder => {
                 formatter.write_str("create the plugin folder")

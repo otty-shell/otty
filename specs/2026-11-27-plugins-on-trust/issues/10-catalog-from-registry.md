@@ -1,6 +1,6 @@
 # 10 OTTY installs and updates plugins from the registry
 
-Status: ready-for-agent
+Status: done
 
 Blocked by: none. The format of `registry.json` is in issue 03; the work
 here is tested with fixtures and needs no published registry.
@@ -73,3 +73,21 @@ authors. Install from a link that is not in the registry is removed
 - An installed plugin whose id left the catalog.
 
 ## Comments
+
+- 2026-12-01, done. Decided while building it:
+  - the kept catalog is the raw `registry.json` in `state.db`
+    (`app_value` `plugins.catalog` and `plugins.catalog_read_at`), next to
+    the installed records, so a blocked version stays blocked offline;
+  - the stored source kind of a registry plugin is still `'release'`, so
+    an existing `state.db` keeps working (open: rename to `'registry'`);
+  - Check for updates uses the catalog in memory; Plugins mode opening,
+    Add plugin opening and the daily check refresh it, at most once an
+    hour;
+  - a reinstall never downgrades;
+  - Install on a tile downloads every file before the install dialog;
+  - the catalog shows every plugin, one with no runnable version says why
+    on Install;
+  - the Community note says the plugin is made by its author and reviewed
+    by the OTTY team for the registry;
+  - a blocked plugin counts as broken: it is not loaded, its page says
+    why and offers Remove.

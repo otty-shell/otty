@@ -1,31 +1,42 @@
 //! Installs, updates and removes OTTY plugins (spec
-//! 2026-11-19-agent-plugins, Decisions 4, 9 and 10, "Install and update
-//! flow").
+//! 2026-11-19-agent-plugins, Decisions 4 and 10, "Install and update
+//! flow"; ADR 0002, point 2; issue 10 of spec 2026-11-27-plugins-on-trust).
 //!
-//! A plugin comes from the GitHub releases of its repository
-//! ([`Installer::find_release`]) or from a local folder that holds a built
-//! copy ([`Installer::find_local`]); OTTY carries no plugin of its own. An
-//! [`InstallPlan`](otty_plugin_types::InstallPlan) holds what the
+//! A plugin comes from the catalog of the registry, by its id
+//! ([`Installer::find_in_catalog`]), or from a local folder that holds a
+//! built copy ([`Installer::find_local`]); OTTY carries no plugin of its
+//! own, and installs nothing from a link that is not in the registry.
+//! [`Installer::refresh_catalog`] reads `registry.json` at most once an
+//! hour and keeps it in the plugin records, so the next start knows which
+//! versions are blocked even with no network; [`Installer::catalog`] lists
+//! it for the Add plugin dialog and [`Installer::mark_of`] says whether an
+//! installed version is yanked or blocked. The newest version that is not
+//! a pre-release, not yanked or blocked, and whose contracts this OTTY
+//! knows is the one installed; each of its files must have the SHA-256 the
+//! catalog lists.
+//!
+//! An [`InstallPlan`](otty_plugin_types::InstallPlan) holds what the
 //! install dialog shows: the manifest and "Official", "Community" or
 //! "Local". Two plugins may serve one id or host: every part that is on
-//! reads (issue 29), so nothing is asked. [`Installer::install`] downloads
-//! or copies the files,
-//! checks their size, the icons and the `.wasm`, keeps them in
+//! reads (issue 29), so nothing is asked. [`Installer::install`] checks
+//! the size of the files, the icons and the `.wasm`, keeps them in
 //! `<plugins folder>/<id>/<version>/`, compiles the plugin into the cache
-//! and keeps its record through [`PluginRecords`](otty_plugin_types::PluginRecords),
-//! which the app's state store implements.
+//! and keeps its record through
+//! [`PluginRecords`](otty_plugin_types::PluginRecords), which the app's
+//! state store implements.
 //!
 //! [`Installer::check_updates`] runs once a day and
-//! [`Installer::check_update`] on demand: a newer release installs on its
-//! own, with no question, since a plugin has full access and an update
-//! can do anything an install can (ADR 0002). The network is behind [`HttpClient`] and the compiler behind
-//! [`PluginCompiler`], so the rules are tested without either. The plain
-//! values it records and reports, such as the installed plugins and the
-//! report of an update check, are in `otty-plugin-types`.
+//! [`Installer::check_update`] on demand: a newer version installs on its
+//! own, with no question, since a plugin has full access and an update can
+//! do anything an install can (ADR 0002). The network is behind
+//! [`HttpClient`] and the compiler behind [`PluginCompiler`], so the rules
+//! are tested without either. The plain values it records and reports,
+//! such as the installed plugins and the report of an update check, are in
+//! `otty-plugin-types`.
 //!
 //! Inside [`Installer::with_steps`] each work reports every
-//! [`InstallStep`](otty_plugin_types::InstallStep) it reaches, a download with the bytes that came, so a
-//! window can show how far it is.
+//! [`InstallStep`](otty_plugin_types::InstallStep) it reaches, a download
+//! with the bytes that came, so a window can show how far it is.
 //!
 //! At every load the app reads an installed plugin with
 //! [`InstalledFiles::read`], and its `.wasm` again with
@@ -33,11 +44,12 @@
 //! `.wasm` must have the SHA-256 OTTY recorded at the install, the update
 //! or the Reload that put them there, or the plugin is not loaded.
 
+mod catalog;
 mod choose;
 mod compiler;
+mod download;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
-mod github;
 mod http;
 mod icon;
 mod installed_files;

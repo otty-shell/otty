@@ -1,10 +1,12 @@
 //! Where the installer keeps the installed plugins between runs.
 
+use crate::catalog::KeptCatalog;
 use crate::install_error::InstallError;
 use crate::installed_plugin::InstalledPlugin;
 
-/// Where the installer keeps the installed plugins and the time of its last
-/// daily update check between runs: OTTY's state database in the app.
+/// Where the installer keeps the installed plugins, the time of its last
+/// daily update check and the last catalog of the registry it read
+/// between runs: OTTY's state database in the app.
 ///
 /// It is a trait because it crosses the storage boundary:
 /// `otty-plugin-releases` is a library that must not depend on a crate of
@@ -17,13 +19,16 @@ use crate::installed_plugin::InstalledPlugin;
 /// ```
 /// use std::sync::Mutex;
 ///
-/// use otty_plugin_types::{InstallError, InstalledPlugin, PluginRecords};
+/// use otty_plugin_types::{
+///     InstallError, InstalledPlugin, KeptCatalog, PluginRecords,
+/// };
 ///
 /// /// The records of one run, kept in memory.
 /// #[derive(Default)]
 /// struct InMemory {
 ///     plugins: Mutex<Vec<InstalledPlugin>>,
 ///     last_check: Mutex<Option<u64>>,
+///     catalog: Mutex<Option<KeptCatalog>>,
 /// }
 ///
 /// impl PluginRecords for InMemory {
@@ -50,6 +55,18 @@ use crate::installed_plugin::InstalledPlugin;
 ///         *self.last_check.lock().expect("not poisoned") = Some(seconds);
 ///         Ok(())
 ///     }
+///
+///     fn kept_catalog(&self) -> Result<Option<KeptCatalog>, InstallError> {
+///         Ok(self.catalog.lock().expect("not poisoned").clone())
+///     }
+///
+///     fn keep_catalog(
+///         &self,
+///         catalog: &KeptCatalog,
+///     ) -> Result<(), InstallError> {
+///         *self.catalog.lock().expect("not poisoned") = Some(catalog.clone());
+///         Ok(())
+///     }
 /// }
 ///
 /// let records = InMemory::default();
@@ -71,4 +88,12 @@ pub trait PluginRecords: Send + Sync {
 
     /// Keep that the daily update check ran at `seconds` since 1970.
     fn save_last_update_check(&self, seconds: u64) -> Result<(), InstallError>;
+
+    /// The last catalog of the registry the installer read, or `None`
+    /// before the first read.
+    fn kept_catalog(&self) -> Result<Option<KeptCatalog>, InstallError>;
+
+    /// Keep `catalog` as the last catalog read, in place of the one kept
+    /// before.
+    fn keep_catalog(&self, catalog: &KeptCatalog) -> Result<(), InstallError>;
 }

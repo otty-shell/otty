@@ -10,19 +10,22 @@ use otty_app_domain::plugin_load::PartsToLoad;
 use otty_plugin_manifest::{Manifest, PartRef};
 use otty_plugin_types::{
     InstalledFilesError, InstalledPlugin, LastFailure, ProcessStop, Source,
+    VersionMark,
 };
 
 /// One installed plugin as the mode lists it: its record in
 /// the records of the installer, the manifest of its installed version or why it can not
-/// be read, the folder of that version and the icons of its parts. The io
-/// crate reads them; the load into Agents mode takes the manifest and the
-/// icons from it, so they are read once.
+/// be read, the folder of that version, the icons of its parts and what
+/// the catalog of the registry says of its version. The io crate reads
+/// them; the load into Agents mode takes the manifest and the icons from
+/// it, so they are read once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListedPlugin {
     installed: InstalledPlugin,
     manifest: Result<Manifest, InstalledFilesError>,
     folder: PathBuf,
     icons: HashMap<PartRef, Vec<u8>>,
+    mark: Option<VersionMark>,
 }
 
 impl ListedPlugin {
@@ -58,6 +61,17 @@ impl ListedPlugin {
         &self.icons
     }
 
+    /// What the catalog says of the installed version: yanked or blocked,
+    /// or nothing.
+    pub fn mark(&self) -> Option<&VersionMark> {
+        self.mark.as_ref()
+    }
+
+    /// Whether the catalog blocks the installed version: it is not loaded.
+    pub fn is_blocked(&self) -> bool {
+        matches!(self.mark, Some(VersionMark::Blocked { .. }))
+    }
+
     /// The SVG of the icon of its first part, which the list and the page
     /// of the plugin show, when it can be read.
     pub fn icon(&self) -> Option<&[u8]> {
@@ -80,31 +94,39 @@ impl ListedPlugin {
             .and_then(|manifest| manifest.plugin().repository());
 
         match self.installed.source() {
-            Source::Release { url } => Some(url),
+            Source::Registry { repository } => Some(repository),
             Source::Local { .. } => named,
         }
     }
 
     /// A plugin with its record `installed`, the manifest of its installed
-    /// version or why it can not be read, the `folder` of that version
-    /// and the `icons` of its parts.
+    /// version or why it can not be read, the `folder` of that version,
+    /// the `icons` of its parts and the `mark` the catalog gives its
+    /// version.
     pub fn new(
         installed: InstalledPlugin,
         manifest: Result<Manifest, InstalledFilesError>,
         folder: PathBuf,
         icons: HashMap<PartRef, Vec<u8>>,
+        mark: Option<VersionMark>,
     ) -> Self {
         Self {
             installed,
             manifest,
             folder,
             icons,
+            mark,
         }
     }
 
     /// The parts that are on, to load from the folder with the manifest
-    /// and the icons read for the list.
-    pub(crate) fn parts_to_load(&self) -> PartsToLoad {
+    /// and the icons read for the list; nothing of a plugin whose version
+    /// the catalog blocks (issue 10 of spec 2026-11-27-plugins-on-trust).
+    pub(crate) fn parts_to_load(&self) -> Option<PartsToLoad> {
+        if self.is_blocked() {
+            return None;
+        }
+
         let on = self
             .installed
             .parts()
@@ -113,13 +135,13 @@ impl ListedPlugin {
             .map(|part| part.part().clone())
             .collect();
 
-        PartsToLoad {
+        Some(PartsToLoad {
             folder: self.folder.clone(),
             plugin: self.installed.clone(),
             on,
             manifest: self.manifest.clone(),
             icons: self.icons.clone(),
-        }
+        })
     }
 }
 
@@ -138,6 +160,12 @@ impl ListedPlugin {
         manifest: Result<Manifest, InstalledFilesError>,
     ) -> Self {
         self.manifest = manifest;
+        self
+    }
+
+    /// The same plugin with `mark` from the catalog.
+    pub(crate) fn with_mark(mut self, mark: VersionMark) -> Self {
+        self.mark = Some(mark);
         self
     }
 

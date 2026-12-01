@@ -16,6 +16,8 @@ CREATE TABLE setting (
 CREATE TABLE app_value (
     key   TEXT PRIMARY KEY,            -- 'agents.found_report_shown',
                                        -- 'plugins.last_update_check',
+                                       -- 'plugins.catalog',
+                                       -- 'plugins.catalog_read_at',
                                        -- 'prices.fetched_at',
                                        -- 'modes.pinned_saved'
     value TEXT NOT NULL CHECK (json_valid(value))
@@ -63,7 +65,8 @@ CREATE TABLE plugin (
     id          TEXT PRIMARY KEY,      -- 'anthropic'
     name        TEXT NOT NULL,
     source_kind TEXT NOT NULL CHECK (source_kind IN ('release', 'local')),
-    source      TEXT NOT NULL,         -- release URL or local folder
+                                       -- 'release': a release of the registry
+    source      TEXT NOT NULL,         -- repository URL or local folder
     version     TEXT NOT NULL,
     tag         TEXT NOT NULL,
     wasm        TEXT NOT NULL,
@@ -72,7 +75,7 @@ CREATE TABLE plugin (
 
 CREATE TABLE plugin_file_hash (
     plugin TEXT NOT NULL REFERENCES plugin(id) ON DELETE CASCADE,
-    tag    TEXT NOT NULL,              -- 'v0.0.1'
+    tag    TEXT NOT NULL,              -- 'anthropic-v0.0.1'
     file   TEXT NOT NULL,              -- 'anthropic.wasm'
     hash   TEXT NOT NULL,
     PRIMARY KEY (plugin, tag, file)

@@ -1,24 +1,30 @@
 //! Test-only values shared by the tests of this crate: temporary folders
 //! with the plugin records kept for them, the built example test plugin of
-//! `otty-plugin-host`, a made-up GitHub behind a mocked [`HttpClient`] and a
-//! compiler that accepts every plugin.
+//! `otty-plugin-host`, a made-up registry behind a mocked [`HttpClient`] and
+//! a compiler that accepts every plugin.
 
 use std::collections::BTreeMap;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime};
 
 use mockall::mock;
 use otty_plugin_host::PluginEngine;
 use otty_plugin_manifest::{
-    Contract, ContractError, ContractVersion, Environment, Manifest, PartRef,
+    ContractError, ContractVersion, Environment, ExportedApi, Manifest,
+    PartRef, PluginVersion,
+};
+use otty_plugin_registry::{
+    Registry, RegistryPlugin, RegistryVersion, sha256_hex,
 };
 use otty_plugin_types::{
-    InstallError, InstallStep, InstalledPlugin, PluginRecords,
+    InstallError, InstallStep, InstalledPlugin, KeptCatalog, PluginRecords,
+    RepositoryUrl,
 };
-use serde_json::json;
 
+use crate::catalog::catalog_url;
 use crate::compiler::{CompilerError, MockPluginCompiler, PluginCompiler};
 use crate::http::{HttpBody, HttpError, MockHttpClient, REPORT_EVERY};
 use crate::installer::Installer;
@@ -30,10 +36,15 @@ const EXAMPLE_FOLDER: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../host/tests/fixtures/example"
 );
+/// Where the made-up registry keeps the files of its versions.
+pub(crate) const DOWNLOAD: &str =
+    "https://github.com/otty-shell/plugins/releases/download";
+/// The time the tests start at, in seconds since 1970.
+const START: u64 = 1_800_000_000;
 
 static NEXT_DIR: AtomicUsize = AtomicUsize::new(0);
 
-/// What each address of the made-up GitHub answers.
+/// What each address of the made-up registry answers.
 type Bodies = BTreeMap<String, Result<Vec<u8>, HttpError>>;
 /// The steps an installer reported, in order.
 pub(crate) type Steps = Arc<Mutex<Vec<InstallStep>>>;
@@ -47,6 +58,8 @@ mock! {
         fn save(&self, plugins: &[InstalledPlugin]) -> Result<(), InstallError>;
         fn last_update_check(&self) -> Result<Option<u64>, InstallError>;
         fn save_last_update_check(&self, seconds: u64) -> Result<(), InstallError>;
+        fn kept_catalog(&self) -> Result<Option<KeptCatalog>, InstallError>;
+        fn keep_catalog(&self, catalog: &KeptCatalog) -> Result<(), InstallError>;
     }
 }
 
@@ -79,12 +92,21 @@ impl PluginCompiler for PluginEngine {
 pub(crate) struct KeptRecords {
     plugins: Arc<Mutex<Vec<InstalledPlugin>>>,
     last_update_check: Arc<Mutex<Option<u64>>>,
+    catalog: Arc<Mutex<Option<KeptCatalog>>>,
 }
 
 impl KeptRecords {
     /// The installed plugins kept so far.
     pub(crate) fn plugins(&self) -> Vec<InstalledPlugin> {
         self.plugins
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The catalog kept so far.
+    pub(crate) fn catalog(&self) -> Option<KeptCatalog> {
+        self.catalog
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
@@ -119,6 +141,16 @@ impl KeptRecords {
                     .unwrap_or_else(PoisonError::into_inner) = Some(seconds);
                 Ok(())
             });
+        let kept = self.clone();
+        records
+            .expect_kept_catalog()
+            .returning(move || Ok(kept.catalog()));
+        let kept = self.clone();
+        records.expect_keep_catalog().returning(move |catalog| {
+            *kept.catalog.lock().unwrap_or_else(PoisonError::into_inner) =
+                Some(catalog.clone());
+            Ok(())
+        });
 
         records
     }
@@ -167,60 +199,114 @@ impl Drop for TempDir {
     }
 }
 
-/// A made-up GitHub: the bodies of its addresses, shared with every
-/// mocked client made from it, so a test can publish a new release
-/// between two checks.
+/// A made-up registry: its catalog at the address OTTY reads it from and
+/// the files of each version under [`DOWNLOAD`], shared with every mocked
+/// client made from it, so a test can publish a new version between two
+/// reads of the catalog.
 #[derive(Clone, Default)]
-pub(crate) struct FakeGithub {
+pub(crate) struct FakeRegistry {
     bodies: Arc<Mutex<Bodies>>,
+    plugins: Arc<Mutex<BTreeMap<String, RegistryPlugin>>>,
 }
 
-impl FakeGithub {
+impl FakeRegistry {
     pub(crate) fn new() -> Self {
         Self::default()
     }
 
-    /// Publishes `releases` as the whole releases list of `repo`
-    /// (`owner/name`), with their files.
-    pub(crate) fn publish(&self, repo: &str, releases: Vec<FakeRelease>) {
-        let mut bodies =
-            self.bodies.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut list = Vec::new();
+    /// The catalog as it is published now.
+    pub(crate) fn catalog(&self) -> Registry {
+        let plugins =
+            self.plugins.lock().unwrap_or_else(PoisonError::into_inner);
 
-        for release in releases {
-            let mut assets = Vec::new();
-            for (name, bytes) in release.files {
-                let url = format!(
-                    "https://github.com/{repo}/releases/download/{}/{name}",
-                    release.tag
-                );
-                assets
-                    .push(json!({ "name": name, "browser_download_url": url }));
-                bodies.insert(url, Ok(bytes));
-            }
-            list.push(json!({
-                "tag_name": release.tag,
-                "prerelease": release.prerelease,
-                "assets": assets,
-            }));
-        }
+        Registry::new(DOWNLOAD, plugins.clone())
+    }
 
-        let api = format!(
-            "https://api.github.com/repos/{repo}/releases?per_page=100"
+    /// The text of the catalog as it is published now.
+    pub(crate) fn catalog_text(&self) -> String {
+        self.catalog().to_json().expect("the catalog as JSON")
+    }
+
+    /// Publishes `versions` as every version of the plugin `id` of the
+    /// repository `repo` (`owner/name`), with their files, and the catalog
+    /// with it.
+    pub(crate) fn publish(
+        &self,
+        id: &str,
+        repo: &str,
+        versions: Vec<FakeVersion>,
+    ) {
+        let repository = format!("https://github.com/{repo}");
+        let official = RepositoryUrl::parse(&repository)
+            .is_some_and(|url| url.is_official());
+        let name = versions.first().map_or_else(
+            || String::from("Example"),
+            |version| version.name.clone(),
         );
-        let body = serde_json::to_vec(&list).expect("JSON");
-        bodies.insert(api, Ok(body));
+
+        let mut listed = Vec::new();
+        {
+            let mut bodies =
+                self.bodies.lock().unwrap_or_else(PoisonError::into_inner);
+            for version in versions {
+                let catalog = Registry::new(DOWNLOAD, BTreeMap::new());
+                let number =
+                    PluginVersion::parse(&version.version).expect("a version");
+                for (name, bytes) in version.served() {
+                    let url = catalog.file_url(id, number.semver(), &name);
+                    bodies.insert(url, Ok(bytes));
+                }
+                listed.push(version.listed());
+            }
+        }
+        let plugin = RegistryPlugin::new(
+            &name,
+            "An example plugin.",
+            &repository,
+            official,
+            listed,
+        );
+
+        self.plugins
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id.to_string(), plugin);
+        self.serve_catalog(&self.catalog_text());
     }
 
-    /// Makes the address `url` answer `error`.
-    pub(crate) fn fail(&self, url: &str, error: HttpError) {
+    /// Takes the plugin `id` out of the catalog.
+    pub(crate) fn unlist(&self, id: &str) {
+        self.plugins
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+
+        self.serve_catalog(&self.catalog_text());
+    }
+
+    /// Serves `text` as the catalog.
+    pub(crate) fn serve_catalog(&self, text: &str) {
         let mut bodies =
             self.bodies.lock().unwrap_or_else(PoisonError::into_inner);
 
-        bodies.insert(url.to_string(), Err(error));
+        bodies.insert(catalog_url(), Ok(text.as_bytes().to_vec()));
     }
 
-    /// A mocked client that answers from this GitHub, each body with its
+    /// Makes the catalog and every file unreachable, as with no network.
+    pub(crate) fn go_offline(&self) {
+        let mut bodies =
+            self.bodies.lock().unwrap_or_else(PoisonError::into_inner);
+
+        for body in bodies.values_mut() {
+            *body = Err(HttpError::Network(String::from("no route")));
+        }
+        bodies.insert(
+            catalog_url(),
+            Err(HttpError::Network(String::from("no route"))),
+        );
+    }
+
+    /// A mocked client that answers from this registry, each body with its
     /// length; unknown addresses are not found.
     pub(crate) fn client(&self) -> MockHttpClient {
         let bodies = Arc::clone(&self.bodies);
@@ -242,46 +328,88 @@ impl FakeGithub {
     }
 }
 
-/// One made-up release: its tag and files.
-pub(crate) struct FakeRelease {
-    tag: String,
-    prerelease: bool,
+/// One made-up version of the registry: its files, the contracts the
+/// catalog lists for it, its marks, and any file served in other bytes
+/// than the catalog's hash says.
+pub(crate) struct FakeVersion {
+    name: String,
+    version: String,
     files: BTreeMap<String, Vec<u8>>,
+    contracts: Option<BTreeMap<String, ContractVersion>>,
+    yanked: Option<String>,
+    blocked: Option<String>,
+    served: BTreeMap<String, Vec<u8>>,
 }
 
-impl FakeRelease {
-    /// A release of the example plugin with the tag `tag` and the
-    /// manifest version `version`.
-    pub(crate) fn example(tag: &str, version: &str) -> Self {
+impl FakeVersion {
+    /// The version `version` of the example plugin.
+    pub(crate) fn example(version: &str) -> Self {
         Self {
-            tag: tag.to_string(),
-            prerelease: false,
+            name: String::from("Example"),
+            version: version.to_string(),
             files: example_files(version),
+            contracts: None,
+            yanked: None,
+            blocked: None,
+            served: BTreeMap::new(),
         }
     }
 
-    /// The same release, marked a pre-release on GitHub.
-    pub(crate) fn marked_prerelease(mut self) -> Self {
-        self.prerelease = true;
+    /// The same version, the catalog naming the plugin `name`.
+    pub(crate) fn named(mut self, name: &str) -> Self {
+        self.name = name.to_string();
 
         self
     }
 
-    /// The same release with the file `name` replaced.
+    /// The same version, yanked for `reason`.
+    pub(crate) fn yanked(mut self, reason: &str) -> Self {
+        self.yanked = Some(reason.to_string());
+
+        self
+    }
+
+    /// The same version, blocked for `reason`.
+    pub(crate) fn blocked(mut self, reason: &str) -> Self {
+        self.blocked = Some(reason.to_string());
+
+        self
+    }
+
+    /// The same version whose `.wasm` exports the `agents.agent` contract
+    /// 0.2, which this OTTY does not know, as the catalog lists it.
+    pub(crate) fn needs_agent_0_2(mut self) -> Self {
+        let mut contracts = self.listed_contracts();
+        contracts
+            .insert(String::from("agents.agent"), ContractVersion::new(0, 2));
+        self.contracts = Some(contracts);
+
+        self.with_file("example.wasm", &wasm_with_agent_0_2())
+    }
+
+    /// The same version with the file `name` replaced.
     pub(crate) fn with_file(mut self, name: &str, bytes: &[u8]) -> Self {
         self.files.insert(name.to_string(), bytes.to_vec());
 
         self
     }
 
-    /// The same release without the file `name`.
+    /// The same version without the file `name`.
     pub(crate) fn without_file(mut self, name: &str) -> Self {
         self.files.remove(name);
 
         self
     }
 
-    /// The same release with `from` in its manifest replaced by `to`.
+    /// The same version whose file `name` is served as `bytes`, while the
+    /// catalog lists the hash of the file it built.
+    pub(crate) fn serving(mut self, name: &str, bytes: &[u8]) -> Self {
+        self.served.insert(name.to_string(), bytes.to_vec());
+
+        self
+    }
+
+    /// The same version with `from` in its manifest replaced by `to`.
     pub(crate) fn with_manifest_edit(mut self, from: &str, to: &str) -> Self {
         let manifest = self.files.get(MANIFEST_FILE).expect("a manifest");
         let text = String::from_utf8(manifest.clone()).expect("text");
@@ -294,19 +422,56 @@ impl FakeRelease {
 
         self
     }
-}
 
-/// The release `release` whose `.wasm` exports the `agents.agent`
-/// contract 0.2, which this OTTY does not know.
-pub(crate) fn needs_agent_0_2(release: FakeRelease) -> FakeRelease {
-    release.with_file("example.wasm", &wasm_with_agent_0_2())
+    /// The version as the catalog lists it.
+    fn listed(&self) -> RegistryVersion {
+        let number = PluginVersion::parse(&self.version).expect("a version");
+        let hashes = self
+            .files
+            .iter()
+            .map(|(name, bytes)| (name.clone(), sha256_hex(bytes)))
+            .collect();
+        let contracts = self
+            .contracts
+            .clone()
+            .unwrap_or_else(|| self.listed_contracts());
+
+        RegistryVersion::new(number.semver(), "c0ffee", contracts, hashes)
+            .with_marks(self.yanked.as_deref(), self.blocked.as_deref())
+    }
+
+    /// The contracts its `.wasm` exports, by key; none when it can not be
+    /// read.
+    fn listed_contracts(&self) -> BTreeMap<String, ContractVersion> {
+        let wasm = self.files.get("example.wasm").cloned().unwrap_or_default();
+
+        ExportedApi::of_wasm(&wasm)
+            .map(|exported| {
+                exported
+                    .versions()
+                    .iter()
+                    .map(|(contract, version)| {
+                        (contract.key().to_string(), *version)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The bytes served for each file.
+    fn served(&self) -> BTreeMap<String, Vec<u8>> {
+        let mut served = self.files.clone();
+        served.extend(self.served.clone());
+
+        served
+    }
 }
 
 /// Why a plugin whose `.wasm` exports the `agents.agent` contract 0.2 is
 /// refused.
 pub(crate) fn needs_agent_0_2_error() -> InstallError {
     InstallError::NeedsNewerOtty {
-        contract: Contract::Agent,
+        contract: String::from("agents.agent"),
         version: ContractVersion::new(0, 2),
     }
 }
@@ -369,27 +534,6 @@ pub(crate) fn example_wasm() -> Vec<u8> {
         .expect("the example's .wasm")
 }
 
-/// The releases list body of `releases`: (tag, pre-release, file names).
-pub(crate) fn releases_json(releases: &[(&str, bool, &[&str])]) -> Vec<u8> {
-    let list: Vec<_> = releases
-        .iter()
-        .map(|(tag, prerelease, names)| {
-            let assets: Vec<_> = names
-                .iter()
-                .map(|name| {
-                    json!({
-                        "name": name,
-                        "browser_download_url": format!("https://example.test/{tag}/{name}"),
-                    })
-                })
-                .collect();
-            json!({ "tag_name": tag, "prerelease": prerelease, "assets": assets })
-        })
-        .collect();
-
-    serde_json::to_vec(&list).expect("JSON")
-}
-
 /// The manifest of the example plugin with the version `version`.
 pub(crate) fn template_manifest(version: &str) -> String {
     otty_plugin_types::fixtures::example_manifest(version)
@@ -445,19 +589,43 @@ pub(crate) fn plugins_folder_in(folder: &Path) -> PathBuf {
     folder.join("data/plugins")
 }
 
-/// An installer inside `folder`, with its records, that talks to `github`
-/// and accepts every plugin.
-pub(crate) fn test_installer(
+/// `hours` hours after the start of a test, in seconds since 1970.
+pub(crate) fn hours(hours: u64) -> u64 {
+    START + hours * 60 * 60
+}
+
+/// `hours` hours after the start of a test.
+pub(crate) fn at(hours_later: u64) -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_secs(hours(hours_later))
+}
+
+/// An installer inside `folder`, with its records, that talks to
+/// `registry`, compiles with `compiler` and has read the catalog at the
+/// start of the test.
+pub(crate) fn open_installer(
     folder: &TempDir,
-    github: &FakeGithub,
+    registry: &FakeRegistry,
+    compiler: Box<dyn PluginCompiler>,
 ) -> Installer {
-    Installer::open(
+    let mut installer = Installer::open(
         plugins_folder_in(folder.path()),
         folder.records(),
-        Box::new(github.client()),
-        Box::new(accepting_compiler()),
+        Box::new(registry.client()),
+        compiler,
     )
-    .expect("an installer")
+    .expect("an installer");
+    installer.refresh_catalog(at(0));
+
+    installer
+}
+
+/// An installer inside `folder`, with its records, that talks to
+/// `registry`, accepts every plugin and has read the catalog.
+pub(crate) fn test_installer(
+    folder: &TempDir,
+    registry: &FakeRegistry,
+) -> Installer {
+    open_installer(folder, registry, Box::new(accepting_compiler()))
 }
 
 /// A report of steps that keeps each step in the returned list.
@@ -481,7 +649,7 @@ pub(crate) fn recorded(steps: &Steps) -> Vec<InstallStep> {
 }
 
 /// The steps of the download of the file `name` of `bytes` from the
-/// made-up GitHub: nothing yet, then each 64 KiB that came and the end,
+/// made-up registry: nothing yet, then each 64 KiB that came and the end,
 /// of its length.
 pub(crate) fn download_steps(name: &str, bytes: &[u8]) -> Vec<InstallStep> {
     let total = bytes.len() as u64;
@@ -500,4 +668,66 @@ pub(crate) fn download_steps(name: &str, bytes: &[u8]) -> Vec<InstallStep> {
     steps.push(step(total, Some(total)));
 
     steps
+}
+
+/// The agent part of the example plugin.
+pub(crate) fn agent() -> PartRef {
+    PartRef::agent("example-agent")
+}
+
+/// The provider part of the example plugin.
+pub(crate) fn provider() -> PartRef {
+    PartRef::provider("example-cloud")
+}
+
+/// The version `version` of the example as another plugin,
+/// `example-fork`, with the same parts.
+pub(crate) fn fork_version(version: &str) -> FakeVersion {
+    FakeVersion::example(version)
+        .with_manifest_edit("id = \"example\"", "id = \"example-fork\"")
+}
+
+/// `version` with its agent part only, whose `.wasm` exports the agent
+/// contract only.
+pub(crate) fn agent_only(version: FakeVersion) -> FakeVersion {
+    let text = template_manifest("0.1.0");
+    let provider_half = text
+        .split_once("[[agents.provider]]")
+        .expect("a provider")
+        .1
+        .to_string();
+
+    version
+        .with_manifest_edit(&provider_half, "")
+        .with_manifest_edit("[[agents.provider]]", "")
+        .with_file("example.wasm", &agent_only_wasm())
+}
+
+/// Installs the plugin `id` from the catalog `installer` read.
+pub(crate) fn install_from_catalog(installer: &mut Installer, id: &str) {
+    let plan = installer.find_in_catalog(id).expect("a plan");
+
+    installer.install(&plan).expect("installed");
+}
+
+/// Whether the part `part` of the installed plugin `plugin` is on.
+pub(crate) fn part_is_on(
+    installer: &Installer,
+    plugin: &str,
+    part: &PartRef,
+) -> bool {
+    installer
+        .plugin(plugin)
+        .and_then(|plugin| plugin.part(part))
+        .expect("the part")
+        .is_on()
+}
+
+/// The installed version of the plugin `plugin`.
+pub(crate) fn version_of(installer: &Installer, plugin: &str) -> String {
+    installer
+        .plugin(plugin)
+        .expect("installed")
+        .version()
+        .to_string()
 }

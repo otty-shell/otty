@@ -1,8 +1,9 @@
-//! The requests to GitHub: the releases list and the release files, with
-//! no login.
+//! The requests to the registry: its catalog, `registry.json` on GitHub
+//! Pages, and the files of its versions in the releases of its repository,
+//! with no login.
 //!
 //! The request is behind [`HttpClient`], so installs and updates are
-//! tested with a mocked GitHub and never reach the network. [`UreqClient`]
+//! tested with a mocked registry and never reach the network. [`UreqClient`]
 //! makes the real one. Its body comes as an [`HttpBody`], read here within
 //! a size limit and with how much came so far (issue 27 of spec
 //! 2026-11-23-accounts-apart-from-profiles).
@@ -27,10 +28,7 @@ const READ_CHUNK: usize = 16 * 1024;
 /// Why a request gave no body.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum HttpError {
-    /// GitHub refuses more requests without a login for now.
-    #[error("GitHub refuses more requests from this computer for now")]
-    RateLimited,
-    /// Nothing at the address: a private or a missing repository or file.
+    /// Nothing at the address, such as a missing file.
     #[error("nothing is there")]
     NotFound,
     /// The body is longer than the limit of the request.
@@ -131,8 +129,8 @@ pub struct UreqClient {
 }
 
 impl UreqClient {
-    /// A client for GitHub's API and release files. It sends only `https`
-    /// requests and refuses a redirect to `http`.
+    /// A client for the catalog and the files of the registry. It sends
+    /// only `https` requests and refuses a redirect to `http`.
     pub fn new() -> Self {
         let config = ureq::Agent::config_builder()
             .timeout_global(Some(TIMEOUT))
@@ -159,20 +157,13 @@ impl HttpClient for UreqClient {
         let response = self
             .agent
             .get(url)
-            .header("Accept", "application/vnd.github+json, */*")
             .call()
             .map_err(|error| HttpError::Network(error.to_string()))?;
 
         let status = response.status().as_u16();
-        let rate_limited = response
-            .headers()
-            .get("x-ratelimit-remaining")
-            .is_some_and(|remaining| remaining == "0");
         match status {
             200 => {},
             404 => return Err(HttpError::NotFound),
-            429 => return Err(HttpError::RateLimited),
-            403 if rate_limited => return Err(HttpError::RateLimited),
             _ => return Err(HttpError::Status(status)),
         }
 

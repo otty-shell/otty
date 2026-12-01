@@ -1,5 +1,5 @@
 //! The work Plugins mode asks for, each on a thread of its own: it may
-//! reach GitHub, copy and check files and compile a plugin, so it never
+//! reach the registry, copy and check files and compile a plugin, so it never
 //! holds up the window. Each sends the steps the installer reaches as
 //! [`PluginsIntent::Progressed`], then answers with the mode's intent
 //! (issue 27 of spec 2026-11-23-accounts-apart-from-profiles).
@@ -13,7 +13,8 @@ use otty_app_plugins::{ChangeAnswer, ListedPlugin, PluginsIntent};
 use otty_plugin_manifest::PartRef;
 use otty_plugin_releases::Installer;
 use otty_plugin_types::{
-    InstallError, InstallPlan, InstallStep, UpdateOutcome, UpdateReport,
+    CatalogListing, InstallError, InstallPlan, InstallStep, UpdateOutcome,
+    UpdateReport,
 };
 
 use crate::installed::{SharedInstaller, listed};
@@ -26,11 +27,32 @@ type RedoAnswer = (
     Option<Vec<ListedPlugin>>,
 );
 
-/// Finds the newest release of the GitHub repository at `url` this OTTY
-/// can run; answers [`PluginsIntent::Found`].
-pub fn find_release(
+/// Reads the catalog of the registry again when an hour has passed since
+/// it was last read or tried, and answers [`PluginsIntent::CatalogRead`]
+/// with the catalog as it is now and the installed plugins with what it
+/// says of them, so a version it blocks stops loading at once.
+pub fn refresh_catalog(shared: &SharedInstaller) -> Task<PluginsIntent> {
+    let shared = shared.clone();
+
+    on_own_thread(
+        move |_| {
+            shared
+                .with(|installer| {
+                    installer.refresh_catalog(SystemTime::now());
+                    Ok((installer.catalog(), Some(listed(installer))))
+                })
+                .unwrap_or_else(|_| (CatalogListing::missing(), None))
+        },
+        || (CatalogListing::missing(), None),
+        |(catalog, plugins)| PluginsIntent::CatalogRead { catalog, plugins },
+    )
+}
+
+/// Finds the newest version of the plugin `id` of the catalog this OTTY
+/// can install, downloaded and checked; answers [`PluginsIntent::Found`].
+pub fn find_in_catalog(
     shared: &SharedInstaller,
-    url: String,
+    id: String,
 ) -> Task<PluginsIntent> {
     let shared = shared.clone();
 
@@ -39,7 +61,7 @@ pub fn find_release(
             shared
                 .with(|installer| {
                     installer.with_steps(report, |installer| {
-                        installer.find_release(&url, false)
+                        installer.find_in_catalog(&id)
                     })
                 })
                 .map(Box::new)
@@ -130,8 +152,9 @@ pub fn check_update(
     )
 }
 
-/// The daily update check of every plugin installed from releases, when a
-/// day has passed since the last one; answers [`PluginsIntent::Checked`],
+/// The daily update check of every plugin installed from the registry,
+/// which reads the catalog again, when a day has passed since the last
+/// one; answers [`PluginsIntent::Checked`],
 /// with no reports when it is not due. A check that stopped says nothing:
 /// the user did not ask for it.
 pub fn check_updates_if_due(shared: &SharedInstaller) -> Task<PluginsIntent> {
@@ -164,7 +187,7 @@ pub fn reload(shared: &SharedInstaller, plugin: String) -> Task<PluginsIntent> {
 }
 
 /// Installs the source of the broken plugin `plugin` again: the newest
-/// release of its repository, or its folder for a local plugin; answers
+/// version of the catalog, or its folder for a local plugin; answers
 /// [`PluginsIntent::Reinstalled`].
 pub fn reinstall(
     shared: &SharedInstaller,
@@ -305,6 +328,7 @@ mod tests {
     use otty_plugin_types::InstalledFilesError;
 
     use super::*;
+    use crate::testing::offline;
 
     /// The answer of `task`: the last intent it sends.
     fn run(task: Task<PluginsIntent>) -> PluginsIntent {
@@ -369,14 +393,16 @@ mod tests {
             .join("../../../../plugins/host/tests/fixtures/example")
     }
 
-    /// The installed plugins of a test in `folder`, kept in `store`.
+    /// The installed plugins of a test in `folder`, kept in `store`, with
+    /// no network.
     fn shared_with(folder: &TempDir, store: &Arc<Store>) -> SharedInstaller {
         let process = in_thread_process(&folder.path().join("cache"));
 
-        SharedInstaller::open(
+        SharedInstaller::open_with(
             &folder.path().join("data"),
             Arc::clone(store) as Arc<dyn otty_plugin_types::PluginRecords>,
             process,
+            offline(),
         )
     }
 
@@ -635,6 +661,30 @@ mod tests {
         let found = run(find_local(&shared, folder.path().join("nothing")));
 
         assert!(matches!(found, PluginsIntent::Found(Err(_))));
+    }
+
+    /// Issue 10 of spec 2026-11-27-plugins-on-trust: with no network and
+    /// no catalog kept, the catalog is missing, nothing installs from it,
+    /// and the installed plugins come with the answer.
+    #[test]
+    fn with_no_network_and_no_kept_catalog_the_catalog_is_missing() {
+        let folder = TempDir::new("plugins-io-catalog");
+        let shared = shared_in(&folder);
+
+        let read = run(refresh_catalog(&shared));
+        let found = run(find_in_catalog(&shared, String::from("anthropic")));
+
+        assert!(matches!(
+            read,
+            PluginsIntent::CatalogRead {
+                catalog,
+                plugins: Some(plugins),
+            } if catalog == CatalogListing::missing() && plugins.is_empty()
+        ));
+        assert!(matches!(
+            found,
+            PluginsIntent::Found(Err(InstallError::NoCatalog))
+        ));
     }
 
     #[test]

@@ -27,9 +27,6 @@ impl ProgressViewModel {
         };
 
         match step {
-            InstallStep::ListingReleases => {
-                Self::line(i18n::t(Key::PluginsStepListing))
-            },
             InstallStep::Downloading {
                 name,
                 received,
@@ -139,10 +136,6 @@ mod tests {
     #[test]
     fn each_step_is_one_line() {
         let lines = [
-            (
-                InstallStep::ListingReleases,
-                i18n::t(Key::PluginsStepListing),
-            ),
             (
                 InstallStep::ReadingFolder,
                 i18n::t(Key::PluginsStepReadingFolder),

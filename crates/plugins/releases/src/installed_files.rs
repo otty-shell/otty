@@ -165,7 +165,7 @@ mod tests {
     use crate::installer::Installer;
     use crate::package::MANIFEST_FILE;
     use crate::testing::{
-        FakeGithub, TempDir, example_files, example_wasm, rebuilt_wasm,
+        FakeRegistry, TempDir, example_files, example_wasm, rebuilt_wasm,
         test_installer, write_folder,
     };
 
@@ -176,7 +176,7 @@ mod tests {
         local: &TempDir,
     ) -> (Installer, PathBuf) {
         write_folder(local.path(), &example_files("0.1.0"));
-        let mut installer = test_installer(data, &FakeGithub::new());
+        let mut installer = test_installer(data, &FakeRegistry::new());
         let plan = installer.find_local(local.path()).expect("a plan");
         installer.install(&plan).expect("installed");
 

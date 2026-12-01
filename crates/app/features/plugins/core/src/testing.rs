@@ -1,5 +1,5 @@
-//! Test values of Plugins mode: the template plugin installed from an
-//! official or another release, or from a folder, its two parts, and
+//! Test values of Plugins mode: the template plugin installed from the
+//! registry, official or not, or from a folder, its two parts, and
 //! snapshots of it as it runs.
 
 use std::collections::HashMap;
@@ -78,15 +78,16 @@ pub(crate) fn example_from(source: Source, version: &str) -> ListedPlugin {
         Ok(Manifest::parse(&text).expect("valid")),
         PathBuf::from(format!("/plugins/example/{version}")),
         HashMap::new(),
+        None,
     )
 }
 
-/// The template plugin installed from the releases of a repository of
+/// The template plugin installed from the registry, of a repository of
 /// the official organization.
 pub(crate) fn official_example() -> ListedPlugin {
     example_from(
-        Source::Release {
-            url: format!(
+        Source::Registry {
+            repository: format!(
                 "https://github.com/{OFFICIAL_ORGANIZATION}/otty-plugin-example"
             ),
         },
@@ -104,11 +105,14 @@ pub(crate) fn local_example() -> ListedPlugin {
     )
 }
 
-/// The template plugin installed from its releases.
+/// The template plugin installed from the registry, of a community
+/// repository.
 pub(crate) fn released_example() -> ListedPlugin {
     example_from(
-        Source::Release {
-            url: String::from("https://github.com/someone/otty-plugin-example"),
+        Source::Registry {
+            repository: String::from(
+                "https://github.com/someone/otty-plugin-example",
+            ),
         },
         "0.1.0",
     )
@@ -146,8 +150,10 @@ pub(crate) fn fork() -> ListedPlugin {
     let text = example_manifest("0.1.0")
         .replace("id = \"example\"", "id = \"example-fork\"")
         .replace("name = \"Example\"", "name = \"Example Fork\"");
-    let source = Source::Release {
-        url: String::from("https://github.com/other/otty-plugin-example-fork"),
+    let source = Source::Registry {
+        repository: String::from(
+            "https://github.com/other/otty-plugin-example-fork",
+        ),
     };
 
     ListedPlugin::new(
@@ -155,17 +161,17 @@ pub(crate) fn fork() -> ListedPlugin {
         Ok(Manifest::parse(&text).expect("valid")),
         PathBuf::from("/plugins/example-fork/0.1.0"),
         HashMap::new(),
+        None,
     )
 }
 
-/// The template plugin under the id `id`, installed from the releases of
-/// `repository`, such as one of the plugins OTTY recommends (issue 28 of
-/// spec 2026-11-23-accounts-apart-from-profiles).
+/// The template plugin under the id `id`, installed from the registry of
+/// `repository`, such as one of the plugins of the catalog.
 pub(crate) fn with_id(id: &str, repository: &str) -> ListedPlugin {
     let text = example_manifest("0.1.0")
         .replace("id = \"example\"", &format!("id = \"{id}\""));
-    let source = Source::Release {
-        url: repository.to_string(),
+    let source = Source::Registry {
+        repository: repository.to_string(),
     };
 
     ListedPlugin::new(
@@ -173,5 +179,6 @@ pub(crate) fn with_id(id: &str, repository: &str) -> ListedPlugin {
         Ok(Manifest::parse(&text).expect("valid")),
         PathBuf::from(format!("/plugins/{id}/0.1.0")),
         HashMap::new(),
+        None,
     )
 }

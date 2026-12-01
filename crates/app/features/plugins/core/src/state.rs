@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use iced::widget::svg;
 use iced::widget::text_editor::{Action, Motion};
 use otty_app_domain::plugin_load::{LoadFailure, PluginLoadFailure};
-use otty_plugin_types::{InstallPlan, InstallStep, ProcessStop};
+use otty_plugin_types::{
+    CatalogListing, InstallPlan, InstallStep, ProcessStop,
+};
 use otty_ui_kit::components::context_menu::MenuPlace;
 use otty_ui_kit::components::log_view::LogViewState;
 
@@ -13,11 +15,8 @@ use crate::types::{ListedPlugin, PluginsSnapshot, RunningPlugin};
 /// A dialog of Plugins mode, over the window.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Dialog {
-    /// Add plugin…: the GitHub link.
-    AddUrl {
-        /// The link typed so far.
-        url: String,
-    },
+    /// Add plugin…: the catalog of the registry.
+    AddPlugin,
     /// Add plugin from folder…: the folder.
     AddFolder {
         /// The folder typed so far.
@@ -85,6 +84,9 @@ pub(crate) struct PluginsState {
     /// when the list comes, so a row or a page copies no SVG.
     icons: HashMap<String, svg::Handle>,
     snapshot: PluginsSnapshot,
+    /// The catalog of the registry as the io crate last listed it; `None`
+    /// before its first answer.
+    catalog: Option<CatalogListing>,
     load_failures: BTreeMap<String, LoadFailure>,
     news: BTreeMap<String, PluginNews>,
     too_new: BTreeMap<String, String>,
@@ -116,6 +118,11 @@ impl PluginsState {
     /// The open menu of a plugin in the left panel, if any.
     pub(crate) fn menu(&self) -> Option<&PluginMenu> {
         self.menu.as_ref()
+    }
+
+    /// The catalog of the registry, once the io crate listed it.
+    pub(crate) fn catalog(&self) -> Option<&CatalogListing> {
+        self.catalog.as_ref()
     }
 
     /// The installed plugins.
@@ -208,6 +215,7 @@ impl PluginsState {
             icons: plugin_icons(&plugins),
             plugins,
             snapshot: PluginsSnapshot::default(),
+            catalog: None,
             load_failures: BTreeMap::new(),
             news: BTreeMap::new(),
             too_new: BTreeMap::new(),
@@ -272,6 +280,11 @@ impl PluginsState {
         if is_menu_gone {
             self.menu = None;
         }
+    }
+
+    /// Keeps `catalog` as the catalog of the registry the dialog shows.
+    pub(crate) fn set_catalog(&mut self, catalog: CatalogListing) {
+        self.catalog = Some(catalog);
     }
 
     /// Keeps `snapshot` as what runs now: the running plugins and whether

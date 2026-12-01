@@ -1,13 +1,15 @@
 //! The I/O of Plugins mode: the installed plugins, kept in OTTY's state
-//! database, and everything that changes them, through
-//! `otty-plugin-releases`.
+//! database, the catalog of the registry, and everything that changes
+//! them, through `otty-plugin-releases`.
 //!
-//! [`SharedInstaller::open`] opens the installed plugins at start and
-//! [`SharedInstaller::plugins`] lists them for the mode. Every other
-//! function runs on a thread of its own, since it may reach GitHub, copy
-//! files or compile a plugin, and answers with a
-//! [`PluginsIntent`](otty_app_plugins::PluginsIntent): [`find_release`]
-//! and [`find_local`] find a plugin for the install dialog; [`install`],
+//! [`SharedInstaller::open`] opens the installed plugins and the kept
+//! catalog at start and [`SharedInstaller::plugins`] lists them for the
+//! mode, a plugin whose version the kept catalog blocks marked so. Every
+//! other function runs on a thread of its own, since it may reach the
+//! registry, copy files or compile a plugin, and answers with a
+//! [`PluginsIntent`](otty_app_plugins::PluginsIntent): [`refresh_catalog`]
+//! reads the catalog at most once an hour; [`find_in_catalog`] and
+//! [`find_local`] find a plugin for the install dialog; [`install`],
 //! [`set_part_on`] and [`remove`] change the installed plugins; [`check_update`] and [`check_updates_if_due`] check for newer
 //! versions; [`reload`] reads the folder of a local plugin again and
 //! [`reinstall`] installs the source of a broken plugin again. Before its
@@ -23,6 +25,8 @@
 
 mod browser;
 mod installed;
+#[cfg(test)]
+mod testing;
 mod watch;
 mod work;
 
@@ -30,6 +34,6 @@ pub use browser::open_page;
 pub use installed::{SharedInstaller, plugins_folder};
 pub use watch::PluginsWatch;
 pub use work::{
-    check_update, check_updates_if_due, find_local, find_release, install,
-    reinstall, reload, remove, set_part_on,
+    check_update, check_updates_if_due, find_in_catalog, find_local, install,
+    refresh_catalog, reinstall, reload, remove, set_part_on,
 };

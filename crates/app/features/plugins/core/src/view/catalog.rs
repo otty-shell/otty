@@ -1,8 +1,11 @@
-//! The Recommended part of the Add plugin dialog: a tile for each plugin
-//! OTTY recommends, a kit card with its letter icon, its name, what it
-//! brings and Install, or a muted "Installed" (issue 28 of spec
-//! 2026-11-23-accounts-apart-from-profiles). The tiles share a row while
-//! they fit and wrap to one per row in a narrow dialog.
+//! The catalog part of the Add plugin dialog: a tile for each plugin of
+//! the catalog of the registry, a kit card with its letter icon, its name,
+//! "Official" or "Community", what it brings and Install, or a muted
+//! "Installed" (issue 28 of spec 2026-11-23-accounts-apart-from-profiles;
+//! issue 10 of spec 2026-11-27-plugins-on-trust). The tiles share a row
+//! while they fit and wrap to one per row in a narrow dialog. A line over
+//! them says when the catalog is being read, could not be refreshed or is
+//! missing.
 
 use iced::widget::{Column, Row, Space, column, responsive, row, text};
 use iced::{Alignment, Element, Length, Pixels};
@@ -15,7 +18,7 @@ use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{fonts, spacing, typography};
 
 use crate::event::PluginsIntent;
-use crate::model::RecommendedViewModel;
+use crate::model::{CatalogTileViewModel, CatalogViewModel};
 
 /// The narrowest a tile gets before the tiles take fewer per row.
 const TILE_MIN_WIDTH: f32 = 176.0;
@@ -24,19 +27,30 @@ const TILE_GAP: f32 = spacing::SPACE_3;
 /// Edge of the letter icon before the name.
 const ICON_EDGE: f32 = 20.0;
 
-/// The heading "Recommended" over the tiles of `tiles`. While a look for a
-/// release runs (`is_running`), Install does nothing.
-pub(super) fn recommended<'a>(
-    tiles: Vec<RecommendedViewModel>,
+/// The heading "Catalog", the line about the catalog, if any, and the
+/// tiles of `vm`. While a look for a plugin runs (`is_running`), Install
+/// does nothing.
+pub(super) fn catalog<'a>(
+    vm: CatalogViewModel,
     is_running: bool,
     palette: &UiPalette,
 ) -> Element<'a, PluginsIntent> {
     let style = typography::BODY_STRONG;
-    let heading = text(i18n::t(Key::PluginsRecommended))
+    let heading = text(i18n::t(Key::PluginsCatalog))
         .size(style.size())
         .line_height(Pixels(style.line_height()))
         .font(fonts::UI_SEMIBOLD)
         .color(palette.text_strong());
+    let mut part = column![heading].spacing(spacing::SPACE_2);
+    if let Some(note) = vm.note {
+        let color = if vm.is_note_warn {
+            palette.status_warn()
+        } else {
+            palette.text_muted()
+        };
+        part = part.push(small_text(note, color));
+    }
+    let tiles = vm.tiles;
 
     // The count of tiles in a row comes from the width the dialog gives;
     // `responsive` fills the height by default, shrinking keeps the part as
@@ -47,13 +61,13 @@ pub(super) fn recommended<'a>(
     })
     .height(Length::Shrink);
 
-    column![heading, grid].spacing(spacing::SPACE_2).into()
+    part.push(grid).into()
 }
 
 /// The tiles in rows of as many as fit in `width`, each tile of a row as
 /// wide as the others, a short last row filled up with space.
 fn grid<'a>(
-    tiles: &[RecommendedViewModel],
+    tiles: &[CatalogTileViewModel],
     is_running: bool,
     width: f32,
     palette: &UiPalette,
@@ -75,47 +89,55 @@ fn grid<'a>(
     rows.into()
 }
 
-/// One tile: the letter icon and the name, what the plugin brings, then
-/// Install, or "Installed" when it is installed.
+/// One tile: the letter icon and the name, "Official" or "Community",
+/// what the plugin brings, then Install, or "Installed" when it is
+/// installed.
 fn tile<'a>(
-    vm: &RecommendedViewModel,
+    vm: &CatalogTileViewModel,
     is_running: bool,
     palette: &UiPalette,
 ) -> Element<'a, PluginsIntent> {
     let style = typography::BODY_STRONG;
-    let name = text(vm.name)
+    let name = text(vm.name.clone())
         .size(style.size())
         .line_height(Pixels(style.line_height()))
         .font(fonts::UI_SEMIBOLD)
         .color(palette.text_strong());
     let title = row![
-        letter_icon(vm.name, ICON_EDGE, palette.text_strong(), palette),
+        letter_icon(&vm.name, ICON_EDGE, palette.text_strong(), palette),
         name
     ]
     .spacing(spacing::SPACE_2)
     .align_y(Alignment::Center);
-    let description =
-        small_text(vm.description, palette.text_muted()).width(Length::Fill);
+    let trust_color = if vm.is_trust_warn {
+        palette.status_warn()
+    } else {
+        palette.text_muted()
+    };
+    let trust = small_text(vm.trust, trust_color);
+    let description = small_text(vm.description.clone(), palette.text_muted())
+        .width(Length::Fill);
 
     let footer: Element<'a, PluginsIntent> = if vm.is_installed {
-        small_text(
-            i18n::t(Key::PluginsRecommendedInstalled),
-            palette.text_muted(),
-        )
-        .into()
+        small_text(i18n::t(Key::PluginsCatalogInstalled), palette.text_muted())
+            .into()
     } else {
         let mut install = Button::new(i18n::t(Key::PluginsInstall), palette)
             .kind(ButtonKind::Secondary)
             .size(ButtonSize::Small);
         if !is_running {
-            install = install.on_press(PluginsIntent::InstallRecommended(
-                vm.repository.to_string(),
-            ));
+            install = install
+                .on_press(PluginsIntent::InstallFromCatalog(vm.id.clone()));
         }
         install.into()
     };
 
-    let body = column![title, description, footer].spacing(spacing::SPACE_3);
+    let body = column![
+        column![title, trust].spacing(spacing::SPACE_1),
+        description,
+        footer
+    ]
+    .spacing(spacing::SPACE_3);
 
     Card::new(body, palette).into()
 }

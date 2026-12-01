@@ -1733,7 +1733,8 @@ pub enum Key {
     /// Button of the "No agent plugin" card of Agents mode that opens
     /// Plugins mode.
     ButtonManagePlugins,
-    /// Button of Plugins mode that adds a plugin by its GitHub link.
+    /// Button of Plugins mode that adds a plugin from the catalog of the
+    /// registry.
     PluginsAddPlugin,
     /// Button of Plugins mode that adds a plugin from a local folder.
     PluginsAddFromFolder,
@@ -1797,8 +1798,11 @@ pub enum Key {
     PluginsPaused,
     /// Button that starts a paused part again.
     PluginsTryAgain,
-    /// Action of a plugin that looks for a newer release.
+    /// Action of a plugin that looks for a newer version.
     PluginsCheckForUpdates,
+    /// Action of a plugin whose version the registry withdrew: install the
+    /// newest version.
+    PluginsUpdate,
     /// Action of a local plugin that reads its folder again.
     PluginsReload,
     /// Action of a broken plugin from a repository that installs its
@@ -1810,8 +1814,17 @@ pub enum Key {
     PluginsRemove,
     /// Item of the menu of a plugin that asks before it is removed.
     PluginsMenuRemove,
-    /// Line of a plugin whose newest release needs a newer OTTY: {version}.
+    /// Line of a plugin whose newest version needs a newer OTTY: {version}.
     TplPluginsTooNew,
+    /// Line of a plugin whose version the registry withdrew, with a newer
+    /// version to update to: {version}, {reason}.
+    TplPluginsYanked,
+    /// Line of a plugin whose version the registry withdrew, with no newer
+    /// version: {version}, {reason}.
+    TplPluginsYankedNoUpdate,
+    /// Why a plugin is broken: the registry blocks its version, so it does
+    /// not run. Placeholders: `{version}`, `{reason}`.
+    TplPluginsBlocked,
     /// Notification after Reload with the same version: {name}.
     TplPluginsReloaded,
     /// Notification after an update: {name}, {version}.
@@ -1837,21 +1850,18 @@ pub enum Key {
     TplPluginsFilesChanged,
     /// Title of the Add plugin dialog.
     PluginsAddPluginTitle,
-    /// Label of the field of the GitHub link.
-    PluginsUrlLabel,
-    /// Placeholder of the field of the GitHub link.
-    PluginsUrlHint,
-    /// Heading of the plugins OTTY recommends in the Add plugin dialog.
-    PluginsRecommended,
-    /// Muted mark of a recommended plugin that is installed, in place of
+    /// Heading of the catalog of the registry in the Add plugin dialog.
+    PluginsCatalog,
+    /// Muted mark of a plugin of the catalog that is installed, in place of
     /// its Install button.
-    PluginsRecommendedInstalled,
-    /// What the recommended Anthropic plugin brings, one line.
-    PluginsRecommendedAnthropic,
-    /// What the recommended OpenAI plugin brings, one line.
-    PluginsRecommendedOpenai,
-    /// What the recommended OpenCode plugin brings, one line.
-    PluginsRecommendedOpencode,
+    PluginsCatalogInstalled,
+    /// Line of the Add plugin dialog while the catalog is read.
+    PluginsCatalogReading,
+    /// Line of the Add plugin dialog when the catalog could not be read
+    /// again and the one read before shows.
+    PluginsCatalogStale,
+    /// Line of the Add plugin dialog with no catalog read or kept.
+    PluginsCatalogMissing,
     /// Title of the Add plugin from folder dialog.
     PluginsAddFromFolderTitle,
     /// Label of the field of the folder of a local plugin.
@@ -1862,8 +1872,6 @@ pub enum Key {
     PluginsNext,
     /// Line while OTTY looks for the plugin.
     PluginsLooking,
-    /// Line under the progress of an install: the releases are listed.
-    PluginsStepListing,
     /// Line under the progress of an install: a download starts. `{name}`
     /// is the file.
     TplPluginsStepDownload,
@@ -1910,27 +1918,23 @@ pub enum Key {
     PluginsRemoveText,
     /// Button that goes back to the list of plugins.
     PluginsBack,
-    /// Error: {url}.
-    TplPluginsErrorBadUrl,
-    /// Error when GitHub refuses requests.
-    PluginsErrorRateLimited,
-    /// Error: {url}.
-    TplPluginsErrorNotFound,
-    /// Error: {error}.
-    TplPluginsErrorNetwork,
-    /// Error: {error}.
-    TplPluginsErrorUnexpected,
-    /// Error of a repository with no release OTTY can install.
-    PluginsErrorNoRelease,
+    /// Error of a plugin with no version OTTY can install.
+    PluginsErrorNoVersion,
+    /// Error when no catalog of the registry was read or kept.
+    PluginsErrorNoCatalog,
+    /// Error: {id}.
+    TplPluginsErrorNotInCatalog,
     /// Error: {contract} and {version} name the contract and the version the
     /// plugin exports, such as `agents.agent` and `0.2`.
     TplPluginsErrorNeedsNewerOtty,
     /// Error: {error}.
     TplPluginsErrorManifest,
-    /// Error: {tag}, {version}.
-    TplPluginsErrorVersionIsNotTag,
+    /// Error: {expected}, {found}.
+    TplPluginsErrorOtherVersion,
     /// Error: {name}.
     TplPluginsErrorMissingFile,
+    /// Error: {name}.
+    TplPluginsErrorHashMismatch,
     /// Error: {name}, {error}.
     TplPluginsErrorDownload,
     /// Error: {name}, {limit}.
@@ -1941,8 +1945,6 @@ pub enum Key {
     TplPluginsErrorIdTaken,
     /// Error: {id}.
     TplPluginsErrorAlreadyInstalled,
-    /// Error: {tag}, {name}.
-    TplPluginsErrorReleaseChanged,
     /// Error: {expected}, {found}.
     TplPluginsErrorOtherPlugin,
     /// Error: {error}.
@@ -2080,6 +2082,12 @@ pub enum Key {
     /// OTTY could not save when the plugins were last checked for updates,
     /// with the reason `{error}`.
     TplPluginsDiskSaveUpdateCheckTime,
+    /// Error of Plugins mode: the kept catalog of the registry could not
+    /// be read. Placeholder: `{error}`.
+    TplPluginsDiskReadCatalog,
+    /// Error of Plugins mode: the catalog of the registry could not be
+    /// saved. Placeholder: `{error}`.
+    TplPluginsDiskSaveCatalog,
     /// OTTY could not open the folder of a local plugin, with the reason
     /// `{error}`.
     TplPluginsDiskOpenFolder,
@@ -2940,12 +2948,16 @@ impl Key {
         Self::PluginsPaused,
         Self::PluginsTryAgain,
         Self::PluginsCheckForUpdates,
+        Self::PluginsUpdate,
         Self::PluginsReload,
         Self::PluginsReinstall,
         Self::PluginsShowLog,
         Self::PluginsRemove,
         Self::PluginsMenuRemove,
         Self::TplPluginsTooNew,
+        Self::TplPluginsYanked,
+        Self::TplPluginsYankedNoUpdate,
+        Self::TplPluginsBlocked,
         Self::TplPluginsReloaded,
         Self::TplPluginsUpdated,
         Self::TplPluginsUpToDate,
@@ -2957,19 +2969,16 @@ impl Key {
         Self::TplPluginsLoadFailed,
         Self::TplPluginsFilesChanged,
         Self::PluginsAddPluginTitle,
-        Self::PluginsUrlLabel,
-        Self::PluginsUrlHint,
-        Self::PluginsRecommended,
-        Self::PluginsRecommendedInstalled,
-        Self::PluginsRecommendedAnthropic,
-        Self::PluginsRecommendedOpenai,
-        Self::PluginsRecommendedOpencode,
+        Self::PluginsCatalog,
+        Self::PluginsCatalogInstalled,
+        Self::PluginsCatalogReading,
+        Self::PluginsCatalogStale,
+        Self::PluginsCatalogMissing,
         Self::PluginsAddFromFolderTitle,
         Self::PluginsFolderLabel,
         Self::PluginsFolderHint,
         Self::PluginsNext,
         Self::PluginsLooking,
-        Self::PluginsStepListing,
         Self::TplPluginsStepDownload,
         Self::TplPluginsStepDownloadOf,
         Self::TplPluginsStepDownloadSoFar,
@@ -2990,22 +2999,19 @@ impl Key {
         Self::TplPluginsRemoveTitle,
         Self::PluginsRemoveText,
         Self::PluginsBack,
-        Self::TplPluginsErrorBadUrl,
-        Self::PluginsErrorRateLimited,
-        Self::TplPluginsErrorNotFound,
-        Self::TplPluginsErrorNetwork,
-        Self::TplPluginsErrorUnexpected,
-        Self::PluginsErrorNoRelease,
+        Self::PluginsErrorNoVersion,
+        Self::PluginsErrorNoCatalog,
+        Self::TplPluginsErrorNotInCatalog,
         Self::TplPluginsErrorNeedsNewerOtty,
         Self::TplPluginsErrorManifest,
-        Self::TplPluginsErrorVersionIsNotTag,
+        Self::TplPluginsErrorOtherVersion,
         Self::TplPluginsErrorMissingFile,
+        Self::TplPluginsErrorHashMismatch,
         Self::TplPluginsErrorDownload,
         Self::TplPluginsErrorTooLarge,
         Self::TplPluginsErrorBadIcon,
         Self::TplPluginsErrorIdTaken,
         Self::TplPluginsErrorAlreadyInstalled,
-        Self::TplPluginsErrorReleaseChanged,
         Self::TplPluginsErrorOtherPlugin,
         Self::TplPluginsErrorCompile,
         Self::TplPluginsErrorNotInstalled,
@@ -3065,6 +3071,8 @@ impl Key {
         Self::TplPluginsDiskSaveInstalledPlugins,
         Self::TplPluginsDiskReadUpdateCheckTime,
         Self::TplPluginsDiskSaveUpdateCheckTime,
+        Self::TplPluginsDiskReadCatalog,
+        Self::TplPluginsDiskSaveCatalog,
         Self::TplPluginsDiskOpenFolder,
         Self::TplPluginsDiskCreatePluginFolder,
         Self::TplPluginsDiskWritePluginFiles,

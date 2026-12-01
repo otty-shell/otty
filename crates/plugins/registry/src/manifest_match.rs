@@ -101,7 +101,7 @@ pub(crate) fn check_manifest_bytes(
     }
     let repository = plugin.repository().unwrap_or_default();
     let same_repository = RepositoryUrl::parse(repository)
-        .is_ok_and(|repository| &repository == entry.repository());
+        .is_some_and(|repository| &repository == entry.repository());
     if !same_repository {
         return Err(ManifestMatchError::Repository {
             manifest: repository.to_string(),

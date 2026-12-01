@@ -5,15 +5,13 @@
 
 use std::collections::BTreeMap;
 
-use otty_plugin_manifest::{
-    Contract, ContractVersion, MANIFEST_FILE, Manifest, PartRef,
-};
+use otty_plugin_manifest::{ContractVersion, MANIFEST_FILE, Manifest, PartRef};
 
 use crate::install_error::InstallError;
-use crate::install_plan::{InstallPlan, PlanFiles};
+use crate::install_plan::InstallPlan;
 use crate::installed_plugin::InstalledPlugin;
 use crate::source::Source;
-use crate::update_report::{SkippedRelease, UpdateOutcome, UpdateReport};
+use crate::update_report::{SkippedVersion, UpdateOutcome, UpdateReport};
 
 /// The manifest of the example test plugin of `otty-plugin-host`, a copy
 /// of the plugin template, at `version`: an agent part `example-agent` and
@@ -86,19 +84,18 @@ pub fn install_plan(manifest: &str, source: Source) -> InstallPlan {
         manifest.as_bytes().to_vec(),
     )]);
 
-    InstallPlan::new(parsed, &tag, source, PlanFiles::Ready(files))
+    InstallPlan::new(parsed, &tag, source, files)
 }
 
-/// What a check of `plugin_id` did, with the tag of the newest release
-/// skipped for needing a newer OTTY: one that exports the `agents.agent`
-/// contract 0.2.
+/// What a check of `plugin_id` did, with the newest version skipped for
+/// needing a newer OTTY: one that exports the `agents.agent` contract 0.2.
 pub fn report(
     plugin_id: &str,
     outcome: Result<UpdateOutcome, InstallError>,
     too_new: Option<&str>,
 ) -> UpdateReport {
-    let too_new = too_new.map(|tag| {
-        SkippedRelease::new(tag, Contract::Agent, ContractVersion::new(0, 2))
+    let too_new = too_new.map(|version| {
+        SkippedVersion::new(version, "agents.agent", ContractVersion::new(0, 2))
     });
 
     UpdateReport::new(plugin_id, outcome, too_new)

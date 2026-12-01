@@ -38,7 +38,9 @@ pub(crate) fn read(
             "local" => Source::Local {
                 folder: PathBuf::from(row.source),
             },
-            _ => Source::Release { url: row.source },
+            _ => Source::Registry {
+                repository: row.source,
+            },
         };
         let Some(version) = PluginVersion::parse(&row.version) else {
             return Err(bad_row(
@@ -96,7 +98,9 @@ fn write_plugin(
 ) -> Result<(), StateError> {
     let (source_kind, source) = match plugin.source() {
         Source::Local { folder } => ("local", path_text(folder)?),
-        Source::Release { url } => ("release", url.as_str()),
+        // A plugin of the registry comes from a release of the registry,
+        // `<id>-v<version>`; `source` keeps its repository.
+        Source::Registry { repository } => ("release", repository.as_str()),
     };
     let id = plugin.id();
 

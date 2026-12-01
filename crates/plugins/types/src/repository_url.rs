@@ -4,8 +4,6 @@
 
 use std::fmt;
 
-use crate::install_error::InstallError;
-
 /// The GitHub organization of the OTTY team. A plugin whose repository is
 /// under it is "Official". The organization may be renamed, so this is
 /// the only place that names it.
@@ -29,8 +27,8 @@ impl RepositoryUrl {
         &self.repo
     }
 
-    /// The repository of a link the user pasted, with or without `.git` or
-    /// a trailing slash. Only GitHub links are accepted.
+    /// The repository of a link, with or without `.git` or a trailing
+    /// slash; `None` for anything but a GitHub repository link.
     ///
     /// ```
     /// use otty_plugin_types::RepositoryUrl;
@@ -43,26 +41,19 @@ impl RepositoryUrl {
     /// assert_eq!(url.owner(), "otty-shell");
     /// assert_eq!(url.repo(), "otty-plugin-opencode");
     /// assert!(url.is_official());
-    /// assert!(RepositoryUrl::parse("https://gitlab.com/a/b").is_err());
+    /// assert!(RepositoryUrl::parse("https://gitlab.com/a/b").is_none());
     /// ```
-    pub fn parse(text: &str) -> Result<Self, InstallError> {
-        let bad_url = || InstallError::BadUrl(text.to_string());
-
-        let path = text
-            .trim()
-            .strip_prefix("https://github.com/")
-            .ok_or_else(bad_url)?;
+    pub fn parse(text: &str) -> Option<Self> {
+        let path = text.trim().strip_prefix("https://github.com/")?;
         let path = path.strip_suffix('/').unwrap_or(path);
         let path = path.strip_suffix(".git").unwrap_or(path);
 
-        let Some((owner, repo)) = path.split_once('/') else {
-            return Err(bad_url());
-        };
+        let (owner, repo) = path.split_once('/')?;
         if !is_github_name(owner) || !is_github_name(repo) {
-            return Err(bad_url());
+            return None;
         }
 
-        Ok(Self {
+        Some(Self {
             owner: owner.to_string(),
             repo: repo.to_string(),
         })
@@ -127,9 +118,7 @@ mod tests {
             "https://github.com/../plugin",
             "github.com/someone/plugin",
         ] {
-            let error = RepositoryUrl::parse(text).expect_err(text);
-
-            assert_eq!(error, InstallError::BadUrl(text.to_string()));
+            assert_eq!(RepositoryUrl::parse(text), None, "{text}");
         }
     }
 

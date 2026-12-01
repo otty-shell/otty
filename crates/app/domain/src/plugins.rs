@@ -20,7 +20,7 @@ use otty_plugin_manifest::PartKind;
 pub enum PluginsPlace {
     /// The installed plugins, nothing selected.
     List,
-    /// Add plugin…, with the URL field empty.
+    /// Add plugin…, with the catalog of the registry.
     AddPlugin,
     /// The plugin with this id selected, as "Read by" links to it.
     Plugin(String),

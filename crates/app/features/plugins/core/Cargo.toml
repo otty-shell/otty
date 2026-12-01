@@ -16,6 +16,7 @@ rust-version = { workspace = true }
 # updates and removes plugins through `otty-plugin-releases` and runs them
 # through `otty-plugin-process`. The mode shows the plain values those
 # crates make, from `otty-plugin-types`: the installed plugins, the
+# catalog of the registry and what it says of an installed version, the
 # install plan and the report of an update check, the last failed call of
 # a running part from the snapshots otty-app-plugins-io sends, and why the
 # plugin process stopped. `otty-plugin-manifest` names the parts. Among

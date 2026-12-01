@@ -1143,6 +1143,7 @@ mod tests {
             }),
             folder,
             HashMap::new(),
+            None,
         );
         let mut palette = app();
         open_palette(&mut palette);

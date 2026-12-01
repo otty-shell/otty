@@ -80,11 +80,11 @@ mod tests {
         InstalledPlugin::from_saved(
             id,
             id,
-            Source::Release {
-                url: format!("https://github.com/someone/{id}"),
+            Source::Registry {
+                repository: format!("https://github.com/someone/{id}"),
             },
             PluginVersion::parse("0.1.0").expect("a version"),
-            "v0.1.0",
+            &format!("{id}-v0.1.0"),
             &format!("{id}.wasm"),
             BTreeMap::new(),
             Vec::new(),

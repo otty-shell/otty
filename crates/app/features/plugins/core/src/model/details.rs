@@ -3,7 +3,9 @@
 //! of who reviewed it (issue 36), its parts as cards with a switch each,
 //! their kind, description, health and last failed call (issues 35, 36),
 //! a newer version that needs a newer OTTY, its actions, why it is broken with Reload or Reinstall (issue 17 of spec
-//! 2026-11-23-accounts-apart-from-profiles);
+//! 2026-11-23-accounts-apart-from-profiles), and why the catalog of the
+//! registry yanked or blocked its version (issue 10 of spec
+//! 2026-11-27-plugins-on-trust);
 //! or a short line that says what to do when nothing is selected or
 //! nothing is installed. What Reload and Check for updates did is a
 //! notification, not a line of the page (issue 35).
@@ -13,7 +15,9 @@ use std::time::SystemTime;
 use iced::widget::svg;
 use otty_app_i18n::{self as i18n, Key};
 use otty_plugin_manifest::PartRef;
-use otty_plugin_types::{LastFailure, PluginFailureKind, Source, Trust};
+use otty_plugin_types::{
+    LastFailure, PluginFailureKind, Source, Trust, VersionMark,
+};
 use otty_ui_kit::components::status_badge::StatusTone;
 
 use super::broken_reason;
@@ -83,8 +87,12 @@ pub(crate) struct PluginPageViewModel {
     pub(crate) too_new: Option<String>,
     /// Why it is broken, in the error colour with Reload or Reinstall,
     /// such as "The manifest of version 0.1.9 can not be read: unknown
-    /// field `api`"; its header shows the broken plugin icon then.
+    /// field `api`", or because the catalog blocks its version; its header
+    /// shows the broken plugin icon then.
     pub(crate) broken: Option<String>,
+    /// Why the catalog yanked its version, in the warning colour, with
+    /// Update as its first action, or Remove when nothing newer runs here.
+    pub(crate) yanked: Option<String>,
     /// Reload, Reinstall or Check for updates, first in its row of
     /// buttons.
     pub(crate) first_action: FirstAction,
@@ -229,6 +237,7 @@ fn page(
             }
         })
         .collect();
+    let yanked = yanked_text(plugin);
     let too_new = state.too_new_of(id).map(|version| {
         i18n::filled(Key::TplPluginsTooNew, &[("version", version)])
     });
@@ -260,6 +269,7 @@ fn page(
         parts,
         too_new,
         broken,
+        yanked,
         first_action: FirstAction::of(state, plugin),
         is_installer_working: is_installer_working(state),
         error,
@@ -268,10 +278,33 @@ fn page(
     }
 }
 
+/// Why the catalog yanked the installed version of `plugin`: update it,
+/// or remove it when nothing newer runs here.
+fn yanked_text(plugin: &ListedPlugin) -> Option<String> {
+    let Some(VersionMark::Yanked { reason, can_update }) = plugin.mark() else {
+        return None;
+    };
+
+    let key = if *can_update {
+        Key::TplPluginsYanked
+    } else {
+        Key::TplPluginsYankedNoUpdate
+    };
+    Some(i18n::filled(
+        key,
+        &[
+            ("version", &plugin.installed().version().to_string()),
+            ("reason", reason),
+        ],
+    ))
+}
+
 /// Where a plugin came from: the folder, or the link of the repository.
 fn source_of(source: &Source) -> SourceViewModel {
     match source {
-        Source::Release { url } => SourceViewModel::Repository(url.clone()),
+        Source::Registry { repository } => {
+            SourceViewModel::Repository(repository.clone())
+        },
         Source::Local { folder } => {
             SourceViewModel::Folder(folder.display().to_string())
         },
@@ -650,10 +683,10 @@ mod tests {
         assert_eq!(page.parts[1].last_failure, None);
     }
 
-    /// Issue 35: a release for a newer OTTY stays on the page; a failed
+    /// Issue 35: a version for a newer OTTY stays on the page; a failed
     /// check does not, it is a notification.
     #[test]
-    fn a_release_for_a_newer_otty_stays_on_the_page() {
+    fn a_version_for_a_newer_otty_stays_on_the_page() {
         let mut state = selected(vec![official_example()]);
         state.set_news("example", PluginNews::Failed(String::from("offline")));
         state.set_too_new("example", Some(String::from("0.6.0")));
@@ -663,6 +696,62 @@ mod tests {
         assert_eq!(
             page.too_new,
             Some(i18n::filled(Key::TplPluginsTooNew, &[("version", "0.6.0")]))
+        );
+    }
+
+    /// Issue 10 of spec 2026-11-27-plugins-on-trust: a yanked version
+    /// shows why, with Update when a newer version runs here and the words
+    /// of Remove when none does.
+    #[test]
+    fn a_yanked_version_shows_why_and_what_to_do() {
+        let yanked = |can_update| {
+            selected(vec![official_example().with_mark(VersionMark::Yanked {
+                reason: String::from("counts wrong"),
+                can_update,
+            })])
+        };
+
+        let with_newer = page_of(&yanked(true), crate::testing::now());
+        let alone = page_of(&yanked(false), crate::testing::now());
+
+        let values = [("version", "0.1.0"), ("reason", "counts wrong")];
+        assert_eq!(
+            with_newer.yanked,
+            Some(i18n::filled(Key::TplPluginsYanked, &values))
+        );
+        assert_eq!(with_newer.first_action, FirstAction::Update);
+        assert_eq!(with_newer.broken, None);
+        assert_eq!(
+            alone.yanked,
+            Some(i18n::filled(Key::TplPluginsYankedNoUpdate, &values))
+        );
+        assert_eq!(alone.first_action, FirstAction::CheckForUpdates);
+    }
+
+    /// Issue 10: a blocked version shows why in the error colour, as a
+    /// broken plugin, and its parts are not "Working".
+    #[test]
+    fn a_blocked_version_is_shown_broken_with_why() {
+        let state = selected(vec![official_example().with_mark(
+            VersionMark::Blocked {
+                reason: String::from("steals keys"),
+            },
+        )]);
+
+        let page = page_of(&state, crate::testing::now());
+
+        assert_eq!(
+            page.broken,
+            Some(i18n::filled(
+                Key::TplPluginsBlocked,
+                &[("version", "0.1.0"), ("reason", "steals keys")],
+            ))
+        );
+        assert!(
+            page.parts
+                .iter()
+                .all(|part| part.health.text
+                    == i18n::t(Key::PluginsHealthFailed))
         );
     }
 

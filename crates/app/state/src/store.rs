@@ -10,7 +10,7 @@ use otty_app_agents::AgentsSetup;
 use otty_app_domain::mode::Mode;
 use otty_app_quick_launch::QuickLaunchFile;
 use otty_app_settings::SettingsData;
-use otty_plugin_types::InstalledPlugin;
+use otty_plugin_types::{InstalledPlugin, KeptCatalog};
 use rusqlite::{Connection, Transaction};
 use rusqlite_migration::Migrations;
 
@@ -214,6 +214,45 @@ impl Store {
                 transaction,
                 app_values::LAST_UPDATE_CHECK,
                 &seconds,
+            )
+        })
+    }
+
+    /// The last catalog of the plugin registry OTTY read, with when, or
+    /// `None` before the first read.
+    pub fn read_plugin_catalog(
+        &self,
+    ) -> Result<Option<KeptCatalog>, StateError> {
+        self.read(|connection| {
+            let text: Option<String> =
+                app_values::read(connection, app_values::PLUGIN_CATALOG)?;
+            let read_at: Option<u64> = app_values::read(
+                connection,
+                app_values::PLUGIN_CATALOG_READ_AT,
+            )?;
+
+            Ok(text
+                .zip(read_at)
+                .map(|(text, read_at)| KeptCatalog::new(&text, read_at)))
+        })
+    }
+
+    /// Keep `catalog` as the last catalog of the plugin registry read, in
+    /// place of the one kept before.
+    pub fn write_plugin_catalog(
+        &self,
+        catalog: &KeptCatalog,
+    ) -> Result<(), StateError> {
+        self.write(|transaction| {
+            app_values::write(
+                transaction,
+                app_values::PLUGIN_CATALOG,
+                &catalog.text(),
+            )?;
+            app_values::write(
+                transaction,
+                app_values::PLUGIN_CATALOG_READ_AT,
+                &catalog.read_at(),
             )
         })
     }

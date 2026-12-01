@@ -7,6 +7,7 @@
 //! 2026-11-23-accounts-apart-from-profiles).
 
 use otty_app_domain::folder_path::typed_path;
+use otty_app_domain::mode::Mode;
 use otty_app_domain::place::AppPlace;
 use otty_app_domain::plugin_load::{LoadFailure, PluginLoadFailure};
 use otty_app_domain::plugins::PluginsPlace;
@@ -22,7 +23,7 @@ use crate::model::{failed, files_changed_text};
 use crate::notes::notes;
 use crate::state::{Dialog, PluginMenu, PluginNews, PluginsState};
 use crate::types::ListedPlugin;
-use crate::view::{FOLDER_FIELD, URL_FIELD};
+use crate::view::FOLDER_FIELD;
 use crate::words::error_text;
 
 /// What asked for an update check or a reload: its notifications differ.
@@ -89,21 +90,21 @@ pub(crate) fn reduce(
             state.close_dialog();
             Vec::new()
         },
+        PluginsIntent::ModeChanged(mode) => {
+            if mode != Mode::Plugins {
+                return Vec::new();
+            }
+            vec![PluginsOutcome::RefreshCatalog]
+        },
         PluginsIntent::AddPlugin => {
-            state.show(Dialog::AddUrl { url: String::new() });
-            vec![PluginsOutcome::FocusField(URL_FIELD)]
+            state.show(Dialog::AddPlugin);
+            vec![PluginsOutcome::RefreshCatalog]
         },
         PluginsIntent::AddFromFolder => {
             state.show(Dialog::AddFolder {
                 folder: String::new(),
             });
             vec![PluginsOutcome::FocusField(FOLDER_FIELD)]
-        },
-        PluginsIntent::UrlChanged(text) => {
-            if let Some(Dialog::AddUrl { url }) = state.dialog_mut() {
-                *url = text;
-            }
-            Vec::new()
         },
         PluginsIntent::FolderChanged(text) => {
             if let Some(Dialog::AddFolder { folder }) = state.dialog_mut() {
@@ -112,8 +113,12 @@ pub(crate) fn reduce(
             Vec::new()
         },
         PluginsIntent::Find => find(state),
-        PluginsIntent::InstallRecommended(repository) => {
-            install_recommended(state, repository)
+        PluginsIntent::InstallFromCatalog(id) => {
+            install_from_catalog(state, id)
+        },
+        PluginsIntent::CatalogRead { catalog, plugins } => {
+            state.set_catalog(catalog);
+            take_plugins(state, plugins)
         },
         PluginsIntent::Found(found) => {
             state.set_busy(false);
@@ -237,7 +242,7 @@ pub(crate) fn reduce(
             let parts = state
                 .plugins()
                 .iter()
-                .map(ListedPlugin::parts_to_load)
+                .filter_map(ListedPlugin::parts_to_load)
                 .collect();
             vec![
                 PluginsOutcome::RestartPlugins,
@@ -295,14 +300,14 @@ fn log_text(state: &PluginsState, plugin: &str) -> String {
 }
 
 /// Shows `place` in the mode: nothing selected for the list, the plugin
-/// of "Read by" selected, or Add plugin….
+/// of "Read by" selected, or Add plugin…, which asks for the catalog.
 fn open(state: &mut PluginsState, place: PluginsPlace) -> Vec<PluginsOutcome> {
     state.close_dialog();
 
     match place {
         PluginsPlace::AddPlugin => {
-            state.show(Dialog::AddUrl { url: String::new() });
-            vec![PluginsOutcome::FocusField(URL_FIELD)]
+            state.show(Dialog::AddPlugin);
+            vec![PluginsOutcome::RefreshCatalog]
         },
         PluginsPlace::Plugin(plugin) => {
             state.select(Some(plugin));
@@ -331,16 +336,13 @@ fn work_on(
     vec![ask(plugin)]
 }
 
-/// Next under the link or the folder: find the plugin there.
+/// Next under the folder: find the plugin there.
 fn find(state: &mut PluginsState) -> Vec<PluginsOutcome> {
     if state.is_busy() {
         return Vec::new();
     }
 
     let outcome = match state.dialog() {
-        Some(Dialog::AddUrl { url }) if !url.trim().is_empty() => {
-            PluginsOutcome::FindRelease(url.trim().to_string())
-        },
         Some(Dialog::AddFolder { folder }) if !folder.trim().is_empty() => {
             PluginsOutcome::FindLocal(typed_path(folder.trim(), state.home()))
         },
@@ -352,23 +354,21 @@ fn find(state: &mut PluginsState) -> Vec<PluginsOutcome> {
     vec![outcome]
 }
 
-/// Install of a recommended plugin in Add plugin…: its repository goes in
-/// the field and is looked for, as if the user pasted it and pressed Next
-/// (issue 28 of spec 2026-11-23-accounts-apart-from-profiles).
-fn install_recommended(
+/// Install of a plugin of the catalog in Add plugin…: find its newest
+/// version this OTTY can install (issue 10 of spec
+/// 2026-11-27-plugins-on-trust).
+fn install_from_catalog(
     state: &mut PluginsState,
-    repository: String,
+    id: String,
 ) -> Vec<PluginsOutcome> {
-    if state.is_busy() {
+    if state.is_busy() || state.dialog() != Some(&Dialog::AddPlugin) {
         return Vec::new();
     }
-    let Some(Dialog::AddUrl { url }) = state.dialog_mut() else {
-        return Vec::new();
-    };
 
-    *url = repository;
+    state.set_error(None);
+    state.set_busy(true);
 
-    find(state)
+    vec![PluginsOutcome::FindInCatalog(id)]
 }
 
 fn install(state: &mut PluginsState) -> Vec<PluginsOutcome> {
@@ -521,7 +521,10 @@ fn take_plugins(
     if let Some(plugins) = plugins
         && state.plugins() != plugins.as_slice()
     {
-        let parts = plugins.iter().map(ListedPlugin::parts_to_load).collect();
+        let parts = plugins
+            .iter()
+            .filter_map(ListedPlugin::parts_to_load)
+            .collect();
         state.set_plugins(plugins);
         outcomes.push(PluginsOutcome::LoadParts(parts));
     }
@@ -563,7 +566,7 @@ fn note_report(
     let plugin = report.plugin_id();
     let too_new = report
         .too_new()
-        .map(|skipped| skipped.tag().trim_start_matches('v').to_string());
+        .map(|skipped| skipped.version().to_string());
 
     state.set_too_new(plugin, too_new);
     note_outcome(state, plugin, report.outcome().clone(), request)
@@ -675,12 +678,13 @@ mod tests {
     use otty_app_domain::place::AppPlace;
     use otty_app_domain::web_page::{PageOpenError, WebPage, WebPageError};
     use otty_app_i18n::{self as i18n, Key};
-    use otty_plugin_manifest::{Contract, ContractVersion, PluginVersion};
+    use otty_plugin_manifest::{ContractVersion, PluginVersion};
     use otty_plugin_types::fixtures::{
         example_manifest, install_plan, report, with_part_on,
     };
     use otty_plugin_types::{
-        DiskWork, InstallPlan, InstallStep, ProcessStop, Source,
+        CatalogFreshness, CatalogListing, DiskWork, InstallPlan, InstallStep,
+        ProcessStop, Source, VersionMark,
     };
     use otty_ui_kit::components::context_menu::MenuPlace;
 
@@ -691,7 +695,7 @@ mod tests {
     };
     use crate::testing::{
         agent, example_from, fork, official_example, provider,
-        released_example, running_example, with_id,
+        released_example, running_example,
     };
     use crate::types::PluginsSnapshot;
 
@@ -789,7 +793,7 @@ mod tests {
     /// refused.
     fn needs_agent_0_2() -> InstallError {
         InstallError::NeedsNewerOtty {
-            contract: Contract::Agent,
+            contract: String::from("agents.agent"),
             version: ContractVersion::new(0, 2),
         }
     }
@@ -850,20 +854,89 @@ mod tests {
         assert_eq!(state.selected(), None);
     }
 
-    /// Spec "What the UI shows": Add plugin of the need opens the URL field,
-    /// empty, with the keyboard in it.
+    /// Spec "What the UI shows": Add plugin of the need opens the catalog,
+    /// and asks for it again (issue 10 of spec
+    /// 2026-11-27-plugins-on-trust).
     #[test]
-    fn add_plugin_of_a_need_opens_the_empty_url_field() {
+    fn add_plugin_of_a_need_opens_the_catalog() {
         let mut state = PluginsState::new(Vec::new());
 
         let outcomes =
             reduce(&mut state, PluginsIntent::Open(PluginsPlace::AddPlugin));
+        let _ = reduce(&mut state, PluginsIntent::Back);
+        let pressed = reduce(&mut state, PluginsIntent::AddPlugin);
 
-        assert_eq!(outcomes, [PluginsOutcome::FocusField(URL_FIELD)]);
-        assert_eq!(
-            state.dialog(),
-            Some(&Dialog::AddUrl { url: String::new() })
+        assert_eq!(outcomes, [PluginsOutcome::RefreshCatalog]);
+        assert_eq!(pressed, [PluginsOutcome::RefreshCatalog]);
+        assert_eq!(state.dialog(), Some(&Dialog::AddPlugin));
+    }
+
+    /// Issue 10: Plugins mode asks for the catalog again each time it
+    /// opens; the io crate reads it at most once an hour.
+    #[test]
+    fn plugins_mode_asks_for_the_catalog_when_it_opens() {
+        let mut state = PluginsState::new(Vec::new());
+
+        let plugins =
+            reduce(&mut state, PluginsIntent::ModeChanged(Mode::Plugins));
+        let agents =
+            reduce(&mut state, PluginsIntent::ModeChanged(Mode::Agents));
+
+        assert_eq!(plugins, [PluginsOutcome::RefreshCatalog]);
+        assert!(agents.is_empty());
+    }
+
+    /// Issue 10: the catalog that was read is kept for the dialog, and the
+    /// plugins with what it says of them are taken: a version it blocks is
+    /// no longer loaded.
+    #[test]
+    fn a_read_catalog_that_blocks_a_plugin_unloads_it() {
+        let mut state = open_state(vec![official_example(), fork()]);
+        let blocked = official_example().with_mark(VersionMark::Blocked {
+            reason: String::from("steals keys"),
+        });
+        let catalog = CatalogListing::new(Vec::new(), CatalogFreshness::Fresh);
+
+        let outcomes = reduce(
+            &mut state,
+            PluginsIntent::CatalogRead {
+                catalog: catalog.clone(),
+                plugins: Some(vec![blocked, fork()]),
+            },
         );
+
+        assert_eq!(state.catalog(), Some(&catalog));
+        let Some(PluginsOutcome::LoadParts(parts)) = outcomes.first() else {
+            panic!("the parts load again: {outcomes:?}");
+        };
+        let loaded: Vec<&str> =
+            parts.iter().map(|part| part.plugin.id()).collect();
+        assert_eq!(loaded, ["example-fork"]);
+        assert!(page(&state).broken.is_some());
+    }
+
+    /// Issue 10: Install of a plugin of the catalog looks for its newest
+    /// version by its id; a second press waits for the first.
+    #[test]
+    fn install_from_the_catalog_looks_for_the_plugin_by_id() {
+        let mut state = open_state(Vec::new());
+        let _ = reduce(&mut state, PluginsIntent::AddPlugin);
+
+        let outcomes = reduce(
+            &mut state,
+            PluginsIntent::InstallFromCatalog(String::from("anthropic")),
+        );
+        let again = reduce(
+            &mut state,
+            PluginsIntent::InstallFromCatalog(String::from("openai")),
+        );
+
+        assert_eq!(
+            outcomes,
+            [PluginsOutcome::FindInCatalog(String::from("anthropic"))]
+        );
+        assert!(again.is_empty(), "the first look is on its way");
+        assert!(state.is_busy());
     }
 
     /// Esc or Cancel closes a dialog and keeps the selection.
@@ -967,30 +1040,6 @@ mod tests {
     }
 
     #[test]
-    fn next_under_a_link_looks_for_its_release() {
-        let mut state = open_state(Vec::new());
-        let _ = reduce(&mut state, PluginsIntent::AddPlugin);
-        let _ = reduce(
-            &mut state,
-            PluginsIntent::UrlChanged(String::from(
-                " https://github.com/someone/otty-plugin-example ",
-            )),
-        );
-
-        let outcomes = reduce(&mut state, PluginsIntent::Find);
-        let again = reduce(&mut state, PluginsIntent::Find);
-
-        assert_eq!(
-            outcomes,
-            [PluginsOutcome::FindRelease(String::from(
-                "https://github.com/someone/otty-plugin-example"
-            ))]
-        );
-        assert!(again.is_empty(), "the first look is on its way");
-        assert!(state.is_busy());
-    }
-
-    #[test]
     fn a_folder_with_a_tilde_is_in_the_home_folder() {
         for typed in ["~/work/plugin/target", "~//work/plugin/target"] {
             let mut state = open_state(Vec::new());
@@ -1012,15 +1061,16 @@ mod tests {
         }
     }
 
-    /// Errors in plain words: a repository whose releases all need a newer
-    /// OTTY says so, and the link stays to fix.
+    /// Errors in plain words: a plugin whose versions all need a newer
+    /// OTTY says so, and the catalog stays open.
     #[test]
-    fn a_release_that_needs_a_newer_otty_says_so() {
+    fn a_plugin_that_needs_a_newer_otty_says_so() {
         let mut state = open_state(Vec::new());
         let _ = reduce(&mut state, PluginsIntent::AddPlugin);
-        let _ =
-            reduce(&mut state, PluginsIntent::UrlChanged(String::from("x")));
-        let _ = reduce(&mut state, PluginsIntent::Find);
+        let _ = reduce(
+            &mut state,
+            PluginsIntent::InstallFromCatalog(String::from("example")),
+        );
 
         let _ =
             reduce(&mut state, PluginsIntent::Found(Err(needs_agent_0_2())));
@@ -1030,7 +1080,7 @@ mod tests {
             state.error(),
             Some(error_text(&needs_agent_0_2()).as_str())
         );
-        assert!(matches!(state.dialog(), Some(Dialog::AddUrl { .. })));
+        assert_eq!(state.dialog(), Some(&Dialog::AddPlugin));
     }
 
     /// Issue 29: a plugin that serves what another plugin serves installs as
@@ -1318,7 +1368,7 @@ mod tests {
     #[test]
     fn restart_plugins_starts_the_process_and_loads_the_parts_again() {
         let plugin = official_example();
-        let parts = vec![plugin.parts_to_load()];
+        let parts = vec![plugin.parts_to_load().expect("not blocked")];
         let mut state = open_state(vec![plugin]);
 
         let outcomes = reduce(&mut state, PluginsIntent::RestartPlugins);
@@ -1333,7 +1383,7 @@ mod tests {
     }
 
     /// Issue 09, 35: an automatic update says so in a notification and a
-    /// release for a newer OTTY stays on the page; an update never waits for
+    /// version for a newer OTTY stays on the page; an update never waits for
     /// the user (issue 02 of spec 2026-11-27-plugins-on-trust).
     #[test]
     fn the_checks_tell_updates() {
@@ -1345,7 +1395,7 @@ mod tests {
                 from: version("0.1.0"),
                 to: version("0.2.0"),
             }),
-            Some("v0.3.0"),
+            Some("0.3.0"),
         );
 
         let told = reduce(
@@ -1427,7 +1477,7 @@ mod tests {
             PluginsIntent::Checked {
                 reports: vec![report(
                     "example",
-                    Err(InstallError::RateLimited),
+                    Err(InstallError::NoCatalog),
                     None,
                 )],
                 plugins: Some(vec![released_example()]),
@@ -1435,7 +1485,7 @@ mod tests {
             },
         );
 
-        let reason = i18n::t(Key::PluginsErrorRateLimited);
+        let reason = i18n::t(Key::PluginsErrorNoCatalog);
         assert_eq!(
             outcomes.last(),
             Some(&PluginsOutcome::Failed(i18n::filled(
@@ -1578,9 +1628,9 @@ mod tests {
     fn a_failed_reinstall_is_an_error_notification() {
         let mut state = open_state(vec![released_example()]);
 
-        let outcomes = reinstalled(&mut state, Err(InstallError::NoRelease));
+        let outcomes = reinstalled(&mut state, Err(InstallError::NoVersion));
 
-        let reason = error_text(&InstallError::NoRelease);
+        let reason = error_text(&InstallError::NoVersion);
         assert_eq!(
             outcomes.last(),
             Some(&PluginsOutcome::Failed(i18n::filled(
@@ -2007,8 +2057,8 @@ mod tests {
     #[test]
     fn a_repository_that_is_no_https_page_is_told_and_not_opened() {
         let plain = example_from(
-            Source::Release {
-                url: String::from(
+            Source::Registry {
+                repository: String::from(
                     "http://github.com/someone/otty-plugin-example",
                 ),
             },
@@ -2197,7 +2247,7 @@ mod tests {
     /// What the Add plugin dialog shows of the look that runs, if any.
     fn find_progress(state: &PluginsState) -> Option<ProgressViewModel> {
         match DialogViewModel::from_state(state) {
-            Some(DialogViewModel::AddUrl { progress, .. }) => progress,
+            Some(DialogViewModel::AddPlugin { progress, .. }) => progress,
             other => panic!("the Add plugin dialog: {other:?}"),
         }
     }
@@ -2300,22 +2350,23 @@ mod tests {
         assert_eq!(again.len(), 1);
     }
 
-    /// Issue 27: Next under a link shows the steps of the look for the
-    /// release in the Add plugin dialog, and the plugin found ends them.
+    /// Issue 27: Install of a plugin of the catalog shows the steps of the
+    /// look for it in the Add plugin dialog, and the plugin found ends them.
     #[test]
-    fn next_under_a_link_shows_its_steps() {
+    fn install_from_the_catalog_shows_its_steps() {
         let mut state = open_state(Vec::new());
         let _ = reduce(&mut state, PluginsIntent::AddPlugin);
-        let _ =
-            reduce(&mut state, PluginsIntent::UrlChanged(String::from("x")));
-        let _ = reduce(&mut state, PluginsIntent::Find);
+        let _ = reduce(
+            &mut state,
+            PluginsIntent::InstallFromCatalog(String::from("example-fork")),
+        );
 
         let looking = find_progress(&state);
         let _ = reduce(
             &mut state,
-            PluginsIntent::Progressed(InstallStep::ListingReleases),
+            PluginsIntent::Progressed(InstallStep::Checking),
         );
-        let listing = find_progress(&state);
+        let checking = find_progress(&state);
         let _ =
             reduce(&mut state, PluginsIntent::Found(Ok(Box::new(fork_plan()))));
 
@@ -2324,8 +2375,8 @@ mod tests {
             Some(i18n::t(Key::PluginsLooking).to_string())
         );
         assert_eq!(
-            listing.map(|progress| progress.line),
-            Some(i18n::t(Key::PluginsStepListing).to_string())
+            checking.map(|progress| progress.line),
+            Some(i18n::t(Key::PluginsStepChecking).to_string())
         );
         assert_eq!(state.step(), None);
     }
@@ -2377,7 +2428,7 @@ mod tests {
         let _ =
             reduce(&mut state, PluginsIntent::Progressed(downloading_wasm()));
         let downloading = page(&state).progress;
-        let _ = reinstalled(&mut state, Err(InstallError::NoRelease));
+        let _ = reinstalled(&mut state, Err(InstallError::NoVersion));
 
         assert_eq!(
             downloading.and_then(|progress| progress.bytes),
@@ -2394,93 +2445,10 @@ mod tests {
 
         let _ = reduce(
             &mut state,
-            PluginsIntent::Progressed(InstallStep::ListingReleases),
+            PluginsIntent::Progressed(InstallStep::Checking),
         );
 
         assert_eq!(state.step(), None);
         assert_eq!(page(&state).progress, None);
-    }
-
-    /// The repository of the OpenAI plugin OTTY recommends.
-    const OPENAI_REPOSITORY: &str =
-        "https://github.com/otty-shell/openai-plugin";
-
-    /// Issue 28 of spec 2026-11-23-accounts-apart-from-profiles: Install of a
-    /// recommended plugin in Add plugin… looks for the release of its
-    /// repository, as Next under its pasted link does, and the field shows the
-    /// link.
-    #[test]
-    fn install_of_a_recommended_plugin_looks_for_its_release() {
-        let mut state = open_state(Vec::new());
-        let _ = reduce(&mut state, PluginsIntent::AddPlugin);
-
-        let outcomes = reduce(
-            &mut state,
-            PluginsIntent::InstallRecommended(String::from(OPENAI_REPOSITORY)),
-        );
-
-        assert_eq!(
-            outcomes,
-            [PluginsOutcome::FindRelease(String::from(OPENAI_REPOSITORY))]
-        );
-        assert!(state.is_busy());
-        assert_eq!(
-            state.dialog(),
-            Some(&Dialog::AddUrl {
-                url: String::from(OPENAI_REPOSITORY)
-            })
-        );
-    }
-
-    /// Issue 28: while a look for a release runs, Install of a recommended
-    /// plugin does nothing, and the link of the first look stays.
-    #[test]
-    fn install_of_a_recommended_plugin_waits_for_the_look_that_runs() {
-        let mut state = open_state(Vec::new());
-        let _ = reduce(&mut state, PluginsIntent::AddPlugin);
-        let _ = reduce(
-            &mut state,
-            PluginsIntent::InstallRecommended(String::from(OPENAI_REPOSITORY)),
-        );
-
-        let again = reduce(
-            &mut state,
-            PluginsIntent::InstallRecommended(String::from(
-                "https://github.com/otty-shell/opencode-plugin",
-            )),
-        );
-
-        assert!(again.is_empty());
-        assert_eq!(
-            state.dialog(),
-            Some(&Dialog::AddUrl {
-                url: String::from(OPENAI_REPOSITORY)
-            })
-        );
-    }
-
-    /// Issue 28: the Add plugin dialog shows the plugins OTTY recommends, the
-    /// installed one marked installed.
-    #[test]
-    fn the_add_plugin_dialog_shows_the_recommended_plugins() {
-        let mut state = open_state(vec![with_id(
-            "anthropic",
-            "https://github.com/otty-shell/anthropic-plugin",
-        )]);
-        let _ = reduce(&mut state, PluginsIntent::AddPlugin);
-
-        let recommended = match DialogViewModel::from_state(&state) {
-            Some(DialogViewModel::AddUrl { recommended, .. }) => recommended,
-            other => panic!("the Add plugin dialog: {other:?}"),
-        };
-
-        let installed: Vec<(&str, bool)> = recommended
-            .iter()
-            .map(|tile| (tile.name, tile.is_installed))
-            .collect();
-        assert_eq!(
-            installed,
-            [("Anthropic", true), ("OpenAI", false), ("OpenCode", false)]
-        );
     }
 }
