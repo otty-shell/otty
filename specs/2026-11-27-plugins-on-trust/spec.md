@@ -11,8 +11,9 @@ In short:
 
 - plugins get full access, like VS Code, Cursor and Zed: no permissions
   in the manifest, no checks in the host, no key handles;
-- a registry repository decides what can be installed (release tags with
-  SHA-256, every update a reviewed pull request, yanked versions);
+- a registry repository decides what can be installed (every version a
+  reviewed pull request with its commit, built by the registry's CI into
+  immutable releases, SHA-256 of every file, yanked and blocked versions);
 - all plugins run in one plugin process, so a plugin that crashes, hangs
   or eats memory takes down only that process;
 - the contract is frozen per version, with two renames before the first
@@ -47,10 +48,11 @@ Then 02 to 07 in order, then the followups spec, then 08, then 09.
 |---|---|---|
 | 01 | [All plugins run in one plugin process](issues/01-one-plugin-process.md) | done |
 | 02 | [No permission model: plugins have full access](issues/02-no-permission-model.md) | done |
-| 03 | [A registry decides what can be installed](issues/03-plugin-registry.md) | needs-triage |
+| 03 | [The registry repository](issues/03-plugin-registry.md) | ready-for-agent |
 | 04 | [Contract names: `read-usage` and `read-spend`](issues/04-contract-renames.md) | done |
 | 05 | [An agent may be a manifest alone](issues/05-manifest-only-agent.md) | wontfix |
 | 06 | [Commands start directly with the login shell's environment](issues/06-commands-start-directly.md) | done |
 | 07 | [OTTY's own robustness](issues/07-otty-robustness.md) | done |
 | 08 | [OTTY's state in one SQLite database](issues/08-state-in-sqlite.md) | done |
 | 09 | [Export and import of settings, quick launches and pinned modes](issues/09-export-import.md) | done |
+| 10 | [OTTY installs and updates plugins from the registry](issues/10-catalog-from-registry.md) | ready-for-agent |

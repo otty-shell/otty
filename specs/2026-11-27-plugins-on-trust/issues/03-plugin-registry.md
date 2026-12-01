@@ -1,77 +1,154 @@
-# 03 A registry decides what can be installed
+# 03 The registry repository
 
-Status: needs-triage
+Status: ready-for-agent
 
 ## Why
 
-ADR 0002, point 2. With full access, what protects the user is a
-reviewed list of what can be installed, as Zed has with
-`zed-industries/extensions`.
+ADR 0002, point 2 (changed on 2026-12-01). A plugin has full access, so
+what protects the user is that every version they can install was read
+by the OTTY team and built by OTTY's CI from exactly that code. An author
+must not be able to change a version once it is out: new code is only a
+new version that goes through review again.
 
-## The registry repository
+The registry has no signature of its own. OTTY's own releases come from
+the same GitHub organization and are not signed either: whoever takes the
+organization over can ship a bad OTTY, so a registry key would not add
+protection (owner, 2026-12-01). If OTTY's releases are ever signed, the
+registry gets signed the same way.
 
-- **The repo.** `otty-shell/plugins` holds one file, `plugins.toml`:
+## What an author writes
 
-  ```toml
-  [anthropic]
-  repository = "https://github.com/otty-shell/otty-plugin-anthropic"
-  official = true
+The repository `otty-shell/plugins` has one file per plugin,
+`plugins/<id>.toml`. The file name is the plugin id, so two plugins can
+not share an id.
 
-  [[anthropic.versions]]
-  tag = "v0.1.0"
-  manifest_sha256 = "…"
-  wasm_sha256 = "…"
+```toml
+name = "Anthropic"
+description = "Claude Code and Anthropic accounts in OTTY."
+repository = "https://github.com/otty-shell/anthropic-plugin"
 
-  [[anthropic.versions]]
-  tag = "v0.1.1"
-  manifest_sha256 = "…"
-  wasm_sha256 = "…"
-  yanked = "why, shown to the user"
-  ```
+[[versions]]
+version = "0.2.1"
+commit = "9f1c…"   # the full 40-character commit in `repository`
 
-- **CI on every pull request.**
-  - For each new or changed version, check that the repository has a
-    release with that tag.
-  - Check that the hashes of its `otty-plugin.toml` and of the wasm the
-    manifest names match.
-  - Check that the manifest parses and that its id and version match the
-    entry.
-- **Review.** A person reviews the code between the tags and merges.
+[[versions]]
+version = "0.2.0"
+commit = "41aa…"
+yanked = "Counts the limits wrong, update to 0.2.1"
+```
 
-## OTTY
+- `yanked = "why"`: a version with a bug. OTTY does not install it and
+  offers to update one that is installed.
+- `blocked = "why"`: a harmful version. OTTY stops loading it at once,
+  shows why and offers to remove it.
+- The author writes no hashes, no contract versions and makes no GitHub
+  release: OTTY's CI builds the files and reads the rest from them.
 
-- **Catalog.**
-  - Plugins mode reads `plugins.toml` from the registry, through the raw
-    file URL or the GitHub API, and shows it as a catalog.
-  - Install by id.
-  - An official plugin is marked.
-- **Install.** Download the release files and refuse them unless their
-  hashes match the registry's. `plugins.json` keeps the hashes; the check
-  at every load stays.
-- **Updates.**
-  - Look up the newest version in the registry that this OTTY can run.
-    Its manifest is downloaded to check the contract version; the wasm
-    only of the version picked.
-  - This replaces listing 100 GitHub releases (`releases/src/github.rs`,
-    `choose.rs`).
-- **Yanked versions.** Never installed. An installed yanked version
-  shows the reason, and OTTY offers to update or remove it.
-- **A link that is not in the registry** installs after the warning "This
-  plugin is not in the registry; nobody reviewed it." A local folder stays
-  for plugin authors, as now.
-- **Tests.** Parsing the registry; hash match and mismatch; yanked; the
-  newest runnable version; the warning for an unknown link.
+## A pull request
 
-## Open questions (owner)
+An author's pull request changes exactly one `plugins/<id>.toml`. The
+check runs on `pull_request` (never `pull_request_target`), with a
+read-only token and no secrets, because the build runs the plugin's own
+code (`build.rs`, macros). It refuses the pull request unless:
 
-1. **Repository and Actions.** The owner created
-   https://github.com/otty-shell/plugins on 2026-11-27, empty. Still open:
-   who adds `plugins.toml` and the GitHub Actions check. Pushing there is
-   an outward-facing step, so the coordinator does it only with the
-   owner's go-ahead.
-2. **Where OTTY reads the file:** the raw URL of the default branch, or a
-   tagged copy?
-3. **How often OTTY refreshes the catalog:** once a day with the update
-   check, and on opening Plugins mode?
+- only one file under `plugins/` changed, and nothing else;
+- existing versions are unchanged, except that `yanked` or `blocked` may
+  be added;
+- a new version is greater than every earlier one;
+- the commit is on the default branch of `repository`;
+- at that commit, `otty-plugin.toml` has the same `id` (the file name),
+  `version` and `repository`, and an open source `license`;
+- the plugin builds for `wasm32-wasip2` with `cargo build --locked
+  --release`, with the toolchain of its `rust-toolchain.toml` if it has
+  one.
+
+It comments on the pull request with a link to the code diff from the
+previous version's commit and the crates that changed in `Cargo.lock`, for
+the person who reviews.
+
+Files under `.github/` and anything outside `plugins/` are owned by the
+owner (CODEOWNERS); the branch `main` takes changes only through pull
+requests with the check passed.
+
+## After the merge
+
+A workflow on `main` has two jobs:
+
+1. **Build**, with no permissions: build every version that has no
+   release yet, the same way as the check, and collect what OTTY installs:
+   `otty-plugin.toml`, the `.wasm` it names and every icon it names. Read
+   the contract versions the `.wasm` exports (such as `agents.agent` 0.1)
+   and keep them in `CONTRACTS`, a file of the release.
+2. **Publish**, with `contents: write` and `pages: write`, which runs no
+   plugin code:
+   - create the release `<id>-v<version>` as a draft, attach the files and
+     `SHA256SUMS` and `CONTRACTS`, then publish it. The repository has immutable releases
+     on, so neither the files nor the tag can change after that;
+   - build `registry.json` from all `plugins/*.toml` and the `SHA256SUMS`
+     and `CONTRACTS` of each release, and deploy it to GitHub Pages:
+     `https://otty-shell.github.io/plugins/registry.json`. It is deployed
+     only after the releases, so it never names a file that is not there
+     yet.
+
+`registry.json` keeps no state between runs: everything comes from the
+repository and the releases.
+
+```json
+{
+  "download": "https://github.com/otty-shell/plugins/releases/download",
+  "plugins": {
+    "anthropic": {
+      "name": "Anthropic",
+      "description": "Claude Code and Anthropic accounts in OTTY.",
+      "repository": "https://github.com/otty-shell/anthropic-plugin",
+      "official": true,
+      "versions": [
+        {
+          "version": "0.2.1",
+          "contracts": { "agents.agent": "0.1", "agents.provider": "0.1", "language": "0.1" },
+          "commit": "9f1c…",
+          "files": { "otty-plugin.toml": "ab12…", "anthropic.wasm": "cd34…", "anthropic.svg": "ef56…" }
+        }
+      ]
+    }
+  }
+}
+```
+
+`official` is true for a repository under `otty-shell`. A file of a
+version is at `{download}/{id}-v{version}/{name}`.
+
+## The tool
+
+The checks and the build of `registry.json` are a small Rust crate in the
+registry repository (`otty-registry`), with tests for its rules: the
+version order, unchanged old versions, the manifest match, the build of
+`registry.json`. It works on local files only; the workflows do the git
+and GitHub steps and call it.
+
+It parses the manifest with `otty-plugin-manifest` and reads the exported
+contracts with OTTY's own reader (`ExportedApi` of `otty-plugin-host`), as
+git dependencies on OTTY, so OTTY and the registry follow one rule. If
+that pulls wasmtime into the tool, the reader moves to a light crate of
+OTTY first; it is not copied.
+
+## The three plugins
+
+- Each repository drops its `release.yml`: the registry builds the files.
+- Each gets a `rust-toolchain.toml` with an exact Rust version.
+- The template and its README say how to add a plugin to the registry.
+
+## Who pushes
+
+The coordinator prepares and commits the registry repository and the
+plugin repositories locally. The owner pushes, turns on immutable
+releases and Pages (source: GitHub Actions) and sets the branch rules.
 
 ## Comments
+
+- 2026-11-27: first version (one `plugins.toml`, files in authors'
+  releases, hashes per tag).
+- 2026-12-01 (owner): one file per plugin, CI on `main` builds and keeps
+  the files in the registry's own immutable releases, `registry.json` on
+  GitHub Pages, no signature, `blocked` as the kill switch. Install from a
+  link that is not in the registry is removed (issue 10).

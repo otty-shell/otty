@@ -1,7 +1,7 @@
 # 0002 Plugins on trust: a registry, one plugin process, a frozen contract
 
 Status: accepted (owner, 2026-11-27); supersedes 0001; point 5 changed
-(owner, 2026-11-28)
+(owner, 2026-11-28); point 2 changed (owner, 2026-12-01)
 
 ## Context
 
@@ -54,30 +54,38 @@ Two more findings shaped this decision:
    plugins from authors you trust." The levels Limited and Full access,
    the permission groups, key handles and the permission diff of updates
    go away.
-2. **A registry decides what can be installed.** It is a repository
-   `otty-shell/plugins` with one file `plugins.toml`. For every plugin it holds the plugin's id and repository, and
-   every allowed version: its release tag and the SHA-256 of its manifest
-   and wasm.
-   - A new plugin or a new version is a pull request. CI checks that the
-     plugin's repository has a release with that tag and that the hashes
-     of its files match; a person reviews the code between the tags and
-     merges.
-   - The files stay in the authors' GitHub releases: OTTY has no storage
-     of its own. Zed builds extensions in its own CI and serves them from
-     its own servers; OTTY does not, and the hash makes sure that OTTY
-     installs exactly the files that were reviewed, even if a tag is
-     moved later.
-   - A version can be marked yanked. OTTY does not install it, and offers
-     to replace or remove one that is installed.
+2. **A registry decides what can be installed.** It is the repository
+   `otty-shell/plugins`, with one file `plugins/<id>.toml` per plugin:
+   its repository and every allowed version with the commit it is built
+   from.
+   - A new plugin or a new version is a pull request that changes that
+     one file. CI checks it without secrets; a person reviews the code
+     between the commits and merges.
+   - After the merge OTTY's CI builds the version from that commit and
+     keeps the files in an immutable release of the registry repository.
+     The author's own build is never used, so the files are built from the
+     code that was reviewed, and neither the author nor anyone else can
+     change them later: new code is only a new version.
+   - CI publishes `registry.json` on GitHub Pages: every plugin, its
+     versions, the SHA-256 of every file and the contract versions the
+     `.wasm` exports.
+   - A version can be marked yanked (a bug: OTTY does not install it and
+     offers to update) or blocked (harmful: OTTY stops loading it at
+     once).
    - Plugins mode shows the registry as a catalog and installs by id.
-     Updates are looked up in the registry, not in a plugin's GitHub
-     releases.
-   - Installing from a link that is not in the registry still works, with
-     the warning "this plugin is not in the registry; nobody reviewed it".
-     A local folder stays for plugin authors.
-   - The hashes in `plugins.json` and the check at every load (issue 23)
-     stay. With the registry the right hash is known before the first
-     install, not trusted on first use.
+     Updates are looked up in the registry. A local folder stays for
+     plugin authors; there is no install from a link that is not in the
+     registry.
+   - The hashes in `plugins.json` and the check at every load stay.
+   - The registry has no signature of its own: OTTY's own releases come
+     from the same GitHub organization unsigned, so a registry key would
+     not protect more. If OTTY's releases are signed one day, the registry
+     is signed the same way.
+   - Changed on 2026-12-01: this point first kept the files in the
+     authors' GitHub releases, pinned by tag and SHA-256 in one
+     `plugins.toml`, and allowed install from any link with a warning.
+     The owner chose the registry's own builds, one file per plugin and
+     no install by link (issues 03 and 10).
 3. **All plugins run in one plugin process**, the same `otty` binary
    started as `otty --plugin-host`.
    - OTTY talks to it over the child's stdin and stdout, as length-
@@ -145,7 +153,8 @@ Two more findings shaped this decision:
 - **Updates:** an update can do anything, and OTTY can not show what
   changed. The registry review is what checks an update now.
 - **Plugin authors:**
-  - every release of a plugin goes into the registry as a pull request;
+  - every version of a plugin goes into the registry as a pull request
+    with its commit; the registry builds it;
   - an agent needs wasm, and the SDK keeps the code agents share;
   - a plugin built for a contract version keeps working.
 - **One crash restarts all plugins.** A plugin that crashes the process
