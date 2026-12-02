@@ -116,7 +116,7 @@ impl AccountRead {
     ) {
         let gave_something = match &usage {
             Ok(AccountUsage::Limits(answer)) => !answer.is_nothing(),
-            Ok(AccountUsage::Balance(_)) => true,
+            Ok(AccountUsage::Balance(balance)) => !balance.is_nothing(),
             Err(_) => false,
         };
 
@@ -513,6 +513,51 @@ mod tests {
 
         assert_eq!(waits, [chatgpt_login()]);
         assert!(answered.is_empty(), "the part needed no program");
+    }
+
+    /// A balance with nothing in it, read without the program, waits for
+    /// it, as empty limits do: the part may read the key by asking the
+    /// agent once the program may start.
+    #[test]
+    fn an_empty_balance_without_programs_waits_for_them() {
+        let mut reads = AccountReads::default();
+        let nothing = AccountUsage::Balance(Balance::new(None, None));
+
+        let _ = reads.start(vec![tealcloud()], Which::Every, false);
+        reads.apply(loaded(tealcloud(), Ok(nothing), at(10)));
+        let waits =
+            reads.start(vec![tealcloud()], Which::WaitingForPrograms, true);
+
+        assert_eq!(waits, [tealcloud()]);
+    }
+
+    /// A real balance read without the program does not wait for it: the
+    /// part needed no program.
+    #[test]
+    fn a_balance_without_programs_does_not_wait_for_them() {
+        let mut reads = AccountReads::default();
+
+        let _ = reads.start(vec![tealcloud()], Which::Every, false);
+        reads.apply(loaded(tealcloud(), Ok(left(110.0)), at(10)));
+        let answered =
+            reads.start(vec![tealcloud()], Which::WaitingForPrograms, true);
+
+        assert!(answered.is_empty(), "the part needed no program");
+    }
+
+    /// An empty balance read on screen does not wait: the programs had
+    /// their chance.
+    #[test]
+    fn an_empty_balance_on_screen_does_not_wait() {
+        let mut reads = AccountReads::default();
+        let nothing = AccountUsage::Balance(Balance::new(None, None));
+
+        let _ = reads.start(vec![tealcloud()], Which::Every, true);
+        reads.apply(loaded(tealcloud(), Ok(nothing), at(10)));
+        let tried =
+            reads.start(vec![tealcloud()], Which::WaitingForPrograms, true);
+
+        assert!(tried.is_empty(), "on screen the programs had their chance");
     }
 
     #[test]

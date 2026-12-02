@@ -136,8 +136,8 @@ mod tests {
     use std::path::Path;
 
     use otty_agents::{
-        AccountKind, AccountUsage, AgentId, FoundIn, ProviderId, SourceError,
-        Unavailable,
+        AccountKind, AccountUsage, AgentId, Balance, FoundIn, ProviderId,
+        SourceError, Unavailable,
     };
     use otty_app_testing::task::task_outputs;
     use otty_app_testing::temp_dir::TempDir;
@@ -240,11 +240,9 @@ mod tests {
         );
 
         assert!(!started(&home), "the shell was started");
-        assert!(
-            !matches!(&loaded.usage, Ok(AccountUsage::Limits(answer))
-                if !answer.is_nothing()),
-            "{:?}",
-            loaded.usage
+        assert_eq!(
+            loaded.usage,
+            Ok(AccountUsage::Balance(Balance::new(None, None)))
         );
     }
 
