@@ -11,6 +11,8 @@ mod errors;
 mod size;
 mod ssh;
 mod ssh_key;
+#[cfg(all(test, unix))]
+mod testing;
 #[cfg(unix)]
 mod unix;
 
