@@ -1,8 +1,8 @@
 //! The pieces the blocks of the pages and of the statistics dialog share:
 //! the data cards of the pages, the lists of facts, the tables as tall as
 //! their rows and their columns, the figures of the Limits, Credits and
-//! Money cards, the rows of a tooltip that lists kinds, small lines and the
-//! spinner of a read.
+//! Money cards, the rows of a tooltip that lists kinds, small lines, the
+//! spinner of a read, and a card with numbers in each of its states.
 
 use iced::widget::text::Wrapping;
 use iced::widget::{Column, Id, column, container, row};
@@ -19,8 +19,12 @@ use otty_ui_kit::palette::UiPalette;
 use otty_ui_kit::{fonts, spacing};
 
 use crate::event::AgentsIntent;
-use crate::model::{BreakdownLine, FactViewModel, UsageRowViewModel};
+use crate::model::{
+    BreakdownLine, FactViewModel, NumbersCard, UsageRowViewModel,
+};
 
+/// The widget id of the spinner of a card whose numbers are read.
+pub(crate) const NUMBERS_SPINNER_ID: &str = "agents_numbers_spinner";
 /// Gap between the cards of a page (`gap: 16px`).
 pub(crate) const BLOCK_GAP: f32 = spacing::SPACE_5;
 /// Gap between the parts of a block, such as its bars and its table
@@ -103,6 +107,39 @@ pub(crate) fn spinner_note<'a>(
         .spacing(spacing::SPACE_3)
         .align_x(Alignment::Center)
         .into()
+}
+
+/// A card with numbers in its state (owner, 2026-12-02): `numbers` draws
+/// them once they are there; while they are read, the card keeps its
+/// title with a spinner and "Reading the numbers…"; when a read found
+/// none, it says "Numbers not found". The account page and the profile
+/// page draw their numbers cards this way.
+pub(crate) fn numbers_card<'a, T>(
+    card: NumbersCard<T>,
+    numbers: impl FnOnce(T) -> Element<'a, AgentsIntent>,
+    palette: &UiPalette,
+) -> Element<'a, AgentsIntent> {
+    match card {
+        NumbersCard::Numbers(shown) => numbers(shown),
+        NumbersCard::Loading { title } => {
+            let reading = spinner_note(
+                NUMBERS_SPINNER_ID,
+                i18n::t(Key::AgentsReadingNumbers),
+                palette,
+            );
+            let body = container(reading).center_x(Length::Fill);
+
+            self::card(title, None, body, palette)
+        },
+        NumbersCard::NotFound { title } => {
+            let line = body_text(
+                i18n::t(Key::AgentsNumbersNotFound),
+                palette.text_muted(),
+            );
+
+            self::card(title, None, line, palette)
+        },
+    }
 }
 
 /// The lines under a block: what is old, what failed and what to do.

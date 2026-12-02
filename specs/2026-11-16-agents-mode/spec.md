@@ -400,13 +400,27 @@ These override Decision 6 and the canvas where they differ.
   read again on a timer; opening the mode reads again what is older than
   the timer's period.
 - **Notifications for real failures.** A failure that is not one of the
-  expected states (not logged in, not available, a plan without numbers)
-  shows a notification: `agents.json` that can not be read or written, a
-  config or session folder that exists but can not be read, every limit
-  source failing with at least one "unexpected answer" (the agent's format
-  probably changed), a crash of the hidden terminal or of `app-server`. One
-  notification per problem: it is not repeated while the same problem
-  stays, and shows again only after it went away and came back.
+  expected states (not logged in, not available) shows a notification:
+  `agents.json` that can not be read or written, a config or session folder
+  that exists but can not be read, every limit source failing with at
+  least one "unexpected answer" (the agent's format probably changed), a
+  crash of the hidden terminal or of `app-server`. One notification per
+  problem: it is not repeated while the same problem stays, and shows again
+  only after it went away and came back.
+- **Numbers not found (owner, 2026-12-02).** This replaces the earlier
+  rule that a plan without numbers is an expected state that is never
+  told. A card with numbers (Limits, Credits or Money of an account, Usage
+  of a profile) never disappears from its page: it shows a spinner with
+  "Reading the numbers…" while there is nothing to show yet, the numbers
+  once a read gave them, why the read failed when it gave none, and
+  "Numbers not found" once a read on screen ended with none. A read on
+  screen, one that may start the agent's program, that finds no numbers of
+  an account shows a notification "Numbers not found for {name}"; a press
+  on it opens the account page. It follows the one-per-problem rule above:
+  nothing more while the numbers stay missing, once more only after they
+  came back and went missing again. A read while Agents mode is away, which
+  may not start the agent's program, tells nothing and keeps the last good
+  numbers.
 - **Loading screen.** Until the first reading of the profiles is done, the
   main area of Agents mode shows a spinner with "Looking for agents…" (as
   Containers does while it looks for engines). When it is done and nothing

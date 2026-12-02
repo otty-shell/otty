@@ -24,10 +24,12 @@ Containers mode, and wants to be told when something is really broken.
    and never start `claude` (the hidden terminal of issue 10) at startup —
    only when Agents mode is on screen.
 3. Real failures show a notification (`NotificationsIntent::Push`): the
-   list in spec Decision 10. Expected states (not logged in, not available,
-   a plan without numbers) never do. One notification per problem: keep a
-   small set of the problems already told and drop a problem from it when
-   it goes away, so it is told again only if it comes back.
+   list in spec Decision 10. Expected states (not logged in, not available)
+   never do. A read on screen that finds no numbers of an account does
+   (changed by the owner on 2026-12-02, see the comment below). One
+   notification per problem: keep a small set of the problems already told
+   and drop a problem from it when it goes away, so it is told again only
+   if it comes back.
 
 ## Done when
 
@@ -120,3 +122,24 @@ age the search first, so they still see the search they test around.
 
 Checks: fmt, clippy, deny and one workspace test run (5548 passed) pass.
 Coverage was not measured, at the owner's request.
+
+### 2026-12-02
+
+The owner changed point 3: "a plan without numbers" is no longer an
+expected state that is never told. On the account page the card with the
+numbers disappeared while there were none, which looked odd. Now every card
+with numbers (the Limits, Credits or Money of an account, the Usage of a
+profile) stays on its page in one of three states: a spinner with "Reading
+the numbers…" while there is nothing to show yet, the numbers, or "Numbers
+not found" once a read on screen ended with none. A failed read with no
+numbers still shows why, as before. A read on screen (one that may start the
+agent's program) that finds no numbers of an account shows the notification
+"Numbers not found for {name}", once per problem, and a press on it opens
+the account page. A read while Agents mode is away tells nothing. Spec
+Decision 10 says the same now.
+
+The same change fixed a regression of PR #131: a read while Agents mode is
+away now gives empty usage when the agent's program may not start, and that
+empty answer replaced the last good numbers, so the card vanished until the
+next read on screen. An empty answer of such a read now keeps the last good
+numbers and only marks the account as waiting for the program.
