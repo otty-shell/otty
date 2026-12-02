@@ -1,8 +1,8 @@
 <div align="center">
     <picture align=center>
-        <source media="(prefers-color-scheme: dark)" srcset="./assets/logo/logo-full.png">
-        <source media="(prefers-color-scheme: light)" srcset="./assets/logo/logo-full.png">
-        <img alt="OTTY logo." src="./assets/logo/logo-full.png">
+        <source media="(prefers-color-scheme: dark)" srcset="./assets/logo/logo-full-dark.svg">
+        <source media="(prefers-color-scheme: light)" srcset="./assets/logo/logo-full-light.svg">
+        <img alt="OTTY logo." src="./assets/logo/logo-full-light.svg" width="480">
     </picture>
     <h4>OTTY - an open-source terminal-centric workspace for development and operations.</h4>
 </div>
