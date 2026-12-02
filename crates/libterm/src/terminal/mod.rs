@@ -175,7 +175,7 @@ pub struct TerminalEngine<P, E, S> {
     sync_state: SyncState,
     /// The session was closed by a `Shutdown` request, so later requests
     /// are dropped.
-    shut_down: bool,
+    closed: bool,
 }
 
 impl<P, E, S> TerminalEngine<P, E, S>
@@ -222,7 +222,7 @@ where
                 events: VecDeque::new(),
                 latest_snapshot,
                 sync_state: SyncState::new(),
-                shut_down: false,
+                closed: false,
             },
             handle,
             events,
@@ -363,7 +363,7 @@ where
 
         // A closed session can take nothing more, such as the resize of a
         // tab that is being closed.
-        if self.shut_down {
+        if self.closed {
             return Ok(());
         }
 
@@ -401,7 +401,7 @@ where
             },
             Shutdown => {
                 let _ = self.close();
-                self.shut_down = true;
+                self.closed = true;
             },
         }
 
