@@ -23,7 +23,7 @@ repos:
         always_run: true
       - id: tests
         name: Run tests
-        entry: cargo test --workspace --all-features
+        entry: bash -c 'cargo nextest run --workspace --all-features && cargo test --doc --workspace --all-features'
         language: system
         pass_filenames: false
         always_run: true
