@@ -171,10 +171,12 @@ impl Session for LocalSession {
 
     /// Terminate the child process and report its exit code.
     ///
-    /// The child first gets `SIGHUP` and our side of the terminal is
-    /// closed, as when a terminal window closes. It then has up to
-    /// [`CLOSE_GRACE_PERIOD`] to exit on its own, so that programs such as
-    /// nano or vim can remove their lock files. Only then is it killed.
+    /// The child's process group first gets `SIGHUP` and our side of the
+    /// terminal is closed, as when a terminal window closes, so that the
+    /// programs the shell started in its group are hung up with it. The
+    /// child then has up to [`CLOSE_GRACE_PERIOD`] to exit on its own, so
+    /// that programs such as nano or vim can remove their lock files. Only
+    /// then is the child itself killed.
     ///
     /// Closing our side drops the output nobody will read, so the program's
     /// writes fail instead of blocking. On macOS a program that exits with
@@ -466,9 +468,27 @@ fn register_signal_handler() -> Result<(UnixStream, SigId), SessionError> {
     Ok((pipe, pipe_id))
 }
 
-/// Send `SIGHUP` to the process `pid`; `false` if it no longer exists.
+/// Send `SIGHUP` to the process group of the shell `pid`, as a closed
+/// terminal window does; `false` if the group no longer exists.
+///
+/// The shell runs `setsid`, so its group id is its pid. The whole group
+/// gets the hang-up, as in kitty, VTE and Ghostty: the programs the shell
+/// started in its own group, such as the parts of a pipeline of a
+/// non-interactive `sh -c`, must not outlive it. Jobs in groups of their
+/// own get it from the kernel when the terminal is hung up, or from the
+/// shell.
+///
+/// macOS refuses (`EPERM`) to signal a group whose processes have all
+/// exited but are not yet waited for. The shell itself still takes the
+/// signal then, so it gets it alone.
 fn send_hang_up(pid: i32) -> Result<bool, SessionError> {
-    let result = unsafe { libc::kill(pid, libc::SIGHUP) };
+    let mut result = unsafe { libc::killpg(pid, libc::SIGHUP) };
+    if result == -1
+        && io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    {
+        result = unsafe { libc::kill(pid, libc::SIGHUP) };
+    }
+
     if result == 0 {
         return Ok(true);
     }
@@ -570,6 +590,8 @@ fn set_nonblocking(raw_fd: i32) -> Result<(), SessionError> {
 #[cfg(test)]
 mod tests {
     use std::io::ErrorKind;
+    use std::os::unix::process::CommandExt;
+    use std::process::Command;
     use std::sync::mpsc;
     use std::thread;
     use std::time::{Duration, Instant};
@@ -579,8 +601,8 @@ mod tests {
     use nix::libc;
 
     use super::{
-        FD_SWEEP_CAP, LocalSession, Pollable, Session, SessionError,
-        fd_sweep_end_for, local,
+        CLOSE_GRACE_PERIOD, FD_SWEEP_CAP, LocalSession, Pollable, Session,
+        SessionError, fd_sweep_end_for, local, send_hang_up,
     };
 
     /// How long a test waits for `close` before it calls it hung.
@@ -672,13 +694,31 @@ mod tests {
     /// Close the session on its own thread and wait for it up to
     /// [`CLOSE_TIME_LIMIT`]. A hung `close` fails the test instead of
     /// hanging it; the hung thread is left behind.
-    fn close_in_time(mut session: LocalSession) -> i32 {
+    fn close_in_time(session: LocalSession) -> i32 {
+        let finished = start_closing(session);
+
+        wait_for_close(&finished)
+    }
+
+    /// Close the session on its own thread; its result comes through the
+    /// returned channel.
+    fn start_closing(
+        mut session: LocalSession,
+    ) -> mpsc::Receiver<Result<i32, SessionError>> {
         let (done, finished) = mpsc::channel();
         thread::spawn(move || {
             let result = session.close();
             let _ = done.send(result);
         });
 
+        finished
+    }
+
+    /// Wait for a close begun by [`start_closing`] up to
+    /// [`CLOSE_TIME_LIMIT`], and fail the test if it does not end in time.
+    fn wait_for_close(
+        finished: &mpsc::Receiver<Result<i32, SessionError>>,
+    ) -> i32 {
         match finished.recv_timeout(CLOSE_TIME_LIMIT) {
             Ok(result) => result.expect("failed to close"),
             Err(_) => panic!("close did not return in {CLOSE_TIME_LIMIT:?}"),
@@ -916,6 +956,71 @@ mod tests {
 
         let took = started.elapsed();
         assert!(took < Duration::from_secs(3), "close took {took:?}");
+    }
+
+    /// A program the shell started in its own process group, such as a
+    /// part of a pipeline, gets the hang-up as soon as the session closes,
+    /// not only the shell.
+    ///
+    /// The shell here ignores the hang-up, so it passes nothing on. The
+    /// kernel hangs up the group only when the shell exits, which is after
+    /// the grace period, when the shell is killed. So a hang-up within the
+    /// grace period can only come from the one sent to the whole group.
+    #[test]
+    fn a_program_in_the_shells_group_gets_the_hang_up_at_once() {
+        let started_file = std::env::temp_dir()
+            .join(format!("otty-pty-close-group-{}.start", std::process::id()));
+        let hung_up_file = std::env::temp_dir()
+            .join(format!("otty-pty-close-group-{}.hup", std::process::id()));
+        let _ = std::fs::remove_file(&hung_up_file);
+        let args = [
+            started_file.to_string_lossy().into_owned(),
+            hung_up_file.to_string_lossy().into_owned(),
+        ];
+        let script = "( trap ': > \"$1\"; exit 0' HUP; : > \"$0\"; \
+                        i=0; while [ $i -lt 50 ]; do sleep 0.2; i=$((i+1)); done \
+                      ) & trap '' HUP; wait";
+        let Some(session) = spawn_shell(script, &args) else {
+            return;
+        };
+        assert!(wait_for_file(&started_file), "the program did not start");
+        thread::sleep(Duration::from_millis(100));
+
+        let closing_started = Instant::now();
+        let finished = start_closing(session);
+        let mut hung_up = false;
+        while closing_started.elapsed() < CLOSE_GRACE_PERIOD / 2 {
+            if hung_up_file.exists() {
+                hung_up = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        let _code = wait_for_close(&finished);
+
+        let _ = std::fs::remove_file(&started_file);
+        let _ = std::fs::remove_file(&hung_up_file);
+        assert!(hung_up, "the program in the shell's group was not hung up");
+    }
+
+    /// A shell that has just exited but is not yet waited for, as when
+    /// its tab closes right as it ends, still takes the hang-up, though
+    /// macOS refuses to signal its process group then.
+    #[test]
+    fn a_shell_that_just_exited_still_takes_the_hang_up() {
+        let mut child = Command::new("/bin/sh")
+            .arg("-c")
+            .arg("exit 0")
+            .process_group(0)
+            .spawn()
+            .expect("failed to start the shell");
+        let pid = i32::try_from(child.id()).expect("pid out of range");
+        thread::sleep(Duration::from_millis(200));
+
+        let sent = send_hang_up(pid);
+
+        let _status = child.wait();
+        assert!(matches!(sent, Ok(true)), "got {sent:?}");
     }
 
     /// The event loop removes the session from its poll after closing it.
