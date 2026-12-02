@@ -77,6 +77,7 @@ pub(crate) mod tests {
     pub struct FakeSession {
         reads: VecDeque<Vec<u8>>,
         exit_status: Option<ExitStatus>,
+        close_code: i32,
     }
 
     impl FakeSession {
@@ -84,11 +85,18 @@ pub(crate) mod tests {
             Self {
                 reads: reads.into(),
                 exit_status: None,
+                close_code: 0,
             }
         }
 
         pub fn with_exit(mut self, status: ExitStatus) -> Self {
             self.exit_status = Some(status);
+            self
+        }
+
+        /// Make `close` report that the child ended with `code`.
+        pub fn with_close_code(mut self, code: i32) -> Self {
+            self.close_code = code;
             self
         }
     }
@@ -125,7 +133,7 @@ pub(crate) mod tests {
         }
 
         fn close(&mut self) -> std::result::Result<i32, pty::SessionError> {
-            Ok(0)
+            Ok(self.close_code)
         }
 
         fn try_get_child_exit_status(

@@ -589,11 +589,15 @@ where
     }
 }
 
+/// Build the status of a child that exited on its own with `code`.
 fn to_exit_status(code: i32) -> ExitStatus {
     #[cfg(unix)]
     {
         use std::os::unix::process::ExitStatusExt;
-        ExitStatusExt::from_raw(code)
+        // A raw wait status keeps the exit code in its second byte and the
+        // signal that killed the child in its low bits, the same on Linux
+        // and macOS. The low bits stay zero: the child was not killed.
+        ExitStatusExt::from_raw((code & 0xff) << 8)
     }
     #[cfg(windows)]
     {
@@ -1198,5 +1202,54 @@ mod tests {
         assert!(matches!(second, TerminalEvent::ChildExit { .. }));
 
         Ok(())
+    }
+
+    #[test]
+    fn closed_session_reports_its_exit_code_not_a_signal() -> Result<()> {
+        let status = shutdown_status_for_close_code(3)?;
+
+        assert_eq!(status.code(), Some(3));
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::ExitStatusExt;
+            assert_eq!(status.signal(), None);
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn closed_session_with_code_zero_reports_success() -> Result<()> {
+        let status = shutdown_status_for_close_code(0)?;
+
+        assert_eq!(status.code(), Some(0));
+        assert!(status.success());
+
+        Ok(())
+    }
+
+    /// Shut down an engine whose session closes with `code`, and return the
+    /// status of the child exit event it sends.
+    fn shutdown_status_for_close_code(code: i32) -> Result<ExitStatus> {
+        let session = FakeSession::with_reads(Vec::new()).with_close_code(code);
+        let surface =
+            Surface::new(SurfaceConfig::default(), &TerminalSize::default());
+        let (mut engine, _handle, events) = TerminalEngine::new(
+            session,
+            StubParser::default(),
+            surface,
+            TerminalOptions::default(),
+        )?;
+
+        engine.process_request(TerminalRequest::Shutdown)?;
+        engine.flush_event_queue()?;
+
+        let event = events.recv().expect("child exit event");
+        let TerminalEvent::ChildExit { status } = event else {
+            panic!("expected a child exit event");
+        };
+        assert_eq!(engine.exit_status, Some(status));
+
+        Ok(status)
     }
 }
