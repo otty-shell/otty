@@ -2,21 +2,24 @@
 //! through the shared `Session` abstraction.
 
 use std::convert::TryFrom;
-use std::fs::File;
+use std::ffi::OsStr;
+use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd};
+use std::os::fd::{AsRawFd, FromRawFd, RawFd};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
-use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use std::{env, thread};
 
 use mio::Token;
 use mio::unix::SourceFd;
+use nix::errno::Errno;
 use nix::libc;
-use nix::pty::{Winsize, openpty};
+use nix::pty::Winsize;
 use signal_hook::SigId;
 use signal_hook::low_level::{self, pipe};
 
@@ -44,11 +47,32 @@ const FIRST_INHERITED_FD: libc::c_int = 3;
 /// 4096 costs about 0.4 ms.
 const FD_SWEEP_CAP: libc::c_int = 4096;
 
-/// Lets one thread at a time open a new terminal. On macOS `openpty` run
-/// by several threads at once, as when several tabs open together,
-/// sometimes fails with error -6, which is no documented error code; in
-/// parallel test runs about one run in five lost a session to it.
-static OPENPTY_LOCK: Mutex<()> = Mutex::new(());
+/// The flags our side of a new terminal is opened with, besides
+/// close-on-exec: read and write, and it never becomes OTTY's controlling
+/// terminal.
+const MASTER_OPEN_FLAGS: libc::c_int = libc::O_RDWR | libc::O_NOCTTY;
+
+/// The error macOS gives when two threads or processes open a new terminal
+/// at the same moment and this one lost: `EREDRIVEOPEN`, which the kernel
+/// keeps for itself and is no documented error code.
+///
+/// Both opens pick the same free terminal number, and the loser is told to
+/// "redrive" the open. The kernel does that up to ten times by itself;
+/// with many opens at once one can lose more often, and then the code
+/// leaks out of the kernel. 32 threads opening 800 terminals at once lost
+/// 6 to 12 of them this way. A lock in OTTY cannot prevent it, since other
+/// programs open terminals too, but trying again does: with 256 threads in
+/// 32 processes at once, no open needed more than three more tries.
+const REDRIVE_OPEN: libc::c_int = -6;
+
+/// How many times our side of a new terminal is opened before an open
+/// lost to other opens at the same moment is given up.
+const MASTER_OPEN_ATTEMPTS: usize = 5;
+
+/// Room for the path of the program's side of a terminal: the size of the
+/// name that macOS's `TIOCPTYGNAME` request writes, and more than Linux
+/// needs.
+const SLAVE_NAME_CAPACITY: usize = 128;
 
 /// Local pseudo terminal session that owns the spawned child process.
 pub struct LocalSession {
@@ -156,17 +180,8 @@ impl Session for LocalSession {
     /// Resize the pseudo terminal to match the front-end viewport.
     fn resize(&mut self, size: PtySize) -> Result<(), SessionError> {
         let master = self.open_master().map_err(SessionError::Resize)?;
-        let size: Winsize = size.into();
 
-        let res = unsafe {
-            libc::ioctl(master.as_raw_fd(), libc::TIOCSWINSZ, &size as *const _)
-        };
-
-        if res < 0 {
-            return Err(SessionError::Resize(io::Error::last_os_error()));
-        }
-
-        Ok(())
+        set_window_size(master.as_raw_fd(), size)
     }
 
     /// Terminate the child process and report its exit code.
@@ -362,26 +377,9 @@ impl LocalSessionBuilder {
     /// Spawn the configured command and return an interactive PTY session that
     /// can be registered with Mio.
     pub fn spawn(mut self) -> Result<LocalSession, SessionError> {
-        let result = {
-            let _openpty_guard =
-                OPENPTY_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-            openpty(Some(&self.size.into()), None)?
-        };
-
-        let master = unsafe { File::from_raw_fd(result.master.into_raw_fd()) };
-        let slave = unsafe { File::from_raw_fd(result.slave.into_raw_fd()) };
+        let (master, slave) = open_terminal(self.size)?;
         let raw_master = master.as_raw_fd();
         let raw_slave = slave.as_raw_fd();
-
-        // Programs started later, such as the shell of the next tab, must
-        // not get copies of this terminal: a copy of our side would keep
-        // it open after the session closes, so its program would never be
-        // hung up. These calls cover programs that any part of OTTY starts
-        // from now on. A session that another thread starts between
-        // `openpty` and these calls is covered by the sweep in its own
-        // child below.
-        set_close_on_exec(raw_master)?;
-        set_close_on_exec(raw_slave)?;
 
         let work_dir = self.work_dir;
         let fd_sweep_end = fd_sweep_end();
@@ -459,6 +457,137 @@ pub fn local(program: &str) -> LocalSessionBuilder {
         work_dir: None,
         controlling_tty: false,
     }
+}
+
+/// Create a new terminal of `size`: our side (the master) and the
+/// program's side (the slave), as GNOME VTE does.
+///
+/// Both sides are close-on-exec from the moment they exist, so a program
+/// that any part of OTTY starts on another thread meanwhile, even with a
+/// plain `Command`, gets no copy of them. A copy of our side would keep
+/// the terminal open after its session closes, so its program would never
+/// be hung up. `openpty` cannot ask for that, so it is not used.
+fn open_terminal(size: PtySize) -> Result<(File, File), SessionError> {
+    let master = open_master()?;
+    let raw_master = master.as_raw_fd();
+
+    if unsafe { libc::grantpt(raw_master) } != 0 {
+        return Err(SessionError::Nix(Errno::last()));
+    }
+    if unsafe { libc::unlockpt(raw_master) } != 0 {
+        return Err(SessionError::Nix(Errno::last()));
+    }
+
+    // The standard library opens every file close-on-exec.
+    let slave = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOCTTY)
+        .open(slave_path(raw_master)?)?;
+
+    set_window_size(slave.as_raw_fd(), size)?;
+
+    Ok((master, slave))
+}
+
+/// Open our side of a new terminal, close-on-exec.
+///
+/// An open lost to another one at the same moment, which macOS reports as
+/// [`REDRIVE_OPEN`], is tried again. A system that refuses the
+/// close-on-exec flag here gets the terminal opened without it.
+fn open_master() -> Result<File, SessionError> {
+    let mut attempts = 1;
+    loop {
+        let flags = MASTER_OPEN_FLAGS | libc::O_CLOEXEC;
+        let fd = unsafe { libc::posix_openpt(flags) };
+        if fd != -1 {
+            return Ok(unsafe { File::from_raw_fd(fd) });
+        }
+
+        let error = Errno::last_raw();
+        if error == REDRIVE_OPEN && attempts < MASTER_OPEN_ATTEMPTS {
+            attempts += 1;
+            continue;
+        }
+        if error == libc::EINVAL {
+            return open_master_marked_after();
+        }
+        return Err(SessionError::Nix(Errno::from_raw(error)));
+    }
+}
+
+/// Open our side of a new terminal and mark it close-on-exec right after,
+/// as VTE does on systems that refuse the flag when opening it.
+fn open_master_marked_after() -> Result<File, SessionError> {
+    let fd = unsafe { libc::posix_openpt(MASTER_OPEN_FLAGS) };
+    if fd == -1 {
+        return Err(SessionError::Nix(Errno::last()));
+    }
+
+    let master = unsafe { File::from_raw_fd(fd) };
+    set_close_on_exec(fd)?;
+
+    Ok(master)
+}
+
+/// The path of the program's side of the terminal whose side is
+/// `raw_master`, such as `/dev/ttys004`.
+///
+/// The `libc` crate has no `ptsname_r` for macOS, so the name is read with
+/// the `TIOCPTYGNAME` request that macOS's own `ptsname_r` makes.
+#[cfg(target_os = "macos")]
+fn slave_path(raw_master: RawFd) -> Result<PathBuf, SessionError> {
+    let mut name = [0u8; SLAVE_NAME_CAPACITY];
+
+    let request = libc::c_ulong::from(libc::TIOCPTYGNAME);
+    let result = unsafe { libc::ioctl(raw_master, request, name.as_mut_ptr()) };
+    if result == -1 {
+        return Err(SessionError::IO(io::Error::last_os_error()));
+    }
+
+    Ok(path_from_c_name(&name))
+}
+
+/// The path of the program's side of the terminal whose side is
+/// `raw_master`, such as `/dev/pts/4`.
+///
+/// `ptsname` keeps the name in memory shared by all threads, so the
+/// thread-safe `ptsname_r` is used.
+#[cfg(not(target_os = "macos"))]
+fn slave_path(raw_master: RawFd) -> Result<PathBuf, SessionError> {
+    let mut name = [0u8; SLAVE_NAME_CAPACITY];
+
+    let result = unsafe {
+        libc::ptsname_r(raw_master, name.as_mut_ptr().cast(), name.len())
+    };
+    if result != 0 {
+        return Err(SessionError::IO(io::Error::from_raw_os_error(result)));
+    }
+
+    Ok(path_from_c_name(&name))
+}
+
+/// The path written as a C string at the start of `name`.
+fn path_from_c_name(name: &[u8]) -> PathBuf {
+    let length = name
+        .iter()
+        .position(|&byte| byte == 0)
+        .unwrap_or(name.len());
+
+    PathBuf::from(OsStr::from_bytes(&name[..length]))
+}
+
+/// Set the window size of the terminal of `raw_fd`, either side.
+fn set_window_size(raw_fd: RawFd, size: PtySize) -> Result<(), SessionError> {
+    let size: Winsize = size.into();
+
+    let result =
+        unsafe { libc::ioctl(raw_fd, libc::TIOCSWINSZ, &size as *const _) };
+    if result < 0 {
+        return Err(SessionError::Resize(io::Error::last_os_error()));
+    }
+
+    Ok(())
 }
 
 fn register_signal_handler() -> Result<(UnixStream, SigId), SessionError> {
@@ -595,7 +724,9 @@ fn set_nonblocking(raw_fd: i32) -> Result<(), SessionError> {
 mod tests {
     use std::io::ErrorKind;
     use std::os::unix::process::CommandExt;
-    use std::process::Command;
+    use std::process::{Command, Stdio};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -604,12 +735,13 @@ mod tests {
     use nix::libc;
 
     use super::{
-        CLOSE_GRACE_PERIOD, FD_SWEEP_CAP, Pollable, Session, SessionError,
-        fd_sweep_end_for, local, send_hang_up,
+        CLOSE_GRACE_PERIOD, FD_SWEEP_CAP, Pollable, PtySize, Session,
+        SessionError, fd_sweep_end_for, local, open_terminal, send_hang_up,
     };
     use crate::testing::{
-        close_in_time, spawn_shell, start_closing, wait_for_close,
-        wait_for_exit, wait_for_file,
+        close_in_time, is_close_on_exec, spawn_shell, start_closing,
+        wait_for_close, wait_for_exit, wait_for_file, wait_for_hang_up,
+        window_size,
     };
 
     fn read_output(session: &mut impl Session) -> Result<String, SessionError> {
@@ -868,6 +1000,123 @@ mod tests {
         };
         let output = output.expect("failed to read output");
         assert_eq!(output.trim(), "closed");
+    }
+
+    /// Both sides of a new terminal are closed in any program started
+    /// later, from the moment they exist.
+    #[test]
+    fn a_new_terminal_is_close_on_exec() {
+        let (master, slave) = open_terminal(PtySize::default())
+            .expect("failed to open a terminal");
+
+        assert!(is_close_on_exec(&master), "our side is not close-on-exec");
+        assert!(
+            is_close_on_exec(&slave),
+            "the program's side is not close-on-exec"
+        );
+    }
+
+    /// A program that another part of OTTY starts with a plain `Command`
+    /// while a terminal is being created, such as a helper of a plugin,
+    /// does not get a copy of our side of it. Such a copy keeps the
+    /// terminal open after its session closes, so the session's program is
+    /// never hung up.
+    ///
+    /// A gap between creating a terminal and marking it close-on-exec, as
+    /// `openpty` and `fcntl` left, cannot be hit at will, so one thread
+    /// keeps creating terminals while another starts programs that live
+    /// long. A terminal whose program's side is still not hung up a while
+    /// after our side is closed was copied into one of them. A copy that a
+    /// starting program holds only until it runs, as `fork` and Linux
+    /// `posix_spawn` make, is gone within the wait.
+    #[test]
+    fn a_program_started_while_a_terminal_opens_does_not_get_it() {
+        const PROGRAMS: usize = 20;
+
+        let starting = Arc::new(AtomicBool::new(true));
+        let still_starting = Arc::clone(&starting);
+        let starter = thread::spawn(move || {
+            let mut programs = Vec::with_capacity(PROGRAMS);
+            for _ in 0..PROGRAMS {
+                let program = Command::new("sleep")
+                    .arg("10")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .expect("failed to start a program");
+                programs.push(program);
+            }
+            still_starting.store(false, Ordering::SeqCst);
+            programs
+        });
+
+        let mut terminals = 0;
+        let mut not_hung_up_at_once = Vec::new();
+        while starting.load(Ordering::SeqCst) {
+            let (master, slave) = open_terminal(PtySize::default())
+                .expect("failed to open a terminal");
+            drop(master);
+            terminals += 1;
+            if !wait_for_hang_up(&slave, Duration::ZERO) {
+                not_hung_up_at_once.push(slave);
+            }
+        }
+
+        let programs = starter.join().expect("the starter thread panicked");
+        let kept_open = not_hung_up_at_once
+            .iter()
+            .filter(|slave| {
+                !wait_for_hang_up(slave, Duration::from_millis(500))
+            })
+            .count();
+        for mut program in programs {
+            let _ = program.kill();
+            let _ = program.wait();
+        }
+        assert_eq!(
+            kept_open, 0,
+            "{kept_open} of {terminals} terminals were kept open by a started program"
+        );
+    }
+
+    /// A new session's terminal has the size the session was asked for,
+    /// so the program draws for the right window from its first line.
+    #[test]
+    fn a_new_session_has_the_requested_window_size() {
+        let size = PtySize {
+            rows: 42,
+            cols: 120,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        let session = match local("/bin/sh")
+            .with_arg("-c")
+            .with_arg("while :; do sleep 0.2; done")
+            .with_size(size)
+            .spawn()
+        {
+            Ok(session) => session,
+            Err(SessionError::Nix(Errno::EACCES)) => {
+                eprintln!("skipping test; PTY allocation denied (EACCES)");
+                return;
+            },
+            Err(err) => panic!("failed to spawn session: {err:?}"),
+        };
+
+        let actual = session.master.as_ref().map(window_size);
+
+        let _code = close_in_time(session);
+        let actual = actual.expect("the new session has no terminal");
+        assert_eq!(
+            (
+                actual.ws_row,
+                actual.ws_col,
+                actual.ws_xpixel,
+                actual.ws_ypixel
+            ),
+            (42, 120, 960, 672)
+        );
     }
 
     /// A low limit on open files, as macOS gives apps started from the

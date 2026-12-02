@@ -1,11 +1,15 @@
 //! Helpers for the tests of local PTY sessions.
 
+use std::fs::File;
+use std::io::{self, ErrorKind, Read};
+use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use nix::errno::Errno;
+use nix::libc;
 
 use crate::{LocalSession, Session, SessionError, local};
 
@@ -101,4 +105,69 @@ pub(crate) fn wait_for_file(path: &Path) -> bool {
     }
 
     false
+}
+
+/// Whether `file` is closed in programs started after it was opened.
+pub(crate) fn is_close_on_exec(file: &File) -> bool {
+    let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFD) };
+    assert_ne!(flags, -1, "failed to read the descriptor flags");
+
+    flags & libc::FD_CLOEXEC != 0
+}
+
+/// The window size the terminal of `file` has.
+pub(crate) fn window_size(file: &File) -> libc::winsize {
+    let mut size = libc::winsize {
+        ws_row: 0,
+        ws_col: 0,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+
+    let result = unsafe {
+        libc::ioctl(file.as_raw_fd(), libc::TIOCGWINSZ, &mut size as *mut _)
+    };
+    assert_eq!(result, 0, "failed to read the window size");
+
+    size
+}
+
+/// Wait up to `timeout` for the terminal of the program's side `slave` to
+/// be hung up, which happens once every copy of our side is closed;
+/// `false` if some copy still keeps it open.
+///
+/// A revoked terminal counts as hung up. macOS revokes the terminal of a
+/// shell that exits, and when a new terminal gets the number of that one
+/// just before, the new one is revoked too (`EBADF`).
+pub(crate) fn wait_for_hang_up(slave: &File, timeout: Duration) -> bool {
+    let flags = unsafe { libc::fcntl(slave.as_raw_fd(), libc::F_GETFL) };
+    let result = unsafe {
+        libc::fcntl(slave.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK)
+    };
+    if result == -1 && is_revoked(&io::Error::last_os_error()) {
+        return true;
+    }
+    assert_eq!(result, 0, "failed to make the terminal non-blocking");
+
+    let deadline = Instant::now() + timeout;
+    let mut buffer = [0u8; 16];
+    let mut slave = slave;
+    loop {
+        match slave.read(&mut buffer) {
+            Ok(0) => return true,
+            Err(err) if err.raw_os_error() == Some(libc::EIO) => return true,
+            Err(err) if is_revoked(&err) => return true,
+            Err(err) if err.kind() == ErrorKind::WouldBlock => {},
+            other => panic!("unexpected read from a terminal: {other:?}"),
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Whether `err` tells that the terminal was revoked.
+fn is_revoked(err: &io::Error) -> bool {
+    err.raw_os_error() == Some(libc::EBADF)
 }
