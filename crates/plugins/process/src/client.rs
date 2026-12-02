@@ -2,14 +2,15 @@
 //! request first needs it, sends the requests, gives each answer to the
 //! thread that waits for it, and watches the requests the process began.
 //!
-//! A request may run twice the deadline of its kind from the moment the
-//! process began it, plus the waits its host operations announced; past
-//! that, the process is killed with its process group. So is a process
-//! that ends, breaks the channel, or does not set up and load the plugins
-//! within a minute, and one that, running nothing it began, does not
-//! begin a waiting request within 30 s: it no longer reads its requests, and no plugin is blamed for it. The
-//! requests that were running fail: only the certain
-//! culprit's count against its part ([`crate::blame`]). The process starts
+//! With the default [`ProcessDeadlines`], a request may run twice the
+//! deadline of its kind from the moment the process began it, plus the
+//! waits its host operations announced; past that, the process is killed
+//! with its process group. So is a process that ends, breaks the channel,
+//! or does not set up and load the plugins within a minute, and one that,
+//! running nothing it began, does not begin a waiting request within
+//! 30 s: it no longer reads its requests, and no plugin is blamed for it.
+//! The requests that were running fail: only the certain culprit's count
+//! against its part ([`crate::blame`]). The process starts
 //! again at once and is told its setup, the plugins and their program
 //! paths first, from the compile cache. After too many stops with no
 //! certain culprit it starts no more until Restart plugins
@@ -40,6 +41,7 @@ use self::shared::Shared;
 pub(crate) use self::unanswered::call_error;
 use crate::message::{EngineSetup, Request};
 use crate::part_health::PartHealth;
+use crate::process_deadlines::ProcessDeadlines;
 use crate::process_health::ProcessHealth;
 use crate::refusal::Refusal;
 use crate::request_error::{RequestError, Unanswered};
@@ -92,10 +94,21 @@ impl PluginProcess {
     }
 
     /// The plugin process started with `command` when a request first
-    /// needs it, its engine set up with `setup`.
+    /// needs it, its engine set up with `setup`, watched with the default
+    /// [`ProcessDeadlines`].
     pub fn new(command: ProcessCommand, setup: EngineSetup) -> Self {
+        Self::with_deadlines(command, setup, ProcessDeadlines::default())
+    }
+
+    /// [`Self::new`], watched with `deadlines`, such as the short ones of
+    /// a test.
+    pub fn with_deadlines(
+        command: ProcessCommand,
+        setup: EngineSetup,
+        deadlines: ProcessDeadlines,
+    ) -> Self {
         Self {
-            shared: Shared::new(command, setup),
+            shared: Shared::new(command, setup, deadlines),
         }
     }
 

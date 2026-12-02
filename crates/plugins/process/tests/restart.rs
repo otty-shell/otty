@@ -21,9 +21,15 @@ use otty_plugin_host::{CallError, FileInfo};
 use otty_plugin_manifest::{Environment, Manifest, PartRef};
 use otty_plugin_process::{
     CalledPart, EngineSetup, PartCallError, PluginLoadError, PluginProcess,
-    ProcessCommand, RunningPlugin,
+    ProcessCommand, ProcessDeadlines, RunningPlugin,
 };
 use otty_plugin_types::{PluginFailureKind, ProcessStop};
+
+/// The deadline of a quick call in these tests; it may run twice that.
+const QUICK: Duration = Duration::from_secs(1);
+
+/// How long the process may take to begin a request in these tests.
+const BEGIN: Duration = Duration::from_secs(2);
 
 /// A price list that prices every model at `input` for its input.
 struct FixedPrices {
@@ -48,7 +54,9 @@ impl PriceList for FixedPrices {
     }
 }
 
-/// A process started as the test child with `args`.
+/// A process started as the test child with `args`, watched with short
+/// deadlines so the tests wait little: [`QUICK`] for a quick call,
+/// [`BEGIN`] to begin a request, 20 s to start and 5 s for other calls.
 fn process_with(args: &[&str]) -> PluginProcess {
     let child = PathBuf::from(env!("CARGO_BIN_EXE_otty-plugin-test-child"));
     let setup = EngineSetup {
@@ -58,8 +66,20 @@ fn process_with(args: &[&str]) -> PluginProcess {
         otty_zdotdirs: Vec::new(),
     };
     let args = args.iter().map(|arg| arg.to_string()).collect();
+    let deadlines = ProcessDeadlines::new(
+        Duration::from_secs(20),
+        BEGIN,
+        QUICK,
+        Duration::from_secs(5),
+        Duration::from_secs(5),
+        2,
+    );
 
-    PluginProcess::new(ProcessCommand::child(child, args), setup)
+    PluginProcess::with_deadlines(
+        ProcessCommand::child(child, args),
+        setup,
+        deadlines,
+    )
 }
 
 /// A process started as the test child.
@@ -204,8 +224,9 @@ fn a_crash_fails_the_running_call_and_the_next_call_is_answered() {
     assert_eq!(again, Ok(ProfileStatus::Found));
 }
 
-/// A quick call has 2 s from the moment the process began it; the process
-/// is killed at twice that. The bound above is loose, for a busy machine.
+/// A quick call has [`QUICK`] from the moment the process began it; the
+/// process is killed at twice that. The bound above is loose, for a busy
+/// machine.
 #[test]
 fn a_hung_call_is_too_slow_and_the_process_starts_again() {
     let process = process();
@@ -218,17 +239,15 @@ fn a_hung_call_is_too_slow_and_the_process_starts_again() {
 
     assert_eq!(
         hung,
-        Err(PartCallError::Call(CallError::MissedDeadline(
-            Duration::from_secs(2)
-        )))
+        Err(PartCallError::Call(CallError::MissedDeadline(QUICK)))
     );
-    assert!(took >= Duration::from_secs(4), "{took:?}");
+    assert!(took >= QUICK * 2, "{took:?}");
     assert!(took < Duration::from_secs(30), "{took:?}");
     assert_eq!(again, Ok(ProfileStatus::Found));
 }
 
 /// The reviewer's case: a quick call whose host operation runs a program
-/// through a slow login shell for 5 s, past the 4 s the call has by
+/// through a slow login shell for 2.5 s, past the 2 s the call has by
 /// itself, lives, because the operation said before it began how long it
 /// may wait.
 #[test]
@@ -412,10 +431,10 @@ fn a_process_that_can_no_longer_be_written_to_is_started_again() {
 }
 
 /// A process that stops reading its requests but lives on never begins
-/// the next one. While it runs nothing it began, it has 30 s to begin it;
-/// then it is ended and started again. The waiting call fails as a stop,
-/// not as its part's fault. The deadline can not be shortened for a test,
-/// so this one waits it out; the bound above is loose, for a busy machine.
+/// the next one. While it runs nothing it began, it has [`BEGIN`] to begin
+/// it; then it is ended and started again. The waiting call fails as a
+/// stop, not as its part's fault. The bounds are loose, for a busy
+/// machine.
 #[test]
 fn a_process_that_stops_reading_its_requests_is_started_again() {
     let process = process();
@@ -423,7 +442,7 @@ fn a_process_that_stops_reading_its_requests_is_started_again() {
 
     let stopped = detect(&plugin, "agent", "stop-reading");
     let started = Instant::now();
-    let unbegun = within(Duration::from_secs(90), {
+    let unbegun = within(Duration::from_secs(30), {
         let plugin = Arc::clone(&plugin);
         move || detect(&plugin, "agent", "home")
     });
@@ -437,7 +456,7 @@ fn a_process_that_stops_reading_its_requests_is_started_again() {
         matches!(unbegun, Some(Err(PartCallError::ProcessStopped(_)))),
         "{unbegun:?}"
     );
-    assert!(took >= Duration::from_secs(30), "{took:?}");
+    assert!(took >= BEGIN, "{took:?}");
     assert_eq!(again, Some(Ok(ProfileStatus::Found)));
     assert_eq!(process.health().stop(), None);
 }

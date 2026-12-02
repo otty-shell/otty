@@ -9,8 +9,9 @@
 //! - `until-stop`: the call never answers, and the process lives until it
 //!   is stopped;
 //! - `hang`: the call never answers;
-//! - `slow`: a host operation says it may wait up to 6 s, then the call
-//!   answers after 5 s, past the 4 s a quick call has by itself;
+//! - `slow`: a host operation says it may wait up to 3 s, then the call
+//!   answers after 2.5 s, past the 2 s a quick call has by itself in the
+//!   tests;
 //! - `exit-later`: the call answers, then the process ends with nothing
 //!   running;
 //! - `crash-at-next-load`: the call answers, and the process aborts when
@@ -120,9 +121,9 @@ impl Answering {
             "slow" => {
                 self.send(&FromProcess::Waiting {
                     id,
-                    up_to: Duration::from_secs(6),
+                    up_to: Duration::from_secs(3),
                 });
-                thread::sleep(Duration::from_secs(5));
+                thread::sleep(Duration::from_millis(2500));
             },
             folder if folder.starts_with("late") => {
                 thread::sleep(Duration::from_millis(300));

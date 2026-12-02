@@ -2,17 +2,18 @@
 //! what is written to it, the requests it has not answered, when each
 //! began and how long it may run, and the startup while it lasts.
 //!
-//! A request may run twice the deadline of its kind from the moment the
-//! process began it; a host operation that tells it is about to wait
+//! A request may run the margin times the deadline of its kind from the
+//! moment the process began it; a host operation that tells it is about to wait
 //! gives it that wait more. The setup and the loads a new process is told
 //! first are watched together, until all of them are answered.
 //!
 //! A request the process has not begun waits honestly while the startup
 //! lasts, or while the process runs one it began, such as the call before
 //! it in the same batch. Otherwise the process must begin a waiting
-//! request within [`BEGIN_DEADLINE`], counted from when the request was
-//! queued or the process last began or answered one, whichever is later;
-//! else it no longer reads its requests.
+//! request within its deadline to begin, counted from when the request
+//! was queued or the process last began or answered one, whichever is
+//! later; else it no longer reads its requests. The deadlines are the
+//! process's [`ProcessDeadlines`].
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -22,17 +23,7 @@ use std::time::{Duration, Instant};
 use super::unanswered::Reply;
 use crate::child::ChildProcess;
 use crate::message::{Request, ToProcess};
-
-/// How many times the deadline of its kind a request may run, from the
-/// moment the process began it, before the process is taken for hung.
-const DEADLINE_MARGIN: u32 = 2;
-
-/// How long a process that runs nothing it began may take to begin a
-/// waiting request. Begins are fast; it is long on purpose, since it only
-/// keeps OTTY from waiting forever on a process that stopped reading: a
-/// false alarm on a busy machine restarts the process and fails every
-/// waiting call, a late one only makes a rare call wait.
-const BEGIN_DEADLINE: Duration = Duration::from_secs(30);
+use crate::process_deadlines::ProcessDeadlines;
 
 /// The process that runs now.
 pub(super) struct Running {
@@ -42,6 +33,7 @@ pub(super) struct Running {
     pending: HashMap<u64, Pending>,
     startup: Option<Startup>,
     heard_at: Instant,
+    begin: Duration,
 }
 
 impl Running {
@@ -61,11 +53,13 @@ impl Running {
         self.child.as_ref()
     }
 
-    /// The process of start `generation`, written to through `writer`.
+    /// The process of start `generation`, written to through `writer` and
+    /// watched with `deadlines`.
     pub(super) fn new(
         generation: u64,
         writer: Sender<ToProcess>,
         child: Option<Arc<ChildProcess>>,
+        deadlines: ProcessDeadlines,
     ) -> Self {
         Self {
             generation,
@@ -74,6 +68,7 @@ impl Running {
             pending: HashMap::new(),
             startup: None,
             heard_at: Instant::now(),
+            begin: deadlines.begin(),
         }
     }
 
@@ -162,8 +157,8 @@ impl Running {
 
     /// Whether the process no longer begins its requests at `now`: its
     /// startup is done, it runs none it began, and a request it has not
-    /// begun has waited [`BEGIN_DEADLINE`] since it was queued and since
-    /// the process last began or answered one. While the startup lasts,
+    /// begun has waited the deadline to begin since it was queued and
+    /// since the process last began or answered one. While the startup lasts,
     /// only the startup's deadline watches the process.
     pub(super) fn is_unresponsive(&self, now: Instant) -> bool {
         if self.startup.is_some()
@@ -173,7 +168,7 @@ impl Running {
         }
 
         self.pending.values().any(|pending| {
-            pending.queued_at.max(self.heard_at) + BEGIN_DEADLINE <= now
+            pending.queued_at.max(self.heard_at) + self.begin <= now
         })
     }
 
@@ -198,6 +193,7 @@ pub(super) struct Pending {
     reply: Sender<Reply>,
     plugin: Option<String>,
     deadline: Duration,
+    margin: u32,
     is_call: bool,
     is_load: bool,
     is_startup: bool,
@@ -234,17 +230,20 @@ impl Pending {
     }
 
     /// `request` of the plugin `plugin`, queued now and answered on
-    /// `reply`; a request of the startup is watched with the whole startup.
+    /// `reply`, with the deadline `deadlines` give its kind; a request of
+    /// the startup is watched with the whole startup.
     pub(super) fn new(
         request: &Request,
         plugin: Option<String>,
         reply: Sender<Reply>,
         is_startup: bool,
+        deadlines: &ProcessDeadlines,
     ) -> Self {
         Self {
             reply,
             plugin,
-            deadline: request.kind().deadline(),
+            deadline: deadlines.call(request.kind()),
+            margin: deadlines.margin(),
             is_call: matches!(request, Request::Call { .. }),
             is_load: matches!(request, Request::Load { .. }),
             is_startup,
@@ -258,7 +257,7 @@ impl Pending {
     fn began(&mut self, now: Instant) {
         self.has_begun = true;
         if !self.is_startup {
-            self.kill_at = Some(now + self.deadline * DEADLINE_MARGIN);
+            self.kill_at = Some(now + self.deadline * self.margin);
         }
     }
 
@@ -282,15 +281,29 @@ pub(super) mod testing {
     use super::*;
     use crate::message::Bytes;
 
-    /// A request of the plugin `plugin`.
+    /// Short deadlines: 10 s to start, 1 s to begin, 1 s for a quick
+    /// call, 5 s for the others, which may run twice that.
+    pub(in super::super) fn deadlines() -> ProcessDeadlines {
+        ProcessDeadlines::new(
+            Duration::from_secs(10),
+            Duration::from_secs(1),
+            Duration::from_secs(1),
+            Duration::from_secs(5),
+            Duration::from_secs(5),
+            2,
+        )
+    }
+
+    /// A request of the plugin `plugin`, watched with [`deadlines`].
     pub(in super::super) fn pending(
         request: &Request,
         plugin: Option<&str>,
         is_startup: bool,
     ) -> Pending {
         let (reply, _) = mpsc::channel();
+        let plugin = plugin.map(String::from);
 
-        Pending::new(request, plugin.map(String::from), reply, is_startup)
+        Pending::new(request, plugin, reply, is_startup, &deadlines())
     }
 
     /// A begun request of the plugin `plugin`.
@@ -328,32 +341,30 @@ pub(super) mod testing {
 mod tests {
     use std::sync::mpsc;
 
-    use super::testing::{load, pending, quick};
+    use super::testing::{deadlines, load, pending, quick};
     use super::*;
 
-    /// A startup deadline, as long as the real one.
-    const STARTUP: Duration = Duration::from_secs(60);
-
-    /// A process just started, with nothing asked of it yet.
+    /// A process just started with the short [`deadlines`], with nothing
+    /// asked of it yet.
     fn running() -> Running {
         let (writer, _) = mpsc::channel();
 
-        Running::new(1, writer, None)
+        Running::new(1, writer, None, deadlines())
     }
 
-    /// A second less than [`BEGIN_DEADLINE`].
+    /// Half the time to begin a request.
     fn before_the_deadline() -> Duration {
-        BEGIN_DEADLINE - Duration::from_secs(1)
+        deadlines().begin() / 2
     }
 
-    /// A second more than [`BEGIN_DEADLINE`].
+    /// Twice the time to begin a request.
     fn past_the_deadline() -> Duration {
-        BEGIN_DEADLINE + Duration::from_secs(1)
+        deadlines().begin() * 2
     }
 
     /// A request is watched from the moment the process began it, not
     /// from the moment OTTY queued it; one of the startup is watched with
-    /// the whole startup.
+    /// the whole startup. It may run its deadline times the margin.
     #[test]
     fn the_deadline_runs_from_began() {
         let now = Instant::now();
@@ -365,7 +376,7 @@ mod tests {
         startup.began(now);
 
         assert_eq!(unbegun, None);
-        assert_eq!(queued.kill_at, Some(now + Duration::from_secs(4)));
+        assert_eq!(queued.kill_at, Some(now + Duration::from_secs(2)));
         assert_eq!(startup.kill_at, None);
     }
 
@@ -379,12 +390,12 @@ mod tests {
         call.began(now);
         call.waiting(Duration::from_secs(10), now + Duration::from_secs(1));
 
-        assert_eq!(call.kill_at, Some(now + Duration::from_secs(13)));
+        assert_eq!(call.kill_at, Some(now + Duration::from_secs(12)));
     }
 
     /// The bug: a request written to a process that no longer reads its
     /// input is never begun. While the process runs nothing it began, it
-    /// must begin the request within [`BEGIN_DEADLINE`].
+    /// must begin the request within its deadline to begin.
     #[test]
     fn an_unbegun_request_of_an_idle_process_makes_it_unresponsive() {
         let mut running = running();
@@ -408,7 +419,7 @@ mod tests {
         running.began(1, now);
         running.expect(2, pending(&quick(), Some("a"), false));
 
-        let much_later = now + BEGIN_DEADLINE * 10;
+        let much_later = now + deadlines().begin() * 10;
         assert!(!running.is_unresponsive(much_later));
     }
 
@@ -419,7 +430,7 @@ mod tests {
     fn the_wait_to_begin_runs_from_the_last_answer() {
         let mut running = running();
         let now = Instant::now();
-        let answered_at = now + BEGIN_DEADLINE * 3;
+        let answered_at = now + deadlines().begin() * 3;
 
         running.expect(1, pending(&load(), Some("a"), false));
         running.began(1, now);
@@ -441,12 +452,14 @@ mod tests {
     fn nothing_is_unresponsive_while_the_startup_lasts() {
         let mut running = running();
         let now = Instant::now();
-        let started_at = now + Duration::from_secs(55);
+        let startup = deadlines().startup();
+        let started_at = now + startup - Duration::from_secs(1);
 
         running.expect(1, pending(&quick(), None, true));
-        running.watch_startup(BTreeSet::from([1]), now + STARTUP);
+        running.watch_startup(BTreeSet::from([1]), now + startup);
         running.expect(2, pending(&load(), Some("a"), false));
-        let during = running.is_unresponsive(now + Duration::from_secs(50));
+        let during =
+            running.is_unresponsive(started_at - before_the_deadline());
         let answer = Reply::Answer(serde_json::Value::Null);
         let _ = running.answered(1, answer, started_at);
 

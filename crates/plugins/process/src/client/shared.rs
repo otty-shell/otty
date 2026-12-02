@@ -34,15 +34,12 @@ use crate::message::{
     BUILD_ID, Bytes, EngineSetup, FromProcess, LoadAnswer, Request, ToProcess,
 };
 use crate::part_health::PartHealth;
+use crate::process_deadlines::ProcessDeadlines;
 use crate::process_health::ProcessHealth;
 use crate::refusal::Refusal;
 use crate::request_error::Unanswered;
 use crate::server::VERSION_MISMATCH_EXIT;
 use crate::stop_window::StopWindow;
-
-/// How long a new process may take to set its engine up and load every
-/// plugin again; its requests are not watched one by one.
-const STARTUP_DEADLINE: Duration = Duration::from_secs(60);
 
 /// How long OTTY waits for the process to end by itself when it quits,
 /// before it kills its group.
@@ -56,6 +53,7 @@ const EXIT_CODE_WAIT: Duration = Duration::from_millis(200);
 pub(super) struct Shared {
     command: ProcessCommand,
     setup: EngineSetup,
+    deadlines: ProcessDeadlines,
     spawner: Option<Spawner>,
     next_id: AtomicU64,
     suspects: RwLock<()>,
@@ -69,11 +67,12 @@ impl Shared {
     }
 
     /// The shared state of a process started with `command` when a request
-    /// first needs it, its engine set up with `setup`; its deadlines are
-    /// watched from now on.
+    /// first needs it, its engine set up with `setup`; it is watched with
+    /// `deadlines` from now on.
     pub(super) fn new(
         command: ProcessCommand,
         setup: EngineSetup,
+        deadlines: ProcessDeadlines,
     ) -> Arc<Self> {
         let spawner = match &command.start {
             Start::Child { .. } => Some(Spawner::new()),
@@ -83,6 +82,7 @@ impl Shared {
         let shared = Arc::new(Self {
             command,
             setup,
+            deadlines,
             spawner,
             next_id: AtomicU64::new(1),
             suspects: RwLock::new(()),
@@ -361,7 +361,7 @@ impl Shared {
     }
 
     /// Stops the process when a request it began ran past its margin at
-    /// `now`, its setup and loads past [`STARTUP_DEADLINE`], or, running
+    /// `now`, its setup and loads past their deadline, or, running
     /// nothing it began, it did not begin a waiting request in time.
     pub(super) fn check_deadlines(self: &Arc<Self>, now: Instant) {
         let mut state = self.lock();
@@ -487,7 +487,9 @@ impl Shared {
             return Err(Unanswered::NotStarted("no process".to_string()));
         };
 
-        running.expect(id, Pending::new(&request, plugin, reply, false));
+        let pending =
+            Pending::new(&request, plugin, reply, false, &self.deadlines);
+        running.expect(id, pending);
         running.send(ToProcess { id, request });
 
         Ok(running.writer())
@@ -576,7 +578,7 @@ impl Shared {
     /// Starts the process when none runs, and sends what it must be told
     /// first: its engine's setup and OTTY's build, the keyring plugins,
     /// the language and every plugin that is not paused, with its program
-    /// paths. They are watched together, with [`STARTUP_DEADLINE`], and
+    /// paths. They are watched together, with the startup deadline, and
     /// blamed on nobody but a plugin that was loading.
     fn start_if_needed(
         self: &Arc<Self>,
@@ -596,19 +598,25 @@ impl Shared {
         read_answers(weak.clone(), generation, spawned.reader);
         let writer = write_requests(spawned.writer, weak, generation);
 
-        let mut running = Running::new(generation, writer, spawned.child);
+        let mut running =
+            Running::new(generation, writer, spawned.child, self.deadlines);
         let mut waiting = BTreeSet::new();
         for (message, plugin) in self.replay(state) {
             let (unheard, _) = mpsc::channel();
+            let pending = Pending::new(
+                &message.request,
+                plugin,
+                unheard,
+                true,
+                &self.deadlines,
+            );
 
             waiting.insert(message.id);
-            running.expect(
-                message.id,
-                Pending::new(&message.request, plugin, unheard, true),
-            );
+            running.expect(message.id, pending);
             running.send(message);
         }
-        running.watch_startup(waiting, Instant::now() + STARTUP_DEADLINE);
+        let until = Instant::now() + self.deadlines.startup();
+        running.watch_startup(waiting, until);
         state.running = Some(running);
 
         Ok(())

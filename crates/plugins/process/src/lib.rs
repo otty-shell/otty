@@ -28,7 +28,8 @@
 //! before the process is killed with its process group. So is a process
 //! that ends, that does not set up and load the plugins in a minute, or
 //! that, running nothing it began, does not begin a waiting request in
-//! 30 s.
+//! 30 s. These are the default [`ProcessDeadlines`]; tests give shorter
+//! ones with [`PluginProcess::with_deadlines`].
 //! Only the certain culprit of a stop is blamed: the plugin of a call that
 //! hung, the plugin that was loading, or the one plugin whose calls ran;
 //! several plugins running make suspects, whose calls then run alone. A
@@ -55,6 +56,7 @@ mod part_call_error;
 mod part_health;
 mod plugin_slot;
 mod price_asks;
+mod process_deadlines;
 mod process_health;
 mod refusal;
 mod request_error;
@@ -72,6 +74,7 @@ pub use crate::client::{PluginLoadError, PluginProcess, ProcessCommand};
 pub use crate::message::{BUILD_ID, EngineSetup, GivenKey};
 pub use crate::part_call_error::PartCallError;
 pub use crate::part_health::{PAUSE_AFTER, PartHealth};
+pub use crate::process_deadlines::ProcessDeadlines;
 pub use crate::process_health::ProcessHealth;
 pub use crate::refusal::Refusal;
 pub use crate::request_error::{RequestError, Unanswered};
