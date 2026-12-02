@@ -29,10 +29,26 @@ const CLOSE_GRACE_PERIOD: Duration = Duration::from_secs(1);
 /// How often a closed session checks whether its child has exited.
 const CLOSE_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
-/// Lets one session start at a time: between `openpty` and marking the new
-/// terminal close-on-exec, a program started by another session on another
-/// thread would get a copy of it.
-static SPAWN_LOCK: Mutex<()> = Mutex::new(());
+/// The first descriptor a started program must not inherit: 0, 1 and 2 are
+/// its terminal.
+const FIRST_INHERITED_FD: libc::c_int = 3;
+
+/// How far up a started program's descriptors are marked close-on-exec when
+/// the system cannot mark them all at once (macOS, or Linux before 5.11).
+///
+/// Descriptors get the lowest free number, so one at 4096 or above exists
+/// only while OTTY holds more than 4000 open files; the highest one of a
+/// running OTTY was 51. kitty checks 256. The limit on open files alone is no
+/// bound: a shell may set it to 1048576 or to no limit, and checking a
+/// million numbers costs about 100 ms per started program on macOS, while
+/// 4096 costs about 0.4 ms.
+const FD_SWEEP_CAP: libc::c_int = 4096;
+
+/// Lets one thread at a time open a new terminal. On macOS `openpty` run
+/// by several threads at once, as when several tabs open together,
+/// sometimes fails with error -6, which is no documented error code; in
+/// parallel test runs about one run in five lost a session to it.
+static OPENPTY_LOCK: Mutex<()> = Mutex::new(());
 
 /// Local pseudo terminal session that owns the spawned child process.
 pub struct LocalSession {
@@ -344,10 +360,12 @@ impl LocalSessionBuilder {
     /// Spawn the configured command and return an interactive PTY session that
     /// can be registered with Mio.
     pub fn spawn(mut self) -> Result<LocalSession, SessionError> {
-        let _spawn_guard =
-            SPAWN_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let result = {
+            let _openpty_guard =
+                OPENPTY_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+            openpty(Some(&self.size.into()), None)?
+        };
 
-        let result = openpty(Some(&self.size.into()), None)?;
         let master = unsafe { File::from_raw_fd(result.master.into_raw_fd()) };
         let slave = unsafe { File::from_raw_fd(result.slave.into_raw_fd()) };
         let raw_master = master.as_raw_fd();
@@ -356,12 +374,15 @@ impl LocalSessionBuilder {
         // Programs started later, such as the shell of the next tab, must
         // not get copies of this terminal: a copy of our side would keep
         // it open after the session closes, so its program would never be
-        // hung up. `SPAWN_LOCK` keeps other sessions from starting their
-        // programs before this is done.
+        // hung up. These calls cover programs that any part of OTTY starts
+        // from now on. A session that another thread starts between
+        // `openpty` and these calls is covered by the sweep in its own
+        // child below.
         set_close_on_exec(raw_master)?;
         set_close_on_exec(raw_slave)?;
 
         let work_dir = self.work_dir;
+        let fd_sweep_end = fd_sweep_end();
 
         unsafe {
             let stdin_slave = slave.try_clone()?;
@@ -403,6 +424,11 @@ impl LocalSessionBuilder {
 
                     libc::close(raw_master);
                     libc::close(raw_slave);
+
+                    // The program gets only its terminal, even if another
+                    // thread opened a file and has not yet marked it
+                    // close-on-exec when we forked.
+                    mark_inherited_fds_close_on_exec(fd_sweep_end);
 
                     Ok(())
                 });
@@ -455,6 +481,66 @@ fn send_hang_up(pid: i32) -> Result<bool, SessionError> {
     Err(SessionError::IO(err))
 }
 
+/// One past the last descriptor that [`mark_inherited_fds_close_on_exec`]
+/// checks: the soft limit on open files, but at most [`FD_SWEEP_CAP`].
+///
+/// Read before `fork`, because the child may only make plain system calls.
+fn fd_sweep_end() -> libc::c_int {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+
+    let result = unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) };
+    if result != 0 {
+        return FD_SWEEP_CAP;
+    }
+
+    fd_sweep_end_for(limit.rlim_cur)
+}
+
+/// The sweep end for the soft limit on open files `soft_limit`; no limit
+/// counts as a huge one.
+fn fd_sweep_end_for(soft_limit: libc::rlim_t) -> libc::c_int {
+    match libc::c_int::try_from(soft_limit) {
+        Ok(limit) => limit.min(FD_SWEEP_CAP),
+        Err(_) => FD_SWEEP_CAP,
+    }
+}
+
+/// Mark every descriptor from 3 up close-on-exec, so the started program
+/// gets only its terminal. Descriptors below `sweep_end` are checked one by
+/// one where the system cannot mark them all at once.
+///
+/// Runs in the child between `fork` and `exec`, so it makes only plain
+/// system calls: no allocation and no locks. It marks instead of closing,
+/// as kitty does: on macOS closing a descriptor the system guards, such as
+/// one of Metal or libdispatch, kills the process.
+fn mark_inherited_fds_close_on_exec(sweep_end: libc::c_int) {
+    #[cfg(target_os = "linux")]
+    {
+        let result = unsafe {
+            libc::syscall(
+                libc::SYS_close_range,
+                FIRST_INHERITED_FD as libc::c_uint,
+                libc::c_uint::MAX,
+                libc::CLOSE_RANGE_CLOEXEC,
+            )
+        };
+        if result == 0 {
+            return;
+        }
+    }
+
+    for fd in FIRST_INHERITED_FD..sweep_end {
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+        if flags != -1 && flags & libc::FD_CLOEXEC == 0 {
+            unsafe { libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) };
+        }
+    }
+}
+
+/// Mark `raw_fd` close-on-exec, so programs started later do not get it.
 fn set_close_on_exec(raw_fd: i32) -> Result<(), SessionError> {
     unsafe {
         let flags = libc::fcntl(raw_fd, libc::F_GETFD);
@@ -492,7 +578,10 @@ mod tests {
     use nix::errno::Errno;
     use nix::libc;
 
-    use super::{LocalSession, Pollable, Session, SessionError, local};
+    use super::{
+        FD_SWEEP_CAP, LocalSession, Pollable, Session, SessionError,
+        fd_sweep_end_for, local,
+    };
 
     /// How long a test waits for `close` before it calls it hung.
     const CLOSE_TIME_LIMIT: Duration = Duration::from_secs(5);
@@ -768,6 +857,48 @@ mod tests {
         let left_over = lock_file.exists();
         let _ = std::fs::remove_file(&lock_file);
         assert!(!left_over, "the lock file is left after close");
+    }
+
+    /// A shell started by a session does not get the other open files of
+    /// OTTY, such as a pipe some other part of it has just made and not
+    /// yet marked close-on-exec.
+    #[test]
+    fn a_started_program_does_not_get_other_open_files() {
+        let mut pipe_fds = [0; 2];
+        let result = unsafe { libc::pipe(pipe_fds.as_mut_ptr()) };
+        assert_eq!(result, 0, "failed to create a pipe");
+        let [read_fd, write_fd] = pipe_fds;
+        let script = format!(
+            "if [ -e /dev/fd/{write_fd} ]; then echo open; else echo closed; fi"
+        );
+
+        let session = spawn_shell(&script, &[]);
+        let output = session.map(|mut session| {
+            let output = read_output(&mut session);
+            let _code = close_in_time(session);
+            output
+        });
+
+        unsafe {
+            libc::close(read_fd);
+            libc::close(write_fd);
+        }
+
+        let Some(output) = output else {
+            return;
+        };
+        let output = output.expect("failed to read output");
+        assert_eq!(output.trim(), "closed");
+    }
+
+    /// A low limit on open files, as macOS gives apps started from the
+    /// Finder, is checked in full, and a huge one, as a shell may give, is
+    /// cut to the cap so that starting a program stays fast.
+    #[test]
+    fn the_descriptor_sweep_ends_at_the_open_file_limit_or_the_cap() {
+        assert_eq!(fd_sweep_end_for(256), 256);
+        assert_eq!(fd_sweep_end_for(1_048_576), FD_SWEEP_CAP);
+        assert_eq!(fd_sweep_end_for(libc::RLIM_INFINITY), FD_SWEEP_CAP);
     }
 
     /// A program that ignores the hang-up is killed once the grace period
