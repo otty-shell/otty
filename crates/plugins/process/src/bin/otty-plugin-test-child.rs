@@ -161,6 +161,8 @@ impl Answering {
 }
 
 fn main() {
+    close_inherited_fds();
+
     let is_other_build = std::env::args().any(|arg| arg == "--other-build");
     let exits_86 = std::env::args().any(|arg| arg == "--exit-86");
     let mut input = io::stdin().lock();
@@ -272,6 +274,27 @@ fn main() {
             },
             Request::EndBatch { .. } => {},
             _ => answering.answer(id, serde_json::Value::Null),
+        }
+    }
+}
+
+/// Closes every file descriptor the child got past stdin, stdout and
+/// stderr. On macOS the standard library makes a pipe and marks it
+/// close-on-exec in two steps, so a child that a test beside this one
+/// starts in between inherits that test's pipe ends and holds them open:
+/// OTTY then does not see that test's child crash or close its stdin.
+fn close_inherited_fds() {
+    #[cfg(unix)]
+    {
+        let inherited: Vec<i32> = std::fs::read_dir("/dev/fd")
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
+            .filter(|fd| *fd > 2)
+            .collect();
+
+        for fd in inherited {
+            let _ = nix::unistd::close(fd);
         }
     }
 }
