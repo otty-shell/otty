@@ -12,7 +12,9 @@
 ### About
 
 <div align="center">
-    <img src="./assets/otty.png">
+    <a href="https://otty.run">
+        <img src="./assets/hero.webp" width="1200" alt="OTTY in Terminal mode: cargo test --workspace runs in a command block and passes, a mistyped command fails with exit 127, and the block menu collapses the cargo block. Then the window switches to Containers mode and selects another container, switches to Agents mode, where the Limits of an Anthropic subscription fill, and goes back to Terminal mode.">
+    </a>
 </div>
 
 OTTY is not just another blazing-fast terminal emulator. It starts from a different premise: the terminal should be the primary workspace for development and operations, not just a shell inside a fragmented toolchain.
