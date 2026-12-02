@@ -173,6 +173,9 @@ pub struct TerminalEngine<P, E, S> {
     events: VecDeque<TerminalEvent>,
     latest_snapshot: LatestSnapshot,
     sync_state: SyncState,
+    /// The session was closed by a `Shutdown` request, so later requests
+    /// are dropped.
+    shut_down: bool,
 }
 
 impl<P, E, S> TerminalEngine<P, E, S>
@@ -219,6 +222,7 @@ where
                 events: VecDeque::new(),
                 latest_snapshot,
                 sync_state: SyncState::new(),
+                shut_down: false,
             },
             handle,
             events,
@@ -357,6 +361,12 @@ where
     pub fn process_request(&mut self, request: TerminalRequest) -> Result<()> {
         use TerminalRequest::*;
 
+        // A closed session can take nothing more, such as the resize of a
+        // tab that is being closed.
+        if self.shut_down {
+            return Ok(());
+        }
+
         match request {
             WriteBytes(bytes) => {
                 debug!(
@@ -391,6 +401,7 @@ where
             },
             Shutdown => {
                 let _ = self.close();
+                self.shut_down = true;
             },
         }
 
@@ -620,8 +631,8 @@ mod tests {
     use crate::surface::{SnapshotDamage, Surface, SurfaceConfig};
     use crate::terminal::channel::ChannelConfig;
     use crate::tests::{
-        EioSession, FakeSession, PartialSession, StubParser, assert_snapshot,
-        collect_events, exit_ok,
+        ClosingSession, EioSession, FakeSession, PartialSession, StubParser,
+        assert_snapshot, collect_events, exit_ok,
     };
     use crate::{DefaultParser, Error};
 
@@ -1026,6 +1037,35 @@ mod tests {
         assert_snapshot(
             handle.take_snapshot().expect("the announced snapshot"),
         );
+
+        Ok(())
+    }
+
+    /// Requests that come after the shutdown, such as a resize or a key
+    /// press of a tab being closed, are dropped: the closed session cannot
+    /// take them, and they must not stop the event loop with an error.
+    #[test]
+    fn requests_after_shutdown_are_dropped() -> Result<()> {
+        let session = ClosingSession::default();
+        let parser = StubParser::default();
+        let surface =
+            Surface::new(SurfaceConfig::default(), &TerminalSize::default());
+        let (mut engine, _handle, _events) = TerminalEngine::new(
+            session,
+            parser,
+            surface,
+            TerminalOptions::default(),
+        )?;
+
+        engine.queue_request(TerminalRequest::Shutdown)?;
+        engine
+            .queue_request(TerminalRequest::Resize(TerminalSize::default()))?;
+        engine.queue_request(TerminalRequest::WriteBytes(b"late".to_vec()))?;
+
+        engine.tick()?;
+
+        assert_eq!(engine.session.calls_after_close, 0);
+        assert!(!engine.has_pending_output());
 
         Ok(())
     }

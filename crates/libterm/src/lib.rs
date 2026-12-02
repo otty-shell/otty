@@ -182,6 +182,61 @@ pub(crate) mod tests {
         }
     }
 
+    /// A session that, like a closed PTY, refuses writes and resizes with
+    /// `EIO` once it is closed, and counts them.
+    #[derive(Default)]
+    pub struct ClosingSession {
+        closed: bool,
+        pub calls_after_close: usize,
+    }
+
+    impl ClosingSession {
+        fn refuse_if_closed(&mut self) -> std::result::Result<(), io::Error> {
+            if !self.closed {
+                return Ok(());
+            }
+
+            self.calls_after_close += 1;
+            Err(io::Error::from_raw_os_error(5))
+        }
+    }
+
+    impl pty::Session for ClosingSession {
+        fn read(
+            &mut self,
+            _buf: &mut [u8],
+        ) -> std::result::Result<usize, pty::SessionError> {
+            Err(io::Error::from(io::ErrorKind::WouldBlock).into())
+        }
+
+        fn write(
+            &mut self,
+            input: &[u8],
+        ) -> std::result::Result<usize, pty::SessionError> {
+            self.refuse_if_closed()?;
+            Ok(input.len())
+        }
+
+        fn resize(
+            &mut self,
+            _size: pty::PtySize,
+        ) -> std::result::Result<(), pty::SessionError> {
+            self.refuse_if_closed().map_err(pty::SessionError::Resize)
+        }
+
+        fn close(&mut self) -> std::result::Result<i32, pty::SessionError> {
+            self.closed = true;
+            Ok(0)
+        }
+
+        fn try_get_child_exit_status(
+            &mut self,
+        ) -> std::result::Result<Option<ExitStatus>, pty::SessionError>
+        {
+            Ok(None)
+        }
+    }
+
     #[derive(Default)]
     pub struct PartialSession {
         max_per_call: usize,

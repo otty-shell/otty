@@ -564,6 +564,10 @@ fn mark_inherited_fds_close_on_exec(sweep_end: libc::c_int) {
 fn set_close_on_exec(raw_fd: i32) -> Result<(), SessionError> {
     unsafe {
         let flags = libc::fcntl(raw_fd, libc::F_GETFD);
+        if flags == -1 {
+            return Err(SessionError::IO(io::Error::last_os_error()));
+        }
+
         let result =
             libc::fcntl(raw_fd, libc::F_SETFD, flags | libc::FD_CLOEXEC);
         if result != 0 {
@@ -592,7 +596,6 @@ mod tests {
     use std::io::ErrorKind;
     use std::os::unix::process::CommandExt;
     use std::process::Command;
-    use std::sync::mpsc;
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -601,12 +604,13 @@ mod tests {
     use nix::libc;
 
     use super::{
-        CLOSE_GRACE_PERIOD, FD_SWEEP_CAP, LocalSession, Pollable, Session,
-        SessionError, fd_sweep_end_for, local, send_hang_up,
+        CLOSE_GRACE_PERIOD, FD_SWEEP_CAP, Pollable, Session, SessionError,
+        fd_sweep_end_for, local, send_hang_up,
     };
-
-    /// How long a test waits for `close` before it calls it hung.
-    const CLOSE_TIME_LIMIT: Duration = Duration::from_secs(5);
+    use crate::testing::{
+        close_in_time, spawn_shell, start_closing, wait_for_close,
+        wait_for_exit, wait_for_file,
+    };
 
     fn read_output(session: &mut impl Session) -> Result<String, SessionError> {
         let mut buffer = [0u8; 1024];
@@ -668,73 +672,6 @@ mod tests {
         }
 
         Ok(())
-    }
-
-    /// Run `sh -c script` with the extra arguments and the PTY as its
-    /// controlling terminal, as terminal tabs and the hidden terminal for
-    /// plugins do, or `None` when the system does not let the test
-    /// allocate a PTY.
-    fn spawn_shell(script: &str, args: &[String]) -> Option<LocalSession> {
-        match local("/bin/sh")
-            .with_arg("-c")
-            .with_arg(script)
-            .with_args(args)
-            .set_controling_tty_enable()
-            .spawn()
-        {
-            Ok(session) => Some(session),
-            Err(SessionError::Nix(Errno::EACCES)) => {
-                eprintln!("skipping test; PTY allocation denied (EACCES)");
-                None
-            },
-            Err(err) => panic!("failed to spawn session: {err:?}"),
-        }
-    }
-
-    /// Close the session on its own thread and wait for it up to
-    /// [`CLOSE_TIME_LIMIT`]. A hung `close` fails the test instead of
-    /// hanging it; the hung thread is left behind.
-    fn close_in_time(session: LocalSession) -> i32 {
-        let finished = start_closing(session);
-
-        wait_for_close(&finished)
-    }
-
-    /// Close the session on its own thread; its result comes through the
-    /// returned channel.
-    fn start_closing(
-        mut session: LocalSession,
-    ) -> mpsc::Receiver<Result<i32, SessionError>> {
-        let (done, finished) = mpsc::channel();
-        thread::spawn(move || {
-            let result = session.close();
-            let _ = done.send(result);
-        });
-
-        finished
-    }
-
-    /// Wait for a close begun by [`start_closing`] up to
-    /// [`CLOSE_TIME_LIMIT`], and fail the test if it does not end in time.
-    fn wait_for_close(
-        finished: &mpsc::Receiver<Result<i32, SessionError>>,
-    ) -> i32 {
-        match finished.recv_timeout(CLOSE_TIME_LIMIT) {
-            Ok(result) => result.expect("failed to close"),
-            Err(_) => panic!("close did not return in {CLOSE_TIME_LIMIT:?}"),
-        }
-    }
-
-    /// Wait up to two seconds for `path` to appear.
-    fn wait_for_file(path: &std::path::Path) -> bool {
-        for _ in 0..200 {
-            if path.exists() {
-                return true;
-            }
-            thread::sleep(Duration::from_millis(10));
-        }
-
-        false
     }
 
     #[test]
@@ -853,8 +790,9 @@ mod tests {
     /// it.
     #[test]
     fn closed_session_lets_the_program_clean_up_with_unread_output() {
+        let pid = std::process::id();
         let lock_file = std::env::temp_dir()
-            .join(format!("otty-pty-close-flood-{}.swp", std::process::id()));
+            .join(format!("otty-pty-close-flood-{pid}.swp"));
         let lock_path = lock_file.to_string_lossy().into_owned();
         let script = "trap 'echo bye; rm -f \"$0\"; exit 0' HUP; : > \"$0\"; \
                       while :; do echo flood; done";
@@ -876,8 +814,9 @@ mod tests {
     /// session still hangs up its program.
     #[test]
     fn a_later_program_does_not_keep_a_closed_terminal_open() {
+        let pid = std::process::id();
         let lock_file = std::env::temp_dir()
-            .join(format!("otty-pty-close-later-{}.swp", std::process::id()));
+            .join(format!("otty-pty-close-later-{pid}.swp"));
         let lock_path = lock_file.to_string_lossy().into_owned();
         let script = "trap 'echo bye; rm -f \"$0\"; exit 0' HUP; : > \"$0\"; \
                       while :; do echo flood; done";
@@ -968,10 +907,11 @@ mod tests {
     /// grace period can only come from the one sent to the whole group.
     #[test]
     fn a_program_in_the_shells_group_gets_the_hang_up_at_once() {
+        let pid = std::process::id();
         let started_file = std::env::temp_dir()
-            .join(format!("otty-pty-close-group-{}.start", std::process::id()));
+            .join(format!("otty-pty-close-group-{pid}.start"));
         let hung_up_file = std::env::temp_dir()
-            .join(format!("otty-pty-close-group-{}.hup", std::process::id()));
+            .join(format!("otty-pty-close-group-{pid}.hup"));
         let _ = std::fs::remove_file(&hung_up_file);
         let args = [
             started_file.to_string_lossy().into_owned(),
@@ -1068,7 +1008,7 @@ mod tests {
         let Some(mut session) = spawn_shell("exit 3", &[]) else {
             return;
         };
-        thread::sleep(Duration::from_millis(100));
+        assert!(wait_for_exit(&mut session), "the program did not exit");
         let first = session.close().expect("failed to close");
         let started = Instant::now();
 
