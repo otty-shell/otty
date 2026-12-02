@@ -1,13 +1,13 @@
 //! The plugin process as OTTY watches it, with a test child process in
 //! place of `otty --plugin-host` (issue 01 of spec
-//! 2026-11-27-plugins-on-trust): restart on exit, on a crash and on a hung
-//! call, the plugins loaded again, only the certain culprit blamed and
+//! 2026-11-27-plugins-on-trust): restart on exit, on a crash, on a hung
+//! call and on a process that stops reading, the plugins loaded again, only the certain culprit blamed and
 //! paused while the others keep working, the limit of stops, a plugin that
 //! crashes while it loads, another build of OTTY, and the prices a part
 //! asks OTTY for while it reads.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -155,6 +155,21 @@ fn until_answered(
         last = detect(plugin, agent, "home");
     }
     last
+}
+
+/// What `work` gives, on a thread of its own, if it gives it within
+/// `limit`; a test that would wait forever fails instead.
+fn within<T: Send + 'static>(
+    limit: Duration,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (sender, result) = mpsc::channel();
+
+    thread::spawn(move || {
+        let _ = sender.send(work());
+    });
+
+    result.recv_timeout(limit).ok()
 }
 
 /// The one call running when the process ends is its cause; the process
@@ -394,6 +409,37 @@ fn a_process_that_can_no_longer_be_written_to_is_started_again() {
 
     assert_eq!(closed, Ok(ProfileStatus::Found));
     assert_eq!(again, Ok(ProfileStatus::Found));
+}
+
+/// A process that stops reading its requests but lives on never begins
+/// the next one. While it runs nothing it began, it has the margin of a
+/// quick call, 4 s, to begin it; then it is ended and started again. The
+/// waiting call fails as a stop, not as its part's fault. The bound above
+/// is loose, for a busy machine.
+#[test]
+fn a_process_that_stops_reading_its_requests_is_started_again() {
+    let process = process();
+    let plugin = load(&process, "example", &["agent"]);
+
+    let stopped = detect(&plugin, "agent", "stop-reading");
+    let started = Instant::now();
+    let unbegun = within(Duration::from_secs(30), {
+        let plugin = Arc::clone(&plugin);
+        move || detect(&plugin, "agent", "home")
+    });
+    let took = started.elapsed();
+    let again = within(Duration::from_secs(30), move || {
+        detect(&plugin, "agent", "home")
+    });
+
+    assert_eq!(stopped, Ok(ProfileStatus::Found));
+    assert!(
+        matches!(unbegun, Some(Err(PartCallError::ProcessStopped(_)))),
+        "{unbegun:?}"
+    );
+    assert!(took >= Duration::from_secs(4), "{took:?}");
+    assert_eq!(again, Some(Ok(ProfileStatus::Found)));
+    assert_eq!(process.health().stop(), None);
 }
 
 /// A plugin process of another build exits; OTTY asks for its own

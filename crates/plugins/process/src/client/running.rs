@@ -6,11 +6,20 @@
 //! process began it; a host operation that tells it is about to wait
 //! gives it that wait more. The setup and the loads a new process is told
 //! first are watched together, until all of them are answered.
+//!
+//! A request the process has not begun waits honestly while the startup
+//! lasts, or while the process runs one it began, such as the call before
+//! it in the same batch. Otherwise the process must begin a waiting
+//! request within the margin of a quick call, counted from when the
+//! request was queued or the process last began or answered one,
+//! whichever is later; else it no longer reads its requests.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
+
+use otty_plugin_host::CallKind;
 
 use super::unanswered::Reply;
 use crate::child::ChildProcess;
@@ -27,6 +36,7 @@ pub(super) struct Running {
     child: Option<Arc<ChildProcess>>,
     pending: HashMap<u64, Pending>,
     startup: Option<Startup>,
+    heard_at: Instant,
 }
 
 impl Running {
@@ -58,6 +68,7 @@ impl Running {
             child,
             pending: HashMap::new(),
             startup: None,
+            heard_at: Instant::now(),
         }
     }
 
@@ -83,6 +94,8 @@ impl Running {
 
     /// The process began the request `id` at `now`.
     pub(super) fn began(&mut self, id: u64, now: Instant) {
+        self.heard_at = now;
+
         if let Some(pending) = self.pending.get_mut(&id) {
             pending.began(now);
         }
@@ -101,10 +114,17 @@ impl Running {
         self.pending.get(&id).map(|pending| &pending.reply)
     }
 
-    /// The request `id` got `reply`: the plugin it was for, if it was a
-    /// call of the contract; a load or a setup tells nothing of a plugin's
-    /// health.
-    pub(super) fn answered(&mut self, id: u64, reply: Reply) -> Option<String> {
+    /// The request `id` got `reply` at `now`: the plugin it was for, if it
+    /// was a call of the contract; a load or a setup tells nothing of a
+    /// plugin's health.
+    pub(super) fn answered(
+        &mut self,
+        id: u64,
+        reply: Reply,
+        now: Instant,
+    ) -> Option<String> {
+        self.heard_at = now;
+
         if let Some(startup) = &mut self.startup {
             startup.waiting.remove(&id);
             if startup.waiting.is_empty() {
@@ -135,6 +155,24 @@ impl Running {
             .is_some_and(|startup| startup.until <= now)
     }
 
+    /// Whether the process no longer begins its requests at `now`: its
+    /// startup is done, it runs none it began, and a request it has not
+    /// begun has waited twice the deadline of a quick call since it was
+    /// queued and since the process last began or answered one. While the
+    /// startup lasts, only the startup's deadline watches the process.
+    pub(super) fn is_unresponsive(&self, now: Instant) -> bool {
+        if self.startup.is_some()
+            || self.pending.values().any(Pending::has_begun)
+        {
+            return false;
+        }
+
+        let margin = CallKind::Quick.deadline() * DEADLINE_MARGIN;
+        self.pending
+            .values()
+            .any(|pending| pending.queued_at.max(self.heard_at) + margin <= now)
+    }
+
     /// The child and the requests that were not answered, once the
     /// process ended; the queue to it closes.
     pub(super) fn into_ended(
@@ -160,6 +198,7 @@ pub(super) struct Pending {
     is_load: bool,
     is_startup: bool,
     has_begun: bool,
+    queued_at: Instant,
     kill_at: Option<Instant>,
 }
 
@@ -190,8 +229,8 @@ impl Pending {
         self.has_begun
     }
 
-    /// `request` of the plugin `plugin`, answered on `reply`; a request of
-    /// the startup is watched with the whole startup.
+    /// `request` of the plugin `plugin`, queued now and answered on
+    /// `reply`; a request of the startup is watched with the whole startup.
     pub(super) fn new(
         request: &Request,
         plugin: Option<String>,
@@ -206,6 +245,7 @@ impl Pending {
             is_load: matches!(request, Request::Load { .. }),
             is_startup,
             has_begun: false,
+            queued_at: Instant::now(),
             kill_at: None,
         }
     }
@@ -282,8 +322,20 @@ pub(super) mod testing {
 
 #[cfg(test)]
 mod tests {
-    use super::testing::{pending, quick};
+    use std::sync::mpsc;
+
+    use super::testing::{load, pending, quick};
     use super::*;
+
+    /// A startup deadline, as long as the real one.
+    const STARTUP: Duration = Duration::from_secs(60);
+
+    /// A process just started, with nothing asked of it yet.
+    fn running() -> Running {
+        let (writer, _) = mpsc::channel();
+
+        Running::new(1, writer, None)
+    }
 
     /// A request is watched from the moment the process began it, not
     /// from the moment OTTY queued it; one of the startup is watched with
@@ -314,5 +366,79 @@ mod tests {
         call.waiting(Duration::from_secs(10), now + Duration::from_secs(1));
 
         assert_eq!(call.kill_at, Some(now + Duration::from_secs(13)));
+    }
+
+    /// The bug: a request written to a process that no longer reads its
+    /// input is never begun. While the process runs nothing it began, it
+    /// must begin the request within the margin of a quick call.
+    #[test]
+    fn an_unbegun_request_of_an_idle_process_makes_it_unresponsive() {
+        let mut running = running();
+        let queued = Instant::now();
+
+        running.expect(1, pending(&quick(), Some("a"), false));
+
+        assert!(!running.is_unresponsive(queued + Duration::from_secs(1)));
+        assert!(running.is_unresponsive(queued + Duration::from_secs(5)));
+    }
+
+    /// A request that waits behind a request the process began, such as
+    /// the next call of the same batch or the next load, waits honestly:
+    /// only the begun request's own deadline watches the process then.
+    #[test]
+    fn a_request_waiting_behind_a_begun_one_is_not_a_hang() {
+        let mut running = running();
+        let now = Instant::now();
+
+        running.expect(1, pending(&load(), Some("a"), false));
+        running.began(1, now);
+        running.expect(2, pending(&quick(), Some("a"), false));
+
+        assert!(!running.is_unresponsive(now + Duration::from_secs(60)));
+    }
+
+    /// The wait to begin runs from the last request the process answered,
+    /// so the moment between one request's answer and the begin of the one
+    /// queued behind it is no hang, however long the first one ran.
+    #[test]
+    fn the_wait_to_begin_runs_from_the_last_answer() {
+        let mut running = running();
+        let now = Instant::now();
+        let answered_at = now + Duration::from_secs(30);
+
+        running.expect(1, pending(&load(), Some("a"), false));
+        running.began(1, now);
+        running.expect(2, pending(&quick(), Some("a"), false));
+        let answer = Reply::Answer(serde_json::Value::Null);
+        let _ = running.answered(1, answer, answered_at);
+
+        let soon = answered_at + Duration::from_secs(1);
+        let late = answered_at + Duration::from_secs(5);
+        assert!(!running.is_unresponsive(soon));
+        assert!(running.is_unresponsive(late));
+    }
+
+    /// A new process may take long to start, set up and load the plugins:
+    /// while it does, only the startup's own deadline watches it, also for
+    /// the requests queued behind the startup. Their wait to begin runs
+    /// from the end of the startup.
+    #[test]
+    fn nothing_is_unresponsive_while_the_startup_lasts() {
+        let mut running = running();
+        let now = Instant::now();
+        let started_at = now + Duration::from_secs(20);
+
+        running.expect(1, pending(&quick(), None, true));
+        running.watch_startup(BTreeSet::from([1]), now + STARTUP);
+        running.expect(2, pending(&load(), Some("a"), false));
+        let during = running.is_unresponsive(now + Duration::from_secs(10));
+        let answer = Reply::Answer(serde_json::Value::Null);
+        let _ = running.answered(1, answer, started_at);
+
+        let soon = started_at + Duration::from_secs(1);
+        let late = started_at + Duration::from_secs(5);
+        assert!(!during);
+        assert!(!running.is_unresponsive(soon));
+        assert!(running.is_unresponsive(late));
     }
 }

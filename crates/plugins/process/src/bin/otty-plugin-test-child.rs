@@ -18,6 +18,9 @@
 //! - `close-input`: the process closes its stdin, then the call answers,
 //!   and the process lives on, so OTTY can no longer write to it. It
 //!   closes before it answers so the next write is sure to fail;
+//! - `stop-reading`: the call answers, then the process reads no more
+//!   requests and lives on with its stdin open, so OTTY's next request
+//!   waits in the pipe and is never begun;
 //! - a folder that starts with `late`: the answer comes after 300 ms, so
 //!   answers come in another order than the calls.
 //!
@@ -258,6 +261,16 @@ fn main() {
                 // longer reads it.
                 if profile.folder == "close-input" {
                     close_stdin();
+                    let found = Ok::<_, CallError>(ProfileStatus::Found);
+                    answering.answer(id, serde_json::json!(found));
+                    loop {
+                        thread::park();
+                    }
+                }
+                // The reader itself answers and then reads no more, with
+                // its stdin left open: OTTY's next write succeeds, and the
+                // request it wrote is never begun.
+                if profile.folder == "stop-reading" {
                     let found = Ok::<_, CallError>(ProfileStatus::Found);
                     answering.answer(id, serde_json::json!(found));
                     loop {

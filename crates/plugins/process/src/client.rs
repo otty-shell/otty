@@ -6,7 +6,10 @@
 //! process began it, plus the waits its host operations announced; past
 //! that, the process is killed with its process group. So is a process
 //! that ends, breaks the channel, or does not set up and load the plugins
-//! within a minute. The requests that were running fail: only the certain
+//! within a minute, and one that, running nothing it began, does not
+//! begin a waiting request within twice the deadline of a quick call: it
+//! no longer reads its requests, and no plugin is blamed for it. The
+//! requests that were running fail: only the certain
 //! culprit's count against its part ([`crate::blame`]). The process starts
 //! again at once and is told its setup, the plugins and their program
 //! paths first, from the compile cache. After too many stops with no

@@ -19,6 +19,9 @@ pub(super) enum Ending {
     Hung(BTreeSet<u64>),
     /// It did not set up and load the plugins in time.
     StartedLate,
+    /// It ran no request it had begun and did not begin a waiting one in
+    /// time: it no longer reads its requests. No plugin's code ran.
+    Unresponsive,
     /// It is another build than OTTY.
     Mismatch,
 }
@@ -31,6 +34,9 @@ impl Ending {
             Ending::Hung(_) => "a call ran far past its deadline".to_string(),
             Ending::StartedLate => {
                 "it did not load the plugins in time".to_string()
+            },
+            Ending::Unresponsive => {
+                "it did not begin the requests sent to it".to_string()
             },
             Ending::Mismatch => stop_text(ProcessStop::OttyUpdated).to_string(),
         }
@@ -118,9 +124,12 @@ pub(super) fn stop_text(stop: ProcessStop) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::super::running::testing::{begun, load, pending, quick};
     use super::super::unanswered::call_error;
     use super::*;
+    use crate::blame::Blame;
     use crate::part_call_error::PartCallError;
 
     fn exited() -> Ending {
@@ -206,5 +215,30 @@ mod tests {
             call_error(&other_why),
             PartCallError::ProcessStopped(_)
         ));
+    }
+
+    /// A process that began no request in time ran no plugin's code:
+    /// nobody is blamed or paused, the stop counts towards the limit of
+    /// stops, and each waiting call fails as a stop, not as its part's
+    /// fault.
+    #[test]
+    fn an_unresponsive_process_blames_nobody() {
+        let requests =
+            HashMap::from([(1, pending(&quick(), Some("openai"), false))]);
+        let ending = Ending::Unresponsive;
+
+        let stop = stop_of(&requests, &ending);
+        let verdict = Blame::default().stopped(&stop, Instant::now());
+        let why = failure_of(
+            1,
+            &requests[&1],
+            &ending,
+            verdict.culprits(),
+            &ending.reason(),
+        );
+
+        assert_eq!(stop, Stop::Unattributed);
+        assert!(verdict.is_unattributed() && verdict.paused().is_empty());
+        assert!(matches!(call_error(&why), PartCallError::ProcessStopped(_)));
     }
 }

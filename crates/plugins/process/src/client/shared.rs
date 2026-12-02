@@ -319,13 +319,16 @@ impl Shared {
                 running.waiting(id, up_to, Instant::now());
             },
             FromProcess::Answer { id, value } => {
-                if let Some(plugin) = running.answered(id, Reply::Answer(value))
+                let answer = Reply::Answer(value);
+                if let Some(plugin) =
+                    running.answered(id, answer, Instant::now())
                 {
                     state.blame.answered(&plugin);
                 }
             },
             FromProcess::Refused { id, reason } => {
-                let _ = running.answered(id, Reply::Refused(reason));
+                let refusal = Reply::Refused(reason);
+                let _ = running.answered(id, refusal, Instant::now());
             },
             FromProcess::PriceAsked {
                 id,
@@ -358,7 +361,8 @@ impl Shared {
     }
 
     /// Stops the process when a request it began ran past its margin at
-    /// `now`, or its setup and loads past [`STARTUP_DEADLINE`].
+    /// `now`, its setup and loads past [`STARTUP_DEADLINE`], or, running
+    /// nothing it began, it did not begin a waiting request in time.
     pub(super) fn check_deadlines(self: &Arc<Self>, now: Instant) {
         let mut state = self.lock();
         let Some(running) = state.running.as_ref() else {
@@ -367,12 +371,15 @@ impl Shared {
 
         let hung = running.hung(now);
         let is_late = running.is_late(now);
+        let is_unresponsive = running.is_unresponsive(now);
         let generation = running.generation();
 
         if !hung.is_empty() {
             self.end_running(&mut state, generation, Ending::Hung(hung));
         } else if is_late {
             self.end_running(&mut state, generation, Ending::StartedLate);
+        } else if is_unresponsive {
+            self.end_running(&mut state, generation, Ending::Unresponsive);
         }
     }
 
