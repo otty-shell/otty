@@ -28,7 +28,7 @@
 //! before the process is killed with its process group. So is a process
 //! that ends, that does not set up and load the plugins in a minute, or
 //! that, running nothing it began, does not begin a waiting request in
-//! twice the deadline of a quick call.
+//! 30 s.
 //! Only the certain culprit of a stop is blamed: the plugin of a call that
 //! hung, the plugin that was loading, or the one plugin whose calls ran;
 //! several plugins running make suspects, whose calls then run alone. A

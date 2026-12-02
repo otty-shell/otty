@@ -10,16 +10,14 @@
 //! A request the process has not begun waits honestly while the startup
 //! lasts, or while the process runs one it began, such as the call before
 //! it in the same batch. Otherwise the process must begin a waiting
-//! request within the margin of a quick call, counted from when the
-//! request was queued or the process last began or answered one,
-//! whichever is later; else it no longer reads its requests.
+//! request within [`BEGIN_DEADLINE`], counted from when the request was
+//! queued or the process last began or answered one, whichever is later;
+//! else it no longer reads its requests.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
-
-use otty_plugin_host::CallKind;
 
 use super::unanswered::Reply;
 use crate::child::ChildProcess;
@@ -28,6 +26,13 @@ use crate::message::{Request, ToProcess};
 /// How many times the deadline of its kind a request may run, from the
 /// moment the process began it, before the process is taken for hung.
 const DEADLINE_MARGIN: u32 = 2;
+
+/// How long a process that runs nothing it began may take to begin a
+/// waiting request. Begins are fast; it is long on purpose, since it only
+/// keeps OTTY from waiting forever on a process that stopped reading: a
+/// false alarm on a busy machine restarts the process and fails every
+/// waiting call, a late one only makes a rare call wait.
+const BEGIN_DEADLINE: Duration = Duration::from_secs(30);
 
 /// The process that runs now.
 pub(super) struct Running {
@@ -157,9 +162,9 @@ impl Running {
 
     /// Whether the process no longer begins its requests at `now`: its
     /// startup is done, it runs none it began, and a request it has not
-    /// begun has waited twice the deadline of a quick call since it was
-    /// queued and since the process last began or answered one. While the
-    /// startup lasts, only the startup's deadline watches the process.
+    /// begun has waited [`BEGIN_DEADLINE`] since it was queued and since
+    /// the process last began or answered one. While the startup lasts,
+    /// only the startup's deadline watches the process.
     pub(super) fn is_unresponsive(&self, now: Instant) -> bool {
         if self.startup.is_some()
             || self.pending.values().any(Pending::has_begun)
@@ -167,10 +172,9 @@ impl Running {
             return false;
         }
 
-        let margin = CallKind::Quick.deadline() * DEADLINE_MARGIN;
-        self.pending
-            .values()
-            .any(|pending| pending.queued_at.max(self.heard_at) + margin <= now)
+        self.pending.values().any(|pending| {
+            pending.queued_at.max(self.heard_at) + BEGIN_DEADLINE <= now
+        })
     }
 
     /// The child and the requests that were not answered, once the
@@ -337,6 +341,16 @@ mod tests {
         Running::new(1, writer, None)
     }
 
+    /// A second less than [`BEGIN_DEADLINE`].
+    fn before_the_deadline() -> Duration {
+        BEGIN_DEADLINE - Duration::from_secs(1)
+    }
+
+    /// A second more than [`BEGIN_DEADLINE`].
+    fn past_the_deadline() -> Duration {
+        BEGIN_DEADLINE + Duration::from_secs(1)
+    }
+
     /// A request is watched from the moment the process began it, not
     /// from the moment OTTY queued it; one of the startup is watched with
     /// the whole startup.
@@ -370,7 +384,7 @@ mod tests {
 
     /// The bug: a request written to a process that no longer reads its
     /// input is never begun. While the process runs nothing it began, it
-    /// must begin the request within the margin of a quick call.
+    /// must begin the request within [`BEGIN_DEADLINE`].
     #[test]
     fn an_unbegun_request_of_an_idle_process_makes_it_unresponsive() {
         let mut running = running();
@@ -378,8 +392,8 @@ mod tests {
 
         running.expect(1, pending(&quick(), Some("a"), false));
 
-        assert!(!running.is_unresponsive(queued + Duration::from_secs(1)));
-        assert!(running.is_unresponsive(queued + Duration::from_secs(5)));
+        assert!(!running.is_unresponsive(queued + before_the_deadline()));
+        assert!(running.is_unresponsive(queued + past_the_deadline()));
     }
 
     /// A request that waits behind a request the process began, such as
@@ -394,7 +408,8 @@ mod tests {
         running.began(1, now);
         running.expect(2, pending(&quick(), Some("a"), false));
 
-        assert!(!running.is_unresponsive(now + Duration::from_secs(60)));
+        let much_later = now + BEGIN_DEADLINE * 10;
+        assert!(!running.is_unresponsive(much_later));
     }
 
     /// The wait to begin runs from the last request the process answered,
@@ -404,7 +419,7 @@ mod tests {
     fn the_wait_to_begin_runs_from_the_last_answer() {
         let mut running = running();
         let now = Instant::now();
-        let answered_at = now + Duration::from_secs(30);
+        let answered_at = now + BEGIN_DEADLINE * 3;
 
         running.expect(1, pending(&load(), Some("a"), false));
         running.began(1, now);
@@ -412,8 +427,8 @@ mod tests {
         let answer = Reply::Answer(serde_json::Value::Null);
         let _ = running.answered(1, answer, answered_at);
 
-        let soon = answered_at + Duration::from_secs(1);
-        let late = answered_at + Duration::from_secs(5);
+        let soon = answered_at + before_the_deadline();
+        let late = answered_at + past_the_deadline();
         assert!(!running.is_unresponsive(soon));
         assert!(running.is_unresponsive(late));
     }
@@ -426,17 +441,17 @@ mod tests {
     fn nothing_is_unresponsive_while_the_startup_lasts() {
         let mut running = running();
         let now = Instant::now();
-        let started_at = now + Duration::from_secs(20);
+        let started_at = now + Duration::from_secs(55);
 
         running.expect(1, pending(&quick(), None, true));
         running.watch_startup(BTreeSet::from([1]), now + STARTUP);
         running.expect(2, pending(&load(), Some("a"), false));
-        let during = running.is_unresponsive(now + Duration::from_secs(10));
+        let during = running.is_unresponsive(now + Duration::from_secs(50));
         let answer = Reply::Answer(serde_json::Value::Null);
         let _ = running.answered(1, answer, started_at);
 
-        let soon = started_at + Duration::from_secs(1);
-        let late = started_at + Duration::from_secs(5);
+        let soon = started_at + before_the_deadline();
+        let late = started_at + past_the_deadline();
         assert!(!during);
         assert!(!running.is_unresponsive(soon));
         assert!(running.is_unresponsive(late));

@@ -412,10 +412,10 @@ fn a_process_that_can_no_longer_be_written_to_is_started_again() {
 }
 
 /// A process that stops reading its requests but lives on never begins
-/// the next one. While it runs nothing it began, it has the margin of a
-/// quick call, 4 s, to begin it; then it is ended and started again. The
-/// waiting call fails as a stop, not as its part's fault. The bound above
-/// is loose, for a busy machine.
+/// the next one. While it runs nothing it began, it has 30 s to begin it;
+/// then it is ended and started again. The waiting call fails as a stop,
+/// not as its part's fault. The deadline can not be shortened for a test,
+/// so this one waits it out; the bound above is loose, for a busy machine.
 #[test]
 fn a_process_that_stops_reading_its_requests_is_started_again() {
     let process = process();
@@ -423,7 +423,7 @@ fn a_process_that_stops_reading_its_requests_is_started_again() {
 
     let stopped = detect(&plugin, "agent", "stop-reading");
     let started = Instant::now();
-    let unbegun = within(Duration::from_secs(30), {
+    let unbegun = within(Duration::from_secs(90), {
         let plugin = Arc::clone(&plugin);
         move || detect(&plugin, "agent", "home")
     });
@@ -437,7 +437,7 @@ fn a_process_that_stops_reading_its_requests_is_started_again() {
         matches!(unbegun, Some(Err(PartCallError::ProcessStopped(_)))),
         "{unbegun:?}"
     );
-    assert!(took >= Duration::from_secs(4), "{took:?}");
+    assert!(took >= Duration::from_secs(30), "{took:?}");
     assert_eq!(again, Some(Ok(ProfileStatus::Found)));
     assert_eq!(process.health().stop(), None);
 }
