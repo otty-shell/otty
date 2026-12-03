@@ -39,7 +39,8 @@ pub(crate) enum Stop {
         running: BTreeSet<String>,
     },
     /// The process did not set up and load the plugins in time, ran a
-    /// request of no plugin, or ran nothing at all: nobody is blamed.
+    /// request of no plugin, ran nothing at all, or stopped beginning the
+    /// requests sent to it: nobody is blamed.
     Unattributed,
 }
 
