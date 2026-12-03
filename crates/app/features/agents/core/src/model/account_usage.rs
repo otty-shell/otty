@@ -49,6 +49,25 @@ impl AccountUsageViewModel {
         }
     }
 
+    /// Whether the block shows numbers a read gave, not only why the
+    /// reads failed.
+    pub(crate) fn has_numbers(&self) -> bool {
+        match self {
+            Self::Limits(limits) | Self::Credits(limits) => {
+                limits.updated.is_some()
+            },
+            Self::Money(money) => {
+                !money.rows.is_empty()
+                    || money.spent.is_some()
+                    || money.spent_at_api_prices.is_some()
+                    || matches!(
+                        money.organization_bill,
+                        Some(OrganizationBillViewModel::Read(_))
+                    )
+            },
+        }
+    }
+
     /// The usage of `account` at `now`; `None` while nothing is known.
     pub(crate) fn of(
         state: &AgentsState,
@@ -729,5 +748,36 @@ mod tests {
         );
         assert_eq!(money.spent, exact("$4.20"));
         assert_eq!(money.updated, Some(updated_text(now(), at(10))));
+    }
+
+    /// Only numbers a read gave count as numbers: why a read failed,
+    /// with none before it, does not.
+    #[test]
+    fn only_numbers_read_count_as_numbers() {
+        let tealcloud = crate::testing::found_key("tealcloud");
+        let hopway = crate::testing::found_key("hopway");
+        let subscription = chatgpt_with_limits(five_hour_limits(42.0));
+        let key = crate::testing::with_key_read(
+            &tealcloud,
+            Ok(balance(Amount::new(110.0, "CNY"), None)),
+        );
+        let failed = crate::testing::with_key_read(
+            &hopway,
+            Err(crate::testing::refused_key_need()),
+        );
+        let limits_failed = crate::testing::with_key_read(
+            &chatgpt_login(),
+            Err(crate::testing::login_expired()),
+        );
+
+        let has_numbers = |state: &AgentsState, account: &Account| {
+            AccountUsageViewModel::of(state, account, now())
+                .map(|usage| usage.has_numbers())
+        };
+
+        assert_eq!(has_numbers(&subscription, &chatgpt_login()), Some(true));
+        assert_eq!(has_numbers(&key, &tealcloud), Some(true));
+        assert_eq!(has_numbers(&failed, &hopway), Some(false));
+        assert_eq!(has_numbers(&limits_failed, &chatgpt_login()), Some(false));
     }
 }

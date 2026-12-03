@@ -65,6 +65,23 @@ impl AccountRead {
         &self.bill
     }
 
+    /// Whether a read of the usage is on its way.
+    pub(crate) fn is_reading(&self) -> bool {
+        self.reads.is_reading()
+    }
+
+    /// Whether the latest read started may start the agent's program: it
+    /// was asked while Agents mode was on screen.
+    pub(crate) fn may_start_programs(&self) -> bool {
+        self.may_start_programs
+    }
+
+    /// Whether the usage waits for the agent's program: a read while
+    /// Agents mode was away gave nothing, and the read on screen may.
+    pub(crate) fn waits_for_programs(&self) -> bool {
+        self.waits_for_programs
+    }
+
     /// Nothing read yet of `account`.
     fn new(account: Account) -> Self {
         Self {
@@ -108,7 +125,8 @@ impl AccountRead {
     /// could not start the agent's program and gave nothing waits for it:
     /// the provider part may read by asking the agent, such as with
     /// `claude /usage`, once the program may start (issue 29 of spec
-    /// 2026-11-19-agent-plugins).
+    /// 2026-11-19-agent-plugins). Its empty answer tells nothing, so the
+    /// last good numbers stay as they are.
     fn apply(
         &mut self,
         usage: Result<AccountUsage, SourceError>,
@@ -123,6 +141,9 @@ impl AccountRead {
         self.reads.end_at(read_at);
         self.waits_for_programs = !gave_something && !self.may_start_programs;
 
+        if self.waits_for_programs && usage.is_ok() {
+            return;
+        }
         match usage {
             Ok(usage) => {
                 self.limits = answered_limits(&usage, read_at);
@@ -331,7 +352,7 @@ mod tests {
     use super::*;
     use crate::testing::{
         at, bill_of, chatgpt_login, five_hour_limits, limits_usage,
-        organization,
+        no_limits_usage, organization,
     };
 
     /// A made-up Tealcloud key found in the Claude Code folder.
@@ -558,6 +579,62 @@ mod tests {
             reads.start(vec![tealcloud()], Which::WaitingForPrograms, true);
 
         assert!(tried.is_empty(), "on screen the programs had their chance");
+    }
+
+    /// The regression of PR #131: a read while Agents mode is away may
+    /// not start the agent's program, so an empty answer then tells
+    /// nothing. The last good numbers stay, and the account waits for the
+    /// program.
+    #[test]
+    fn an_empty_read_without_programs_keeps_the_last_good_numbers() {
+        let mut reads = AccountReads::default();
+        let wanted = || vec![chatgpt_login(), tealcloud()];
+        let no_balance = AccountUsage::Balance(Balance::new(None, None));
+
+        let _ = reads.start(wanted(), Which::Every, true);
+        reads.apply(loaded(
+            chatgpt_login(),
+            Ok(limits_usage(five_hour_limits(42.0))),
+            at(10),
+        ));
+        reads.apply(loaded(tealcloud(), Ok(left(110.0)), at(10)));
+        let _ = reads.start(wanted(), Which::Every, false);
+        reads.apply(loaded(chatgpt_login(), Ok(no_limits_usage()), at(20)));
+        reads.apply(loaded(tealcloud(), Ok(no_balance), at(20)));
+
+        let login = reads.of(&chatgpt_login()).expect("the login was read");
+        let limits = login.limits().expect("the limits stay");
+        assert!(limits.has_sources(), "a part still reads them");
+        assert_eq!(
+            limits.last_good().map(|(_, read_at)| read_at),
+            Some(at(10))
+        );
+        assert!(login.waits_for_programs());
+        let key = reads.of(&tealcloud()).expect("the key was read");
+        assert_eq!(
+            key.balance()
+                .map(|(balance, read_at)| (balance.clone(), read_at)),
+            Some((Balance::new(Amount::new(110.0, "CNY"), None), at(10)))
+        );
+        assert!(key.waits_for_programs());
+    }
+
+    /// An empty answer on screen is the answer: the programs had their
+    /// chance, so nothing waits and nothing reads the limits.
+    #[test]
+    fn an_empty_read_on_screen_is_the_answer() {
+        let mut reads = AccountReads::default();
+
+        let _ = reads.start(vec![chatgpt_login()], Which::Every, true);
+        let reading = reads.of(&chatgpt_login()).map(AccountRead::is_reading);
+        reads.apply(loaded(chatgpt_login(), Ok(no_limits_usage()), at(10)));
+
+        let read = reads.of(&chatgpt_login()).expect("the login was read");
+        assert_eq!(reading, Some(true));
+        assert!(!read.is_reading());
+        assert!(read.may_start_programs());
+        assert!(!read.waits_for_programs());
+        assert!(read.limits().is_some_and(|limits| !limits.has_sources()));
     }
 
     #[test]

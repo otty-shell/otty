@@ -85,7 +85,12 @@ fn page_blocks<'a>(
         ));
     }
     if let Some(usage) = vm.usage {
-        body = body.push(usage_block(usage, palette));
+        let card = blocks::numbers_card(
+            usage,
+            |usage| usage_block(usage, palette),
+            palette,
+        );
+        body = body.push(card);
     }
     let info = blocks::facts(vm.info, palette);
     body.push(Card::new(info, palette).title(i18n::t(Key::AgentsAccountInfo)))
@@ -119,8 +124,8 @@ mod tests {
     use super::*;
     use crate::model::{
         AccountUsageViewModel, FactViewModel, LimitsViewModel, MoneyViewModel,
-        NeedFixViewModel, NeedViewModel, OrganizationBillViewModel,
-        UsageRowViewModel,
+        NeedFixViewModel, NeedViewModel, NumbersCard,
+        OrganizationBillViewModel, UsageRowViewModel,
     };
     use crate::need::NeedAction;
     use crate::testing::text_at;
@@ -134,20 +139,22 @@ mod tests {
             name: String::from("OpenAI (you@example.com)"),
             icon: crate::testing::provider_icon("openai"),
             needs: Vec::new(),
-            usage: Some(AccountUsageViewModel::Limits(LimitsViewModel {
-                updated: Some(String::from("Updated 2 min ago")),
-                usage: crate::model::LimitsUsage::Windows(vec![
-                    UsageRowViewModel {
-                        name: String::from("5 hours"),
-                        used: String::from("42 % used"),
-                        percent: Some(42),
-                        resets: None,
-                    },
-                ]),
-                is_stale: false,
-                recorded: None,
-                failure: None,
-            })),
+            usage: Some(NumbersCard::Numbers(AccountUsageViewModel::Limits(
+                LimitsViewModel {
+                    updated: Some(String::from("Updated 2 min ago")),
+                    usage: crate::model::LimitsUsage::Windows(vec![
+                        UsageRowViewModel {
+                            name: String::from("5 hours"),
+                            used: String::from("42 % used"),
+                            percent: Some(42),
+                            resets: None,
+                        },
+                    ]),
+                    is_stale: false,
+                    recorded: None,
+                    failure: None,
+                },
+            ))),
             info: vec![
                 FactViewModel::new(
                     i18n::t(Key::AgentsColumnProvider),
@@ -210,6 +217,53 @@ mod tests {
         assert!(ui.find(i18n::t(Key::AgentsUsage)).is_err());
     }
 
+    /// Owner, 2026-12-02: while the numbers are read the card stays, with
+    /// its title, a spinner and a line that says so.
+    #[test]
+    fn a_card_being_read_shows_the_spinner() {
+        let vm = AccountPageViewModel {
+            usage: Some(NumbersCard::Loading {
+                title: i18n::t(Key::AgentsNumberLimits),
+            }),
+            ..page()
+        };
+        let themes = ThemeManager::new();
+        let mut ui =
+            simulator(container(view(vm, themes.current().ui())).width(WIDTH));
+
+        ui.find(iced::widget::Id::new(blocks::NUMBERS_SPINNER_ID))
+            .expect("the spinner shows");
+        ui.find(i18n::t(Key::AgentsNumberLimits))
+            .expect("the title shows");
+        ui.find(i18n::t(Key::AgentsReadingNumbers))
+            .expect("the line shows");
+        assert!(ui.find(i18n::t(Key::AgentsNumbersNotFound)).is_err());
+    }
+
+    /// Owner, 2026-12-02: a read that found no numbers leaves the card
+    /// with its title and "Numbers not found".
+    #[test]
+    fn a_card_with_no_numbers_says_so() {
+        let vm = AccountPageViewModel {
+            usage: Some(NumbersCard::NotFound {
+                title: i18n::t(Key::AgentsNumberMoney),
+            }),
+            ..page()
+        };
+        let themes = ThemeManager::new();
+        let mut ui =
+            simulator(container(view(vm, themes.current().ui())).width(WIDTH));
+
+        ui.find(i18n::t(Key::AgentsNumberMoney))
+            .expect("the title shows");
+        ui.find(i18n::t(Key::AgentsNumbersNotFound))
+            .expect("the line shows");
+        assert!(
+            ui.find(iced::widget::Id::new(blocks::NUMBERS_SPINNER_ID))
+                .is_err()
+        );
+    }
+
     #[test]
     fn the_button_of_a_need_opens_the_agent() {
         let vm = AccountPageViewModel {
@@ -237,15 +291,17 @@ mod tests {
     #[test]
     fn a_money_account_shows_the_money_block() {
         let vm = AccountPageViewModel {
-            usage: Some(AccountUsageViewModel::Money(MoneyViewModel {
-                updated: None,
-                rows: Vec::new(),
-                spent: Some(String::from("$42.00")),
-                spent_at_api_prices: None,
-                organization_bill: None,
-                is_stale: false,
-                failure: None,
-            })),
+            usage: Some(NumbersCard::Numbers(AccountUsageViewModel::Money(
+                MoneyViewModel {
+                    updated: None,
+                    rows: Vec::new(),
+                    spent: Some(String::from("$42.00")),
+                    spent_at_api_prices: None,
+                    organization_bill: None,
+                    is_stale: false,
+                    failure: None,
+                },
+            ))),
             ..page()
         };
         let themes = ThemeManager::new();
@@ -269,15 +325,19 @@ mod tests {
     #[test]
     fn a_key_shows_its_spend_at_api_prices_with_the_mark() {
         let vm = AccountPageViewModel {
-            usage: Some(AccountUsageViewModel::Money(MoneyViewModel {
-                updated: None,
-                rows: Vec::new(),
-                spent: None,
-                spent_at_api_prices: Some(crate::testing::spent_at_api_prices()),
-                organization_bill: None,
-                is_stale: false,
-                failure: None,
-            })),
+            usage: Some(NumbersCard::Numbers(AccountUsageViewModel::Money(
+                MoneyViewModel {
+                    updated: None,
+                    rows: Vec::new(),
+                    spent: None,
+                    spent_at_api_prices: Some(
+                        crate::testing::spent_at_api_prices(),
+                    ),
+                    organization_bill: None,
+                    is_stale: false,
+                    failure: None,
+                },
+            ))),
             ..page()
         };
         let themes = ThemeManager::new();
@@ -420,17 +480,21 @@ mod tests {
                 need_of("the real bill needs an admin key", &["Admin key…"]),
                 need_of("the login expired", &["Log in again", "Later"]),
             ],
-            usage: Some(AccountUsageViewModel::Money(MoneyViewModel {
-                updated: Some(String::from("Updated 2 min ago")),
-                rows: Vec::new(),
-                spent: None,
-                spent_at_api_prices: Some(crate::testing::spent_at_api_prices()),
-                organization_bill: Some(
-                    OrganizationBillViewModel::WaitsForAdminKey,
-                ),
-                is_stale: false,
-                failure: None,
-            })),
+            usage: Some(NumbersCard::Numbers(AccountUsageViewModel::Money(
+                MoneyViewModel {
+                    updated: Some(String::from("Updated 2 min ago")),
+                    rows: Vec::new(),
+                    spent: None,
+                    spent_at_api_prices: Some(
+                        crate::testing::spent_at_api_prices(),
+                    ),
+                    organization_bill: Some(
+                        OrganizationBillViewModel::WaitsForAdminKey,
+                    ),
+                    is_stale: false,
+                    failure: None,
+                },
+            ))),
             ..page()
         }
     }
@@ -512,20 +576,22 @@ mod tests {
     #[test]
     fn credits_are_a_card_with_a_row_per_figure() {
         let vm = AccountPageViewModel {
-            usage: Some(AccountUsageViewModel::Credits(LimitsViewModel {
-                updated: Some(String::from("Updated just now")),
-                usage: crate::model::LimitsUsage::Credits(
-                    crate::model::CreditsViewModel {
-                        value: String::from("1 240 of 5 000 used"),
-                        percent: Some(25),
-                        line: Some(String::from("3 760 left")),
-                        note: None,
-                    },
-                ),
-                is_stale: false,
-                recorded: None,
-                failure: None,
-            })),
+            usage: Some(NumbersCard::Numbers(AccountUsageViewModel::Credits(
+                LimitsViewModel {
+                    updated: Some(String::from("Updated just now")),
+                    usage: crate::model::LimitsUsage::Credits(
+                        crate::model::CreditsViewModel {
+                            value: String::from("1 240 of 5 000 used"),
+                            percent: Some(25),
+                            line: Some(String::from("3 760 left")),
+                            note: None,
+                        },
+                    ),
+                    is_stale: false,
+                    recorded: None,
+                    failure: None,
+                },
+            ))),
             ..page()
         };
         let themes = ThemeManager::new();

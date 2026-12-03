@@ -364,6 +364,31 @@ pub(crate) fn with_accounts_in(
     state
 }
 
+/// Agents mode away, as at the start of OTTY, with `profiles` read, each
+/// with the accounts found in it: the reads of their usage may not start
+/// the agent's program.
+pub(crate) fn with_accounts_in_background(
+    profiles: &[(Profile, ProfileStatus, Vec<Account>)],
+) -> AgentsState {
+    let mut state = AgentsState::new(agents(), registry(), env());
+    let _ = reduce(&mut state, AgentsIntent::LoadInBackground);
+    let _ = reduce(
+        &mut state,
+        profiles_with_accounts_loaded(profiles, AgentsSetup::default()),
+    );
+
+    state
+}
+
+/// Limits with nothing in them, as a read gives that could not read
+/// them: no window and no credits.
+pub(crate) fn no_limits_usage() -> AccountUsage {
+    limits_usage(Limits::new(
+        Billing::UsageWindows(UsageWindows::default()),
+        None,
+    ))
+}
+
 /// The answer of a profiles read that found `profiles`, each with the
 /// accounts a provider part found in its folder, and `saved` in
 /// the agents setup. An account given for two profiles is one account found

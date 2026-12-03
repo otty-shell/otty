@@ -1203,6 +1203,15 @@ pub enum Key {
     /// answer OTTY does not expect: the agent probably changed. Placeholders:
     /// `{name}`, the profile; `{error}`, why each source failed.
     TplAgentsLimitsChanged,
+    /// Shown under the spinner of a card with numbers, such as the Limits
+    /// of an account, while its numbers are read and there is nothing to
+    /// show yet.
+    AgentsReadingNumbers,
+    /// Shown in a card with numbers when a read ended and found none.
+    AgentsNumbersNotFound,
+    /// Toast when a read on screen found no numbers of an account; a press
+    /// opens the account page. Placeholder: `{name}`, the account.
+    TplAgentsNumbersNotFound,
     /// Tooltip of the `+` of the Profiles section, which opens the
     /// dialog that adds a profile, and the title of that dialog.
     AgentsAddProfile,
@@ -2114,7 +2123,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 965] = [
+    pub(super) const ALL: [Self; 968] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2657,6 +2666,9 @@ impl Key {
         Self::TplAgentsProfilesReadFailed,
         Self::TplAgentsFolderUnreadable,
         Self::TplAgentsLimitsChanged,
+        Self::AgentsReadingNumbers,
+        Self::AgentsNumbersNotFound,
+        Self::TplAgentsNumbersNotFound,
         Self::AgentsAddProfile,
         Self::AgentsFieldAccount,
         Self::AgentsFieldPlan,

@@ -4,22 +4,30 @@
 //! A real failure is one that is not an expected state: the agents setup that
 //! can not be read, a config or session folder that is there but can not
 //! be read, a provider part that could not read the usage of an account
-//! from an answer OTTY does not expect (the agent probably changed), and a
-//! price table that is
-//! broken or not what OTTY expects. Not logged in, not available and a
-//! plan without usage are expected and never told.
+//! from an answer OTTY does not expect (the agent probably changed), a
+//! price table that is broken or not what OTTY expects, and a read of an
+//! account on screen that found no numbers (owner, 2026-12-02). Not logged
+//! in and not available are expected and never told, nor is a read while
+//! Agents mode is away that found no numbers: the agent's program could
+//! not start for it.
 //!
 //! Each answer of a read is checked: a problem that is there and was not
-//! told yet is told, as [`AgentsOutcome::Failed`]; a problem that is gone is
-//! forgotten, so it is told again when it comes back. A failed save of
-//! the agents setup is not here: it answers the user's own press every time.
+//! told yet is told, as [`AgentsOutcome::Failed`], or as
+//! [`AgentsOutcome::FailedWithPlace`] with the account page for missing numbers; a
+//! problem that is gone is forgotten, so it is told again when it comes
+//! back. A failed save of the agents setup is not here: it answers the
+//! user's own press every time.
 
-use otty_agents::{AccountKey, Profile, SourceError, SourceFailure, SourceId};
+use otty_agents::{
+    Account, AccountKey, Profile, SourceError, SourceFailure, SourceId,
+};
+use otty_app_domain::place::AppPlace;
 use otty_app_i18n::{self as i18n, Key};
 
 use crate::event::AgentsOutcome;
 use crate::failure_text::{agents_setup_error_text, failure_reasons};
 use crate::file_errors::AgentsSetupError;
+use crate::model::{AccountUsageViewModel, NumbersCard};
 use crate::types::{
     LoadedAccountUsage, LoadedPrices, LoadedSessions, SessionsRead,
 };
@@ -40,8 +48,9 @@ impl ToldProblems {
 
         match text {
             Some(text) if !was_told => {
+                let notification = notification(&problem, text);
                 self.told.push(problem);
-                vec![AgentsOutcome::Failed(text)]
+                vec![notification]
             },
             Some(_) => Vec::new(),
             None => {
@@ -74,6 +83,9 @@ enum Problem {
     /// The LiteLLM price table or its kept prices are broken or not what OTTY
     /// expects.
     PricesUnreadable,
+    /// A read of the account that could start the agent's program found
+    /// no numbers.
+    NumbersNotFound(AccountKey),
 }
 
 /// The check of a read of the profiles that could not read the agents setup
@@ -179,6 +191,46 @@ pub(crate) fn prices(loaded: &LoadedPrices) -> Check {
     }
 }
 
+/// The check of the numbers of `account`, named `name`, after a read that
+/// could start the agent's program, by its numbers `card` (owner,
+/// 2026-12-02): the numbers are not found when the card says so, and
+/// there when it shows them. `None` when the card tells neither, such as
+/// while it loads or shows only why the read failed: what was told stays.
+pub(crate) fn numbers_not_found(
+    account: &Account,
+    name: &str,
+    card: &NumbersCard<AccountUsageViewModel>,
+) -> Option<Check> {
+    let text = match card {
+        NumbersCard::NotFound { .. } => Some(i18n::filled(
+            Key::TplAgentsNumbersNotFound,
+            &[("name", name)],
+        )),
+        NumbersCard::Numbers(usage) if usage.has_numbers() => None,
+        _ => return None,
+    };
+
+    Some(Check {
+        problem: Problem::NumbersNotFound(account.key().clone()),
+        text,
+    })
+}
+
+/// The notification that tells `problem` with `text`: missing numbers lead
+/// to the page of their account, the others to no place.
+fn notification(problem: &Problem, text: String) -> AgentsOutcome {
+    match problem {
+        Problem::NumbersNotFound(account) => AgentsOutcome::FailedWithPlace {
+            text,
+            place: AppPlace::AgentsAccount {
+                plugin: account.plugin().to_string(),
+                account: account.id().to_string(),
+            },
+        },
+        _ => AgentsOutcome::Failed(text),
+    }
+}
+
 /// The failures among `failures` whose error is one `is_kind` picks.
 fn only(
     failures: &[SourceFailure],
@@ -207,7 +259,7 @@ fn problem_text(
 mod tests {
     use std::path::PathBuf;
 
-    use otty_agents::{Unavailable, Unexpected};
+    use otty_agents::{AccountUsage, Unavailable, Unexpected};
 
     use super::*;
     use crate::agents_setup::AgentsSetup;
@@ -215,18 +267,35 @@ mod tests {
     use crate::state::AgentsState;
     use crate::testing::{
         agents, at, chatgpt_login, claude, codex, connected, env,
-        io_failed_text, prices_answer, prices_loaded,
-        profiles_loaded_with_problem, reduce, sessions_loaded, usage_loaded,
-        with_accounts, with_profiles,
+        five_hour_limits, io_failed_text, limits_usage, no_limits_usage,
+        prices_answer, prices_loaded, profiles_loaded_with_problem, reduce,
+        sessions_loaded, usage_loaded, with_accounts,
+        with_accounts_in_background, with_profiles,
     };
     use crate::types::LoadedSessions;
 
-    /// The texts of the notifications among `outcomes`.
+    /// The texts of the notifications among `outcomes`, with a place or
+    /// without.
     fn told(outcomes: Vec<AgentsOutcome>) -> Vec<String> {
         outcomes
             .into_iter()
             .filter_map(|outcome| match outcome {
-                AgentsOutcome::Failed(text) => Some(text),
+                AgentsOutcome::Failed(text)
+                | AgentsOutcome::FailedWithPlace { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The notifications among `outcomes` that lead to a place, each with
+    /// its place.
+    fn told_at(outcomes: Vec<AgentsOutcome>) -> Vec<(String, AppPlace)> {
+        outcomes
+            .into_iter()
+            .filter_map(|outcome| match outcome {
+                AgentsOutcome::FailedWithPlace { text, place } => {
+                    Some((text, place))
+                },
                 _ => None,
             })
             .collect()
@@ -419,5 +488,65 @@ mod tests {
         assert!(again.is_empty(), "the same problem is told once");
         assert!(down.is_empty(), "a network failure is expected");
         assert_eq!(broken_again, [text(Key::AgentsSourceKeptPrices)]);
+    }
+
+    /// Owner, 2026-12-02 (spec Decision 10 changed): a read on screen that
+    /// finds no numbers is told once, and a press opens the account page.
+    /// While the numbers stay missing, also through a failed read, nothing
+    /// more is told; once they came back and went missing again, once
+    /// more.
+    #[test]
+    fn numbers_not_found_on_screen_are_told_once_each_time_they_go() {
+        let mut state = with_chatgpt();
+        let name = crate::accounts::naming::account_name(
+            state.registry(),
+            state.saved(),
+            &chatgpt_login(),
+        );
+        let mut read = |usage: Result<AccountUsage, SourceError>| {
+            told_at(reduce(
+                &mut state,
+                usage_loaded(&chatgpt_login(), usage, at(10)),
+            ))
+        };
+
+        let first = read(Ok(no_limits_usage()));
+        let again = read(Ok(no_limits_usage()));
+        let failed = read(Err(crate::testing::login_expired()));
+        let still = read(Ok(no_limits_usage()));
+        let back = read(Ok(limits_usage(five_hour_limits(42.0))));
+        let gone_again = read(Ok(no_limits_usage()));
+
+        let expected = (
+            i18n::filled(Key::TplAgentsNumbersNotFound, &[("name", &name)]),
+            AppPlace::AgentsAccount {
+                plugin: chatgpt_login().plugin().to_string(),
+                account: chatgpt_login().key().id().to_string(),
+            },
+        );
+        assert_eq!(first, std::slice::from_ref(&expected));
+        assert!(again.is_empty(), "the numbers stay missing");
+        assert!(failed.is_empty(), "a failure says why on the page");
+        assert!(still.is_empty(), "the numbers never came back");
+        assert!(back.is_empty());
+        assert_eq!(gone_again, [expected]);
+    }
+
+    /// While Agents mode is away the agent's program may not start, so an
+    /// empty read tells nothing: the read on screen may find the numbers.
+    #[test]
+    fn numbers_not_found_away_are_not_told() {
+        let mut state = with_accounts_in_background(&[(
+            codex(),
+            connected(),
+            vec![chatgpt_login()],
+        )]);
+
+        let away = told(reduce(
+            &mut state,
+            usage_loaded(&chatgpt_login(), Ok(no_limits_usage()), at(10)),
+        ));
+
+        assert!(away.is_empty());
     }
 }
