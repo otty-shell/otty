@@ -361,8 +361,8 @@ impl Shared {
     }
 
     /// Stops the process when a request it began ran past its margin at
-    /// `now`, its setup and loads past their deadline, or, running
-    /// nothing it began, it did not begin a waiting request in time.
+    /// `now`, its setup and loads past their deadline, or it did not begin
+    /// in time a request that nothing it runs holds back.
     pub(super) fn check_deadlines(self: &Arc<Self>, now: Instant) {
         let mut state = self.lock();
         let Some(running) = state.running.as_ref() else {

@@ -1,16 +1,22 @@
 //! The plugin process as OTTY watches it, with a test child process in
 //! place of `otty --plugin-host` (issue 01 of spec
 //! 2026-11-27-plugins-on-trust): restart on exit, on a crash, on a hung
-//! call and on a process that stops reading, the plugins loaded again, only the certain culprit blamed and
-//! paused while the others keep working, the limit of stops, a plugin that
-//! crashes while it loads, another build of OTTY, and the prices a part
-//! asks OTTY for while it reads.
+//! call and on a process that stops reading, the plugins loaded again,
+//! only the certain culprit blamed and paused while the others keep
+//! working, the limit of stops, a plugin that crashes while it loads,
+//! another build of OTTY, and the prices a part asks OTTY for while it
+//! reads.
+//!
+//! The tests use OTTY's own deadlines, which none of them waits for; only
+//! those that wait for a deadline to pass use short ones.
 
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use nix::sys::signal::{Signal, killpg};
+use nix::unistd::Pid;
 use otty_plugin_host::agents::agent::{
     PlaceItem, PlaceKind, Profile, ProfileStatus,
 };
@@ -25,10 +31,12 @@ use otty_plugin_process::{
 };
 use otty_plugin_types::{PluginFailureKind, ProcessStop};
 
-/// The deadline of a quick call in these tests; it may run twice that.
+/// The deadline of a quick call in the tests that wait for deadlines; it
+/// may run twice that.
 const QUICK: Duration = Duration::from_secs(1);
 
-/// How long the process may take to begin a request in these tests.
+/// How long the process may take to begin a request in the tests that
+/// wait for deadlines.
 const BEGIN: Duration = Duration::from_secs(2);
 
 /// A price list that prices every model at `input` for its input.
@@ -54,18 +62,39 @@ impl PriceList for FixedPrices {
     }
 }
 
-/// A process started as the test child with `args`, watched with short
-/// deadlines so the tests wait little: [`QUICK`] for a quick call,
-/// [`BEGIN`] to begin a request, 20 s to start and 5 s for other calls.
-fn process_with(args: &[&str]) -> PluginProcess {
+/// The test child started with `args`, as the command of a process.
+fn test_child(args: &[&str]) -> ProcessCommand {
     let child = PathBuf::from(env!("CARGO_BIN_EXE_otty-plugin-test-child"));
-    let setup = EngineSetup {
+    let args = args.iter().map(|arg| arg.to_string()).collect();
+
+    ProcessCommand::child(child, args)
+}
+
+/// The setup of the engine, which the test child does not use.
+fn setup() -> EngineSetup {
+    EngineSetup {
         compiled_folder: PathBuf::from("/nowhere/compiled"),
         shell: String::from("/bin/sh"),
         terminal_folder: PathBuf::from("/nowhere/terminal"),
         otty_zdotdirs: Vec::new(),
-    };
-    let args = args.iter().map(|arg| arg.to_string()).collect();
+    }
+}
+
+/// A process started as the test child with `args`, watched with OTTY's
+/// own deadlines.
+fn process_with(args: &[&str]) -> PluginProcess {
+    PluginProcess::new(test_child(args), setup())
+}
+
+/// A process started as the test child.
+fn process() -> PluginProcess {
+    process_with(&[])
+}
+
+/// A process started as the test child, watched with short deadlines for
+/// the tests that wait for one to pass: [`QUICK`] for a quick call,
+/// [`BEGIN`] to begin a request, 20 s to start and 5 s for other calls.
+fn process_with_short_deadlines() -> PluginProcess {
     let deadlines = ProcessDeadlines::new(
         Duration::from_secs(20),
         BEGIN,
@@ -75,16 +104,7 @@ fn process_with(args: &[&str]) -> PluginProcess {
         2,
     );
 
-    PluginProcess::with_deadlines(
-        ProcessCommand::child(child, args),
-        setup,
-        deadlines,
-    )
-}
-
-/// A process started as the test child.
-fn process() -> PluginProcess {
-    process_with(&[])
+    PluginProcess::with_deadlines(test_child(&[]), setup(), deadlines)
 }
 
 /// The manifest of the plugin `id` with the agent parts `parts`.
@@ -177,19 +197,44 @@ fn until_answered(
     last
 }
 
+/// The process id of the test child that runs `plugin` now, which is also
+/// the number of its process group.
+fn child_pid(plugin: &RunningPlugin) -> Pid {
+    let mut batch = plugin
+        .start_calls(&PartRef::agent("agent"))
+        .expect("the part is there");
+    let pid = batch
+        .agent()
+        .and_then(|mut agent| agent.version(&profile("agent", "pid")))
+        .expect("the child answers")
+        .and_then(|pid| pid.parse().ok())
+        .expect("the child tells its process id");
+
+    Pid::from_raw(pid)
+}
+
 /// What `work` gives, on a thread of its own, if it gives it within
-/// `limit`; a test that would wait forever fails instead.
+/// `limit`. Otherwise the test fails, a test that would wait forever,
+/// and the test child `child`, whose process group is killed first, so
+/// the failed test leaves no process behind and `work` ends with it.
 fn within<T: Send + 'static>(
     limit: Duration,
+    child: Pid,
     work: impl FnOnce() -> T + Send + 'static,
-) -> Option<T> {
+) -> T {
     let (sender, result) = mpsc::channel();
 
     thread::spawn(move || {
         let _ = sender.send(work());
     });
 
-    result.recv_timeout(limit).ok()
+    match result.recv_timeout(limit) {
+        Ok(value) => value,
+        Err(_) => {
+            let _ = killpg(child, Signal::SIGKILL);
+            panic!("the work did not end within {limit:?}");
+        },
+    }
 }
 
 /// The one call running when the process ends is its cause; the process
@@ -229,7 +274,7 @@ fn a_crash_fails_the_running_call_and_the_next_call_is_answered() {
 /// machine.
 #[test]
 fn a_hung_call_is_too_slow_and_the_process_starts_again() {
-    let process = process();
+    let process = process_with_short_deadlines();
     let plugin = load(&process, "example", &["agent"]);
     let started = Instant::now();
 
@@ -252,7 +297,7 @@ fn a_hung_call_is_too_slow_and_the_process_starts_again() {
 /// may wait.
 #[test]
 fn a_told_host_wait_keeps_a_long_call_alive() {
-    let process = process();
+    let process = process_with_short_deadlines();
     let plugin = load(&process, "example", &["agent"]);
 
     let slow = detect(&plugin, "agent", "slow");
@@ -431,33 +476,31 @@ fn a_process_that_can_no_longer_be_written_to_is_started_again() {
 }
 
 /// A process that stops reading its requests but lives on never begins
-/// the next one. While it runs nothing it began, it has [`BEGIN`] to begin
-/// it; then it is ended and started again. The waiting call fails as a
-/// stop, not as its part's fault. The bounds are loose, for a busy
-/// machine.
+/// the next one. It has [`BEGIN`] to begin it; then it is ended and
+/// started again. The waiting call fails as a stop, not as its part's
+/// fault. The bounds are loose, for a busy machine.
 #[test]
 fn a_process_that_stops_reading_its_requests_is_started_again() {
-    let process = process();
+    let process = process_with_short_deadlines();
     let plugin = load(&process, "example", &["agent"]);
+    let child = child_pid(&plugin);
 
     let stopped = detect(&plugin, "agent", "stop-reading");
     let started = Instant::now();
-    let unbegun = within(Duration::from_secs(30), {
+    let unbegun = within(Duration::from_secs(30), child, {
         let plugin = Arc::clone(&plugin);
         move || detect(&plugin, "agent", "home")
     });
     let took = started.elapsed();
-    let again = within(Duration::from_secs(30), move || {
-        detect(&plugin, "agent", "home")
-    });
+    let again = detect(&plugin, "agent", "home");
 
     assert_eq!(stopped, Ok(ProfileStatus::Found));
     assert!(
-        matches!(unbegun, Some(Err(PartCallError::ProcessStopped(_)))),
+        matches!(unbegun, Err(PartCallError::ProcessStopped(_))),
         "{unbegun:?}"
     );
     assert!(took >= BEGIN, "{took:?}");
-    assert_eq!(again, Some(Ok(ProfileStatus::Found)));
+    assert_eq!(again, Ok(ProfileStatus::Found));
     assert_eq!(process.health().stop(), None);
 }
 

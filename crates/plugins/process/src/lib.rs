@@ -27,8 +27,8 @@
 //! twice the deadline of its kind, plus the host waits the process told,
 //! before the process is killed with its process group. So is a process
 //! that ends, that does not set up and load the plugins in a minute, or
-//! that, running nothing it began, does not begin a waiting request in
-//! 30 s. These are the default [`ProcessDeadlines`]; tests give shorter
+//! that does not begin a request in 30 s while nothing it runs holds the
+//! request back. These are the default [`ProcessDeadlines`]; tests give shorter
 //! ones with [`PluginProcess::with_deadlines`].
 //! Only the certain culprit of a stop is blamed: the plugin of a call that
 //! hung, the plugin that was loading, or the one plugin whose calls ran;

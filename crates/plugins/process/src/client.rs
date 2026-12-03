@@ -6,9 +6,10 @@
 //! deadline of its kind from the moment the process began it, plus the
 //! waits its host operations announced; past that, the process is killed
 //! with its process group. So is a process that ends, breaks the channel,
-//! or does not set up and load the plugins within a minute, and one that,
-//! running nothing it began, does not begin a waiting request within
-//! 30 s: it no longer reads its requests, and no plugin is blamed for it.
+//! or does not set up and load the plugins within a minute, and one that
+//! does not begin a request within 30 s while nothing holds it before it
+//! (the call before it in its batch, its plugin's load): it no longer
+//! takes that request, and no plugin is blamed for it.
 //! The requests that were running fail: only the certain culprit's count
 //! against its part ([`crate::blame`]). The process starts
 //! again at once and is told its setup, the plugins and their program

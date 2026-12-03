@@ -9,8 +9,8 @@ use otty_plugin_host::CallKind;
 /// plugin again; its requests are not watched one by one.
 const STARTUP: Duration = Duration::from_secs(60);
 
-/// How long a process that runs nothing it began may take to begin a
-/// waiting request. Begins are fast; it is long on purpose, since it only
+/// How long the process may take to begin a request while nothing it runs
+/// holds the request back. Begins are fast; it is long on purpose, since it only
 /// keeps OTTY from waiting forever on a process that stopped reading: a
 /// false alarm on a busy machine restarts the process and fails every
 /// waiting call, a late one only makes a rare call wait.
@@ -49,8 +49,8 @@ impl ProcessDeadlines {
         self.startup
     }
 
-    /// How long a process that runs nothing it began may take to begin a
-    /// waiting request.
+    /// How long the process may take to begin a request while nothing it
+    /// runs holds the request back.
     pub fn begin(&self) -> Duration {
         self.begin
     }
