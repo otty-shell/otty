@@ -323,7 +323,9 @@ mod tests {
     use otty_app_testing::temp_dir::TempDir;
 
     use super::*;
-    use crate::testing::{agent, is_running, login_env, named, with};
+    use crate::testing::{
+        WAIT_LIMIT, agent, is_running, login_env, named, soon, with,
+    };
 
     fn terminals(folder: &TempDir) -> DirectTerminals {
         DirectTerminals::new(login_env(folder), &folder.path().join("probe"))
@@ -335,13 +337,13 @@ mod tests {
             .unwrap_or_else(|reason| panic!("the program starts: {reason}"))
     }
 
-    /// The screen once it shows `text`, or the last screen after five
-    /// seconds.
+    /// The screen once it shows `text`, or the last screen after
+    /// [`WAIT_LIMIT`].
     fn screen_showing(
         terminal: &mut dyn RunningTerminal,
         text: &str,
     ) -> String {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + WAIT_LIMIT;
         let mut screen = String::new();
 
         while Instant::now() < deadline && !screen.contains(text) {
@@ -465,7 +467,7 @@ mod tests {
         let mut terminal = start(&folder, &command);
 
         let screen = screen_showing(&mut terminal, "bye");
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = soon();
         let mut output = terminal.next_screen(deadline);
         while matches!(output, ScreenOutput::Screen(_)) {
             output = terminal.next_screen(deadline);

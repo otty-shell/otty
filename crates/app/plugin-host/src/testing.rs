@@ -5,6 +5,8 @@
 use std::collections::BTreeMap;
 #[cfg(unix)]
 use std::sync::Arc;
+#[cfg(unix)]
+use std::time::{Duration, Instant};
 
 #[cfg(unix)]
 use otty_app_login_shell::{LoginEnvironment, marked_env};
@@ -16,6 +18,18 @@ use otty_app_testing::scripts::{fake_otty, fake_shell};
 use otty_app_testing::temp_dir::TempDir;
 #[cfg(unix)]
 use otty_plugin_host::ProgramCommand;
+
+/// The most a test waits for what a working program does in milliseconds:
+/// a bound that a passing test never reaches, high so that a slow start on
+/// a busy machine does not fail the test.
+#[cfg(unix)]
+pub(crate) const WAIT_LIMIT: Duration = Duration::from_secs(30);
+
+/// The time [`WAIT_LIMIT`] from now.
+#[cfg(unix)]
+pub(crate) fn soon() -> Instant {
+    Instant::now() + WAIT_LIMIT
+}
 
 /// A made-up agent program in `folder` that runs `body`, with no argument
 /// and no variable.
