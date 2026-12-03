@@ -73,6 +73,13 @@ impl PluginEngine {
     ) -> Result<Self, EngineError> {
         let mut config = Config::new();
         config.epoch_interruption(true);
+        // On macOS wasmtime catches the faults of a plugin by default on a
+        // thread of its own that waits on a Mach port, and it aborts the
+        // whole process when a signal handler interrupts that wait. The
+        // plugin process starts hidden terminals, and otty-pty's SIGCHLD
+        // handler may run on any thread, so the faults are caught with
+        // signal handlers instead, as on Linux.
+        config.macos_use_mach_ports(false);
         let engine = Engine::new(&config)
             .map_err(|error| EngineError::Setup(error.to_string()))?;
 
