@@ -18,4 +18,4 @@
 
 - Run the desktop app: `cargo run -p otty`
 - Run a standalone widget example: `cargo run -p otty-ui-term --example full_screen`
-- Run the tests: `cargo test --workspace --all-features`. On macOS, run `ulimit -n 4096` in the shell first: the terminal tests start real shells in parallel and need more open files than the default limit of 256.
+- Run the tests: `cargo nextest run --workspace --all-features`, then the doctests, which nextest does not run: `cargo test --doc --workspace --all-features`. Install [cargo-nextest](https://nexte.st) once with `cargo install cargo-nextest --locked`. It runs each test in a process of its own and stops a test that hangs; its settings are in `.config/nextest.toml`. On macOS, run `ulimit -n 4096` in the shell first: the terminal tests start real shells in parallel and need more open files than the default limit of 256.

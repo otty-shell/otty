@@ -238,7 +238,9 @@ mod tests {
     use otty_app_testing::temp_dir::TempDir;
 
     use super::*;
-    use crate::testing::{agent, is_running, login_env, named, with};
+    use crate::testing::{
+        WAIT_LIMIT, agent, is_running, login_env, named, soon, with,
+    };
 
     /// A short grace, so a program that does not stop is killed soon.
     const SHORT_GRACE: Duration = Duration::from_millis(100);
@@ -251,10 +253,6 @@ mod tests {
         DirectPrograms::with_grace(login_env(folder), grace)
             .start_program(command)
             .unwrap_or_else(|reason| panic!("the program starts: {reason}"))
-    }
-
-    fn soon() -> Instant {
-        Instant::now() + Duration::from_secs(5)
     }
 
     fn line(text: &str) -> LineOutput {
@@ -333,7 +331,7 @@ mod tests {
                 marker.display()
             ),
         );
-        let mut program = start(&folder, &command, Duration::from_secs(5));
+        let mut program = start(&folder, &command, WAIT_LIMIT);
 
         program.stop();
 
@@ -350,14 +348,19 @@ mod tests {
             &folder,
             &format!(
                 "trap 'echo asked > \"{}\"; exit 0' TERM\n\
+                 echo ready\n\
                  while :; do sleep 0.05; done",
                 marker.display()
             ),
         );
         let mut program = start(&folder, &command, Duration::from_secs(2));
+        // Asked only once it listens for the ask, however long it took to
+        // start.
+        let ready = program.next_line(soon());
 
         program.stop();
 
+        assert_eq!(ready, line("ready"));
         assert!(program.has_ended());
         let asked = std::fs::read_to_string(&marker).unwrap_or_default();
         assert_eq!(asked.trim(), "asked");

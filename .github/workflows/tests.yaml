@@ -16,6 +16,7 @@ on:
     - 'clippy.toml'
     - 'deny.toml'
     - '.cargo/**'
+    - '.config/nextest.toml'
     - '.github/workflows/tests.yaml'
   push:
     branches:
@@ -32,6 +33,7 @@ on:
     - 'clippy.toml'
     - 'deny.toml'
     - '.cargo/**'
+    - '.config/nextest.toml'
     - '.github/workflows/tests.yaml'
 
 # A new push to a pull request cancels the older run of the same pull request.
@@ -64,11 +66,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # The terminal tests start real shells in parallel and need more open
-      # files than the macOS default of 256.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      # Nextest runs each test in a process of its own and stops a test that
+      # hangs; its settings are in .config/nextest.toml. The terminal tests
+      # start real shells in parallel and need more open files than the
+      # macOS default of 256.
       - run: |
           ulimit -n 4096
-          cargo test --locked --all-features --verbose
+          cargo nextest run --locked --workspace --all-features --profile ci
+      # Nextest does not run doctests.
+      - run: cargo test --locked --doc --workspace --all-features
       # The data types of otty-containers without its engine client, as the
       # feature crates use them.
       - run: cargo test --locked -p otty-containers --no-default-features --verbose
