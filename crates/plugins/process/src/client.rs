@@ -3,8 +3,9 @@
 //! thread that waits for it, and watches the requests the process began.
 //!
 //! With the default [`ProcessDeadlines`], a request may run twice the
-//! deadline of its kind from the moment the process began it, plus the
-//! waits its host operations announced; past that, the process is killed
+//! deadline of its kind from the moment the process began it (10 s for a
+//! quick call, 20 s for the first call of a plugin in the process), plus
+//! the waits its host operations announced; past that, the process is killed
 //! with its process group. So is a process that ends, breaks the channel,
 //! or does not set up and load the plugins within a minute, and one that,
 //! running nothing it began, does not begin a waiting request within

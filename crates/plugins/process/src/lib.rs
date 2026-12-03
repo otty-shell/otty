@@ -24,7 +24,8 @@
 //! The channel is the child's stdin and stdout: each message is a 4-byte
 //! length and its JSON ([`frame`]), the types of [`message`]. The process
 //! tells OTTY when it begins a request; from then on a request may run
-//! twice the deadline of its kind, plus the host waits the process told,
+//! twice the deadline of its kind (10 s for a quick call, 20 s for the
+//! first call of a plugin in the process), plus the host waits it told,
 //! before the process is killed with its process group. So is a process
 //! that ends, that does not set up and load the plugins in a minute, or
 //! that, running nothing it began, does not begin a waiting request in
