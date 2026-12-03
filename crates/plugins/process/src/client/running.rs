@@ -3,9 +3,12 @@
 //! began and how long it may run, and the startup while it lasts.
 //!
 //! A request may run the margin times the deadline of its kind from the
-//! moment the process began it; a host operation that tells it is about to wait
-//! gives it that wait more. The setup and the loads a new process is told
-//! first are watched together, until all of them are answered.
+//! moment the process began it; a call of a plugin that has answered no
+//! call in this process yet has at least the deadline of a first call, as
+//! the first call after a start or a load makes the plugin cold. A host
+//! operation that tells it is about to wait gives it that wait more. The
+//! setup and the loads a new process is told first are watched together,
+//! until all of them are answered.
 //!
 //! A request the process has not begun waits honestly while the startup
 //! lasts, or while the process runs one it began, such as the call before
@@ -15,7 +18,7 @@
 //! later; else it no longer reads its requests. The deadlines are the
 //! process's [`ProcessDeadlines`].
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
@@ -34,6 +37,8 @@ pub(super) struct Running {
     startup: Option<Startup>,
     heard_at: Instant,
     begin: Duration,
+    first_call: Duration,
+    answered_plugins: HashSet<String>,
 }
 
 impl Running {
@@ -69,6 +74,8 @@ impl Running {
             startup: None,
             heard_at: Instant::now(),
             begin: deadlines.begin(),
+            first_call: deadlines.first_call(),
+            answered_plugins: HashSet::new(),
         }
     }
 
@@ -92,13 +99,26 @@ impl Running {
         });
     }
 
-    /// The process began the request `id` at `now`.
+    /// The process began the request `id` at `now`. A call of a plugin
+    /// that has answered no call in this process yet is a first call: its
+    /// deadline is at least the deadline of a first call.
     pub(super) fn began(&mut self, id: u64, now: Instant) {
         self.heard_at = now;
 
-        if let Some(pending) = self.pending.get_mut(&id) {
-            pending.began(now);
+        let Some(pending) = self.pending.get_mut(&id) else {
+            return;
+        };
+
+        let is_first_call = pending.is_call
+            && pending
+                .plugin
+                .as_ref()
+                .is_some_and(|plugin| !self.answered_plugins.contains(plugin));
+        if is_first_call {
+            pending.deadline = pending.deadline.max(self.first_call);
         }
+
+        pending.began(now);
     }
 
     /// A host operation of the request `id` is about to wait, at most
@@ -116,7 +136,8 @@ impl Running {
 
     /// The request `id` got `reply` at `now`: the plugin it was for, if it
     /// was a call of the contract; a load or a setup tells nothing of a
-    /// plugin's health.
+    /// plugin's health. A plugin whose call answered is no longer cold; a
+    /// plugin loaded again is cold again.
     pub(super) fn answered(
         &mut self,
         id: u64,
@@ -133,6 +154,13 @@ impl Running {
         }
 
         let pending = self.pending.remove(&id)?;
+        if let Some(plugin) = &pending.plugin {
+            if pending.is_load {
+                self.answered_plugins.remove(plugin);
+            } else if pending.is_call && matches!(reply, Reply::Answer(_)) {
+                self.answered_plugins.insert(plugin.clone());
+            }
+        }
         let _ = pending.reply.send(reply);
         pending.plugin.filter(|_| pending.is_call)
     }
@@ -276,18 +304,20 @@ impl Pending {
 pub(super) mod testing {
     use std::sync::mpsc;
 
-    use otty_plugin_manifest::Environment;
+    use otty_plugin_manifest::{Environment, PartRef};
 
     use super::*;
-    use crate::message::Bytes;
+    use crate::message::{AgentCall, BatchRef, Bytes, PartCall};
 
     /// Short deadlines: 10 s to start, 1 s to begin, 1 s for a quick
-    /// call, 5 s for the others, which may run twice that.
+    /// call, 3 s for the first call of a plugin, 5 s for the others, which
+    /// may run twice that.
     pub(in super::super) fn deadlines() -> ProcessDeadlines {
         ProcessDeadlines::new(
             Duration::from_secs(10),
             Duration::from_secs(1),
             Duration::from_secs(1),
+            Duration::from_secs(3),
             Duration::from_secs(5),
             Duration::from_secs(5),
             2,
@@ -326,6 +356,19 @@ pub(super) mod testing {
         }
     }
 
+    /// A quick call of the agent contract of a plugin.
+    pub(in super::super) fn call() -> Request {
+        Request::Call {
+            batch: BatchRef {
+                id: 1,
+                plugin: 1,
+                part: PartRef::agent("agent"),
+                starts_programs: true,
+            },
+            call: PartCall::Agent(AgentCall::Profiles),
+        }
+    }
+
     /// A load of a plugin.
     pub(in super::super) fn load() -> Request {
         Request::Load {
@@ -341,7 +384,9 @@ pub(super) mod testing {
 mod tests {
     use std::sync::mpsc;
 
-    use super::testing::{deadlines, load, pending, quick};
+    use otty_plugin_host::CallKind;
+
+    use super::testing::{call, deadlines, load, pending, quick};
     use super::*;
 
     /// A process just started with the short [`deadlines`], with nothing
@@ -360,6 +405,17 @@ mod tests {
     /// Twice the time to begin a request.
     fn past_the_deadline() -> Duration {
         deadlines().begin() * 2
+    }
+
+    /// The answer of a request that answered.
+    fn answer() -> Reply {
+        Reply::Answer(serde_json::Value::Null)
+    }
+
+    /// The moment a request begun at `began` with the deadline `deadline`
+    /// is killed: the margin times its deadline later.
+    fn killed_at(began: Instant, deadline: Duration) -> Instant {
+        began + deadline * deadlines().margin()
     }
 
     /// A request is watched from the moment the process began it, not
@@ -468,5 +524,85 @@ mod tests {
         assert!(!during);
         assert!(!running.is_unresponsive(soon));
         assert!(running.is_unresponsive(late));
+    }
+
+    /// The first call of a plugin in a process makes its instance cold, so
+    /// it has the deadline of a first call; so has every call begun before
+    /// the plugin answered one, as when several batches start at once.
+    #[test]
+    fn the_calls_before_the_first_answer_have_the_first_call_deadline() {
+        let mut running = running();
+        let now = Instant::now();
+        let first_call = deadlines().first_call();
+        let tick = Duration::from_millis(1);
+
+        running.expect(1, pending(&call(), Some("a"), false));
+        running.expect(2, pending(&call(), Some("a"), false));
+        running.began(1, now);
+        running.began(2, now);
+
+        let killed = killed_at(now, first_call);
+        assert!(running.hung(killed - tick).is_empty());
+        assert_eq!(running.hung(killed), BTreeSet::from([1, 2]));
+    }
+
+    /// Once the plugin answered a call, its next calls have the deadline
+    /// of a quick call; the first call of another plugin still has the
+    /// longer one.
+    #[test]
+    fn a_call_after_an_answered_one_has_the_quick_deadline() {
+        let mut running = running();
+        let now = Instant::now();
+        let quick = deadlines().call(CallKind::Quick);
+
+        running.expect(1, pending(&call(), Some("a"), false));
+        running.began(1, now);
+        let _ = running.answered(1, answer(), now);
+        running.expect(2, pending(&call(), Some("a"), false));
+        running.expect(3, pending(&call(), Some("b"), false));
+        running.began(2, now);
+        running.began(3, now);
+
+        let quick_killed = killed_at(now, quick);
+        let first_killed = killed_at(now, deadlines().first_call());
+        assert_eq!(running.hung(quick_killed), BTreeSet::from([2]));
+        assert_eq!(running.hung(first_killed), BTreeSet::from([2, 3]));
+    }
+
+    /// A plugin loaded again, as after an update, is cold again: its next
+    /// call is a first call.
+    #[test]
+    fn a_call_after_the_plugin_is_loaded_again_is_a_first_call() {
+        let mut running = running();
+        let now = Instant::now();
+        let quick = deadlines().call(CallKind::Quick);
+
+        running.expect(1, pending(&call(), Some("a"), false));
+        running.began(1, now);
+        let _ = running.answered(1, answer(), now);
+        running.expect(2, pending(&load(), Some("a"), false));
+        running.began(2, now);
+        let _ = running.answered(2, answer(), now);
+        running.expect(3, pending(&call(), Some("a"), false));
+        running.began(3, now);
+
+        assert!(running.hung(killed_at(now, quick)).is_empty());
+        let first_killed = killed_at(now, deadlines().first_call());
+        assert_eq!(running.hung(first_killed), BTreeSet::from([3]));
+    }
+
+    /// The deadline of a first call only makes a call's deadline longer:
+    /// a request that is not a call keeps the deadline of its kind.
+    #[test]
+    fn a_request_that_is_not_a_call_keeps_its_deadline() {
+        let mut running = running();
+        let now = Instant::now();
+        let deadline = deadlines().call(CallKind::Quick);
+
+        running.expect(1, pending(&quick(), Some("a"), false));
+        running.began(1, now);
+
+        let killed = killed_at(now, deadline);
+        assert_eq!(running.hung(killed), BTreeSet::from([1]));
     }
 }

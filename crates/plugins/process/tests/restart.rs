@@ -28,6 +28,10 @@ use otty_plugin_types::{PluginFailureKind, ProcessStop};
 /// The deadline of a quick call in these tests; it may run twice that.
 const QUICK: Duration = Duration::from_secs(1);
 
+/// The deadline of the first call of a plugin in these tests; it may run
+/// twice that.
+const FIRST_CALL: Duration = Duration::from_millis(1500);
+
 /// How long the process may take to begin a request in these tests.
 const BEGIN: Duration = Duration::from_secs(2);
 
@@ -56,7 +60,8 @@ impl PriceList for FixedPrices {
 
 /// A process started as the test child with `args`, watched with short
 /// deadlines so the tests wait little: [`QUICK`] for a quick call,
-/// [`BEGIN`] to begin a request, 20 s to start and 5 s for other calls.
+/// [`FIRST_CALL`] for the first call of a plugin, [`BEGIN`] to begin a
+/// request, 20 s to start and 5 s for other calls.
 fn process_with(args: &[&str]) -> PluginProcess {
     let child = PathBuf::from(env!("CARGO_BIN_EXE_otty-plugin-test-child"));
     let setup = EngineSetup {
@@ -70,6 +75,7 @@ fn process_with(args: &[&str]) -> PluginProcess {
         Duration::from_secs(20),
         BEGIN,
         QUICK,
+        FIRST_CALL,
         Duration::from_secs(5),
         Duration::from_secs(5),
         2,
@@ -224,19 +230,21 @@ fn a_crash_fails_the_running_call_and_the_next_call_is_answered() {
     assert_eq!(again, Ok(ProfileStatus::Found));
 }
 
-/// A quick call has [`QUICK`] from the moment the process began it; the
-/// process is killed at twice that. The bound above is loose, for a busy
-/// machine.
+/// A quick call of a plugin that has answered one has [`QUICK`] from the
+/// moment the process began it; the process is killed at twice that. The
+/// bound above is loose, for a busy machine.
 #[test]
 fn a_hung_call_is_too_slow_and_the_process_starts_again() {
     let process = process();
     let plugin = load(&process, "example", &["agent"]);
+    let warm = detect(&plugin, "agent", "home");
     let started = Instant::now();
 
     let hung = detect(&plugin, "agent", "hang");
     let took = started.elapsed();
     let again = detect(&plugin, "agent", "home");
 
+    assert_eq!(warm, Ok(ProfileStatus::Found));
     assert_eq!(
         hung,
         Err(PartCallError::Call(CallError::MissedDeadline(QUICK)))
@@ -246,17 +254,39 @@ fn a_hung_call_is_too_slow_and_the_process_starts_again() {
     assert_eq!(again, Ok(ProfileStatus::Found));
 }
 
+/// The first call of a plugin in a process makes its instance cold, so it
+/// has the longer [`FIRST_CALL`]; the process is killed at twice that.
+#[test]
+fn a_hung_first_call_has_the_first_call_deadline() {
+    let process = process();
+    let plugin = load(&process, "example", &["agent"]);
+    let started = Instant::now();
+
+    let hung = detect(&plugin, "agent", "hang");
+    let took = started.elapsed();
+
+    assert_eq!(
+        hung,
+        Err(PartCallError::Call(CallError::MissedDeadline(FIRST_CALL)))
+    );
+    assert!(took >= FIRST_CALL * 2, "{took:?}");
+    assert!(took < Duration::from_secs(30), "{took:?}");
+}
+
 /// The reviewer's case: a quick call whose host operation runs a program
 /// through a slow login shell for 2.5 s, past the 2 s the call has by
 /// itself, lives, because the operation said before it began how long it
-/// may wait.
+/// may wait. The plugin answers a call first, so the slow call is not a
+/// first call, which would have longer.
 #[test]
 fn a_told_host_wait_keeps_a_long_call_alive() {
     let process = process();
     let plugin = load(&process, "example", &["agent"]);
+    let warm = detect(&plugin, "agent", "home");
 
     let slow = detect(&plugin, "agent", "slow");
 
+    assert_eq!(warm, Ok(ProfileStatus::Found));
     assert_eq!(slow, Ok(ProfileStatus::Found));
 }
 
