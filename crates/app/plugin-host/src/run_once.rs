@@ -182,13 +182,11 @@ mod tests {
     use otty_app_testing::temp_dir::TempDir;
 
     use super::*;
-    use crate::testing::{agent, is_running, login_env, with};
+    use crate::testing::{
+        WAIT_LIMIT, agent, is_running, login_env, soon, with,
+    };
 
     const MIB: usize = 1024 * 1024;
-
-    fn soon() -> Instant {
-        Instant::now() + Duration::from_secs(5)
-    }
 
     #[test]
     fn a_run_gives_both_outputs_the_status_and_gets_its_variables() {
@@ -244,7 +242,7 @@ mod tests {
         let login_env = login_env(&folder);
         let command = agent(
             &folder,
-            &format!("echo $$ > '{}'\nexec sleep 30", pid_file.display()),
+            &format!("echo $$ > '{}'\nexec sleep 60", pid_file.display()),
         );
         let started = Instant::now();
 
@@ -257,7 +255,7 @@ mod tests {
 
         let pid = std::fs::read_to_string(&pid_file).unwrap_or_default();
         assert_eq!(output, Err(ProgramError::TimedOut));
-        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(started.elapsed() < WAIT_LIMIT);
         assert!(!is_running(pid.trim()), "the program {pid} was killed");
     }
 
@@ -271,7 +269,7 @@ mod tests {
         let output = run_once(&login_env, &command, soon(), 1024);
 
         assert_eq!(output, Err(ProgramError::TooMuchOutput(1024)));
-        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(started.elapsed() < WAIT_LIMIT);
     }
 
     /// The arguments reach the program as they are, with no shell
