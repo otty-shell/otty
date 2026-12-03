@@ -1,0 +1,26 @@
+# How cargo-nextest runs the tests: `cargo nextest run --workspace
+# --all-features`. Each test runs in a process of its own, so a test can not
+# take the pipes, files or children of another test running at the same time.
+# Nextest does not run doctests: `cargo test --doc --workspace --all-features`
+# runs them.
+
+[test-groups]
+# The tests of otty-app-plugin-host write small programs and start them
+# within a few seconds. On macOS the first start of a new program can take
+# seconds, and many at once miss those times; two at a time do not.
+new-programs = { max-threads = 2 }
+
+[profile.default]
+# The slowest healthy test takes up to about 27 seconds on a loaded computer.
+# A test still running after 30 seconds is reported as slow, and one still
+# running after 2 minutes is stopped and fails, instead of holding the run
+# forever.
+slow-timeout = { period = "30s", terminate-after = 4 }
+
+[[profile.default.overrides]]
+filter = "package(otty-app-plugin-host)"
+test-group = "new-programs"
+
+[profile.ci]
+# Run every test to the end, so one run reports all the failures.
+fail-fast = false

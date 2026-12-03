@@ -26,21 +26,26 @@ use crate::temp_dir::TempDir;
 /// into its child; running the script fails with "Text file busy" until
 /// that child has started its program. Here no thread of the test process
 /// ever holds the file open for writing, so it can always be run.
+///
+/// On macOS the first start of a newly written program waits for the
+/// system's check of new programs: about 0.3 s, and several seconds when
+/// many tests write programs at the same time, as the checks run one by
+/// one. Later starts of the same file take milliseconds, also after the
+/// file is written over. So the script is first written empty and started
+/// once, and only then gets its body: the wait falls here, before the test
+/// starts it, and not inside a time limit the test gives the program.
 pub fn executable_script(folder: &Path, name: &str, body: &str) -> PathBuf {
     let path = folder.join(name);
-    let text = format!("#!/bin/sh\n{body}\n");
 
-    let status = Command::new("/bin/sh")
-        .arg("-c")
-        .arg("printf '%s' \"$2\" > \"$1\"")
-        .arg("sh")
-        .arg(&path)
-        .arg(&text)
-        .status()
-        .expect("the script should be written");
-    assert!(status.success(), "the script should be written");
+    write_file(&path, "#!/bin/sh\n");
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
         .expect("the script should be executable");
+    let status = Command::new(&path)
+        .status()
+        .expect("the empty script should start");
+    assert!(status.success(), "the empty script should run");
+
+    write_file(&path, &format!("#!/bin/sh\n{body}\n"));
 
     path
 }
@@ -70,15 +75,7 @@ pub fn fake_shell(folder: &TempDir) -> String {
 /// next to it, so any text, quotes and line ends too, is printed as is.
 pub fn fake_otty(folder: &TempDir, printed: &str) -> PathBuf {
     let text = folder.path().join("printed-env");
-    let status = Command::new("/bin/sh")
-        .arg("-c")
-        .arg("printf '%s' \"$2\" > \"$1\"")
-        .arg("sh")
-        .arg(&text)
-        .arg(printed)
-        .status()
-        .expect("the printed text should be written");
-    assert!(status.success(), "the printed text should be written");
+    write_file(&text, printed);
 
     let body = format!(
         "[ \"$1\" = --print-env ] || exit 2\n\
@@ -113,4 +110,20 @@ pub fn is_running(pid: &str) -> bool {
         .stderr(std::process::Stdio::null())
         .status()
         .is_ok_and(|status| status.success())
+}
+
+/// Writes `text` to the file at `path`, over what it held, by a `/bin/sh`
+/// child, so the test process never holds the file open for writing (see
+/// [`executable_script`]).
+fn write_file(path: &Path, text: &str) {
+    let status = Command::new("/bin/sh")
+        .arg("-c")
+        .arg("printf '%s' \"$2\" > \"$1\"")
+        .arg("sh")
+        .arg(path)
+        .arg(text)
+        .status()
+        .expect("the file should be written");
+
+    assert!(status.success(), "the file should be written");
 }
