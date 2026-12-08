@@ -5,6 +5,7 @@
 use std::time::{Duration, SystemTime};
 
 use crate::percent::Percent;
+use crate::usage_part::UsagePart;
 
 /// Seconds in an hour.
 const SECONDS_IN_HOUR: u64 = 60 * 60;
@@ -18,6 +19,7 @@ pub struct Limits {
     billing: Billing,
     plan: Option<String>,
     recorded_at: Option<SystemTime>,
+    missing: Vec<UsagePart>,
 }
 
 impl Limits {
@@ -38,6 +40,14 @@ impl Limits {
         self.recorded_at
     }
 
+    /// The parts the source could not read this time, such as the extra
+    /// usage when Claude Code's `/usage` screen answered in place of its
+    /// server (spec 2026-11-16-agents-mode, Decision 19). Empty when the
+    /// limits are complete.
+    pub fn missing(&self) -> &[UsagePart] {
+        &self.missing
+    }
+
     /// Limits from their parts.
     ///
     /// ```
@@ -55,6 +65,7 @@ impl Limits {
             billing,
             plan,
             recorded_at: None,
+            missing: Vec::new(),
         }
     }
 
@@ -91,6 +102,22 @@ impl Limits {
     /// ```
     pub fn with_recorded_at(mut self, time: SystemTime) -> Self {
         self.recorded_at = Some(time);
+        self
+    }
+
+    /// The same limits, with `missing` the parts the source could not
+    /// read this time.
+    ///
+    /// ```
+    /// use otty_agents::{Billing, Limits, UsagePart, UsageWindows};
+    ///
+    /// let limits = Limits::new(Billing::UsageWindows(UsageWindows::default()), None)
+    ///     .with_missing(vec![UsagePart::ExtraUsage, UsagePart::ResetTimes]);
+    ///
+    /// assert_eq!(limits.missing(), [UsagePart::ExtraUsage, UsagePart::ResetTimes]);
+    /// ```
+    pub fn with_missing(mut self, missing: Vec<UsagePart>) -> Self {
+        self.missing = missing;
         self
     }
 }

@@ -7,6 +7,7 @@
 
 use crate::limits::Credits;
 use crate::money_estimate::MoneyByKind;
+use crate::usage_part::UsagePart;
 
 /// An amount of money as a provider told it, in its currency, such as
 /// `110.0` Chinese yuan.
@@ -98,6 +99,7 @@ pub struct Balance {
     /// in the app's messages.
     spent_by_kind: Option<Box<MoneyByKind>>,
     credits: Option<Credits>,
+    missing: Vec<UsagePart>,
 }
 
 impl Balance {
@@ -133,6 +135,14 @@ impl Balance {
         self.credits.as_ref()
     }
 
+    /// The parts the provider part could not read this time, such as the
+    /// money spent this month when it had no price for a model (spec
+    /// 2026-11-16-agents-mode, Decision 19). Empty when the balance is
+    /// complete.
+    pub fn missing(&self) -> &[UsagePart] {
+        &self.missing
+    }
+
     /// Whether the balance tells nothing: no money left, no key limit, no
     /// money spent and no credits, what a provider part answers when it
     /// has no way to read them now (spec 2026-11-19-agent-plugins, issue
@@ -160,6 +170,7 @@ impl Balance {
             spent_this_month: None,
             spent_by_kind: None,
             credits: None,
+            missing: Vec::new(),
         }
     }
 
@@ -191,6 +202,22 @@ impl Balance {
     /// The same balance with the credits `credits` of the account.
     pub fn with_credits(mut self, credits: Option<Credits>) -> Self {
         self.credits = credits;
+        self
+    }
+
+    /// The same balance, with `missing` the parts the provider part could
+    /// not read this time.
+    ///
+    /// ```
+    /// use otty_agents::{Balance, UsagePart};
+    ///
+    /// let balance =
+    ///     Balance::new(None, None).with_missing(vec![UsagePart::SpentThisMonth]);
+    ///
+    /// assert_eq!(balance.missing(), [UsagePart::SpentThisMonth]);
+    /// ```
+    pub fn with_missing(mut self, missing: Vec<UsagePart>) -> Self {
+        self.missing = missing;
         self
     }
 }
