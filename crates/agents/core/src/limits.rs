@@ -111,10 +111,14 @@ impl Limits {
     /// ```
     /// use otty_agents::{Billing, Limits, UsagePart, UsageWindows};
     ///
-    /// let limits = Limits::new(Billing::UsageWindows(UsageWindows::default()), None)
-    ///     .with_missing(vec![UsagePart::ExtraUsage, UsagePart::ResetTimes]);
+    /// let limits =
+    ///     Limits::new(Billing::UsageWindows(UsageWindows::default()), None)
+    ///         .with_missing(vec![UsagePart::ExtraUsage, UsagePart::ResetTimes]);
     ///
-    /// assert_eq!(limits.missing(), [UsagePart::ExtraUsage, UsagePart::ResetTimes]);
+    /// assert_eq!(
+    ///     limits.missing(),
+    ///     [UsagePart::ExtraUsage, UsagePart::ResetTimes]
+    /// );
     /// ```
     pub fn with_missing(mut self, missing: Vec<UsagePart>) -> Self {
         self.missing = missing;

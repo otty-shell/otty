@@ -532,6 +532,50 @@ keyboard: the arrows move through it and Enter picks the row.
   works and searches the same way by one piece of code; no copy of it
   anywhere.
 
+### 19. A plugin names the usage parts it could not read (2026-12-08)
+
+The review of PR #140 (the numbers card of an account) asked that a
+partial usage answer never overwrite the last complete one, and that
+"complete" be part of the contract, not a guess such as "at least one
+number is there". Before this, neither the contract nor the manifest said
+which numbers a plugin reads. The owner decided:
+
+- **The list of usage parts is OTTY's and fixed.** It is the WIT enum
+  `usage-part` of the provider contract: `five-hour-window`,
+  `weekly-window`, `model-weekly-windows`, `reset-times`, `extra-usage`,
+  `credits`, `money-left`, `key-limit` and `spent-this-month`. A plugin
+  never adds a part of its own, and OTTY never adapts to data it does not
+  know.
+- **An answer names what it could not read.** `account-usage` has
+  `missing: list<usage-part>`. A part the account has but the source could
+  not give this time is listed there; a part that is left out and not
+  listed is one the account does not have. Usage with nothing in it ("no
+  way worked") lists nothing.
+- **Windows are named by kind, not one by one.** The five-hour and the
+  weekly windows of every model have a case each, matched by
+  `length-minutes` 300 and 10080 with no `model`. The weekly windows of
+  single models are one case, `model-weekly-windows`, because a source
+  that could not read them can not name their models either. A window of
+  another length has no case.
+- **Reset times are a part.** Claude Code's `/usage` screen gives the
+  windows but only a text such as "Resets 5pm", not the exact time. Such
+  an answer lists `reset-times` (and `extra-usage`, which that screen does
+  not show).
+- **The organization bill is not a usage part.** It is read by its own
+  call, `read-bill`, which answers the whole bill or an error.
+- **A new contract version.** The contract is frozen per version (ADR
+  0002, point 4), and plugins built for 0.1 are already released in the
+  registry. So `missing` comes in `otty:agents-provider@0.2.0`. OTTY keeps
+  the 0.1 bindings and converts their types to the 0.2 ones. The SDK
+  builds plugins for 0.2.
+- **An answer of a 0.1 plugin is complete,** as OTTY took every answer
+  before: it has no `missing`, so OTTY sees an empty list.
+- In OTTY the list becomes `otty_agents::UsagePart`, and
+  `AccountUsage::missing()` (with `Limits::missing()` and
+  `Balance::missing()`) gives it to the place that takes a read's answer.
+  This decision only makes it available; keeping the last complete numbers
+  of the missing parts is the second stage of PR #140.
+
 ## Out of scope
 
 - Providers that only have an API key (DeepSeek, Kimi, Alibaba) and keeping

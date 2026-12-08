@@ -28,10 +28,14 @@ impl AccountUsage {
     /// ```
     /// use otty_agents::{AccountUsage, Billing, Limits, UsagePart, UsageWindows};
     ///
-    /// let limits = Limits::new(Billing::UsageWindows(UsageWindows::default()), None)
-    ///     .with_missing(vec![UsagePart::ExtraUsage]);
+    /// let limits =
+    ///     Limits::new(Billing::UsageWindows(UsageWindows::default()), None)
+    ///         .with_missing(vec![UsagePart::ExtraUsage]);
     ///
-    /// assert_eq!(AccountUsage::Limits(limits).missing(), [UsagePart::ExtraUsage]);
+    /// assert_eq!(
+    ///     AccountUsage::Limits(limits).missing(),
+    ///     [UsagePart::ExtraUsage]
+    /// );
     /// ```
     pub fn missing(&self) -> &[UsagePart] {
         match self {

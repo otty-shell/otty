@@ -246,7 +246,7 @@ of part may be exported without a part, except `language`, which belongs to the 
 | `Provider`                        | Gives OTTY                                                               |
 | --------------------------------- | ------------------------------------------------------------------------ |
 | `accounts(provider, folders)`     | The [accounts](#accounts) whose logins sit in `folders`, and the needs that belong to no account. Default: none. |
-| `read_usage(provider, account, given)` | Limits, credits, extra usage, Left, Key limit, Spent this month, each optional, as `AccountUsage`. Read [any way you can](#usage-any-way-you-can). |
+| `read_usage(provider, account, given)` | Limits, credits, extra usage, Left, Key limit, Spent this month, each optional, as `AccountUsage`, with the parts you [could not read](#what-you-could-not-read). Read [any way you can](#usage-any-way-you-can). |
 | `read_bill(provider, account, given, days)` | Optional: the bill of an organization per UTC day.             |
 | `log_in(provider, folder)`        | Optional: the agent's official login command pointed at the folder of [OTTY's own login](#ottys-own-login). Default: none. |
 
@@ -283,6 +283,31 @@ account, and OTTY gives its last answer in between.
 A key that is not at its place is a normal case, such as a Claude Code profile whose
 `.credentials.json` is `{}` while Claude Code still works. Try your other ways then. When no way works, answer usage with nothing in
 it, not an error, and OTTY shows no limits.
+
+### What you could not read
+
+A way may give only some of the numbers. Claude Code's `/usage` screen, for example, shows the
+windows but not the extra usage, and only a text such as "Resets 5pm" in place of the exact reset
+time. Name the parts the account has but you could not read this time in `AccountUsage::missing`,
+from OTTY's fixed list `agents::UsagePart`, so OTTY can keep their numbers from the last complete
+answer:
+
+| `UsagePart`          | The part                                                                 |
+| -------------------- | ------------------------------------------------------------------------ |
+| `FiveHourWindow`     | The five-hour window of every model (`length_minutes` 300, no `model`). |
+| `WeeklyWindow`       | The weekly window of every model (`length_minutes` 10080, no `model`).  |
+| `ModelWeeklyWindows` | The weekly windows of single models, such as Opus, all of them.          |
+| `ResetTimes`         | The exact reset times of the windows (`resets_at_ms`); `reset_text` may still be there. |
+| `ExtraUsage`         | `extra_usage`.                                                           |
+| `Credits`            | `credits`.                                                               |
+| `MoneyLeft`          | `left`.                                                                  |
+| `KeyLimit`           | `key_limit`.                                                             |
+| `SpentThisMonth`     | `spent_this_month`.                                                      |
+
+A part you leave out and do not name is one the account does not have. A complete answer, and
+usage with nothing in it, name nothing. The list is OTTY's: there is no way to add a part of your
+own. `missing` came with the provider contract 0.2; OTTY takes every answer of a plugin built
+for 0.1 as complete.
 
 When the provider tells nothing of what a key or an organization spent, the part may count it from
 the agent's own sessions in the account's folders: give it as `spent_this_month` with `by_kind`, a

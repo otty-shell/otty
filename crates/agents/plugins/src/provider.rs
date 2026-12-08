@@ -305,7 +305,9 @@ impl PluginProvider {
 
                 AccountUsage::Limits(limits.with_missing(missing))
             },
-            _ => AccountUsage::Balance(balance_of(&usage).with_missing(missing)),
+            _ => {
+                AccountUsage::Balance(balance_of(&usage).with_missing(missing))
+            },
         })
     }
 
@@ -1192,21 +1194,18 @@ mod tests {
     #[test]
     fn usage_that_names_no_missing_part_is_complete() {
         let mut calls = MockProviderPartCalls::new();
-        calls
-            .expect_read_usage()
-            .returning(|_, _, _, _| Ok(PartUsage {
+        calls.expect_read_usage().returning(|_, _, _, _| {
+            Ok(PartUsage {
                 left: Some(usd(4.2)),
                 ..nothing()
-            }));
+            })
+        });
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
 
         let usage = provider.read(&key(), &[], true, &prices());
 
-        assert_eq!(
-            usage.as_ref().map(AccountUsage::missing),
-            Ok(&[][..])
-        );
+        assert_eq!(usage.as_ref().map(AccountUsage::missing), Ok(&[][..]));
     }
 
     /// Issue 20: what the user must do comes from the part as its need;

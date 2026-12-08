@@ -48,9 +48,9 @@ impl ProviderExports {
         instance_pre: &InstancePre<CallState>,
     ) -> wasmtime::Result<Self> {
         match version {
-            ProviderVersion::V0_1 => Ok(Self::V0_1(
-                v0_1_provider::GuestIndices::new(instance_pre)?,
-            )),
+            ProviderVersion::V0_1 => {
+                Ok(Self::V0_1(v0_1_provider::GuestIndices::new(instance_pre)?))
+            },
             ProviderVersion::V0_2 => {
                 Ok(Self::V0_2(GuestIndices::new(instance_pre)?))
             },
@@ -364,10 +364,10 @@ mod tests {
     use crate::agents::prices::{
         MockPriceList, ModelPrice, PriceList, ProviderRef, TokenPrices,
     };
+    use crate::engine::PluginEngine;
     use crate::https::MockHttpsSend;
     use crate::operations::v0_1::otty::host::http::Response;
     use crate::operations::v0_1::otty::host::types::{Command, NeedAction};
-    use crate::engine::PluginEngine;
     use crate::plugin::LoadedPlugin;
     use crate::system_keyring::MockKeyringRead;
     use crate::testing::{
@@ -816,7 +816,9 @@ mod tests {
                 &days,
             )
             .expect("the call");
-        let command = calls.log_in("/made-up/accounts/6f0c1e2a").expect("the call");
+        let command = calls
+            .log_in("/made-up/accounts/6f0c1e2a")
+            .expect("the call");
 
         assert_eq!(found.accounts.len(), 1, "{found:?}");
         assert_eq!(found.accounts[0].name, "dev@example.com");

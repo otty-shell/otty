@@ -35,7 +35,9 @@ impl From<&LoginFolder> for old::LoginFolder {
             LoginFolder::Profile(profile) => {
                 old::LoginFolder::Profile(profile.clone())
             },
-            LoginFolder::OwnLogin(own) => old::LoginFolder::OwnLogin(own.clone()),
+            LoginFolder::OwnLogin(own) => {
+                old::LoginFolder::OwnLogin(own.clone())
+            },
         }
     }
 }

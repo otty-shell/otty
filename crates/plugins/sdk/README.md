@@ -46,7 +46,13 @@ business: `read-usage` reads an account any way it can, only in the folders
 of `Account::found_in`, from the provider's server with the login there,
 or by asking the agent itself; the provider world imports files,
 programs and hidden terminals for that. With no way that works the part
-answers usage with nothing in it, not an error. In tests,
+answers usage with nothing in it, not an error. A way that gives only
+some numbers, such as the agent's `/usage` screen in place of the
+provider's server, names the parts it could not read in
+`AccountUsage::missing`, from OTTY's fixed list `agents::UsagePart`, so
+OTTY can keep their numbers from the last complete answer. That field
+came with the provider contract `otty:agents-provider@0.2.0`, which this
+SDK builds; OTTY takes an answer of a plugin built for 0.1 as complete. In tests,
 `TestHost::as_provider` runs a call of a provider part. During
 `read-usage` OTTY answers `agents::price_of` too, so a provider whose
 server tells nothing of what a key spent may count it from the agent's

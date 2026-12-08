@@ -110,7 +110,11 @@ pub(crate) fn limits_of(limits: &PartUsage) -> Limits {
 /// Decision 19). Usage of a plugin of the provider contract 0.1 names
 /// none, so it is complete.
 pub(crate) fn missing_of(usage: &PartUsage) -> Vec<UsagePart> {
-    usage.missing.iter().map(|part| usage_part_of(*part)).collect()
+    usage
+        .missing
+        .iter()
+        .map(|part| usage_part_of(*part))
+        .collect()
 }
 
 /// The credits a part read.
