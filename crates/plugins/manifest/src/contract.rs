@@ -193,8 +193,14 @@ impl ContractVersion {
     /// ```
     /// use otty_plugin_manifest::ContractVersion;
     ///
-    /// assert_eq!(ContractVersion::parse("v1"), Some(ContractVersion::stable(1)));
-    /// assert_eq!(ContractVersion::parse("v2beta3"), Some(ContractVersion::beta(2, 3)));
+    /// assert_eq!(
+    ///     ContractVersion::parse("v1"),
+    ///     Some(ContractVersion::stable(1))
+    /// );
+    /// assert_eq!(
+    ///     ContractVersion::parse("v2beta3"),
+    ///     Some(ContractVersion::beta(2, 3))
+    /// );
     /// assert_eq!(ContractVersion::parse("0.1"), None);
     /// ```
     pub fn parse(text: &str) -> Option<Self> {
@@ -380,7 +386,10 @@ mod tests {
     #[test]
     fn only_v1_of_each_contract_is_known() {
         for contract in Contract::ALL {
-            assert_eq!(contract.supported_version(), ContractVersion::stable(1));
+            assert_eq!(
+                contract.supported_version(),
+                ContractVersion::stable(1)
+            );
             assert!(ContractVersion::stable(1).is_known(contract));
             assert!(!ContractVersion::stable(2).is_known(contract));
             assert!(!ContractVersion::beta(1, 1).is_known(contract));

@@ -2,7 +2,7 @@
 //! own, which `registry.json` is built from: `SHA256SUMS`, the SHA-256 of
 //! every file in the format of `sha256sum`, and `CONTRACTS`, the contracts
 //! the `.wasm` exports, one `<contract> <major>.<minor>` line each, such
-//! as `agents.agent 0.1`.
+//! as `agents.agent v1`.
 
 use std::collections::BTreeMap;
 
@@ -226,9 +226,8 @@ mod tests {
 
     #[test]
     fn contracts_are_read_back_by_key() {
-        let contracts =
-            parse_contracts("agents.agent v1\nlanguage v2beta1\n")
-                .expect("valid");
+        let contracts = parse_contracts("agents.agent v1\nlanguage v2beta1\n")
+            .expect("valid");
 
         assert_eq!(
             contracts,

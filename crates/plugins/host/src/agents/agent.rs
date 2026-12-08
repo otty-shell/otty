@@ -48,9 +48,7 @@ impl AgentExports {
         instance_pre: &InstancePre<CallState>,
     ) -> wasmtime::Result<Self> {
         match version {
-            AgentVersion::V1 => {
-                Ok(Self::V1(GuestIndices::new(instance_pre)?))
-            },
+            AgentVersion::V1 => Ok(Self::V1(GuestIndices::new(instance_pre)?)),
         }
     }
 }

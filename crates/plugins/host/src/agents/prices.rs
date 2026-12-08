@@ -31,9 +31,7 @@ pub trait PriceList: Send + Sync {
 
 /// `prices.price-of`: the price list the running read of spend or of
 /// usage was given; no price outside such a read.
-impl crate::agents::agent::v1::otty::agents_agent::prices::Host
-    for CallState
-{
+impl crate::agents::agent::v1::otty::agents_agent::prices::Host for CallState {
     fn price_of(
         &mut self,
         model: String,

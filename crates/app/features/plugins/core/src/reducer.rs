@@ -1072,14 +1072,10 @@ mod tests {
             PluginsIntent::InstallFromCatalog(String::from("example")),
         );
 
-        let _ =
-            reduce(&mut state, PluginsIntent::Found(Err(needs_agent_v2())));
+        let _ = reduce(&mut state, PluginsIntent::Found(Err(needs_agent_v2())));
 
         assert!(!state.is_busy());
-        assert_eq!(
-            state.error(),
-            Some(error_text(&needs_agent_v2()).as_str())
-        );
+        assert_eq!(state.error(), Some(error_text(&needs_agent_v2()).as_str()));
         assert_eq!(state.dialog(), Some(&Dialog::AddPlugin));
     }
 

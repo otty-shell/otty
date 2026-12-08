@@ -269,7 +269,6 @@ mod contract_versions {
     use serde::de::Error;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-
     pub(super) fn serialize<S: Serializer>(
         contracts: &BTreeMap<String, ContractVersion>,
         serializer: S,
@@ -363,8 +362,8 @@ mod tests {
         {{
           "version": "0.2.1",
           "contracts": {{
-            "agents.agent": "0.1",
-            "language": "0.1"
+            "agents.agent": "v1",
+            "language": "v1"
           }},
           "commit": "{COMMIT_A}",
           "files": {{
@@ -474,10 +473,10 @@ mod tests {
             .to_json()
             .expect("written")
             .replace("\"0.2.1\"", "\"latest\"");
-        let bad_contract = anthropic().to_json().expect("written").replace(
-            "\"agents.agent\": \"0.1\"",
-            "\"agents.agent\": \"0.1.0\"",
-        );
+        let bad_contract = anthropic()
+            .to_json()
+            .expect("written")
+            .replace("\"agents.agent\": \"v1\"", "\"agents.agent\": \"0.1\"");
 
         for text in [missing, bad_version, bad_contract, "[]".to_string()] {
             let read = Registry::parse(&text);
