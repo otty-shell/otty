@@ -31,7 +31,7 @@ mod tests {
             [
                 "wasi:cli/stderr@0.2.6",
                 "wasi:io/streams@0.2.6",
-                "otty:host/files@0.1.0",
+                "otty:host/files@1.0.0",
             ]
             .into_iter(),
         );
@@ -62,7 +62,7 @@ mod tests {
                 "wasi:filesystem/types@0.2.6",
                 "wasi:sockets/tcp@0.2.6",
                 "wasi:random/random@0.2.6",
-                "wasi:clinic/x@0.1.0",
+                "wasi:clinic/x@1.0.0",
             ]
             .into_iter(),
         );
@@ -73,7 +73,7 @@ mod tests {
                 "wasi:filesystem/types@0.2.6",
                 "wasi:sockets/tcp@0.2.6",
                 "wasi:random/random@0.2.6",
-                "wasi:clinic/x@0.1.0",
+                "wasi:clinic/x@1.0.0",
             ]
         );
     }

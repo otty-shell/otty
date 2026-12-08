@@ -230,8 +230,8 @@ mod tests {
     #[cfg(unix)]
     use crate::testing::make_fifo;
     use crate::testing::{
-        TempDir, agent_only_wasm, example_files, needs_agent_0_2_error,
-        no_provider_contract_error, wasm_with_agent_0_2, write_folder,
+        TempDir, agent_only_wasm, example_files, needs_agent_v2_error,
+        no_provider_contract_error, wasm_with_agent_v2, write_folder,
     };
 
     /// A local folder the made-up plugin of a test comes from.
@@ -288,12 +288,12 @@ mod tests {
      {
         let folder = TempDir::new();
         let mut files = example_files("0.1.0");
-        files.insert("example.wasm".to_string(), wasm_with_agent_0_2());
+        files.insert("example.wasm".to_string(), wasm_with_agent_v2());
         write_folder(folder.path(), &files);
 
         let error = of_folder(folder.path(), &|_| {}).expect_err("refused");
 
-        assert_eq!(error, needs_agent_0_2_error());
+        assert_eq!(error, needs_agent_v2_error());
     }
 
     #[test]

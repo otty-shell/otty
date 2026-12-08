@@ -22,8 +22,7 @@ pub enum AccountUsage {
 impl AccountUsage {
     /// The parts the provider part could not read in this answer, from
     /// OTTY's fixed list (spec 2026-11-16-agents-mode, Decision 19). Empty
-    /// for a complete answer, and for every answer of a plugin built for
-    /// the provider contract 0.1, which can not name them.
+    /// for a complete answer.
     ///
     /// ```
     /// use otty_agents::{AccountUsage, Billing, Limits, UsagePart, UsageWindows};
@@ -83,8 +82,7 @@ mod tests {
     }
 
     /// Decision 19 of spec 2026-11-16-agents-mode: usage that names no
-    /// missing part is complete, as every answer of a plugin built for
-    /// the provider contract 0.1 is.
+    /// missing part is complete.
     #[test]
     fn usage_that_names_no_missing_part_is_complete() {
         let limits = AccountUsage::Limits(windows());

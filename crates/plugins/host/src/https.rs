@@ -12,7 +12,7 @@ use std::time::Duration;
 use otty_plugin_types::USER_AGENT;
 
 use crate::operations::OperationError;
-use crate::operations::v0_1::otty::host::http::Response;
+use crate::operations::v1::otty::host::http::Response;
 
 /// How long one request may take, from the connection to the last byte.
 pub(crate) const SEND_TIMEOUT: Duration = Duration::from_secs(30);

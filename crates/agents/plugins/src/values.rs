@@ -107,8 +107,7 @@ pub(crate) fn limits_of(limits: &PartUsage) -> Limits {
 
 /// The parts of `usage` the provider part could not read, as OTTY's own
 /// parts, in the order the part named them (spec 2026-11-16-agents-mode,
-/// Decision 19). Usage of a plugin of the provider contract 0.1 names
-/// none, so it is complete.
+/// Decision 19). Usage that names none is complete.
 pub(crate) fn missing_of(usage: &PartUsage) -> Vec<UsagePart> {
     usage
         .missing

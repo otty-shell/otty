@@ -4,7 +4,7 @@
 //! [`Provider`] implementation; OTTY names the part in each call.
 //!
 //! Each trait maps to its own versioned WIT contract:
-//! `otty:agents-agent@0.1.0` and `otty:agents-provider@0.2.0`. The values
+//! `otty:agents-agent@1.0.0` and `otty:agents-provider@1.0.0`. The values
 //! both share, such as [`ReadError`], are `otty:agents-agent/types`. A part names them in the manifest as
 //! `[[agents.agent]]` and `[[agents.provider]]`, and the plugin exports
 //! them with

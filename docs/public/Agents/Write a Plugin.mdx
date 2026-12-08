@@ -227,7 +227,7 @@ otty_plugin_sdk::export!(Example with agents::agent, agents::provider, language)
 
 A plugin with only agent parts and texts only in English writes
 `export!(Example with agents::agent)`. The version of the SDK decides the version of each contract,
-such as `agents.agent` 0.1, and the `.wasm` carries them. OTTY reads them when it installs your plugin,
+such as `agents.agent` v1 (WIT id `otty:agents-agent/agent@1.0.0`), and the `.wasm` carries them. OTTY reads them when it installs your plugin,
 checks for an update and loads it: every part needs its contract exported, and no contract of a kind
 of part may be exported without a part, except `language`, which belongs to the whole plugin
 ([below](#the-language)).
@@ -306,8 +306,7 @@ answer:
 
 A part you leave out and do not name is one the account does not have. A complete answer, and
 usage with nothing in it, name nothing. The list is OTTY's: there is no way to add a part of your
-own. `missing` came with the provider contract 0.2; OTTY takes every answer of a plugin built
-for 0.1 as complete.
+own.
 
 When the provider tells nothing of what a key or an organization spent, the part may count it from
 the agent's own sessions in the account's folders: give it as `spent_this_month` with `by_kind`, a
@@ -659,10 +658,14 @@ and a local folder. You make no GitHub release: the registry builds every versio
   SHA-256 is not the one the catalog lists.
 - The registry may withdraw (yank) a version with a bug, and OTTY offers its users to update, or
   block a harmful one, and OTTY stops loading it.
-- OTTY runs a plugin only when it knows every contract version its `.wasm` exports, and installs the
-  newest version it can run; the others show "Needs a newer OTTY". The catalog lists the contracts
-  of every version, so OTTY knows this without downloading anything. A newer SDK may bring a newer
-  contract: build with the oldest SDK that has what you need.
+- Contract versions are named like Kubernetes API versions: `v1`, `v2`, `v1alpha1`, `v1beta1`. The
+  WIT id is `@<major>.0.0`, with `-alpha.N` or `-beta.N`, such as `otty:agents-provider@1.0.0` for
+  v1. This OTTY supports v1 of every contract. It runs a plugin only when every contract its `.wasm`
+  exports is in that version, and installs the newest version of the plugin it can run; a plugin
+  built for a later version shows "Needs a newer OTTY", and one built for an earlier version is
+  refused with the version OTTY supports. The catalog lists the contracts of every version, so OTTY
+  knows this without downloading anything. Until the first announced release of OTTY, a new contract
+  version keeps no backward compatibility: rebuild your plugin with the SDK that has it.
 
 ## Advice from the official plugins
 

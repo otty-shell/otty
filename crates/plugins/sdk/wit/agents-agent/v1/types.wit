@@ -1,10 +1,10 @@
-package otty:agents-agent@0.1.0;
+package otty:agents-agent@1.0.0;
 
 /// The values of the `agents` domain that its agent and provider
 /// contracts share: why a part could not read. The provider contract
 /// `otty:agents-provider` imports them from here.
 interface types {
-  use otty:host/types@0.1.0.{host-error, need};
+  use otty:host/types@1.0.0.{host-error, need};
 
   /// Why a part could not give what OTTY asked for.
   variant read-error {

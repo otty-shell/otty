@@ -1,28 +1,15 @@
 //! The versioned contracts between OTTY and a plugin: one per part kind,
 //! each an extension point of a domain, and the optional ones of no
 //! domain a plugin may export besides, such as the language receiver, and
-//! the one list of the versions this OTTY knows. The manifest names no
+//! the one version of each that this OTTY supports. The manifest names no
 //! contract: the SDK a plugin is built with decides the versions, and
 //! `otty-plugin-host` reads them from the `.wasm`.
 
 use std::fmt;
 
-use semver::{Comparator, Op, Prerelease, Version, VersionReq};
+use semver::Version;
 
 use crate::part::PartKind;
-
-/// The contract versions this OTTY knows: the list to change when a
-/// version is added (spec 2026-11-19-agent-plugins, Decision 3).
-/// `otty-plugin-host` maps each of them to its bindings, and its tests
-/// check that none is missing. The provider contract 0.2 adds the parts a
-/// part could not read (spec 2026-11-16-agents-mode, Decision 19); 0.1
-/// stays for the plugins built for it.
-const KNOWN_VERSIONS: [(Contract, Version); 4] = [
-    (Contract::Agent, Version::new(0, 1, 0)),
-    (Contract::Provider, Version::new(0, 1, 0)),
-    (Contract::Provider, Version::new(0, 2, 0)),
-    (Contract::Language, Version::new(0, 1, 0)),
-];
 
 /// One contract a plugin may export, each with its own versioned WIT
 /// package: the contract of a kind of part, an extension point of a
@@ -76,6 +63,13 @@ impl Contract {
         }
     }
 
+    /// The one version of the contract this OTTY supports: v1 of every
+    /// contract (ADR 0002, point 4). A plugin built for any other version
+    /// is refused, and `otty-plugin-host` has bindings for this one only.
+    pub fn supported_version(self) -> ContractVersion {
+        ContractVersion::stable(1)
+    }
+
     /// The kind of part that serves the contract; `None` for a contract
     /// of the whole plugin, such as the language receiver.
     pub fn part_kind(self) -> Option<PartKind> {
@@ -93,10 +87,10 @@ impl fmt::Display for Contract {
     }
 }
 
-/// The version of one contract, `MAJOR.MINOR` such as `0.1`: the version
-/// a component exports without its patch. It accepts the export versions
-/// semver counts as compatible: `0.1` accepts `0.1.0` and `0.1.3`, not
-/// `0.2.0`.
+/// The version of one contract, named like a Kubernetes API version: `v1`,
+/// `v2`, `v1alpha1`, `v1beta1` (ADR 0002, point 4). Its WIT id is
+/// `@<major>.0.0`, with `-alpha.N` or `-beta.N` for an alpha or a beta,
+/// such as `otty:agents-provider@1.0.0` for `v1`.
 #[derive(
     Debug,
     Clone,
@@ -111,89 +105,185 @@ impl fmt::Display for Contract {
 )]
 pub struct ContractVersion {
     major: u64,
-    minor: u64,
+    stage: Stage,
 }
 
 impl ContractVersion {
-    /// The major number.
+    /// The major number, `1` of `v1` and of `v1beta2`.
     pub fn major(self) -> u64 {
         self.major
     }
 
-    /// The minor number.
-    pub fn minor(self) -> u64 {
-        self.minor
+    /// Whether the version is an alpha, a beta or stable.
+    pub fn stage(self) -> Stage {
+        self.stage
     }
 
-    /// The contract version `major.minor`, such as `0.2` for a plugin
-    /// that needs a newer OTTY.
+    /// The stable version `v<major>`, such as `v2` for a plugin that needs
+    /// a newer OTTY.
     ///
     /// ```
     /// use otty_plugin_manifest::ContractVersion;
     ///
-    /// assert_eq!(ContractVersion::new(0, 2).to_string(), "0.2");
+    /// assert_eq!(ContractVersion::stable(2).to_string(), "v2");
     /// ```
-    pub fn new(major: u64, minor: u64) -> Self {
-        Self { major, minor }
+    pub fn stable(major: u64) -> Self {
+        Self {
+            major,
+            stage: Stage::Stable,
+        }
     }
 
-    /// The contract version of an export of `version`, such as `0.1` of
-    /// `otty:agents-agent/agent@0.1.3`.
+    /// The alpha `v<major>alpha<number>`.
+    pub fn alpha(major: u64, number: u64) -> Self {
+        Self {
+            major,
+            stage: Stage::Alpha(number),
+        }
+    }
+
+    /// The beta `v<major>beta<number>`.
+    pub fn beta(major: u64, number: u64) -> Self {
+        Self {
+            major,
+            stage: Stage::Beta(number),
+        }
+    }
+
+    /// The contract version of an export of the WIT id `version`: `v1` of
+    /// `1.0.0`, `v1alpha2` of `1.0.0-alpha.2`, `v1beta1` of
+    /// `1.0.0-beta.1`. `None` for any other version, such as `0.1.0` or
+    /// `1.2.0`, which no contract version has.
     ///
     /// ```
     /// use otty_plugin_manifest::ContractVersion;
     /// use semver::Version;
     ///
-    /// let version = ContractVersion::of_export(&Version::new(0, 1, 3));
+    /// let v1 = ContractVersion::of_export(&Version::new(1, 0, 0));
+    /// let beta = Version::parse("1.0.0-beta.1").expect("semver");
     ///
-    /// assert_eq!((version.major(), version.minor()), (0, 1));
-    /// assert_eq!(version.to_string(), "0.1");
+    /// assert_eq!(v1, Some(ContractVersion::stable(1)));
+    /// assert_eq!(
+    ///     ContractVersion::of_export(&beta).map(|version| version.to_string()),
+    ///     Some("v1beta1".to_string())
+    /// );
+    /// assert_eq!(ContractVersion::of_export(&Version::new(0, 1, 0)), None);
     /// ```
-    pub fn of_export(version: &Version) -> Self {
-        Self {
-            major: version.major,
-            minor: version.minor,
+    pub fn of_export(version: &Version) -> Option<Self> {
+        if version.major == 0
+            || version.minor != 0
+            || version.patch != 0
+            || !version.build.is_empty()
+        {
+            return None;
         }
-    }
 
-    /// Whether a component that exports `version` of the contract keeps
-    /// this contract version.
-    pub fn accepts(self, version: &Version) -> bool {
-        self.requirement().matches(version)
-    }
-
-    /// Whether this OTTY knows this version of `contract`.
-    pub fn is_known(self, contract: Contract) -> bool {
-        KNOWN_VERSIONS.iter().any(|(known_contract, known)| {
-            *known_contract == contract && self.accepts(known)
+        let stage = match version.pre.as_str() {
+            "" => Stage::Stable,
+            pre => stage_of_prerelease(pre)?,
+        };
+        Some(Self {
+            major: version.major,
+            stage,
         })
     }
 
-    fn requirement(self) -> VersionReq {
-        VersionReq {
-            comparators: vec![Comparator {
-                op: Op::Caret,
-                major: self.major,
-                minor: Some(self.minor),
-                patch: None,
-                pre: Prerelease::EMPTY,
-            }],
+    /// The version written as its name, such as `v1` or `v1alpha1`.
+    ///
+    /// ```
+    /// use otty_plugin_manifest::ContractVersion;
+    ///
+    /// assert_eq!(ContractVersion::parse("v1"), Some(ContractVersion::stable(1)));
+    /// assert_eq!(ContractVersion::parse("v2beta3"), Some(ContractVersion::beta(2, 3)));
+    /// assert_eq!(ContractVersion::parse("0.1"), None);
+    /// ```
+    pub fn parse(text: &str) -> Option<Self> {
+        let rest = text.strip_prefix('v')?;
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        let (major, stage) = rest.split_at(digits);
+        let major = number_of(major)?;
+        if major == 0 {
+            return None;
         }
+
+        let stage = if stage.is_empty() {
+            Stage::Stable
+        } else if let Some(number) = stage.strip_prefix("alpha") {
+            Stage::Alpha(number_of(number)?)
+        } else if let Some(number) = stage.strip_prefix("beta") {
+            Stage::Beta(number_of(number)?)
+        } else {
+            return None;
+        };
+        Some(Self { major, stage })
+    }
+
+    /// Whether this OTTY supports this version of `contract`: only the
+    /// one [`Contract::supported_version`] names.
+    pub fn is_known(self, contract: Contract) -> bool {
+        self == contract.supported_version()
     }
 }
 
 impl fmt::Display for ContractVersion {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}.{}", self.major, self.minor)
+        match self.stage {
+            Stage::Alpha(number) => {
+                write!(formatter, "v{}alpha{number}", self.major)
+            },
+            Stage::Beta(number) => {
+                write!(formatter, "v{}beta{number}", self.major)
+            },
+            Stage::Stable => write!(formatter, "v{}", self.major),
+        }
     }
 }
 
-/// The versions of `contract` this OTTY knows, oldest first.
-pub fn known_versions(contract: Contract) -> impl Iterator<Item = Version> {
-    KNOWN_VERSIONS
-        .into_iter()
-        .filter(move |(known, _)| *known == contract)
-        .map(|(_, version)| version)
+/// How far a contract version is: an alpha and a beta may still change
+/// incompatibly; a stable version changes only in ways the component
+/// model takes as compatible. They are ordered alpha, beta, stable.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+pub enum Stage {
+    /// `v<major>alpha<number>`, WIT id `<major>.0.0-alpha.<number>`.
+    Alpha(u64),
+    /// `v<major>beta<number>`, WIT id `<major>.0.0-beta.<number>`.
+    Beta(u64),
+    /// `v<major>`, WIT id `<major>.0.0`.
+    Stable,
+}
+
+/// The stage of the pre-release `pre` of a WIT id, such as `alpha.1`.
+fn stage_of_prerelease(pre: &str) -> Option<Stage> {
+    let (kind, number) = pre.split_once('.')?;
+    let number = number_of(number)?;
+
+    match kind {
+        "alpha" => Some(Stage::Alpha(number)),
+        "beta" => Some(Stage::Beta(number)),
+        _ => None,
+    }
+}
+
+/// `text` as a number of digits only, with no sign and no space.
+fn number_of(text: &str) -> Option<u64> {
+    let is_digits =
+        !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    if !is_digits {
+        return None;
+    }
+
+    text.parse().ok()
 }
 
 #[cfg(test)]
@@ -222,49 +312,78 @@ mod tests {
         assert_eq!(Contract::Agent.part_kind(), Some(PartKind::Agent));
     }
 
-    /// Issue 15 of spec 2026-11-23-accounts-apart-from-profiles: the
-    /// version of an export, such as `0.1.3`, is its contract version
-    /// `0.1`.
+    /// ADR 0002, point 4: the WIT id `<major>.0.0` is `v<major>`, with
+    /// `-alpha.N` and `-beta.N` for an alpha and a beta.
     #[test]
-    fn the_version_of_an_export_is_its_major_and_minor() {
-        let version = ContractVersion::of_export(&Version::new(0, 1, 3));
+    fn a_wit_id_is_named_like_a_kubernetes_version() {
+        let named = |id: &str| {
+            let version = Version::parse(id).expect("semver");
+            ContractVersion::of_export(&version).map(|v| v.to_string())
+        };
 
-        assert_eq!((version.major(), version.minor()), (0, 1));
-        assert_eq!(version.to_string(), "0.1");
+        assert_eq!(named("1.0.0").as_deref(), Some("v1"));
+        assert_eq!(named("2.0.0").as_deref(), Some("v2"));
+        assert_eq!(named("1.0.0-alpha.1").as_deref(), Some("v1alpha1"));
+        assert_eq!(named("3.0.0-beta.2").as_deref(), Some("v3beta2"));
     }
 
+    /// A WIT id of any other form is no contract version: the 0.x ids
+    /// of the contracts before v1, a minor or a patch, another
+    /// pre-release or a build.
     #[test]
-    fn only_the_known_contract_versions_are_known() {
-        let current = ContractVersion::of_export(&Version::new(0, 1, 3));
-        let newer = ContractVersion::of_export(&Version::new(0, 2, 0));
+    fn other_wit_ids_are_no_contract_version() {
+        for id in [
+            "0.1.0",
+            "0.2.0",
+            "1.1.0",
+            "1.0.1",
+            "1.0.0-rc.1",
+            "1.0.0-alpha",
+            "1.0.0+abc",
+        ] {
+            let version = Version::parse(id).expect("semver");
 
-        assert!(current.is_known(Contract::Agent));
-        assert!(current.is_known(Contract::Language));
-        assert!(!newer.is_known(Contract::Agent));
+            assert_eq!(ContractVersion::of_export(&version), None, "{id}");
+        }
     }
 
-    /// Decision 19 of spec 2026-11-16-agents-mode: the provider contract
-    /// 0.2 adds the parts a part could not read, and 0.1 stays known, so
-    /// the plugins built for it keep working.
+    /// A name reads back as the version it names; anything else is none.
     #[test]
-    fn both_provider_contract_versions_are_known() {
-        let old = ContractVersion::of_export(&Version::new(0, 1, 0));
-        let new = ContractVersion::of_export(&Version::new(0, 2, 0));
-
-        assert!(old.is_known(Contract::Provider));
-        assert!(new.is_known(Contract::Provider));
-        assert_eq!(
-            known_versions(Contract::Provider).collect::<Vec<_>>(),
-            [Version::new(0, 1, 0), Version::new(0, 2, 0)]
-        );
+    fn a_version_name_reads_back() {
+        for version in [
+            ContractVersion::stable(1),
+            ContractVersion::stable(12),
+            ContractVersion::alpha(1, 1),
+            ContractVersion::beta(2, 3),
+        ] {
+            assert_eq!(
+                ContractVersion::parse(&version.to_string()),
+                Some(version)
+            );
+        }
+        for text in ["", "v", "1", "0.1", "v0", "v1gamma1", "v1alpha", "v+1"] {
+            assert_eq!(ContractVersion::parse(text), None, "{text}");
+        }
     }
 
+    /// An alpha comes before a beta, a beta before the stable version, and
+    /// every version of a major before the next major.
     #[test]
-    fn a_contract_version_accepts_the_patches_of_its_minor_only() {
-        let version = ContractVersion::of_export(&Version::new(0, 1, 0));
+    fn versions_are_ordered_alpha_beta_stable_then_major() {
+        assert!(ContractVersion::alpha(1, 2) < ContractVersion::beta(1, 1));
+        assert!(ContractVersion::beta(1, 9) < ContractVersion::stable(1));
+        assert!(ContractVersion::stable(1) < ContractVersion::alpha(2, 1));
+    }
 
-        assert!(version.accepts(&Version::new(0, 1, 0)));
-        assert!(version.accepts(&Version::new(0, 1, 3)));
-        assert!(!version.accepts(&Version::new(0, 2, 0)));
+    /// This OTTY supports v1 of every contract and nothing else: no
+    /// earlier version stays working.
+    #[test]
+    fn only_v1_of_each_contract_is_known() {
+        for contract in Contract::ALL {
+            assert_eq!(contract.supported_version(), ContractVersion::stable(1));
+            assert!(ContractVersion::stable(1).is_known(contract));
+            assert!(!ContractVersion::stable(2).is_known(contract));
+            assert!(!ContractVersion::beta(1, 1).is_known(contract));
+        }
     }
 }

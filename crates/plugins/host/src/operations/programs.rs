@@ -9,7 +9,7 @@ use wasmtime::component::Resource;
 
 use crate::call_programs::{RUN_TIME_CAP, TALK_TIME, TalkHandle};
 use crate::calls::CallState;
-use crate::operations::v0_1::otty::host::programs::{self, Output};
+use crate::operations::v1::otty::host::programs::{self, Output};
 use crate::operations::{OperationError, table_error};
 
 impl programs::Host for CallState {

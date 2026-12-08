@@ -1,4 +1,4 @@
-//! The bindings of `otty:host@0.1.0`, from the WIT files of
+//! The bindings of `otty:host@1.0.0`, from the WIT files of
 //! `otty-plugin-sdk`.
 //!
 //! The values a call of a contract takes and gives cross from OTTY to the
@@ -18,8 +18,8 @@
 /// `otty:host/types`: the errors and needs every contract shares.
 pub mod values {
     wasmtime::component::bindgen!({
-        path: "../sdk/wit/host/0.1.0",
-        interfaces: "import otty:host/types@0.1.0;",
+        path: "../sdk/wit/host/v1",
+        interfaces: "import otty:host/types@1.0.0;",
         additional_derives: [PartialEq, serde::Serialize, serde::Deserialize],
         trappable_error_type: {
             "otty:host/types.host-error" => crate::operations::OperationError,
@@ -30,22 +30,22 @@ pub mod values {
 /// `otty:host/files`: the files a part lists and reads.
 pub mod files {
     wasmtime::component::bindgen!({
-        path: "../sdk/wit/host/0.1.0",
-        interfaces: "import otty:host/files@0.1.0;",
+        path: "../sdk/wit/host/v1",
+        interfaces: "import otty:host/files@1.0.0;",
         additional_derives: [PartialEq, serde::Serialize, serde::Deserialize],
         imports: { "otty:host/files": trappable },
         trappable_error_type: {
             "otty:host/types.host-error" => crate::operations::OperationError,
         },
         with: {
-            "otty:host/types@0.1.0": crate::operations::v0_1::values::otty::host::types,
+            "otty:host/types@1.0.0": crate::operations::v1::values::otty::host::types,
         },
     });
 }
 
 wasmtime::component::bindgen!({
-    path: "../sdk/wit/host/0.1.0",
-    world: "otty:host/operations@0.1.0",
+    path: "../sdk/wit/host/v1",
+    world: "otty:host/operations@1.0.0",
     imports: {
         "otty:host/sqlite": trappable,
         "otty:host/http": trappable,
@@ -57,8 +57,8 @@ wasmtime::component::bindgen!({
         "otty:host/types.host-error" => crate::operations::OperationError,
     },
     with: {
-        "otty:host/types@0.1.0": crate::operations::v0_1::values::otty::host::types,
-        "otty:host/files@0.1.0": crate::operations::v0_1::files::otty::host::files,
+        "otty:host/types@1.0.0": crate::operations::v1::values::otty::host::types,
+        "otty:host/files@1.0.0": crate::operations::v1::files::otty::host::files,
         "otty:host/programs.talk": crate::call_programs::TalkHandle,
         "otty:host/terminal.hidden-terminal": crate::call_terminals::TerminalHandle,
     },

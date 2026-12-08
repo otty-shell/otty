@@ -5,8 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use otty_plugin_manifest::{ContractVersion, Environment, Manifest, PartRef};
-use semver::Version;
+use otty_plugin_manifest::{Environment, Manifest, PartRef};
 
 use crate::agents::agent::ReadError;
 use crate::agents::prices::{MockPriceList, PriceList};
@@ -92,11 +91,6 @@ impl Drop for TempDir {
     }
 }
 
-/// The contract version `major.minor`, as a component exports it.
-pub(crate) fn contract_version(major: u64, minor: u64) -> ContractVersion {
-    ContractVersion::of_export(&Version::new(major, minor, 0))
-}
-
 /// Writes `bytes` to `path`, making its folders.
 pub(crate) fn write_file(path: &Path, bytes: &[u8]) {
     let folder = path.parent().expect("a folder");
@@ -112,26 +106,26 @@ pub(crate) fn fixture(name: &str) -> PathBuf {
         .join(format!("{name}.wasm"))
 }
 
-/// The built test plugin `name` with the agent contract 0.2 in place of
-/// 0.1, written into `folder`: the version is part of each name of the
+/// The built test plugin `name` with the agent contract v2 in place of
+/// v1, written into `folder`: the version is part of each name of the
 /// contract's interface, so every name is changed, in bytes of the same
 /// length.
-pub(crate) fn fixture_with_agent_0_2(name: &str, folder: &Path) -> PathBuf {
-    let old = b"otty:agents-agent/agent@0.1.0";
-    let new = b"otty:agents-agent/agent@0.2.0";
+pub(crate) fn fixture_with_agent_v2(name: &str, folder: &Path) -> PathBuf {
+    let agent_v1 = b"otty:agents-agent/agent@1.0.0";
+    let agent_v2 = b"otty:agents-agent/agent@2.0.0";
     let mut bytes = std::fs::read(fixture(name)).expect("a test plugin");
 
     let mut start = 0;
     while let Some(found) = bytes[start..]
-        .windows(old.len())
-        .position(|window| window == old)
+        .windows(agent_v1.len())
+        .position(|window| window == agent_v1)
     {
         let at = start + found;
-        bytes[at..at + new.len()].copy_from_slice(new);
-        start = at + new.len();
+        bytes[at..at + agent_v2.len()].copy_from_slice(agent_v2);
+        start = at + agent_v2.len();
     }
 
-    let path = folder.join(format!("{name}-agent-0.2.wasm"));
+    let path = folder.join(format!("{name}-agent-v2.wasm"));
     std::fs::write(&path, bytes).expect("write the test plugin");
     path
 }
@@ -169,26 +163,6 @@ pub(crate) fn load_example(
     engine
         .load(manifest, &example_wasm(), env)
         .expect("the example loads")
-}
-
-/// The example test plugin as it was built for the provider contract
-/// 0.1, before 0.2 added the parts a part could not read: the same
-/// manifest, and `tests/fixtures/example-provider-0.1.wasm`, which is
-/// kept as it is and never built again. It stands for a plugin released
-/// for 0.1.
-pub(crate) fn load_example_provider_0_1(
-    engine: &PluginEngine,
-    env: &Environment,
-) -> LoadedPlugin {
-    let text = std::fs::read_to_string(example_copy().join("otty-plugin.toml"))
-        .expect("the example's manifest");
-    let manifest = Manifest::parse(&text).expect("a valid manifest");
-    let wasm = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/example-provider-0.1.wasm");
-
-    engine
-        .load(manifest, &wasm, env)
-        .expect("the example of the provider contract 0.1 loads")
 }
 
 /// A test environment whose home folder does not exist.

@@ -31,10 +31,11 @@
 //! then come from the [`test_host`], which serves the plugin's
 //! `fixtures/` folder and canned HTTP answers.
 //!
-//! Each trait maps to its own versioned WIT contract in `wit/`:
-//! `otty:agents-agent@0.1.0` and `otty:agents-provider@0.2.0`, which
-//! import the host operations of `otty:host@0.1.0`, and
-//! `otty:language@0.1.0`, which imports nothing. The types are the
+//! Each trait maps to its own versioned WIT contract in `wit/`, all at v1
+//! (WIT id `@1.0.0`, folder `wit/<package>/v1/`, ADR 0002, point 4):
+//! `otty:agents-agent@1.0.0` and `otty:agents-provider@1.0.0`, which
+//! import the host operations of `otty:host@1.0.0`, and
+//! `otty:language@1.0.0`, which imports nothing. The types are the
 //! contracts' types as `wit-bindgen` makes them.
 
 // A `ReadError` may hold a need, a record the contract can not box.

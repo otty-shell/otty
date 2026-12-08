@@ -541,7 +541,7 @@ mod tests {
         let result: Result<u64, CallError> = call_export(
             &mut batch,
             CallKind::Quick,
-            "otty:test/misbehave@0.1.0",
+            "otty:test/misbehave@1.0.0",
             "spin",
             (),
         );
@@ -576,7 +576,7 @@ mod tests {
                 .get_export_index(
                     &mut *store,
                     None,
-                    "otty:test/misbehave@0.1.0",
+                    "otty:test/misbehave@1.0.0",
                 )
                 .ok_or_else(|| wasmtime::format_err!("no misbehave"))?;
             let spin = instance
@@ -642,7 +642,7 @@ mod tests {
         let grabbed: Result<u64, CallError> = call_export(
             &mut batch,
             CallKind::Quick,
-            "otty:test/misbehave@0.1.0",
+            "otty:test/misbehave@1.0.0",
             "hold",
             (100_u32,),
         );
@@ -665,14 +665,14 @@ mod tests {
         let held: Result<u64, CallError> = call_export(
             &mut batch,
             CallKind::Quick,
-            "otty:test/misbehave@0.1.0",
+            "otty:test/misbehave@1.0.0",
             "hold",
             (32_u32,),
         );
         let grabbed: Result<u64, CallError> = call_export(
             &mut batch,
             CallKind::Quick,
-            "otty:test/misbehave@0.1.0",
+            "otty:test/misbehave@1.0.0",
             "hold",
             (64_u32,),
         );

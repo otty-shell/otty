@@ -88,14 +88,14 @@ pub fn install_plan(manifest: &str, source: Source) -> InstallPlan {
 }
 
 /// What a check of `plugin_id` did, with the newest version skipped for
-/// needing a newer OTTY: one that exports the `agents.agent` contract 0.2.
+/// needing a newer OTTY: one that exports v2 of the `agents.agent` contract.
 pub fn report(
     plugin_id: &str,
     outcome: Result<UpdateOutcome, InstallError>,
     too_new: Option<&str>,
 ) -> UpdateReport {
     let too_new = too_new.map(|version| {
-        SkippedVersion::new(version, "agents.agent", ContractVersion::new(0, 2))
+        SkippedVersion::new(version, "agents.agent", ContractVersion::stable(2))
     });
 
     UpdateReport::new(plugin_id, outcome, too_new)

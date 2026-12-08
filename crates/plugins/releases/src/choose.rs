@@ -92,8 +92,8 @@ mod tests {
     /// The contracts the example plugin exports: all known.
     fn known() -> BTreeMap<String, ContractVersion> {
         BTreeMap::from([
-            ("agents.agent".to_string(), ContractVersion::new(0, 1)),
-            ("agents.provider".to_string(), ContractVersion::new(0, 1)),
+            ("agents.agent".to_string(), ContractVersion::stable(1)),
+            ("agents.provider".to_string(), ContractVersion::stable(1)),
         ])
     }
 
@@ -163,10 +163,10 @@ mod tests {
     fn a_version_with_an_unknown_contract_is_skipped_and_named() {
         let mut newer_agent = known();
         newer_agent
-            .insert("agents.agent".to_string(), ContractVersion::new(0, 2));
+            .insert("agents.agent".to_string(), ContractVersion::stable(2));
         let mut new_contract = known();
         new_contract
-            .insert("terminal.block".to_string(), ContractVersion::new(0, 1));
+            .insert("terminal.block".to_string(), ContractVersion::stable(1));
         let number = |text| PluginVersion::parse(text).expect("a version");
         let plugin = plugin(vec![
             version("0.1.0"),
@@ -194,7 +194,7 @@ mod tests {
         assert_eq!(skipped.version(), "0.3.0");
         assert_eq!(
             skipped.needs_newer_otty().to_string(),
-            "Needs a newer OTTY (agents.agent contract 0.2)"
+            "Needs a newer OTTY (agents.agent contract v2)"
         );
     }
 

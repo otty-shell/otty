@@ -563,11 +563,11 @@ which numbers a plugin reads. The owner decided:
   not show).
 - **The organization bill is not a usage part.** It is read by its own
   call, `read-bill`, which answers the whole bill or an error.
-- **A new contract version.** The contract is frozen per version (ADR
-  0002, point 4), and plugins built for 0.1 are already released in the
-  registry. So `missing` comes in `otty:agents-provider@0.2.0`. OTTY keeps
-  the 0.1 bindings and converts their types to the 0.2 ones. The SDK
-  builds plugins for 0.2.
+- **The 0.2 contract.** The contract is frozen per version (ADR 0002,
+  point 4), and plugins built for the 0.1 contract are already released
+  in the registry. So `missing` comes in `otty:agents-provider@0.2.0`.
+  OTTY keeps the bindings of the 0.1 contract and converts their types to
+  the 0.2 ones. The SDK builds plugins for the 0.2 contract.
 - **An answer of a 0.1 plugin is complete,** as OTTY took every answer
   before: it has no `missing`, so OTTY sees an empty list.
 - In OTTY the list becomes `otty_agents::UsagePart`, and

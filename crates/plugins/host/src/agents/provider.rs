@@ -1,15 +1,9 @@
-//! The provider contract: the bindings of each version the host keeps,
-//! the types of the newest version, and the calls into a provider part.
-//!
-//! A new version goes into its own module next to the old ones, such as
-//! `v0_2`; the types below then come from it, and the old version's arm
-//! of [`ProviderGuest`] converts its types to them with `From`. Version
-//! 0.2 adds the parts of the usage a part could not read (spec
-//! 2026-11-16-agents-mode, Decision 19); 0.1 stays for the plugins built
-//! for it.
+//! The provider contract: the bindings of v1, the one version the host
+//! supports (ADR 0002, point 4), its types, and the calls into a provider
+//! part. A v2 would go into a module `v2` next to `v1`; whether v1 then
+//! stays is decided by the rule of ADR 0002.
 
-pub mod v0_1;
-pub mod v0_2;
+pub mod v1;
 
 use std::sync::Arc;
 
@@ -18,26 +12,24 @@ use wasmtime::component::InstancePre;
 
 use crate::agents::agent::ReadError;
 use crate::agents::prices::PriceList;
-use crate::agents::provider::v0_1::exports::otty::agents_provider::provider as v0_1_provider;
-/// The newest provider contract's types, which the rest of OTTY uses.
-pub use crate::agents::provider::v0_2::exports::otty::agents_provider::provider::{
+/// The types of v1 of the provider contract, which the rest of OTTY uses.
+pub use crate::agents::provider::v1::exports::otty::agents_provider::provider::{
     Account, AccountKind, AccountUsage, Bill, Credits, DayCost, DayRange,
     ExtraUsage, Found, GivenKey, KeyLimit, LimitWindow, LoginFolder, Money,
     UsagePart,
 };
-use crate::agents::provider::v0_2::exports::otty::agents_provider::provider::{
+use crate::agents::provider::v1::exports::otty::agents_provider::provider::{
     Guest, GuestIndices,
 };
 use crate::calls::{CallBatch, CallError, CallKind, CallState};
 use crate::contract::ProviderVersion;
-use crate::operations::v0_1::otty::host::types::Command;
+use crate::operations::v1::otty::host::types::Command;
 
 /// The provider contract of one loaded plugin, in the version its
 /// component exports.
 #[derive(Clone)]
 pub(crate) enum ProviderExports {
-    V0_1(v0_1_provider::GuestIndices),
-    V0_2(GuestIndices),
+    V1(GuestIndices),
 }
 
 impl ProviderExports {
@@ -48,107 +40,8 @@ impl ProviderExports {
         instance_pre: &InstancePre<CallState>,
     ) -> wasmtime::Result<Self> {
         match version {
-            ProviderVersion::V0_1 => {
-                Ok(Self::V0_1(v0_1_provider::GuestIndices::new(instance_pre)?))
-            },
-            ProviderVersion::V0_2 => {
-                Ok(Self::V0_2(GuestIndices::new(instance_pre)?))
-            },
-        }
-    }
-}
-
-/// The provider contract of one plugin loaded for one call, in the
-/// version its component exports. Its calls take and give the newest
-/// types: a 0.1 plugin gets its arguments converted to the 0.1 types,
-/// and its answers are converted back, its usage as complete.
-enum ProviderGuest {
-    V0_1(v0_1_provider::Guest),
-    V0_2(Guest),
-}
-
-impl ProviderGuest {
-    fn accounts(
-        &self,
-        store: &mut Store<CallState>,
-        provider: &str,
-        folders: &[LoginFolder],
-    ) -> wasmtime::Result<Found> {
-        match self {
-            ProviderGuest::V0_1(guest) => {
-                let folders: Vec<v0_1_provider::LoginFolder> =
-                    folders.iter().map(Into::into).collect();
-
-                Ok(guest.call_accounts(store, provider, &folders)?.into())
-            },
-            ProviderGuest::V0_2(guest) => {
-                guest.call_accounts(store, provider, folders)
-            },
-        }
-    }
-
-    fn read_usage(
-        &self,
-        store: &mut Store<CallState>,
-        provider: &str,
-        account: &Account,
-        given: &[GivenKey],
-    ) -> wasmtime::Result<Result<AccountUsage, ReadError>> {
-        match self {
-            ProviderGuest::V0_1(guest) => {
-                let account = v0_1_provider::Account::from(account);
-                let given: Vec<v0_1_provider::GivenKey> =
-                    given.iter().map(Into::into).collect();
-
-                let answer =
-                    guest.call_read_usage(store, provider, &account, &given)?;
-
-                Ok(answer.map(Into::into))
-            },
-            ProviderGuest::V0_2(guest) => {
-                guest.call_read_usage(store, provider, account, given)
-            },
-        }
-    }
-
-    fn read_bill(
-        &self,
-        store: &mut Store<CallState>,
-        provider: &str,
-        account: &Account,
-        given: &[GivenKey],
-        days: &DayRange,
-    ) -> wasmtime::Result<Result<Bill, ReadError>> {
-        match self {
-            ProviderGuest::V0_1(guest) => {
-                let account = v0_1_provider::Account::from(account);
-                let given: Vec<v0_1_provider::GivenKey> =
-                    given.iter().map(Into::into).collect();
-                let days = v0_1_provider::DayRange::from(days);
-
-                let answer = guest
-                    .call_read_bill(store, provider, &account, &given, &days)?;
-
-                Ok(answer.map(Into::into))
-            },
-            ProviderGuest::V0_2(guest) => {
-                guest.call_read_bill(store, provider, account, given, days)
-            },
-        }
-    }
-
-    fn log_in(
-        &self,
-        store: &mut Store<CallState>,
-        provider: &str,
-        folder: &str,
-    ) -> wasmtime::Result<Option<Command>> {
-        match self {
-            ProviderGuest::V0_1(guest) => {
-                guest.call_log_in(store, provider, folder)
-            },
-            ProviderGuest::V0_2(guest) => {
-                guest.call_log_in(store, provider, folder)
+            ProviderVersion::V1 => {
+                Ok(Self::V1(GuestIndices::new(instance_pre)?))
             },
         }
     }
@@ -258,7 +151,7 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
         let provider = self.batch.part().id().to_string();
 
         self.call_provider(ProviderFunction::Accounts, |guest, store| {
-            guest.accounts(store, &provider, folders)
+            guest.call_accounts(store, &provider, folders)
         })
     }
 
@@ -283,7 +176,7 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
                 .agents_mut()
                 .set_prices(Some(Arc::clone(prices)));
             let answer =
-                guest.read_usage(&mut *store, &provider, account, given);
+                guest.call_read_usage(&mut *store, &provider, account, given);
             store.data_mut().agents_mut().set_prices(None);
 
             Ok(UsageReading {
@@ -305,7 +198,7 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
         let provider = self.batch.part().id().to_string();
 
         self.call_provider(ProviderFunction::ReadBill, |guest, store| {
-            guest.read_bill(store, &provider, account, given, days)
+            guest.call_read_bill(store, &provider, account, given, days)
         })
     }
 
@@ -321,7 +214,7 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
         let provider = self.batch.part().id().to_string();
 
         self.call_provider(ProviderFunction::LogIn, |guest, store| {
-            guest.log_in(store, &provider, folder)
+            guest.call_log_in(store, &provider, folder)
         })
     }
 
@@ -330,25 +223,18 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
     fn call_provider<T>(
         &mut self,
         function: ProviderFunction,
-        call: impl FnOnce(
-            &ProviderGuest,
-            &mut Store<CallState>,
-        ) -> wasmtime::Result<T>,
+        call: impl FnOnce(&Guest, &mut Store<CallState>) -> wasmtime::Result<T>,
     ) -> Result<T, CallError> {
         let exports = self.exports.clone();
 
-        self.batch.call(function.kind(), |store, instance| {
-            let guest = match &exports {
-                ProviderExports::V0_1(indices) => {
-                    ProviderGuest::V0_1(indices.load(&mut *store, instance)?)
-                },
-                ProviderExports::V0_2(indices) => {
-                    ProviderGuest::V0_2(indices.load(&mut *store, instance)?)
-                },
-            };
+        self.batch
+            .call(function.kind(), |store, instance| match &exports {
+                ProviderExports::V1(indices) => {
+                    let guest = indices.load(&mut *store, instance)?;
 
-            call(&guest, store)
-        })
+                    call(&guest, store)
+                },
+            })
     }
 }
 
@@ -358,21 +244,18 @@ mod tests {
     use std::sync::Arc;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use otty_plugin_manifest::{Environment, PartRef};
+    use otty_plugin_manifest::PartRef;
 
     use super::*;
     use crate::agents::prices::{
         MockPriceList, ModelPrice, PriceList, ProviderRef, TokenPrices,
     };
-    use crate::engine::PluginEngine;
     use crate::https::MockHttpsSend;
-    use crate::operations::v0_1::otty::host::http::Response;
-    use crate::operations::v0_1::otty::host::types::{Command, NeedAction};
-    use crate::plugin::LoadedPlugin;
+    use crate::operations::v1::otty::host::http::Response;
+    use crate::operations::v1::otty::host::types::{Command, NeedAction};
     use crate::system_keyring::MockKeyringRead;
     use crate::testing::{
-        TempDir, engine_with, example_env, load_example,
-        load_example_provider_0_1, no_prices, write_file,
+        TempDir, engine_with, example_env, load_example, no_prices, write_file,
     };
 
     const KEY: &str = "ex-made-up-key-0001";
@@ -476,23 +359,9 @@ mod tests {
         https: MockHttpsSend,
         prices: Arc<dyn PriceList>,
     ) -> Result<AccountUsage, ReadError> {
-        usage_of_plugin(account, https, prices, load_example)
-    }
-
-    /// The usage the provider part of the example that `load` loads
-    /// reads of `account`, its tokens priced at `prices`. `https` serves
-    /// its requests.
-    // A `ReadError` may hold a need, a record the contract can not box.
-    #[allow(clippy::result_large_err)]
-    fn usage_of_plugin(
-        account: &Account,
-        https: MockHttpsSend,
-        prices: Arc<dyn PriceList>,
-        load: fn(&PluginEngine, &Environment) -> LoadedPlugin,
-    ) -> Result<AccountUsage, ReadError> {
         let cache = TempDir::new();
         let engine = engine_with(&cache, https, MockKeyringRead::new());
-        let plugin = load(&engine, &example_env());
+        let plugin = load_example(&engine, &example_env());
         let mut batch = plugin
             .start_calls(&PartRef::provider(PROVIDER))
             .expect("a listed part");
@@ -750,89 +619,6 @@ mod tests {
         };
         assert!(usage.spent_this_month.is_none());
         assert_eq!(usage.missing, [UsagePart::SpentThisMonth]);
-    }
-
-    /// Decision 19 of spec 2026-11-16-agents-mode: a plugin built for the
-    /// provider contract 0.1 keeps working, and its usage, which can not
-    /// name a missing part, comes as complete.
-    #[test]
-    fn usage_of_a_plugin_of_the_provider_contract_0_1_is_complete() {
-        let folder = login_folder_with_session();
-        let account =
-            account_in(AccountKind::Key, &[profile(AGENT, folder.path())]);
-
-        let usage = usage_of_plugin(
-            &account,
-            balance_answer(7.5),
-            no_prices(),
-            load_example_provider_0_1,
-        );
-
-        let Ok(usage) = usage else {
-            panic!("the part's answer: {usage:?}");
-        };
-        assert_eq!(usage.left.map(|left| left.amount), Some(7.5));
-        assert!(usage.spent_this_month.is_none());
-        assert!(usage.missing.is_empty(), "{:?}", usage.missing);
-    }
-
-    /// A plugin of the provider contract 0.1 finds its accounts, reads a
-    /// bill with a given key and gives its login command as before.
-    #[test]
-    fn a_plugin_of_the_provider_contract_0_1_answers_every_call() {
-        let folder = login_folder();
-        let cache = TempDir::new();
-        let mut https = MockHttpsSend::new();
-        https.expect_send().times(1).returning(|_| {
-            Ok(Response {
-                status: 200,
-                headers: Vec::new(),
-                body: br#"{"days": [{"day": "2026-11-02", "usd": 4.0}]}"#
-                    .to_vec(),
-            })
-        });
-        let engine = engine_with(&cache, https, MockKeyringRead::new());
-        let plugin = load_example_provider_0_1(&engine, &example_env());
-        let mut batch = plugin
-            .start_calls(&PartRef::provider(PROVIDER))
-            .expect("a listed part");
-        let mut calls = batch.provider().expect("a provider part");
-        let admin = GivenKey {
-            slot: "admin".to_string(),
-            key: "ex-admin-made-up-0001".to_string(),
-        };
-        let days = DayRange {
-            first: "2026-11-01".to_string(),
-            last: "2026-11-02".to_string(),
-        };
-
-        let found = calls
-            .accounts(&[profile(AGENT, folder.path())])
-            .expect("the call");
-        let bill = calls
-            .read_bill(
-                &account_in(AccountKind::Organization, &[]),
-                &[admin],
-                &days,
-            )
-            .expect("the call");
-        let command = calls
-            .log_in("/made-up/accounts/6f0c1e2a")
-            .expect("the call");
-
-        assert_eq!(found.accounts.len(), 1, "{found:?}");
-        assert_eq!(found.accounts[0].name, "dev@example.com");
-        assert_eq!(found.accounts[0].kind, AccountKind::Key);
-        assert!(
-            matches!(&found.accounts[0].found_in[..],
-                [LoginFolder::Profile((agent, _))] if agent == AGENT),
-            "{found:?}"
-        );
-        let Ok(bill) = bill else {
-            panic!("the bill: {bill:?}");
-        };
-        assert_eq!(bill.days[0].cost.amount, 4.0);
-        assert!(command.is_some());
     }
 
     /// An account found in no folder gives the part no login: it reads

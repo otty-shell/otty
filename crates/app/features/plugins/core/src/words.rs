@@ -153,7 +153,7 @@ mod tests {
     fn needs_a_newer_otty_names_the_contract_and_its_version() {
         let text = error_text(&InstallError::NeedsNewerOtty {
             contract: String::from("agents.agent"),
-            version: ContractVersion::new(0, 2),
+            version: ContractVersion::stable(2),
         });
 
         assert_eq!(

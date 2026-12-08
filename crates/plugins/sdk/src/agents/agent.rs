@@ -1,4 +1,4 @@
-//! The agent contract `otty:agents-agent@0.1.0` as a trait.
+//! The agent contract `otty:agents-agent@1.0.0` as a trait.
 
 use std::marker::PhantomData;
 

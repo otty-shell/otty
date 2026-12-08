@@ -1,7 +1,8 @@
 # otty-plugin-sdk
 
-What an OTTY plugin is written with: the WIT files of every contract
-version, the plain functions over the host operations, the key work
+What an OTTY plugin is written with: the WIT files of the contracts, each
+at the version this SDK builds (now v1: `wit/<package>/v1/`, WIT id
+`@1.0.0`), the plain functions over the host operations, the key work
 every plugin shares (`keys`: the keys the user gave, a key's
 fingerprint, the claims of a JWT), needs, and the `export!` macro that names the plugin type and the
 extension points it exports. The host's bindings read the same WIT files.
@@ -50,9 +51,7 @@ answers usage with nothing in it, not an error. A way that gives only
 some numbers, such as the agent's `/usage` screen in place of the
 provider's server, names the parts it could not read in
 `AccountUsage::missing`, from OTTY's fixed list `agents::UsagePart`, so
-OTTY can keep their numbers from the last complete answer. That field
-came with the provider contract `otty:agents-provider@0.2.0`, which this
-SDK builds; OTTY takes an answer of a plugin built for 0.1 as complete. In tests,
+OTTY can keep their numbers from the last complete answer. In tests,
 `TestHost::as_provider` runs a call of a provider part. During
 `read-usage` OTTY answers `agents::price_of` too, so a provider whose
 server tells nothing of what a key spent may count it from the agent's

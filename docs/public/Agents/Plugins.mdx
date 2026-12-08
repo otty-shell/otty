@@ -103,7 +103,7 @@ After the mark, a sign says when a plugin needs a look:
 2. OTTY takes the newest version this OTTY can run: not a pre-release, not withdrawn or blocked by
    the registry, and using only contract versions this OTTY knows. A plugin with no such version is
    refused: "This plugin has no version OTTY can install", or "Needs a newer OTTY (agents.agent
-   contract 0.2)".
+   contract v2)".
 3. The install dialog shows the name, version and authors, who made the plugin (for a community
    plugin, "Community plugin: made by its author, reviewed by the OTTY team for the registry" as a
    warning), the warning "This plugin gets full access to your computer. Install only plugins from
@@ -318,7 +318,7 @@ the provider part that finds it.
 | An agent part is off, or its plugin removed | Its profiles leave the lists, and accounts found only there leave too. The names and hidden flags of the profiles are kept. |
 | A plugin is updated               | Nothing moves. "Read by" shows the new version.                                       |
 | A part fails                      | The last good numbers stay, greyed. Need "*Plugin version* could not read …" with **Copy report**. |
-| A plugin needs a newer OTTY       | At install: "Needs a newer OTTY (agents.agent contract 0.2)". Installed plugins keep running. |
+| A plugin needs a newer OTTY       | At install: "Needs a newer OTTY (agents.agent contract v2)". Installed plugins keep running. |
 | The registry blocked a version    | That plugin does not run, and its profiles and accounts show the broken plugin icon. |
 | A plugin is broken                | Its profiles and accounts that still show have the broken plugin icon. See [A broken plugin](#a-broken-plugin). |
 

@@ -261,7 +261,7 @@ pub fn release_tag(id: &str, version: &Version) -> String {
     format!("{id}-v{version}")
 }
 
-/// The contract versions of a version as JSON: `{ "agents.agent": "0.1" }`.
+/// The contract versions of a version as JSON: `{ "agents.agent": "v1" }`.
 mod contract_versions {
     use std::collections::BTreeMap;
 
@@ -269,7 +269,6 @@ mod contract_versions {
     use serde::de::Error;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-    use crate::release_files::parse_contract_version;
 
     pub(super) fn serialize<S: Serializer>(
         contracts: &BTreeMap<String, ContractVersion>,
@@ -292,10 +291,10 @@ mod contract_versions {
             .into_iter()
             .map(|(key, text)| {
                 let version =
-                    parse_contract_version(&text).ok_or_else(|| {
+                    ContractVersion::parse(&text).ok_or_else(|| {
                         D::Error::custom(format!(
                             "the contract version `{text}` of `{key}` is not \
-                         <major>.<minor>"
+                         a version name such as v1"
                         ))
                     })?;
                 Ok((key, version))
@@ -317,8 +316,8 @@ mod tests {
             &Version::new(0, 2, 1),
             COMMIT_A,
             BTreeMap::from([
-                ("agents.agent".to_string(), ContractVersion::new(0, 1)),
-                ("language".to_string(), ContractVersion::new(0, 1)),
+                ("agents.agent".to_string(), ContractVersion::stable(1)),
+                ("language".to_string(), ContractVersion::stable(1)),
             ]),
             BTreeMap::from([
                 ("anthropic.wasm".to_string(), "cd34".to_string()),

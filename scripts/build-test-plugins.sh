@@ -5,9 +5,7 @@
 # .wasm each, and the example plugin from tests/example/ as the folder
 # fixtures/example/ an installed plugin has: otty-plugin.toml, example.wasm
 # and the icons. Run it after changing them or the WIT files of
-# otty-plugin-sdk. It leaves fixtures/example-provider-0.1.wasm as it is:
-# the example built for the provider contract 0.1, kept for the tests of
-# old plugins. It builds into CARGO_TARGET_DIR when that is set.
+# otty-plugin-sdk. It builds into CARGO_TARGET_DIR when that is set.
 # Needs: rustup target add wasm32-wasip2
 set -euo pipefail
 

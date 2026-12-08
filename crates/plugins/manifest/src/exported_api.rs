@@ -16,7 +16,7 @@ use crate::contract_error::ContractError;
 use crate::manifest::Manifest;
 
 /// The contracts a component exports, each in the version it exports,
-/// read from its export names such as `otty:agents-agent/agent@0.1.0`.
+/// read from its export names such as `otty:agents-agent/agent@1.0.0`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExportedApi {
     versions: BTreeMap<Contract, ContractVersion>,
@@ -35,17 +35,18 @@ impl ExportedApi {
 
     /// The contracts among the export names `names`; other exports are not
     /// contracts and are left out. Refused when one contract is exported
-    /// twice or with a version that is not semver.
+    /// twice, or with a WIT id that is no contract version, such as the
+    /// `0.1.0` of the contracts before v1.
     ///
     /// ```
     /// use otty_plugin_manifest::{Contract, ExportedApi};
     ///
     /// let exported = ExportedApi::of_exports(
-    ///     ["otty:agents-agent/agent@0.1.3", "wasi:cli/run@0.2.0"].into_iter(),
+    ///     ["otty:agents-agent/agent@1.0.0", "wasi:cli/run@0.2.0"].into_iter(),
     /// )
     /// .expect("one version per contract");
     ///
-    /// assert_eq!(exported.to_string(), "agents.agent 0.1");
+    /// assert_eq!(exported.to_string(), "agents.agent v1");
     /// assert_eq!(exported.version_of(Contract::Provider), None);
     /// ```
     pub fn of_exports<'a>(
@@ -63,14 +64,17 @@ impl ExportedApi {
             let Some(contract) = contract else {
                 continue;
             };
-            let Ok(parsed) = Version::parse(version) else {
-                return Err(ContractError::BadExportVersion {
+            let exported = Version::parse(version)
+                .ok()
+                .and_then(|parsed| ContractVersion::of_export(&parsed));
+            let Some(exported) = exported else {
+                return Err(ContractError::UnsupportedVersion {
                     contract,
                     version: version.to_string(),
+                    supported: contract.supported_version(),
                 });
             };
 
-            let exported = ContractVersion::of_export(&parsed);
             if versions.insert(contract, exported).is_some() {
                 return Err(ContractError::ExportedTwice(contract));
             }
@@ -108,17 +112,26 @@ impl ExportedApi {
         Self::of_exports(names.into_iter())
     }
 
-    /// Checks the exports against the parts of `manifest`: this OTTY
-    /// knows every exported version, every part has its contract
-    /// exported, and every exported contract of a kind of part has a
-    /// part. A newer version is told first: such a plugin is made for a
-    /// newer OTTY, whatever else does not fit.
+    /// Checks the exports against the parts of `manifest`: every
+    /// exported version is the one this OTTY supports, every part has its
+    /// contract exported, and every exported contract of a kind of part
+    /// has a part. A version past the supported one is "Needs a newer
+    /// OTTY"; one before it, such as an earlier beta, is not supported.
+    /// The versions are told first, whatever else does not fit.
     pub fn check(&self, manifest: &Manifest) -> Result<(), ContractError> {
         for (contract, version) in &self.versions {
-            if !version.is_known(*contract) {
+            let supported = contract.supported_version();
+            if *version > supported {
                 return Err(ContractError::NeedsNewerOtty {
                     contract: *contract,
                     version: *version,
+                });
+            }
+            if *version != supported {
+                return Err(ContractError::UnsupportedVersion {
+                    contract: *contract,
+                    version: version.to_string(),
+                    supported,
                 });
             }
         }
@@ -145,7 +158,7 @@ impl ExportedApi {
 }
 
 impl fmt::Display for ExportedApi {
-    /// Writes `agents.agent 0.1, agents.provider 0.1`, or `nothing`.
+    /// Writes `agents.agent v1, agents.provider v1`, or `nothing`.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let listed: Vec<String> = self
             .versions
@@ -167,7 +180,7 @@ mod tests {
     use crate::part::{PartKind, PartRef};
     use crate::testing::{
         OPENAI_MANIFEST, OPENCODE_MANIFEST, host_example_wasm, host_fixture,
-        with_agent_0_2,
+        with_agent_v2,
     };
 
     fn exports(names: &[&str]) -> ExportedApi {
@@ -185,16 +198,16 @@ mod tests {
     #[test]
     fn exports_give_their_contracts_and_skip_other_exports() {
         let exported = exports(&[
-            "otty:agents-agent/agent@0.1.3",
+            "otty:agents-agent/agent@1.0.0",
             "otty:test/misbehave@0.1.0",
-            "otty:language/language@0.1.0",
-            "otty:agents-provider/provider@0.1.0",
+            "otty:language/language@1.0.0",
+            "otty:agents-provider/provider@1.0.0-beta.2",
             "otty:agent/agent@0.1.0",
         ]);
 
         assert_eq!(
             exported.to_string(),
-            "agents.agent 0.1, agents.provider 0.1, language 0.1"
+            "agents.agent v1, agents.provider v1beta2, language v1"
         );
     }
 
@@ -202,8 +215,8 @@ mod tests {
     fn a_contract_exported_twice_is_refused() {
         let exported = ExportedApi::of_exports(
             [
-                "otty:agents-agent/agent@0.1.0",
-                "otty:agents-agent/agent@0.2.0",
+                "otty:agents-agent/agent@1.0.0",
+                "otty:agents-agent/agent@2.0.0",
             ]
             .into_iter(),
         );
@@ -215,44 +228,86 @@ mod tests {
     }
 
     #[test]
-    fn a_contract_version_that_is_not_semver_is_refused() {
+    fn a_contract_version_that_is_not_semver_is_not_supported() {
         let exported = ExportedApi::of_exports(
             ["otty:agents-agent/agent@latest"].into_iter(),
         );
 
         assert_eq!(
             exported,
-            Err(ContractError::BadExportVersion {
+            Err(ContractError::UnsupportedVersion {
                 contract: Contract::Agent,
                 version: "latest".to_string(),
+                supported: ContractVersion::stable(1),
             })
+        );
+    }
+
+    /// ADR 0002, point 4: releases before the first announced one keep no
+    /// backward compatibility, so a plugin built for the 0.1 contracts is
+    /// refused, and the reason names the version this OTTY supports.
+    #[test]
+    fn a_plugin_built_for_a_0_x_contract_is_not_supported() {
+        let exported = ExportedApi::of_exports(
+            ["otty:agents-provider/provider@0.1.0"].into_iter(),
+        );
+
+        let error = exported.expect_err("refused");
+        assert_eq!(
+            error,
+            ContractError::UnsupportedVersion {
+                contract: Contract::Provider,
+                version: "0.1.0".to_string(),
+                supported: ContractVersion::stable(1),
+            }
+        );
+        assert_eq!(
+            error.to_string(),
+            "The .wasm is built for the `agents.provider` contract `0.1.0`, \
+             but this OTTY supports `agents.provider` v1 only"
         );
     }
 
     #[test]
     fn exports_that_fit_the_parts_are_kept() {
         let checked =
-            exports(&["otty:agents-agent/agent@0.1.2"]).check(&agent_only());
+            exports(&["otty:agents-agent/agent@1.0.0"]).check(&agent_only());
 
         assert_eq!(checked, Ok(()));
     }
 
     #[test]
-    fn an_unknown_exported_contract_version_needs_a_newer_otty() {
+    fn a_contract_version_past_v1_needs_a_newer_otty() {
         let checked =
-            exports(&["otty:agents-agent/agent@0.2.0"]).check(&agent_only());
+            exports(&["otty:agents-agent/agent@2.0.0"]).check(&agent_only());
 
         let error = checked.expect_err("refused");
         assert_eq!(
             error,
             ContractError::NeedsNewerOtty {
                 contract: Contract::Agent,
-                version: ContractVersion::new(0, 2),
+                version: ContractVersion::stable(2),
             }
         );
         assert_eq!(
             error.to_string(),
-            "Needs a newer OTTY (agents.agent contract 0.2)"
+            "Needs a newer OTTY (agents.agent contract v2)"
+        );
+    }
+
+    /// A beta of v1 comes before v1: this OTTY no longer supports it.
+    #[test]
+    fn a_beta_before_v1_is_not_supported() {
+        let checked = exports(&["otty:agents-agent/agent@1.0.0-beta.1"])
+            .check(&agent_only());
+
+        assert_eq!(
+            checked,
+            Err(ContractError::UnsupportedVersion {
+                contract: Contract::Agent,
+                version: "v1beta1".to_string(),
+                supported: ContractVersion::stable(1),
+            })
         );
     }
 
@@ -260,21 +315,21 @@ mod tests {
     /// not fit: the plugin is made for a newer OTTY.
     #[test]
     fn a_newer_contract_needs_a_newer_otty_before_the_parts_are_checked() {
-        let checked = exports(&["otty:agents-provider/provider@0.3.1"])
+        let checked = exports(&["otty:agents-provider/provider@3.0.0"])
             .check(&agent_only());
 
         assert_eq!(
             checked,
             Err(ContractError::NeedsNewerOtty {
                 contract: Contract::Provider,
-                version: ContractVersion::new(0, 3),
+                version: ContractVersion::stable(3),
             })
         );
     }
 
     #[test]
     fn a_declared_part_whose_contract_is_not_exported_is_refused() {
-        let checked = exports(&["otty:agents-agent/agent@0.1.0"])
+        let checked = exports(&["otty:agents-agent/agent@1.0.0"])
             .check(&agent_and_provider());
 
         let error = checked.expect_err("refused");
@@ -292,8 +347,8 @@ mod tests {
     #[test]
     fn an_exported_contract_with_no_part_is_refused() {
         let checked = exports(&[
-            "otty:agents-agent/agent@0.1.0",
-            "otty:agents-provider/provider@0.1.0",
+            "otty:agents-agent/agent@1.0.0",
+            "otty:agents-provider/provider@1.0.0",
         ])
         .check(&agent_only());
 
@@ -314,8 +369,8 @@ mod tests {
     #[test]
     fn the_language_receiver_needs_no_part() {
         let checked = exports(&[
-            "otty:agents-agent/agent@0.1.0",
-            "otty:language/language@0.1.0",
+            "otty:agents-agent/agent@1.0.0",
+            "otty:language/language@1.0.0",
         ])
         .check(&agent_only());
 
@@ -334,20 +389,20 @@ mod tests {
 
         assert_eq!(
             example.to_string(),
-            "agents.agent 0.1, agents.provider 0.2, language 0.1"
+            "agents.agent v1, agents.provider v1, language v1"
         );
-        assert_eq!(minimal.to_string(), "agents.agent 0.1");
+        assert_eq!(minimal.to_string(), "agents.agent v1");
     }
 
     #[test]
     fn a_wasm_that_exports_a_newer_agent_contract_reads_as_one() {
-        let bytes = with_agent_0_2(host_fixture("minimal"));
+        let bytes = with_agent_v2(host_fixture("minimal"));
 
         let exported = ExportedApi::of_wasm(&bytes).expect("a component");
 
         assert_eq!(
             exported.version_of(Contract::Agent),
-            Some(ContractVersion::new(0, 2))
+            Some(ContractVersion::stable(2))
         );
     }
 

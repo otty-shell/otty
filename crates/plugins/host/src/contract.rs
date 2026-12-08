@@ -4,13 +4,11 @@
 //! `otty-plugin-manifest`.
 //!
 //! The bindings read the WIT files of `otty-plugin-sdk`, a module per
-//! version, such as `agents::agent::v0_1` for `otty:agents-agent@0.1.0`. A
-//! new version, such as `agents.agent` 0.2, is added next to the old one:
-//! its WIT folder in the SDK, `agents::agent::v0_2` here, a line in the map
-//! below and in the list of known versions of `otty-plugin-manifest`. The
-//! types of the `agents::agent` module then come from 0.2, and the 0.1 arm
-//! of `AgentCalls` converts between the 0.1 types and them with `From`. The
-//! old version stays as long as plugins use it.
+//! version, such as `agents::agent::v1` for `otty:agents-agent@1.0.0`. This
+//! OTTY has bindings for v1 of each contract only, the version
+//! `Contract::supported_version` of `otty-plugin-manifest` names (ADR 0002,
+//! point 4). A v2 would get its WIT folder `wit/<package>/v2/` in the SDK,
+//! a module `v2` here and an arm in the map below.
 
 use otty_plugin_manifest::{Contract, ContractVersion, ExportedApi};
 use wasmtime::component::InstancePre;
@@ -24,17 +22,17 @@ use crate::load_error::LoadError;
 /// A version of the agent contract this OTTY has bindings for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AgentVersion {
-    /// `otty:agents-agent@0.1`, [`crate::agents::agent::v0_1`].
-    V0_1,
+    /// `otty:agents-agent@1.0.0`, v1, [`crate::agents::agent::v1`].
+    V1,
 }
 
 impl AgentVersion {
     /// The bindings of `version`, as the component exports it: the one
-    /// place to add a new version of the agent contract.
+    /// place to add another version of the agent contract.
     pub(crate) fn of(version: ContractVersion) -> Option<Self> {
-        match (version.major(), version.minor()) {
-            (0, 1) => Some(AgentVersion::V0_1),
-            _ => None,
+        match version == ContractVersion::stable(1) {
+            true => Some(AgentVersion::V1),
+            false => None,
         }
     }
 }
@@ -42,21 +40,17 @@ impl AgentVersion {
 /// A version of the provider contract this OTTY has bindings for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProviderVersion {
-    /// `otty:agents-provider@0.1`, [`crate::agents::provider::v0_1`].
-    V0_1,
-    /// `otty:agents-provider@0.2`, [`crate::agents::provider::v0_2`]:
-    /// 0.1 with the parts of the usage a part could not read.
-    V0_2,
+    /// `otty:agents-provider@1.0.0`, v1, [`crate::agents::provider::v1`].
+    V1,
 }
 
 impl ProviderVersion {
     /// The bindings of `version`, as the component exports it: the one
-    /// place to add a new version of the provider contract.
+    /// place to add another version of the provider contract.
     pub(crate) fn of(version: ContractVersion) -> Option<Self> {
-        match (version.major(), version.minor()) {
-            (0, 1) => Some(ProviderVersion::V0_1),
-            (0, 2) => Some(ProviderVersion::V0_2),
-            _ => None,
+        match version == ContractVersion::stable(1) {
+            true => Some(ProviderVersion::V1),
+            false => None,
         }
     }
 }
@@ -64,17 +58,17 @@ impl ProviderVersion {
 /// A version of the language receiver this OTTY has bindings for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LanguageVersion {
-    /// `otty:language@0.1`, [`crate::language::v0_1`].
-    V0_1,
+    /// `otty:language@1.0.0`, v1, [`crate::language::v1`].
+    V1,
 }
 
 impl LanguageVersion {
     /// The bindings of `version`, as the component exports it: the one
-    /// place to add a new version of the language receiver.
+    /// place to add another version of the language receiver.
     pub(crate) fn of(version: ContractVersion) -> Option<Self> {
-        match (version.major(), version.minor()) {
-            (0, 1) => Some(LanguageVersion::V0_1),
-            _ => None,
+        match version == ContractVersion::stable(1) {
+            true => Some(LanguageVersion::V1),
+            false => None,
         }
     }
 }
@@ -162,30 +156,18 @@ impl ContractExports {
 
 #[cfg(test)]
 mod tests {
-    use otty_plugin_manifest::known_versions;
-
     use super::*;
-    use crate::testing::contract_version;
 
+    /// The one supported version of each contract has its bindings.
     #[test]
-    fn every_known_contract_version_has_bindings() {
-        for known in known_versions(Contract::Agent) {
-            let binding = AgentVersion::of(ContractVersion::of_export(&known));
+    fn the_supported_version_of_each_contract_has_bindings() {
+        let agent = Contract::Agent.supported_version();
+        let provider = Contract::Provider.supported_version();
+        let language = Contract::Language.supported_version();
 
-            assert!(binding.is_some(), "agent {known}");
-        }
-        for known in known_versions(Contract::Provider) {
-            let binding =
-                ProviderVersion::of(ContractVersion::of_export(&known));
-
-            assert!(binding.is_some(), "provider {known}");
-        }
-        for known in known_versions(Contract::Language) {
-            let binding =
-                LanguageVersion::of(ContractVersion::of_export(&known));
-
-            assert!(binding.is_some(), "language {known}");
-        }
+        assert_eq!(AgentVersion::of(agent), Some(AgentVersion::V1));
+        assert_eq!(ProviderVersion::of(provider), Some(ProviderVersion::V1));
+        assert_eq!(LanguageVersion::of(language), Some(LanguageVersion::V1));
     }
 
     /// Issue 15 of spec 2026-11-23-accounts-apart-from-profiles: the
@@ -195,8 +177,8 @@ mod tests {
     fn a_plugins_contract_versions_come_from_its_exports() {
         let exported = ExportedApi::of_exports(
             [
-                "otty:agents-agent/agent@0.1.3",
-                "otty:language/language@0.1.0",
+                "otty:agents-agent/agent@1.0.0",
+                "otty:language/language@1.0.0",
             ]
             .into_iter(),
         )
@@ -211,17 +193,23 @@ mod tests {
 
         assert_eq!(
             exported.version_of(Contract::Agent),
-            Some(contract_version(0, 1))
+            Some(ContractVersion::stable(1))
         );
-        assert_eq!(agent, Some(AgentVersion::V0_1));
+        assert_eq!(agent, Some(AgentVersion::V1));
         assert_eq!(provider, None);
-        assert_eq!(exported.to_string(), "agents.agent 0.1, language 0.1");
+        assert_eq!(exported.to_string(), "agents.agent v1, language v1");
     }
 
+    /// ADR 0002, point 4: no version but v1 has bindings, neither a v2
+    /// nor a beta of v1.
     #[test]
     fn a_version_with_no_bindings_maps_to_none() {
-        assert_eq!(AgentVersion::of(contract_version(0, 2)), None);
-        assert_eq!(ProviderVersion::of(contract_version(0, 3)), None);
-        assert_eq!(LanguageVersion::of(contract_version(0, 2)), None);
+        let v2 = ContractVersion::stable(2);
+        let v1beta1 = ContractVersion::beta(1, 1);
+
+        assert_eq!(AgentVersion::of(v2), None);
+        assert_eq!(ProviderVersion::of(v2), None);
+        assert_eq!(LanguageVersion::of(v2), None);
+        assert_eq!(AgentVersion::of(v1beta1), None);
     }
 }

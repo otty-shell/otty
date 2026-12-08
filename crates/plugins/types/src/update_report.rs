@@ -105,7 +105,7 @@ impl SkippedVersion {
     /// let skipped = SkippedVersion::new(
     ///     "0.6.0",
     ///     "agents.agent",
-    ///     ContractVersion::new(0, 2),
+    ///     ContractVersion::stable(2),
     /// );
     ///
     /// assert!(matches!(

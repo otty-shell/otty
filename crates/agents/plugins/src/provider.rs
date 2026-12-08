@@ -1189,8 +1189,7 @@ mod tests {
         );
     }
 
-    /// Usage that names no missing part, as every answer of a plugin of
-    /// the provider contract 0.1, is complete.
+    /// Usage that names no missing part is complete.
     #[test]
     fn usage_that_names_no_missing_part_is_complete() {
         let mut calls = MockProviderPartCalls::new();

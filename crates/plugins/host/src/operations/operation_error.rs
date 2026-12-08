@@ -8,7 +8,7 @@
 use otty_plugin_operations::OperationError;
 use wasmtime::component::ResourceTableError;
 
-use crate::operations::v0_1::otty::host::types::HostError;
+use crate::operations::v1::otty::host::types::HostError;
 
 impl From<OperationError> for HostError {
     fn from(error: OperationError) -> Self {
