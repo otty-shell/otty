@@ -334,7 +334,7 @@ mod tests {
 
         assert_eq!(
             example.to_string(),
-            "agents.agent 0.1, agents.provider 0.1, language 0.1"
+            "agents.agent 0.1, agents.provider 0.2, language 0.1"
         );
         assert_eq!(minimal.to_string(), "agents.agent 0.1");
     }

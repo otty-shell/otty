@@ -171,6 +171,26 @@ pub(crate) fn load_example(
         .expect("the example loads")
 }
 
+/// The example test plugin as it was built for the provider contract
+/// 0.1, before 0.2 added the parts a part could not read: the same
+/// manifest, and `tests/fixtures/example-provider-0.1.wasm`, which is
+/// kept as it is and never built again. It stands for a plugin released
+/// for 0.1.
+pub(crate) fn load_example_provider_0_1(
+    engine: &PluginEngine,
+    env: &Environment,
+) -> LoadedPlugin {
+    let text = std::fs::read_to_string(example_copy().join("otty-plugin.toml"))
+        .expect("the example's manifest");
+    let manifest = Manifest::parse(&text).expect("a valid manifest");
+    let wasm = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/example-provider-0.1.wasm");
+
+    engine
+        .load(manifest, &wasm, env)
+        .expect("the example of the provider contract 0.1 loads")
+}
+
 /// A test environment whose home folder does not exist.
 pub(crate) fn test_env() -> Environment {
     Environment::new(PathBuf::from("/home/test-user"))

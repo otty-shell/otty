@@ -4,7 +4,7 @@
 //! [`Provider`] implementation; OTTY names the part in each call.
 //!
 //! Each trait maps to its own versioned WIT contract:
-//! `otty:agents-agent@0.1.0` and `otty:agents-provider@0.1.0`. The values
+//! `otty:agents-agent@0.1.0` and `otty:agents-provider@0.2.0`. The values
 //! both share, such as [`ReadError`], are `otty:agents-agent/types`. A part names them in the manifest as
 //! `[[agents.agent]]` and `[[agents.provider]]`, and the plugin exports
 //! them with
@@ -49,8 +49,11 @@ pub use crate::bindings::agents_agent::otty::agents_agent::prices::{
 /// The values the agent and provider contracts share: why a part could
 /// not read.
 pub use crate::bindings::agents_agent::otty::agents_agent::types::ReadError;
-/// The types of the provider contract.
+/// The types of the provider contract. [`UsagePart`] names, in
+/// [`AccountUsage::missing`], a part of the usage the part could not read
+/// in that answer, such as the extra usage when the agent's `/usage`
+/// screen answered in place of the provider's server.
 pub use crate::bindings::agents_provider::exports::otty::agents_provider::provider::{
     Account, AccountKind, AccountUsage, Bill, Credits, DayCost, DayRange,
-    ExtraUsage, Found, KeyLimit, LimitWindow, LoginFolder, Money,
+    ExtraUsage, Found, KeyLimit, LimitWindow, LoginFolder, Money, UsagePart,
 };

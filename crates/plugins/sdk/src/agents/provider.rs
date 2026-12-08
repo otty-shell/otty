@@ -1,4 +1,4 @@
-//! The provider contract `otty:agents-provider@0.1.0` as a trait.
+//! The provider contract `otty:agents-provider@0.2.0` as a trait.
 
 use std::marker::PhantomData;
 
@@ -35,6 +35,13 @@ use crate::{Command, GivenKey};
 /// got answers [`ReadError::NeedsUser`] with an
 /// [`AskKey`](crate::NeedAction::AskKey) need. When no way works, the part
 /// answers usage with nothing in it, not an error.
+///
+/// A way that gives only some of the numbers, such as the agent's
+/// `/usage` screen in place of the provider's server, names the parts it
+/// could not read in [`AccountUsage::missing`], from OTTY's fixed list
+/// [`UsagePart`](crate::agents::UsagePart), so OTTY can keep the numbers
+/// of those parts from the last complete answer. A part left out and not
+/// named there is one the account does not have.
 pub trait Provider {
     /// The accounts whose logins sit in `folders`, and the needs that
     /// belong to no account. Default: none, for a part whose manifest
@@ -47,7 +54,34 @@ pub trait Provider {
     }
 
     /// The account's usage right now, read any way the part can. Each
-    /// of them is optional.
+    /// of them is optional; the ones the account has but this way could
+    /// not read go in `missing`.
+    ///
+    /// ```
+    /// use otty_plugin_sdk::agents::{AccountUsage, LimitWindow, UsagePart};
+    ///
+    /// // What the agent's `/usage` screen tells: the windows, with the
+    /// // reset as the agent wrote it, and no extra usage.
+    /// let usage = AccountUsage {
+    ///     windows: vec![LimitWindow {
+    ///         length_minutes: Some(300),
+    ///         model: None,
+    ///         percent_used: 42.0,
+    ///         resets_at_ms: None,
+    ///         reset_text: Some("Resets 5pm".to_string()),
+    ///     }],
+    ///     credits: None,
+    ///     extra_usage: None,
+    ///     left: None,
+    ///     key_limit: None,
+    ///     spent_this_month: None,
+    ///     plan: None,
+    ///     recorded_at_ms: None,
+    ///     missing: vec![UsagePart::ExtraUsage, UsagePart::ResetTimes],
+    /// };
+    ///
+    /// assert_eq!(usage.missing.len(), 2);
+    /// ```
     fn read_usage(
         provider: &str,
         account: &Account,

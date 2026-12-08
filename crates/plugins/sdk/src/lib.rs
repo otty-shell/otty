@@ -32,7 +32,7 @@
 //! `fixtures/` folder and canned HTTP answers.
 //!
 //! Each trait maps to its own versioned WIT contract in `wit/`:
-//! `otty:agents-agent@0.1.0` and `otty:agents-provider@0.1.0`, which
+//! `otty:agents-agent@0.1.0` and `otty:agents-provider@0.2.0`, which
 //! import the host operations of `otty:host@0.1.0`, and
 //! `otty:language@0.1.0`, which imports nothing. The types are the
 //! contracts' types as `wit-bindgen` makes them.

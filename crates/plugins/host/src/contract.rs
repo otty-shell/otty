@@ -44,6 +44,9 @@ impl AgentVersion {
 pub(crate) enum ProviderVersion {
     /// `otty:agents-provider@0.1`, [`crate::agents::provider::v0_1`].
     V0_1,
+    /// `otty:agents-provider@0.2`, [`crate::agents::provider::v0_2`]:
+    /// 0.1 with the parts of the usage a part could not read.
+    V0_2,
 }
 
 impl ProviderVersion {
@@ -52,6 +55,7 @@ impl ProviderVersion {
     pub(crate) fn of(version: ContractVersion) -> Option<Self> {
         match (version.major(), version.minor()) {
             (0, 1) => Some(ProviderVersion::V0_1),
+            (0, 2) => Some(ProviderVersion::V0_2),
             _ => None,
         }
     }
@@ -217,7 +221,7 @@ mod tests {
     #[test]
     fn a_version_with_no_bindings_maps_to_none() {
         assert_eq!(AgentVersion::of(contract_version(0, 2)), None);
-        assert_eq!(ProviderVersion::of(contract_version(0, 2)), None);
+        assert_eq!(ProviderVersion::of(contract_version(0, 3)), None);
         assert_eq!(LanguageVersion::of(contract_version(0, 2)), None);
     }
 }

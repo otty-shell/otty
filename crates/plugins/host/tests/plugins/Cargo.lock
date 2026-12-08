@@ -356,6 +356,19 @@ dependencies = [
  "thiserror",
  "toml",
  "url",
+ "wasmparser 0.254.2",
+]
+
+[[package]]
+name = "otty-plugin-operations"
+version = "0.1.0"
+dependencies = [
+ "globset",
+ "log",
+ "memchr",
+ "rusqlite",
+ "ruzstd",
+ "thiserror",
 ]
 
 [[package]]
@@ -363,11 +376,8 @@ name = "otty-plugin-sdk"
 version = "0.1.0"
 dependencies = [
  "base64",
- "globset",
- "memchr",
  "otty-plugin-manifest",
- "rusqlite",
- "ruzstd",
+ "otty-plugin-operations",
  "sha2",
  "wit-bindgen",
 ]
@@ -721,7 +731,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "30b6733b8b91d010a6ac5b0fb237dc46a19650bc4c67db66857e2e787d437204"
 dependencies = [
  "leb128fmt",
- "wasmparser",
+ "wasmparser 0.247.0",
 ]
 
 [[package]]
@@ -733,7 +743,7 @@ dependencies = [
  "anyhow",
  "indexmap",
  "wasm-encoder",
- "wasmparser",
+ "wasmparser 0.247.0",
 ]
 
 [[package]]
@@ -744,6 +754,17 @@ checksum = "8e6fb4c2bee46c5ea4d40f8cdb5c131725cd976718ec56f1c8e82fbde5fa2a80"
 dependencies = [
  "bitflags",
  "hashbrown",
+ "indexmap",
+ "semver",
+]
+
+[[package]]
+name = "wasmparser"
+version = "0.254.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c5ff8685b587722894b6f25958fc608d315b93b8d23647bfb567664e7006d757"
+dependencies = [
+ "bitflags",
  "indexmap",
  "semver",
 ]
@@ -820,7 +841,7 @@ dependencies = [
  "serde_json",
  "wasm-encoder",
  "wasm-metadata",
- "wasmparser",
+ "wasmparser 0.247.0",
  "wit-parser",
 ]
 
@@ -840,7 +861,7 @@ dependencies = [
  "serde_derive",
  "serde_json",
  "unicode-xid",
- "wasmparser",
+ "wasmparser 0.247.0",
 ]
 
 [[package]]

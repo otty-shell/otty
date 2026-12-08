@@ -122,6 +122,7 @@ mod tests {
             spent_this_month: None,
             plan: None,
             recorded_at_ms: None,
+            missing: Vec::new(),
         }
     }
 

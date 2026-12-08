@@ -14,10 +14,13 @@ use crate::part::PartKind;
 /// The contract versions this OTTY knows: the list to change when a
 /// version is added (spec 2026-11-19-agent-plugins, Decision 3).
 /// `otty-plugin-host` maps each of them to its bindings, and its tests
-/// check that none is missing.
-const KNOWN_VERSIONS: [(Contract, Version); 3] = [
+/// check that none is missing. The provider contract 0.2 adds the parts a
+/// part could not read (spec 2026-11-16-agents-mode, Decision 19); 0.1
+/// stays for the plugins built for it.
+const KNOWN_VERSIONS: [(Contract, Version); 4] = [
     (Contract::Agent, Version::new(0, 1, 0)),
     (Contract::Provider, Version::new(0, 1, 0)),
+    (Contract::Provider, Version::new(0, 2, 0)),
     (Contract::Language, Version::new(0, 1, 0)),
 ];
 
@@ -238,6 +241,22 @@ mod tests {
         assert!(current.is_known(Contract::Agent));
         assert!(current.is_known(Contract::Language));
         assert!(!newer.is_known(Contract::Agent));
+    }
+
+    /// Decision 19 of spec 2026-11-16-agents-mode: the provider contract
+    /// 0.2 adds the parts a part could not read, and 0.1 stays known, so
+    /// the plugins built for it keep working.
+    #[test]
+    fn both_provider_contract_versions_are_known() {
+        let old = ContractVersion::of_export(&Version::new(0, 1, 0));
+        let new = ContractVersion::of_export(&Version::new(0, 2, 0));
+
+        assert!(old.is_known(Contract::Provider));
+        assert!(new.is_known(Contract::Provider));
+        assert_eq!(
+            known_versions(Contract::Provider).collect::<Vec<_>>(),
+            [Version::new(0, 1, 0), Version::new(0, 2, 0)]
+        );
     }
 
     #[test]

@@ -46,11 +46,13 @@ pub mod agents_agent {
 }
 
 /// The provider contract of the `agents` domain,
-/// `otty:agents-provider@0.1.0`.
+/// `otty:agents-provider@0.2.0`: the newest one, which a plugin built
+/// with this SDK exports. The WIT files of 0.1 stay for OTTY's bindings of
+/// the plugins built for it.
 pub mod agents_provider {
     wit_bindgen::generate!({
-        path: ["wit/host/0.1.0", "wit/agents-agent/0.1.0", "wit/agents-provider/0.1.0"],
-        world: "otty:agents-provider/provider-part@0.1.0",
+        path: ["wit/host/0.1.0", "wit/agents-agent/0.1.0", "wit/agents-provider/0.2.0"],
+        world: "otty:agents-provider/provider-part@0.2.0",
         with: {
             "otty:host/types@0.1.0": crate::bindings::host::otty::host::types,
             "otty:host/files@0.1.0": crate::bindings::host::otty::host::files,
