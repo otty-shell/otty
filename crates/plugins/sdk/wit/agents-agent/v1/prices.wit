@@ -1,4 +1,4 @@
-package otty:agents-agent@0.1.0;
+package otty:agents-agent@1.0.0;
 
 /// OTTY's price list of models at API prices, which it keeps and renews
 /// (the LiteLLM price table today). An agent part asks it for the price

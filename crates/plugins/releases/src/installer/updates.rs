@@ -455,7 +455,7 @@ mod tests {
             REPO,
             vec![
                 FakeVersion::example("0.1.0"),
-                FakeVersion::example("0.6.0").needs_agent_0_2(),
+                FakeVersion::example("0.6.0").needs_agent_v2(),
             ],
         );
         installer.refresh_catalog(at(2));

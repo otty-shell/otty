@@ -1,12 +1,13 @@
 //! The values of the plugin contracts turned into the values of this crate
 //! and back: a profile as a part is asked about it, and the tokens,
-//! times, providers, limits and money a part answers.
+//! times, providers, limits and money a part answers, and the parts of
+//! the usage it could not read.
 
 use std::time::{Duration, SystemTime};
 
 use otty_agents::{
     Billing, Credits, Dollars, LimitWindow, Limits, MoneyByKind, Profile,
-    ProviderRef, TokenCount, UsageWindows, WindowId,
+    ProviderRef, TokenCount, UsagePart, UsageWindows, WindowId,
 };
 use otty_plugin_host::agents::agent::{
     PricedCost, Profile as PartProfile, ProviderRef as PartProviderRef,
@@ -14,6 +15,7 @@ use otty_plugin_host::agents::agent::{
 };
 use otty_plugin_host::agents::provider::{
     AccountUsage as PartUsage, Credits as PartCredits,
+    UsagePart as PartUsagePart,
 };
 
 use crate::timestamp::time_from_millis;
@@ -103,6 +105,17 @@ pub(crate) fn limits_of(limits: &PartUsage) -> Limits {
     }
 }
 
+/// The parts of `usage` the provider part could not read, as OTTY's own
+/// parts, in the order the part named them (spec 2026-11-16-agents-mode,
+/// Decision 19). Usage that names none is complete.
+pub(crate) fn missing_of(usage: &PartUsage) -> Vec<UsagePart> {
+    usage
+        .missing
+        .iter()
+        .map(|part| usage_part_of(*part))
+        .collect()
+}
+
 /// The credits a part read.
 pub(crate) fn credits_of(credits: &PartCredits) -> Credits {
     if credits.is_unlimited {
@@ -117,9 +130,26 @@ pub(crate) fn credits_of(credits: &PartCredits) -> Credits {
     )
 }
 
+/// OTTY's part of the contract's usage part `part`: the same list.
+fn usage_part_of(part: PartUsagePart) -> UsagePart {
+    match part {
+        PartUsagePart::FiveHourWindow => UsagePart::FiveHourWindow,
+        PartUsagePart::WeeklyWindow => UsagePart::WeeklyWindow,
+        PartUsagePart::ModelWeeklyWindows => UsagePart::ModelWeeklyWindows,
+        PartUsagePart::ResetTimes => UsagePart::ResetTimes,
+        PartUsagePart::ExtraUsage => UsagePart::ExtraUsage,
+        PartUsagePart::Credits => UsagePart::Credits,
+        PartUsagePart::MoneyLeft => UsagePart::MoneyLeft,
+        PartUsagePart::KeyLimit => UsagePart::KeyLimit,
+        PartUsagePart::SpentThisMonth => UsagePart::SpentThisMonth,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use otty_plugin_host::agents::provider::LimitWindow as PartWindow;
+    use otty_plugin_host::agents::provider::{
+        LimitWindow as PartWindow, UsagePart as PartUsagePart,
+    };
 
     use super::*;
 
@@ -136,6 +166,7 @@ mod tests {
             spent_this_month: None,
             plan: Some("Pro".to_string()),
             recorded_at_ms: None,
+            missing: Vec::new(),
         }
     }
 
@@ -176,6 +207,48 @@ mod tests {
             limits.billing(),
             &Billing::Credits(Credits::new(Some(12.0), None, Some(20.0), None))
         );
+    }
+
+    /// Decision 19 of spec 2026-11-16-agents-mode: each part of the
+    /// contract's fixed list is the same part of OTTY's, in the order the
+    /// part named them.
+    #[test]
+    fn every_missing_part_of_the_contract_is_one_of_otty_s() {
+        let usage = PartUsage {
+            missing: vec![
+                PartUsagePart::FiveHourWindow,
+                PartUsagePart::WeeklyWindow,
+                PartUsagePart::ModelWeeklyWindows,
+                PartUsagePart::ResetTimes,
+                PartUsagePart::ExtraUsage,
+                PartUsagePart::Credits,
+                PartUsagePart::MoneyLeft,
+                PartUsagePart::KeyLimit,
+                PartUsagePart::SpentThisMonth,
+            ],
+            ..part_limits(Vec::new(), None)
+        };
+
+        assert_eq!(
+            missing_of(&usage),
+            [
+                UsagePart::FiveHourWindow,
+                UsagePart::WeeklyWindow,
+                UsagePart::ModelWeeklyWindows,
+                UsagePart::ResetTimes,
+                UsagePart::ExtraUsage,
+                UsagePart::Credits,
+                UsagePart::MoneyLeft,
+                UsagePart::KeyLimit,
+                UsagePart::SpentThisMonth,
+            ]
+        );
+    }
+
+    /// Usage that names no missing part is complete.
+    #[test]
+    fn usage_with_no_missing_part_misses_nothing() {
+        assert!(missing_of(&part_limits(Vec::new(), None)).is_empty());
     }
 
     #[test]

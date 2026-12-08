@@ -414,7 +414,7 @@ mod tests {
     use crate::testing::{
         FakeRegistry, FakeVersion, MockRecords, TempDir, accepting_compiler,
         agent, agent_only_wasm, at, example_files, fork_version,
-        icons_folder_in, install_from_catalog, needs_agent_0_2_error,
+        icons_folder_in, install_from_catalog, needs_agent_v2_error,
         no_provider_contract_error, open_installer, part_is_on,
         plugins_folder_in, provider, test_installer, write_folder,
     };
@@ -530,13 +530,13 @@ mod tests {
         registry.publish(
             "example",
             REPO,
-            vec![FakeVersion::example("0.2.0").needs_agent_0_2()],
+            vec![FakeVersion::example("0.2.0").needs_agent_v2()],
         );
         let installer = test_installer(&folder, &registry);
 
         let error = installer.find_in_catalog("example").expect_err("refused");
 
-        assert_eq!(error, needs_agent_0_2_error());
+        assert_eq!(error, needs_agent_v2_error());
     }
 
     #[test]

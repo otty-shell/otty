@@ -12,7 +12,7 @@ mod programs;
 mod remove;
 mod serve;
 mod terminal;
-pub mod v0_1;
+pub mod v1;
 
 pub use otty_plugin_operations::OperationError;
 

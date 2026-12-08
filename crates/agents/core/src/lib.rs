@@ -151,6 +151,7 @@ mod stats_tally;
 #[cfg(test)]
 mod testing;
 mod token_count;
+mod usage_part;
 mod walk;
 
 pub use crate::account::{Account, AccountKey, AccountKind, FoundIn};
@@ -214,4 +215,5 @@ pub use crate::stats::{
 };
 pub use crate::stats_tally::{project_stats, session_stats};
 pub use crate::token_count::TokenCount;
+pub use crate::usage_part::UsagePart;
 pub use crate::walk::{Answer, SourceFailure};

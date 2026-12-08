@@ -2,7 +2,7 @@
 // in several languages. It knows no agent and no provider. A plugin
 // without it is never called when the language changes; its texts stay
 // as they were given.
-package otty:language@0.1.0;
+package otty:language@1.0.0;
 
 interface language {
   /// The user changed the language of OTTY's interface to `tag`, such as

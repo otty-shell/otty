@@ -1,11 +1,9 @@
-//! The provider contract: the bindings of each version the host keeps,
-//! the types of the newest version, and the calls into a provider part.
-//!
-//! A new version goes into its own module next to the old ones, such as
-//! `v0_2`; the types below then come from it, and the old version's arm
-//! of [`ProviderCalls`] converts its types to them with `From`.
+//! The provider contract: the bindings of v1, the one version the host
+//! supports (ADR 0002, point 4), its types, and the calls into a provider
+//! part. A v2 would go into a module `v2` next to `v1`; whether v1 then
+//! stays is decided by the rule of ADR 0002.
 
-pub mod v0_1;
+pub mod v1;
 
 use std::sync::Arc;
 
@@ -14,23 +12,24 @@ use wasmtime::component::InstancePre;
 
 use crate::agents::agent::ReadError;
 use crate::agents::prices::PriceList;
-/// The newest provider contract's types, which the rest of OTTY uses.
-pub use crate::agents::provider::v0_1::exports::otty::agents_provider::provider::{
+/// The types of v1 of the provider contract, which the rest of OTTY uses.
+pub use crate::agents::provider::v1::exports::otty::agents_provider::provider::{
     Account, AccountKind, AccountUsage, Bill, Credits, DayCost, DayRange,
     ExtraUsage, Found, GivenKey, KeyLimit, LimitWindow, LoginFolder, Money,
+    UsagePart,
 };
-use crate::agents::provider::v0_1::exports::otty::agents_provider::provider::{
+use crate::agents::provider::v1::exports::otty::agents_provider::provider::{
     Guest, GuestIndices,
 };
 use crate::calls::{CallBatch, CallError, CallKind, CallState};
 use crate::contract::ProviderVersion;
-use crate::operations::v0_1::otty::host::types::Command;
+use crate::operations::v1::otty::host::types::Command;
 
 /// The provider contract of one loaded plugin, in the version its
 /// component exports.
 #[derive(Clone)]
 pub(crate) enum ProviderExports {
-    V0_1(GuestIndices),
+    V1(GuestIndices),
 }
 
 impl ProviderExports {
@@ -41,8 +40,8 @@ impl ProviderExports {
         instance_pre: &InstancePre<CallState>,
     ) -> wasmtime::Result<Self> {
         match version {
-            ProviderVersion::V0_1 => {
-                Ok(Self::V0_1(GuestIndices::new(instance_pre)?))
+            ProviderVersion::V1 => {
+                Ok(Self::V1(GuestIndices::new(instance_pre)?))
             },
         }
     }
@@ -230,7 +229,7 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
 
         self.batch
             .call(function.kind(), |store, instance| match &exports {
-                ProviderExports::V0_1(indices) => {
+                ProviderExports::V1(indices) => {
                     let guest = indices.load(&mut *store, instance)?;
 
                     call(&guest, store)
@@ -252,8 +251,8 @@ mod tests {
         MockPriceList, ModelPrice, PriceList, ProviderRef, TokenPrices,
     };
     use crate::https::MockHttpsSend;
-    use crate::operations::v0_1::otty::host::http::Response;
-    use crate::operations::v0_1::otty::host::types::{Command, NeedAction};
+    use crate::operations::v1::otty::host::http::Response;
+    use crate::operations::v1::otty::host::types::{Command, NeedAction};
     use crate::system_keyring::MockKeyringRead;
     use crate::testing::{
         TempDir, engine_with, example_env, load_example, no_prices, write_file,
@@ -601,9 +600,12 @@ mod tests {
         );
         assert!((spent.amount - 0.005).abs() < 1e-9, "{}", spent.amount);
         assert_eq!(spent.currency, "USD");
+        assert!(usage.missing.is_empty(), "{:?}", usage.missing);
     }
 
-    /// With no price for its model, the spend of the key is not known.
+    /// With no price for its model, the spend of the key is not known,
+    /// and the part says it could not read it (Decision 19 of spec
+    /// 2026-11-16-agents-mode).
     #[test]
     fn with_no_price_the_spend_is_not_told() {
         let folder = login_folder_with_session();
@@ -616,6 +618,7 @@ mod tests {
             panic!("the part's answer: {usage:?}");
         };
         assert!(usage.spent_this_month.is_none());
+        assert_eq!(usage.missing, [UsagePart::SpentThisMonth]);
     }
 
     /// An account found in no folder gives the part no login: it reads

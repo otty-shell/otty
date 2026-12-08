@@ -402,13 +402,13 @@ impl FakeVersion {
 
     /// The same version whose `.wasm` exports the `agents.agent` contract
     /// 0.2, which this OTTY does not know, as the catalog lists it.
-    pub(crate) fn needs_agent_0_2(mut self) -> Self {
+    pub(crate) fn needs_agent_v2(mut self) -> Self {
         let mut contracts = self.listed_contracts();
         contracts
-            .insert(String::from("agents.agent"), ContractVersion::new(0, 2));
+            .insert(String::from("agents.agent"), ContractVersion::stable(2));
         self.contracts = Some(contracts);
 
-        self.with_file("example.wasm", &wasm_with_agent_0_2())
+        self.with_file("example.wasm", &wasm_with_agent_v2())
     }
 
     /// The same version with the file `name` replaced.
@@ -501,12 +501,12 @@ impl FakeVersion {
     }
 }
 
-/// Why a plugin whose `.wasm` exports the `agents.agent` contract 0.2 is
+/// Why a plugin whose `.wasm` exports v2 of the `agents.agent` contract is
 /// refused.
-pub(crate) fn needs_agent_0_2_error() -> InstallError {
+pub(crate) fn needs_agent_v2_error() -> InstallError {
     InstallError::NeedsNewerOtty {
         contract: String::from("agents.agent"),
-        version: ContractVersion::new(0, 2),
+        version: ContractVersion::stable(2),
     }
 }
 
@@ -519,22 +519,22 @@ pub(crate) fn no_provider_contract_error() -> InstallError {
     InstallError::Compile(missing.to_string())
 }
 
-/// The example's `.wasm` with the agent contract 0.2 in place of 0.1: the
+/// The example's `.wasm` with the agent contract v2 in place of v1: the
 /// version is part of each name of the contract's interface, so every
 /// name is changed, in bytes of the same length.
-pub(crate) fn wasm_with_agent_0_2() -> Vec<u8> {
-    let old = b"otty:agents-agent/agent@0.1.0";
-    let new = b"otty:agents-agent/agent@0.2.0";
+pub(crate) fn wasm_with_agent_v2() -> Vec<u8> {
+    let agent_v1 = b"otty:agents-agent/agent@1.0.0";
+    let agent_v2 = b"otty:agents-agent/agent@2.0.0";
     let mut bytes = example_wasm();
 
     let mut start = 0;
     while let Some(found) = bytes[start..]
-        .windows(old.len())
-        .position(|window| window == old)
+        .windows(agent_v1.len())
+        .position(|window| window == agent_v1)
     {
         let at = start + found;
-        bytes[at..at + new.len()].copy_from_slice(new);
-        start = at + new.len();
+        bytes[at..at + agent_v2.len()].copy_from_slice(agent_v2);
+        start = at + agent_v2.len();
     }
 
     bytes

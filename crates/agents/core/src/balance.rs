@@ -7,6 +7,7 @@
 
 use crate::limits::Credits;
 use crate::money_estimate::MoneyByKind;
+use crate::usage_part::UsagePart;
 
 /// An amount of money as a provider told it, in its currency, such as
 /// `110.0` Chinese yuan.
@@ -97,7 +98,10 @@ pub struct Balance {
     /// Boxed, as most balances have none and the answers of a read travel
     /// in the app's messages.
     spent_by_kind: Option<Box<MoneyByKind>>,
-    credits: Option<Credits>,
+    /// Boxed for the same reason, so the parts the provider part could
+    /// not read fit in the messages without making them larger.
+    credits: Option<Box<Credits>>,
+    missing: Vec<UsagePart>,
 }
 
 impl Balance {
@@ -130,7 +134,15 @@ impl Balance {
 
     /// The credits of an account paid for by a pool of credits.
     pub fn credits(&self) -> Option<&Credits> {
-        self.credits.as_ref()
+        self.credits.as_deref()
+    }
+
+    /// The parts the provider part could not read this time, such as the
+    /// money spent this month when it had no price for a model (spec
+    /// 2026-11-16-agents-mode, Decision 19). Empty when the balance is
+    /// complete.
+    pub fn missing(&self) -> &[UsagePart] {
+        &self.missing
     }
 
     /// Whether the balance tells nothing: no money left, no key limit, no
@@ -160,6 +172,7 @@ impl Balance {
             spent_this_month: None,
             spent_by_kind: None,
             credits: None,
+            missing: Vec::new(),
         }
     }
 
@@ -190,7 +203,23 @@ impl Balance {
 
     /// The same balance with the credits `credits` of the account.
     pub fn with_credits(mut self, credits: Option<Credits>) -> Self {
-        self.credits = credits;
+        self.credits = credits.map(Box::new);
+        self
+    }
+
+    /// The same balance, with `missing` the parts the provider part could
+    /// not read this time.
+    ///
+    /// ```
+    /// use otty_agents::{Balance, UsagePart};
+    ///
+    /// let balance =
+    ///     Balance::new(None, None).with_missing(vec![UsagePart::SpentThisMonth]);
+    ///
+    /// assert_eq!(balance.missing(), [UsagePart::SpentThisMonth]);
+    /// ```
+    pub fn with_missing(mut self, missing: Vec<UsagePart>) -> Self {
+        self.missing = missing;
         self
     }
 }

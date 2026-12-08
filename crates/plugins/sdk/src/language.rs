@@ -1,4 +1,4 @@
-//! The language receiver `otty:language@0.1.0` as a trait.
+//! The language receiver `otty:language@1.0.0` as a trait.
 
 use std::marker::PhantomData;
 

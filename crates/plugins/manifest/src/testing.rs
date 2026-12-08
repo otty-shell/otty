@@ -84,21 +84,21 @@ pub(crate) fn host_example_wasm() -> Vec<u8> {
     std::fs::read(path).expect("the example test plugin")
 }
 
-/// `bytes` of a test plugin with the agent contract 0.2 in place of 0.1:
+/// `bytes` of a test plugin with the agent contract v2 in place of v1:
 /// the version is part of each name of the contract's interface, so every
 /// name is changed, in bytes of the same length.
-pub(crate) fn with_agent_0_2(mut bytes: Vec<u8>) -> Vec<u8> {
-    let old = b"otty:agents-agent/agent@0.1.0";
-    let new = b"otty:agents-agent/agent@0.2.0";
+pub(crate) fn with_agent_v2(mut bytes: Vec<u8>) -> Vec<u8> {
+    let agent_v1 = b"otty:agents-agent/agent@1.0.0";
+    let agent_v2 = b"otty:agents-agent/agent@2.0.0";
 
     let mut start = 0;
     while let Some(found) = bytes[start..]
-        .windows(old.len())
-        .position(|window| window == old)
+        .windows(agent_v1.len())
+        .position(|window| window == agent_v1)
     {
         let at = start + found;
-        bytes[at..at + new.len()].copy_from_slice(new);
-        start = at + new.len();
+        bytes[at..at + agent_v2.len()].copy_from_slice(agent_v2);
+        start = at + agent_v2.len();
     }
 
     bytes

@@ -8,7 +8,7 @@
 use wasmtime::component::{HasSelf, Linker};
 
 /// The types of OTTY's price list, in the newest agent contract.
-pub use crate::agents::agent::v0_1::otty::agents_agent::prices::{
+pub use crate::agents::agent::v1::otty::agents_agent::prices::{
     LongPromptPrice, ModelPrice, PricedCost, ProviderRef, TokenPrices,
 };
 use crate::calls::CallState;
@@ -31,9 +31,7 @@ pub trait PriceList: Send + Sync {
 
 /// `prices.price-of`: the price list the running read of spend or of
 /// usage was given; no price outside such a read.
-impl crate::agents::agent::v0_1::otty::agents_agent::prices::Host
-    for CallState
-{
+impl crate::agents::agent::v1::otty::agents_agent::prices::Host for CallState {
     fn price_of(
         &mut self,
         model: String,
@@ -48,7 +46,7 @@ impl crate::agents::agent::v0_1::otty::agents_agent::prices::Host
 pub(crate) fn add_to_linker(
     linker: &mut Linker<CallState>,
 ) -> wasmtime::Result<()> {
-    crate::agents::agent::v0_1::otty::agents_agent::prices::add_to_linker::<
+    crate::agents::agent::v1::otty::agents_agent::prices::add_to_linker::<
         CallState,
         HasSelf<CallState>,
     >(linker, |state| state)

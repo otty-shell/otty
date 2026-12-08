@@ -2,7 +2,7 @@
 //! own, which `registry.json` is built from: `SHA256SUMS`, the SHA-256 of
 //! every file in the format of `sha256sum`, and `CONTRACTS`, the contracts
 //! the `.wasm` exports, one `<contract> <major>.<minor>` line each, such
-//! as `agents.agent 0.1`.
+//! as `agents.agent v1`.
 
 use std::collections::BTreeMap;
 
@@ -97,7 +97,8 @@ pub(crate) fn parse_sha256_sums(
 }
 
 /// The text of `CONTRACTS` for the contracts of `exported`: one
-/// `<contract> <major>.<minor>` line each, ordered by contract.
+/// `<contract> <version>` line each, such as `agents.agent v1`, ordered by
+/// contract.
 pub(crate) fn contracts_text(exported: &ExportedApi) -> String {
     let lines: BTreeMap<&str, ContractVersion> = exported
         .versions()
@@ -124,7 +125,7 @@ pub(crate) fn parse_contracts(
             return Err(bad());
         };
         let is_contract = Contract::ALL.iter().any(|known| known.key() == key);
-        let version = parse_contract_version(version).ok_or_else(bad)?;
+        let version = ContractVersion::parse(version).ok_or_else(bad)?;
         if !is_contract {
             return Err(bad());
         }
@@ -138,22 +139,6 @@ pub(crate) fn parse_contracts(
     }
 
     Ok(contracts)
-}
-
-/// The contract version written as `<major>.<minor>`, such as `0.1`.
-pub(crate) fn parse_contract_version(text: &str) -> Option<ContractVersion> {
-    let (major, minor) = text.split_once('.')?;
-    let is_number = |part: &str| {
-        !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())
-    };
-    if !is_number(major) || !is_number(minor) {
-        return None;
-    }
-
-    Some(ContractVersion::new(
-        major.parse().ok()?,
-        minor.parse().ok()?,
-    ))
 }
 
 /// Whether `hash` is a SHA-256 in lowercase hex.
@@ -227,8 +212,8 @@ mod tests {
     fn contracts_are_written_one_line_each_by_key() {
         let exported = ExportedApi::of_exports(
             [
-                "otty:language/language@0.1.0",
-                "otty:agents-agent/agent@0.1.3",
+                "otty:language/language@1.0.0",
+                "otty:agents-agent/agent@1.0.0",
             ]
             .into_iter(),
         )
@@ -236,19 +221,19 @@ mod tests {
 
         let text = contracts_text(&exported);
 
-        assert_eq!(text, "agents.agent 0.1\nlanguage 0.1\n");
+        assert_eq!(text, "agents.agent v1\nlanguage v1\n");
     }
 
     #[test]
     fn contracts_are_read_back_by_key() {
-        let contracts = parse_contracts("agents.agent 0.1\nlanguage 0.12\n")
+        let contracts = parse_contracts("agents.agent v1\nlanguage v2beta1\n")
             .expect("valid");
 
         assert_eq!(
             contracts,
             BTreeMap::from([
-                ("agents.agent".to_string(), ContractVersion::new(0, 1)),
-                ("language".to_string(), ContractVersion::new(0, 12)),
+                ("agents.agent".to_string(), ContractVersion::stable(1)),
+                ("language".to_string(), ContractVersion::beta(2, 1)),
             ])
         );
     }
@@ -257,9 +242,10 @@ mod tests {
     fn a_broken_contract_line_is_refused() {
         for line in [
             "agents.agent",
-            "agents.agent 0.1.0",
-            "agents.agent v0.1",
-            "agents.other 0.1",
+            "agents.agent 0.1",
+            "agents.agent 1.0.0",
+            "agents.agent v1.0",
+            "agents.other v1",
         ] {
             let error = parse_contracts(line).expect_err(line);
 

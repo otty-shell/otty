@@ -155,6 +155,7 @@ impl otty_plugin_sdk::agents::Provider for Plugin {
             spent_this_month: None,
             plan: Some(plan),
             recorded_at_ms: None,
+            missing: Vec::new(),
         })
     }
 }
