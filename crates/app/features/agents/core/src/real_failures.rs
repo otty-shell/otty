@@ -549,4 +549,52 @@ mod tests {
 
         assert!(away.is_empty());
     }
+
+    /// Review of PR #140, points 1, 3 and 4: the money of a key counted at
+    /// API prices has no numbers to show when the price read fails and no
+    /// prices were kept. Whichever answer ends last, the usage or the
+    /// prices, the cards and the notifications end the same: the user is
+    /// told once. Today the check runs only after the usage answer, so the
+    /// order "usage, then failed prices" tells nothing.
+    #[test]
+    #[ignore = "PR #140 review, stage 1: fails until stage 2"]
+    fn numbers_not_found_are_told_whichever_answer_ends_last() {
+        let key = crate::testing::found_key("anthropic");
+        let spent = otty_agents::Balance::new(None, None)
+            .with_spent_this_month(otty_agents::Amount::new(6.0, "USD"))
+            .with_spent_by_kind(Some(crate::testing::input_money(6_000_000)));
+        let usage = || {
+            usage_loaded(&key, Ok(AccountUsage::Balance(spent.clone())), at(10))
+        };
+        let prices_down = || {
+            let down = SourceError::Network(String::from("down"));
+            prices_loaded(
+                prices_answer(
+                    &[
+                        (SourceId::LiteLlmPrices, down),
+                        (SourceId::KeptPrices, not_available()),
+                    ],
+                    None,
+                ),
+                at(10),
+            )
+        };
+        let on_screen = || {
+            with_accounts(
+                &[(claude(), connected(), vec![key.clone()])],
+                AgentsSetup::default(),
+            )
+        };
+
+        let mut usage_first = on_screen();
+        let mut told_usage_first = told(reduce(&mut usage_first, usage()));
+        told_usage_first.extend(told(reduce(&mut usage_first, prices_down())));
+        let mut prices_first = on_screen();
+        let mut told_prices_first =
+            told(reduce(&mut prices_first, prices_down()));
+        told_prices_first.extend(told(reduce(&mut prices_first, usage())));
+
+        assert_eq!(told_prices_first.len(), 1, "{told_prices_first:?}");
+        assert_eq!(told_usage_first, told_prices_first);
+    }
 }

@@ -656,4 +656,123 @@ mod tests {
         assert!(again.is_empty(), "a read is on its way");
         assert_eq!(bill.and_then(AccountBill::answer), Some(&bill_of(1, 2)));
     }
+
+    /// Limits with the five-hour and the weekly window, as the usage API
+    /// of a subscription gives them.
+    fn five_hour_and_weekly_limits() -> otty_agents::Limits {
+        let windows = vec![
+            otty_agents::LimitWindow::new(
+                otty_agents::WindowId::hours(5),
+                42.0,
+                None,
+            ),
+            otty_agents::LimitWindow::new(
+                otty_agents::WindowId::days(7),
+                10.0,
+                None,
+            ),
+        ];
+
+        otty_agents::Limits::new(
+            otty_agents::Billing::UsageWindows(otty_agents::UsageWindows::new(
+                windows, None,
+            )),
+            None,
+        )
+    }
+
+    /// Review of PR #140, point 2: an answer with fewer numbers than the
+    /// last complete one (here no money spent this month) is partial, not
+    /// an update: the last complete balance stays, with its time.
+    #[test]
+    #[ignore = "PR #140 review, stage 1: fails until stage 2"]
+    fn a_partial_balance_does_not_replace_a_complete_one() {
+        let mut reads = AccountReads::default();
+        let complete = Balance::new(Amount::new(110.0, "CNY"), None)
+            .with_spent_this_month(Amount::new(6.0, "CNY"));
+
+        let _ = reads.start(vec![tealcloud()], Which::Every, true);
+        let answer = Ok(AccountUsage::Balance(complete.clone()));
+        reads.apply(loaded(tealcloud(), answer, at(10)));
+        let _ = reads.start(vec![tealcloud()], Which::Every, true);
+        reads.apply(loaded(tealcloud(), Ok(left(105.0)), at(20)));
+
+        let read = reads.of(&tealcloud()).expect("the key was read");
+        assert_eq!(
+            read.balance()
+                .map(|(balance, read_at)| (balance.clone(), read_at)),
+            Some((complete, at(10)))
+        );
+    }
+
+    /// Review of PR #140, point 2: limits that miss a window the part
+    /// gave before, such as the weekly one, are partial: the last complete
+    /// limits stay, with their time.
+    #[test]
+    #[ignore = "PR #140 review, stage 1: fails until stage 2"]
+    fn limits_missing_a_window_do_not_replace_the_complete_ones() {
+        let mut reads = AccountReads::default();
+        let complete = five_hour_and_weekly_limits();
+
+        let _ = reads.start(vec![chatgpt_login()], Which::Every, false);
+        let answer = Ok(limits_usage(complete.clone()));
+        reads.apply(loaded(chatgpt_login(), answer, at(10)));
+        let _ = reads.start(vec![chatgpt_login()], Which::Every, false);
+        let partial = Ok(limits_usage(five_hour_limits(50.0)));
+        reads.apply(loaded(chatgpt_login(), partial, at(20)));
+
+        let limits = reads.of(&chatgpt_login()).and_then(AccountRead::limits);
+        assert_eq!(
+            limits.and_then(AccountLimits::last_good),
+            Some((&complete, at(10)))
+        );
+    }
+
+    /// Review of PR #140, point 2: a read on screen whose part found no way
+    /// that works answers nothing; that is not an update either, so the
+    /// last good limits stay instead of "Numbers not found".
+    #[test]
+    #[ignore = "PR #140 review, stage 1: fails until stage 2"]
+    fn an_empty_read_on_screen_keeps_the_last_good_limits() {
+        let mut reads = AccountReads::default();
+
+        let _ = reads.start(vec![chatgpt_login()], Which::Every, true);
+        let answer = Ok(limits_usage(five_hour_limits(42.0)));
+        reads.apply(loaded(chatgpt_login(), answer, at(10)));
+        let _ = reads.start(vec![chatgpt_login()], Which::Every, true);
+        reads.apply(loaded(chatgpt_login(), Ok(no_limits_usage()), at(20)));
+
+        let limits = reads.of(&chatgpt_login()).and_then(AccountRead::limits);
+        assert_eq!(
+            limits
+                .and_then(AccountLimits::last_good)
+                .map(|(_, read_at)| read_at),
+            Some(at(10))
+        );
+    }
+
+    /// Review of PR #140, points 1 and 4: a bill read that fails keeps the
+    /// last good bill, shown as stale, as every other kind does (spec
+    /// Decision 5). Today the bill is dropped and the money falls back to
+    /// the next source. Owner to confirm: see the draft spec text.
+    #[test]
+    #[ignore = "PR #140 review, stage 1: fails until stage 2"]
+    fn a_failed_bill_read_keeps_the_last_good_bill() {
+        let mut reads = AccountReads::default();
+        let bill = |bill, read_at| LoadedBill {
+            organization: organization(),
+            given: Vec::new(),
+            bill,
+            read_at,
+        };
+
+        let _ = reads.start_bills(vec![organization()], Which::Every);
+        reads.apply_bill(bill(Ok(bill_of(1, 2)), at(10)));
+        let _ = reads.start_bills(vec![organization()], Which::Every);
+        let down = SourceError::Network(String::from("down"));
+        reads.apply_bill(bill(Err(down), at(20)));
+
+        let kept = reads.of(&organization()).map(AccountRead::bill);
+        assert_eq!(kept.and_then(AccountBill::answer), Some(&bill_of(1, 2)));
+    }
 }
