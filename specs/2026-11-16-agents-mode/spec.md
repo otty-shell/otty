@@ -546,6 +546,92 @@ keyboard: the arrows move through it and Enter picks the row.
   works and searches the same way by one piece of code; no copy of it
   anywhere.
 
+### 19. Current, stale or missing numbers (owner's review of PR #140, 2026-12-04)
+
+DRAFT: the open questions at the end wait for the owner.
+
+This refines the "Numbers not found" part of Decision 10.
+
+**What a plugin answers.** A provider part answers the usage of an account
+with every number it could read now. It answers nothing, not an error,
+when no way of reading works. It does not say which numbers it could
+not read. So OTTY decides itself whether an answer is complete.
+
+**Complete answers.** An answer is complete when it holds every kind of
+number the last complete answer of the same account held. The first
+answer that is not empty sets the shape. The kinds of number are:
+
+- a subscription: each usage window, by its length and its model, and
+  the extra usage;
+- credits: the credits left or used, the pool when it was told;
+- a key or an organization: the money left, the key limit, the money
+  spent this month and the credits;
+- an organization: also its bill, which is read on its own.
+
+Money spent at API prices is a number only when it was counted with a
+price table. Without one it counts as missing.
+
+**The state of an account's numbers.** Each account has one state.
+Both the card and the notifications come from it:
+
+- *current*: the last complete answer, and the latest read gave it;
+- *stale*: the last complete answer, but a later read failed, was
+  partial, or found no way to read. The card shows it greyed, with a
+  line that says from when and why;
+- *loading*: nothing to show yet, and a read is on its way, or a read
+  waits for a known condition (the agent's program, the first price
+  read, the bill read);
+- *not found*: nothing to show and nothing on its way. The card says
+  why when a read failed.
+
+**Rules that always hold:**
+
+1. A partial, empty or failed answer never replaces the last complete
+   answer.
+2. The user can always tell current numbers from stale ones.
+3. A failed read never leaves a card loading.
+4. The state is decided from what was read, never from a view model.
+5. The cards and the notifications use the same state.
+6. Numbers that come back clear the problem that was told.
+7. The order in which reads end does not change the final cards or the
+   problems told.
+
+**A read while Agents mode is away.** Such a read may not start the
+agent's program. When it gives nothing or only part, that is expected,
+not a failure. The last complete answer stays as it is, with no stale
+mark, and nothing is told. The read on screen decides.
+
+**Notifications.** After every answer that changes an account's state
+(usage, bill, prices, the list of accounts), each account is checked
+again. Only accounts read on screen are checked. "Numbers not found for
+{name}" is told for *not found*. "Not all numbers of {name} could be
+read" is told for *stale* after a partial or empty read on screen. Each
+is told once while it stays, and forgotten when the numbers are current
+again or the account goes away. An expected state (not logged in, not
+available) is never told.
+
+**Open questions for the owner:**
+
+- Should the contract let a plugin say what it could not read, for
+  example `missing: list<usage-part>` in `account-usage`? That needs a
+  new contract version. Without it OTTY can only compare an answer with
+  the last complete one.
+- A smaller answer can be correct: extra usage was turned off, the plan
+  lost a model window, a new month started. When does it become the new
+  shape? Options: the same shape twice in a row; or once the last
+  complete answer is older than an hour.
+- Anthropic's `/usage` probe gives no extra usage and no exact reset
+  times. After an answer of the usage API, is a probe answer partial?
+- A key with no priced sessions this month gets an empty answer from
+  the Anthropic plugin. Is that "$0 spent" or "not found"?
+- Is a balance without money spent complete when the plugin never
+  reads spending? With the rule above, yes: the first answer sets the
+  shape.
+- When a bill read fails, should the last bill stay greyed (Decision 5),
+  or should the money fall back to the estimate as it does today?
+- Should a price read that fails with no kept prices be told? Today a
+  network failure is expected and never told.
+
 ## Out of scope
 
 - Providers that only have an API key (DeepSeek, Kimi, Alibaba) and keeping
@@ -623,3 +709,4 @@ One file each under `issues/`. Done: 01–06. The order of the rest:
 41. The tag search follows the keys of the folder suggestions.
 42. "Where the numbers come from" as a table with plain names.
 43. Tab moves between fields; one input with suggestions everywhere.
+44. Numbers that are current, stale or missing (review of PR #140).
