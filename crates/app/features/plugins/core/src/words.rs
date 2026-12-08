@@ -160,7 +160,7 @@ mod tests {
             text,
             i18n::filled(
                 Key::TplPluginsErrorNeedsNewerOtty,
-                &[("contract", "agents.agent"), ("version", "0.2")]
+                &[("contract", "agents.agent"), ("version", "v2")]
             )
         );
     }
