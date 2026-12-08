@@ -169,7 +169,7 @@ mod tests {
             fs::read_to_string(out.join(CONTRACTS_FILE)).expect("contracts");
         assert_eq!(
             contracts,
-            "agents.agent 0.1\nagents.provider 0.1\nlanguage 0.1\n"
+            "agents.agent 0.1\nagents.provider 0.2\nlanguage 0.1\n"
         );
         assert_eq!(parse_contracts(&contracts).map(|read| read.len()), Ok(3));
     }

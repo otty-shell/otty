@@ -98,7 +98,9 @@ pub struct Balance {
     /// Boxed, as most balances have none and the answers of a read travel
     /// in the app's messages.
     spent_by_kind: Option<Box<MoneyByKind>>,
-    credits: Option<Credits>,
+    /// Boxed for the same reason, so the parts the provider part could
+    /// not read fit in the messages without making them larger.
+    credits: Option<Box<Credits>>,
     missing: Vec<UsagePart>,
 }
 
@@ -132,7 +134,7 @@ impl Balance {
 
     /// The credits of an account paid for by a pool of credits.
     pub fn credits(&self) -> Option<&Credits> {
-        self.credits.as_ref()
+        self.credits.as_deref()
     }
 
     /// The parts the provider part could not read this time, such as the
@@ -201,7 +203,7 @@ impl Balance {
 
     /// The same balance with the credits `credits` of the account.
     pub fn with_credits(mut self, credits: Option<Credits>) -> Self {
-        self.credits = credits;
+        self.credits = credits.map(Box::new);
         self
     }
 
