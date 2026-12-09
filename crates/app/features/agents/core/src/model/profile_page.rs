@@ -15,6 +15,7 @@ use otty_app_i18n::{self as i18n, Key};
 
 use super::entry_icon::{EntryIcon, agent_icon};
 use super::needs::{NeedViewModel, needs_of_profile};
+use super::numbers_card::NumbersCard;
 use super::read_by::profile_read_by;
 use super::usage_block::{UsageBlockViewModel, UsageSubject};
 use super::usage_groups::UsageSource;
@@ -41,8 +42,10 @@ pub(crate) struct ProfilePageViewModel {
     pub(crate) info: Option<String>,
     /// Why the sessions could not be read, when the last read failed.
     pub(crate) failure: Option<String>,
-    /// The usage block, once the tokens were counted.
-    pub(crate) usage: Option<UsageBlockViewModel>,
+    /// The Usage card: a spinner while the tokens are counted, the usage
+    /// block once they were, or "Numbers not found" when the agent can not
+    /// count them; `None` for a hidden profile, which is not read.
+    pub(crate) usage: Option<NumbersCard<UsageBlockViewModel>>,
     /// Profile info: Agent, Version, Folder, Projects, Sessions and Read
     /// by.
     pub(crate) facts: Vec<FactViewModel>,
@@ -66,7 +69,7 @@ impl ProfilePageViewModel {
             needs: needs_of_profile(state, shown),
             info: info(agent, shown),
             failure: shown.failures().map(failure_text),
-            usage: usage_block(state, shown, now),
+            usage: Some(usage_card(state, shown, now)),
             facts: facts(state, shown),
         }
     }
@@ -100,23 +103,24 @@ impl ProfilePageViewModel {
     }
 }
 
-/// The usage block of `shown` at `now`: `None` while its agent counts no
-/// tokens or nothing was counted yet, only why the count failed while no
-/// count ended well, and the last good numbers greyed after a failed
-/// count.
-fn usage_block(
+/// The Usage card of `shown` at `now`: "Numbers not found" while its agent
+/// counts no tokens, a spinner while nothing was counted yet, only why the
+/// count failed while no count ended well, and the last good numbers
+/// greyed after a failed count.
+fn usage_card(
     state: &AgentsState,
     shown: &ProfileState,
     now: SystemTime,
-) -> Option<UsageBlockViewModel> {
+) -> NumbersCard<UsageBlockViewModel> {
+    let title = i18n::t(Key::AgentsUsage);
     let spend = shown.spend();
     if !spend.has_counter() {
-        return None;
+        return NumbersCard::NotFound { title };
     }
 
     let kept = spend.kept();
     let counted = match kept {
-        KeptAnswer::Nothing => return None,
+        KeptAnswer::Nothing => return NumbersCard::Loading { title },
         KeptAnswer::OnlyFailure(_) => None,
         KeptAnswer::Answer { value, .. } => Some(value),
     };
@@ -141,7 +145,7 @@ fn usage_block(
         } => block.with_stale(read_at, error, state.time_zone()),
         _ => block,
     };
-    Some(block)
+    NumbersCard::Numbers(block)
 }
 
 /// The line of a plain fact once the sessions were read and there are
@@ -291,6 +295,65 @@ mod tests {
         ProfilePageViewModel::of(state, shown, now())
     }
 
+    /// The usage block of `card`, when the card shows numbers.
+    fn numbers(
+        card: Option<NumbersCard<UsageBlockViewModel>>,
+    ) -> Option<UsageBlockViewModel> {
+        match card? {
+            NumbersCard::Numbers(block) => Some(block),
+            _ => None,
+        }
+    }
+
+    /// The Usage card with its spinner.
+    fn loading_usage() -> Option<NumbersCard<UsageBlockViewModel>> {
+        Some(NumbersCard::Loading {
+            title: i18n::t(Key::AgentsUsage),
+        })
+    }
+
+    /// The Usage card that says "Numbers not found".
+    fn usage_not_found() -> Option<NumbersCard<UsageBlockViewModel>> {
+        Some(NumbersCard::NotFound {
+            title: i18n::t(Key::AgentsUsage),
+        })
+    }
+
+    /// Owner, 2026-12-02: the Usage card stays while the tokens are
+    /// counted, with a spinner, and says "Numbers not found" when the agent
+    /// can not count them.
+    #[test]
+    fn the_usage_card_loads_then_finds_no_numbers_without_a_counter() {
+        let mut state = with_accounts(
+            &[(codex(), connected(), Vec::new())],
+            AgentsSetup::default(),
+        );
+        let _ = reduce(&mut state, AgentsIntent::SelectProfile(codex()));
+        let counting = page(&state).usage;
+
+        let _ = reduce(
+            &mut state,
+            spend_loaded(&codex(), SpendCount::NoCounter, now()),
+        );
+        let no_counter = page(&state).usage;
+
+        assert_eq!(counting, loading_usage());
+        assert_eq!(no_counter, usage_not_found());
+    }
+
+    /// A hidden profile is not read: its page has no Usage card.
+    #[test]
+    fn a_hidden_profile_has_no_usage_card() {
+        let state = with_accounts(
+            &[(codex(), connected(), Vec::new())],
+            AgentsSetup::default(),
+        );
+
+        let vm = ProfilePageViewModel::hidden(&state, &codex());
+
+        assert_eq!(vm.usage, None);
+    }
+
     fn fact(key: Key, value: &str) -> FactViewModel {
         FactViewModel::new(i18n::t(key), String::from(value))
     }
@@ -308,7 +371,7 @@ mod tests {
         assert_eq!(vm.icon, crate::testing::agent_icon("codex"));
         assert!(vm.needs.is_empty());
         assert_eq!(vm.info, None);
-        let usage = vm.usage.expect("the usage shows");
+        let usage = numbers(vm.usage).expect("the usage shows");
         assert_eq!(usage.period, UsagePeriod::SevenDays);
         assert_eq!(usage.tab, UsageTab::ByModel);
         assert_eq!(usage.tabs, [UsageTab::ByProject, UsageTab::ByModel]);
@@ -357,7 +420,7 @@ mod tests {
         let _ =
             reduce(&mut state, AgentsIntent::ShowUsageTab(UsageTab::ByProject));
 
-        let usage = page(&state).usage.expect("the usage shows");
+        let usage = numbers(page(&state).usage).expect("the usage shows");
 
         let rows: Vec<(&str, &str)> = usage
             .rows
@@ -418,14 +481,15 @@ mod tests {
             )))
         };
         let _ = reduce(&mut state, spend_loaded(&codex(), down(), now()));
-        let stale = page(&state).usage.expect("the last good usage stays");
+        let stale =
+            numbers(page(&state).usage).expect("the last good usage stays");
         let mut never = with_accounts(
             &[(codex(), connected(), vec![chatgpt_login()])],
             AgentsSetup::default(),
         );
         let _ = reduce(&mut never, spend_loaded(&codex(), down(), now()));
         let _ = reduce(&mut never, AgentsIntent::SelectProfile(codex()));
-        let failed = page(&never).usage.expect("the failure shows");
+        let failed = numbers(page(&never).usage).expect("the failure shows");
 
         assert!(stale.is_stale);
         assert_eq!(stale.rows.len(), 1);
@@ -451,9 +515,9 @@ mod tests {
         let mut state =
             codex_with(connected(), vec![chatgpt_login()], month_spend());
 
-        let before = page(&state).usage.expect("the usage shows");
+        let before = numbers(page(&state).usage).expect("the usage shows");
         set_prices(&mut state, price_table());
-        let priced = page(&state).usage.expect("the usage shows");
+        let priced = numbers(page(&state).usage).expect("the usage shows");
 
         assert_eq!(before.line, in_days(&tokens_and_money("700K", "…"), "7"));
         assert_eq!(before.rows[0].money, "…");
@@ -479,7 +543,7 @@ mod tests {
         let mut state = codex_with(connected(), Vec::new(), month_spend());
         set_prices(&mut state, price_table());
 
-        let usage = page(&state).usage.expect("the usage shows");
+        let usage = numbers(page(&state).usage).expect("the usage shows");
 
         assert_eq!(usage.bars[6].value, 100_000, "tokens, not micro-dollars");
         assert_eq!(
@@ -503,7 +567,7 @@ mod tests {
             .iter()
             .map(|intent| {
                 let _ = reduce(state, intent.clone());
-                page(state).usage.expect("the usage shows")
+                numbers(page(state).usage).expect("the usage shows")
             })
             .collect()
     }
@@ -688,7 +752,7 @@ mod tests {
         assert!(vm.facts.contains(&fact(Key::AgentsProjects, UNKNOWN)));
         assert!(vm.facts.contains(&fact(Key::AgentsSessions, UNKNOWN)));
         assert_eq!(vm.info, None);
-        assert_eq!(vm.usage, None, "nothing was counted yet");
+        assert_eq!(vm.usage, loading_usage(), "nothing was counted yet");
     }
 
     #[test]

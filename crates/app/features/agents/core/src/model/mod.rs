@@ -9,6 +9,7 @@ mod main_area;
 mod menus;
 pub(crate) mod money;
 pub(crate) mod needs;
+mod numbers_card;
 mod overview;
 mod profile_page;
 pub(crate) mod project;
@@ -51,6 +52,7 @@ pub(crate) use money::{
 #[cfg(test)]
 pub(crate) use needs::{NeedFixViewModel, account_needs, profile_needs};
 pub(crate) use needs::{NeedViewModel, open_page_label};
+pub(crate) use numbers_card::{NumbersCard, account_card};
 pub(crate) use overview::{
     AccountTableRowViewModel, AllAccountsViewModel, AllProfilesViewModel,
     ProfileTableRowViewModel,

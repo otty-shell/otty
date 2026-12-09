@@ -1,15 +1,17 @@
 use std::time::SystemTime;
 
-use otty_agents::{Profile, ProfileId};
+use otty_agents::{Account, Profile, ProfileId};
 use otty_app_domain::mode::Mode;
 use otty_app_domain::plugins::PluginsPlace;
 
+use crate::accounts::account_reads::AccountRead;
 use crate::accounts::naming::account_name;
 use crate::accounts::{
     add_account_dialog, key_dialog, login_tabs, own_login_actions,
 };
 use crate::event::{AgentsIntent, AgentsOutcome};
 use crate::menus::AgentsMenu;
+use crate::model::account_card;
 use crate::profiles::{profile_actions, profile_dialog, program_version};
 use crate::sessions::{new_session_dialog, session_actions, stats_dialog};
 use crate::state::AgentsState;
@@ -159,12 +161,14 @@ pub(super) fn reduce(
             outcomes
         },
         AgentsIntent::AccountUsageLoaded(loaded) => {
-            let name =
-                account_name(state.registry(), state.saved(), &loaded.account);
+            let account = loaded.account.clone();
+            let name = account_name(state.registry(), state.saved(), &account);
             let check = real_failures::account_usage(&loaded, &name);
             state.accounts_mut().apply_usage(loaded);
 
             let mut outcomes = state.told_mut().tell(check);
+            outcomes
+                .extend(tell_numbers_not_found(state, &account, &name, now));
             outcomes.extend(reads::after_account_usage(state));
             outcomes
         },
@@ -478,6 +482,30 @@ fn is_still_shown(state: &AgentsState, profile: &Profile, what: &str) -> bool {
     let name = profile.name();
     log::debug!("agent {what} of a profile no longer shown dropped: {name}");
     false
+}
+
+/// Tell once that the read of `account`, named `name`, that just ended at
+/// `now` found no numbers, when it could start the agent's program (owner,
+/// 2026-12-02). A read while Agents mode was away tells nothing: the
+/// read on screen may still find them.
+fn tell_numbers_not_found(
+    state: &mut AgentsState,
+    account: &Account,
+    name: &str,
+    now: SystemTime,
+) -> Vec<AgentsOutcome> {
+    let read = state.accounts().reads().of(account);
+    if !read.is_some_and(AccountRead::may_start_programs) {
+        return Vec::new();
+    }
+
+    let card = account_card(state, account, now);
+    let Some(check) = real_failures::numbers_not_found(account, name, &card)
+    else {
+        return Vec::new();
+    };
+
+    state.told_mut().tell(check)
 }
 
 #[cfg(test)]

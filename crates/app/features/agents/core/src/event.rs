@@ -552,6 +552,15 @@ pub enum AgentsOutcome {
     FocusNewSessionFolder,
     /// Tell the user about an error; the text is ready to show.
     Failed(String),
+    /// Tell the user about an error whose cause shows at `place`, such as
+    /// an account whose numbers were not found: a press on the
+    /// notification opens that place.
+    FailedWithPlace {
+        /// The text, ready to show.
+        text: String,
+        /// The page a press on the notification opens.
+        place: AppPlace,
+    },
     /// Move the keyboard focus to the search field of the projects, whose
     /// id is [`PROJECT_SEARCH`](crate::PROJECT_SEARCH).
     FocusProjectSearch,
