@@ -9,8 +9,9 @@
 //! - `until-stop`: the call never answers, and the process lives until it
 //!   is stopped;
 //! - `hang`: the call never answers;
-//! - `slow`: a host operation says it may wait up to 6 s, then the call
-//!   answers after 5 s, past the 4 s a quick call has by itself;
+//! - `slow`: a host operation says it may wait up to 3 s, then the call
+//!   answers after 2.5 s, past the 2 s a quick call has by itself in the
+//!   tests;
 //! - `exit-later`: the call answers, then the process ends with nothing
 //!   running;
 //! - `crash-at-next-load`: the call answers, and the process aborts when
@@ -18,11 +19,19 @@
 //! - `close-input`: the process closes its stdin, then the call answers,
 //!   and the process lives on, so OTTY can no longer write to it. It
 //!   closes before it answers so the next write is sure to fail;
+//! - `stop-reading`: the call answers, then the process reads no more
+//!   requests and lives on with its stdin open, so OTTY's next request
+//!   waits in the pipe and is never begun;
 //! - a folder that starts with `late`: the answer comes after 300 ms, so
 //!   answers come in another order than the calls.
 //!
+//! A process that no longer reads its stdin, after `close-input` or
+//! `stop-reading`, lives until it is killed or the test that started it
+//! ends, so a failed test leaves it behind for no longer than itself.
+//!
 //! Any other folder answers at once: `detect` that the profile is found,
-//! `version` the folder itself. `read-spend` asks OTTY the price of the
+//! `version` the folder itself, or for the folder `pid` the process id of
+//! the child, so a test can kill a child it no longer waits for. `read-spend` asks OTTY the price of the
 //! model `m` and answers it as the count of records seen. A plugin whose
 //! manifest names `crash-on-load` aborts the process while it loads. A
 //! call of a plugin it did not load is refused, so a test sees that a new
@@ -97,6 +106,10 @@ impl Answering {
     /// asks.
     fn call(&self, id: u64, call: &AgentCall, profile: &Profile) {
         let value = match call {
+            AgentCall::Version { .. } if profile.folder == "pid" => {
+                let pid = std::process::id().to_string();
+                serde_json::json!(Ok::<_, CallError>(Some(pid)))
+            },
             AgentCall::Version { .. } => serde_json::json!(Ok::<_, CallError>(
                 Some(profile.folder.clone())
             )),
@@ -117,9 +130,9 @@ impl Answering {
             "slow" => {
                 self.send(&FromProcess::Waiting {
                     id,
-                    up_to: Duration::from_secs(6),
+                    up_to: Duration::from_secs(3),
                 });
-                thread::sleep(Duration::from_secs(5));
+                thread::sleep(Duration::from_millis(2500));
             },
             folder if folder.starts_with("late") => {
                 thread::sleep(Duration::from_millis(300));
@@ -262,9 +275,15 @@ fn main() {
                     close_stdin();
                     let found = Ok::<_, CallError>(ProfileStatus::Found);
                     answering.answer(id, serde_json::json!(found));
-                    loop {
-                        thread::park();
-                    }
+                    live_until_the_test_ends();
+                }
+                // The reader itself answers and then reads no more, with
+                // its stdin left open: OTTY's next write succeeds, and the
+                // request it wrote is never begun.
+                if profile.folder == "stop-reading" {
+                    let found = Ok::<_, CallError>(ProfileStatus::Found);
+                    answering.answer(id, serde_json::json!(found));
+                    live_until_the_test_ends();
                 }
                 let answering = Arc::clone(&answering);
                 thread::spawn(move || answering.call(id, &call, &profile));
@@ -297,6 +316,22 @@ fn close_inherited_fds() {
             let _ = nix::unistd::close(fd);
         }
     }
+}
+
+/// Lives on without reading OTTY's requests until the test process that
+/// started the child ends, which a child that no longer reads its stdin
+/// does not hear of otherwise; then exits.
+fn live_until_the_test_ends() -> ! {
+    #[cfg(unix)]
+    {
+        let test = std::os::unix::process::parent_id();
+
+        while std::os::unix::process::parent_id() == test {
+            thread::sleep(Duration::from_millis(200));
+        }
+    }
+
+    std::process::exit(0)
 }
 
 /// Closes the child's stdin, so OTTY's next write to it fails.
