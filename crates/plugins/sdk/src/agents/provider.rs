@@ -33,15 +33,29 @@ use crate::{Command, GivenKey};
 /// there, such as with a program or a hidden terminal. `given` holds the keys the user gave for the account after
 /// a need of the part asked for them; a part that needs a key it has not
 /// got answers [`ReadError::NeedsUser`] with an
-/// [`AskKey`](crate::NeedAction::AskKey) need. When no way works, the part
-/// answers usage with nothing in it, not an error.
+/// [`AskKey`](crate::NeedAction::AskKey) need.
 ///
-/// A way that gives only some of the numbers, such as the agent's
-/// `/usage` screen in place of the provider's server, names the parts it
-/// could not read in [`AccountUsage::missing`], from OTTY's fixed list
-/// [`UsagePart`](crate::agents::UsagePart), so OTTY can keep the numbers
-/// of those parts from the last complete answer. A part left out and not
-/// named there is one the account does not have.
+/// A reading is taken part by part (spec 2026-11-16-agents-mode,
+/// Decision 19), so a number the part read is used at once, even when
+/// it could not read the others:
+///
+/// | The answer                         | What it means                                          |
+/// |------------------------------------|--------------------------------------------------------|
+/// | A value, zero included             | The provider observed it.                              |
+/// | No value, its part in `missing`    | The account has it; the part could not read it now.   |
+/// | No value, its part not in `missing`| The account does not have it.                          |
+/// | No values, `missing` not empty     | A reading of only the parts it could not read.        |
+/// | No values, `missing` empty         | The account has no usage to show: an empty success.   |
+/// | The read failed                    | The [`ReadError`] that says why, as it is.            |
+///
+/// The parts come from OTTY's fixed list
+/// [`UsagePart`](crate::agents::UsagePart), a window by its length in
+/// minutes. A part should not give a value and name it missing too; when
+/// it does, OTTY takes the value. `ModelWindows` names only the windows
+/// of single models the answer does not hold. When no way works and the
+/// part can not tell which parts the account has, the read fails: a
+/// refused or expired login is [`ReadError::NeedsUser`], a failed host
+/// operation [`ReadError::Host`], never an empty success.
 pub trait Provider {
     /// The accounts whose logins sit in `folders`, and the needs that
     /// belong to no account. Default: none, for a part whose manifest
@@ -55,21 +69,16 @@ pub trait Provider {
 
     /// The account's usage right now, read any way the part can. Each
     /// of them is optional; the ones the account has but this way could
-    /// not read go in `missing`.
+    /// not read go in `missing`. The four kinds of answer:
     ///
     /// ```
-    /// use otty_plugin_sdk::agents::{AccountUsage, LimitWindow, UsagePart};
+    /// use otty_plugin_sdk::agents::{
+    ///     AccountUsage, LimitWindow, ReadError, UsagePart,
+    /// };
+    /// use otty_plugin_sdk::{Need, NeedAction};
     ///
-    /// // What the agent's `/usage` screen tells: the windows, with the
-    /// // reset as the agent wrote it, and no extra usage.
-    /// let usage = AccountUsage {
-    ///     windows: vec![LimitWindow {
-    ///         length_minutes: Some(300),
-    ///         model: None,
-    ///         percent_used: 42.0,
-    ///         resets_at_ms: None,
-    ///         reset_text: Some("Resets 5pm".to_string()),
-    ///     }],
+    /// let nothing = AccountUsage {
+    ///     windows: Vec::new(),
     ///     credits: None,
     ///     extra_usage: None,
     ///     left: None,
@@ -77,10 +86,53 @@ pub trait Provider {
     ///     spent_this_month: None,
     ///     plan: None,
     ///     recorded_at_ms: None,
-    ///     missing: vec![UsagePart::ExtraUsage, UsagePart::ResetTimes],
+    ///     missing: Vec::new(),
     /// };
     ///
-    /// assert_eq!(usage.missing.len(), 2);
+    /// // A partial reading: the agent's `/usage` screen tells the
+    /// // five-hour window, with the reset as the agent wrote it, and no
+    /// // extra usage. The weekly window it shows too, but not that of
+    /// // each model.
+    /// let partial = AccountUsage {
+    ///     windows: vec![LimitWindow {
+    ///         length_minutes: Some(300),
+    ///         model: None,
+    ///         percent_used: 42.0,
+    ///         resets_at_ms: None,
+    ///         reset_text: Some("Resets 5pm".to_string()),
+    ///     }],
+    ///     missing: vec![
+    ///         UsagePart::Window(10080),
+    ///         UsagePart::ModelWindows(10080),
+    ///         UsagePart::ResetTimes,
+    ///         UsagePart::ExtraUsage,
+    ///     ],
+    ///     ..nothing.clone()
+    /// };
+    ///
+    /// // A reading of only missing parts: the key's money could not be
+    /// // read this time, and the account has nothing else.
+    /// let missing_only = AccountUsage {
+    ///     missing: vec![UsagePart::MoneyLeft],
+    ///     ..nothing.clone()
+    /// };
+    ///
+    /// // A genuine empty success: the account has no usage to show.
+    /// let empty: Result<AccountUsage, ReadError> = Ok(nothing);
+    ///
+    /// // A failed read: the provider refused the login.
+    /// let failed: Result<AccountUsage, ReadError> =
+    ///     Err(ReadError::NeedsUser(Need {
+    ///         id: "log-in".to_string(),
+    ///         title: "Log in again".to_string(),
+    ///         text: "The provider refused the login.".to_string(),
+    ///         action: NeedAction::OpenPage("https://example.com".to_string()),
+    ///     }));
+    ///
+    /// assert_eq!(partial.missing.len(), 4);
+    /// assert_eq!(missing_only.missing, [UsagePart::MoneyLeft]);
+    /// assert!(empty.is_ok_and(|usage| usage.missing.is_empty()));
+    /// assert!(failed.is_err());
     /// ```
     fn read_usage(
         provider: &str,

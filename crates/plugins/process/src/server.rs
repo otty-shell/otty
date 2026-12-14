@@ -431,11 +431,70 @@ fn compile(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
     use otty_plugin_host::LoadError;
     use otty_plugin_manifest::{ContractError, ManifestError, PartRef};
 
     use super::*;
+    use crate::frame::{read_frame, write_frame};
     use crate::testing::{MINIMAL_MANIFEST, TempDir, host_fixture};
+
+    /// What the server wrote, kept for the test to read.
+    #[derive(Clone, Default)]
+    struct Written(Arc<Mutex<Vec<u8>>>);
+
+    impl Written {
+        fn bytes(&self) -> Vec<u8> {
+            self.0.lock().expect("the bytes").clone()
+        }
+    }
+
+    impl Write for Written {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().expect("the bytes").extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// An OTTY of the protocol before this one, whose messages have
+    /// another shape, gets a mismatch before the rest of its message is
+    /// read, and the process ends with no engine made.
+    #[test]
+    fn a_start_of_the_protocol_before_is_a_version_mismatch() {
+        let start = serde_json::json!({
+            "id": 1,
+            "request": {"Start": {
+                "build": "protocol-9/0.1.0/abc",
+                "setup": "of another shape",
+            }},
+        });
+        let mut input = Vec::new();
+        write_frame(&mut input, &start).expect("written");
+        let output = Written::default();
+
+        let served = serve(
+            input.as_slice(),
+            output.clone(),
+            |_: &EngineSetup| -> Result<PluginEngine, EngineError> {
+                panic!("no engine for another build")
+            },
+        );
+
+        assert!(matches!(served, Ok(Served::VersionMismatch)), "{served:?}");
+        let sent: Option<FromProcess> =
+            read_frame(&mut output.bytes().as_slice()).expect("read");
+        assert_eq!(
+            sent,
+            Some(FromProcess::Mismatch {
+                process_build: BUILD_ID.to_string(),
+            })
+        );
+    }
 
     fn engine(cache: &TempDir) -> PluginEngine {
         PluginEngine::new(cache.path().to_path_buf()).expect("an engine")

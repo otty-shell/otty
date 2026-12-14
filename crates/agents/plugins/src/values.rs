@@ -107,11 +107,15 @@ pub(crate) fn limits_of(limits: &PartUsage) -> Limits {
 
 /// The parts of `usage` the provider part could not read, as OTTY's own
 /// parts, in the order the part named them (spec 2026-11-16-agents-mode,
-/// Decision 19). Usage that names none is complete.
+/// Decision 19). Usage that names none is complete. A part whose value
+/// the usage holds is read, so it is left out even when the part named
+/// it; a group, the windows of single models, and the exact reset times
+/// name only what the usage does not hold, so they stay.
 pub(crate) fn missing_of(usage: &PartUsage) -> Vec<UsagePart> {
     usage
         .missing
         .iter()
+        .filter(|part| !holds(usage, part))
         .map(|part| usage_part_of(*part))
         .collect()
 }
@@ -130,12 +134,30 @@ pub(crate) fn credits_of(credits: &PartCredits) -> Credits {
     )
 }
 
+/// Whether `usage` holds the value of the part `part`: a window of every
+/// model of its length, or the one value it names. A group never is held
+/// as a whole.
+fn holds(usage: &PartUsage, part: &PartUsagePart) -> bool {
+    match part {
+        PartUsagePart::Window(minutes) => usage.windows.iter().any(|window| {
+            window.model.is_none() && window.length_minutes == Some(*minutes)
+        }),
+        PartUsagePart::ExtraUsage => usage.extra_usage.is_some(),
+        PartUsagePart::Credits => usage.credits.is_some(),
+        PartUsagePart::MoneyLeft => usage.left.is_some(),
+        PartUsagePart::KeyLimit => usage.key_limit.is_some(),
+        PartUsagePart::SpentThisMonth => usage.spent_this_month.is_some(),
+        _ => false,
+    }
+}
+
 /// OTTY's part of the contract's usage part `part`: the same list.
 fn usage_part_of(part: PartUsagePart) -> UsagePart {
     match part {
-        PartUsagePart::FiveHourWindow => UsagePart::FiveHourWindow,
-        PartUsagePart::WeeklyWindow => UsagePart::WeeklyWindow,
-        PartUsagePart::ModelWeeklyWindows => UsagePart::ModelWeeklyWindows,
+        PartUsagePart::Window(minutes) => UsagePart::Window { minutes },
+        PartUsagePart::ModelWindows(minutes) => {
+            UsagePart::ModelWindows { minutes }
+        },
         PartUsagePart::ResetTimes => UsagePart::ResetTimes,
         PartUsagePart::ExtraUsage => UsagePart::ExtraUsage,
         PartUsagePart::Credits => UsagePart::Credits,
@@ -209,16 +231,47 @@ mod tests {
         );
     }
 
+    /// A window of `minutes` of `model`, used `percent_used`, with the
+    /// exact reset `resets_at_ms` and the reset text `reset_text`.
+    fn window(
+        minutes: Option<u32>,
+        model: Option<&str>,
+        resets_at_ms: Option<i64>,
+        reset_text: Option<&str>,
+    ) -> PartWindow {
+        PartWindow {
+            length_minutes: minutes,
+            model: model.map(String::from),
+            percent_used: 10.0,
+            resets_at_ms,
+            reset_text: reset_text.map(String::from),
+        }
+    }
+
+    /// The ids of the windows of `limits`.
+    fn window_ids(limits: &Limits) -> Vec<WindowId> {
+        let Billing::UsageWindows(usage) = limits.billing() else {
+            panic!("usage windows: {limits:?}");
+        };
+
+        usage
+            .windows()
+            .iter()
+            .map(|window| window.id().clone())
+            .collect()
+    }
+
     /// Decision 19 of spec 2026-11-16-agents-mode: each part of the
-    /// contract's fixed list is the same part of OTTY's, in the order the
-    /// part named them.
+    /// contract's fixed list is the same part of OTTY's, a window with its
+    /// length, in the order the part named them.
     #[test]
     fn every_missing_part_of_the_contract_is_one_of_otty_s() {
         let usage = PartUsage {
             missing: vec![
-                PartUsagePart::FiveHourWindow,
-                PartUsagePart::WeeklyWindow,
-                PartUsagePart::ModelWeeklyWindows,
+                PartUsagePart::Window(300),
+                PartUsagePart::Window(1440),
+                PartUsagePart::Window(10080),
+                PartUsagePart::ModelWindows(10080),
                 PartUsagePart::ResetTimes,
                 PartUsagePart::ExtraUsage,
                 PartUsagePart::Credits,
@@ -232,9 +285,10 @@ mod tests {
         assert_eq!(
             missing_of(&usage),
             [
-                UsagePart::FiveHourWindow,
-                UsagePart::WeeklyWindow,
-                UsagePart::ModelWeeklyWindows,
+                UsagePart::Window { minutes: 300 },
+                UsagePart::Window { minutes: 1440 },
+                UsagePart::Window { minutes: 10080 },
+                UsagePart::ModelWindows { minutes: 10080 },
                 UsagePart::ResetTimes,
                 UsagePart::ExtraUsage,
                 UsagePart::Credits,
@@ -249,6 +303,156 @@ mod tests {
     #[test]
     fn usage_with_no_missing_part_misses_nothing() {
         assert!(missing_of(&part_limits(Vec::new(), None)).is_empty());
+    }
+
+    /// Windows of five hours, a day and a week keep their lengths: a
+    /// length the contract has no case for needs none.
+    #[test]
+    fn windows_of_300_1440_and_10080_minutes_keep_their_lengths() {
+        let windows = vec![
+            window(Some(300), None, None, None),
+            window(Some(1440), None, None, None),
+            window(Some(10080), None, None, None),
+        ];
+
+        let limits = limits_of(&part_limits(windows, None));
+
+        assert_eq!(
+            window_ids(&limits),
+            [WindowId::hours(5), WindowId::days(1), WindowId::days(7)]
+        );
+    }
+
+    /// Two models with weekly windows of their own and the weekly window
+    /// of every model are three windows.
+    #[test]
+    fn two_models_of_the_same_length_and_the_window_of_every_model_stay_apart()
+    {
+        let windows = vec![
+            window(Some(10080), None, None, None),
+            window(Some(10080), Some("Opus"), None, None),
+            window(Some(10080), Some("Sonnet"), None, None),
+        ];
+
+        let limits = limits_of(&part_limits(windows, None));
+
+        assert_eq!(
+            window_ids(&limits),
+            [
+                WindowId::days(7),
+                WindowId::days(7).for_model("Opus"),
+                WindowId::days(7).for_model("Sonnet"),
+            ]
+        );
+    }
+
+    /// A window whose length the part does not know stays as it was
+    /// read, with no length made up.
+    #[test]
+    fn a_window_with_no_length_is_kept_as_it_was_read() {
+        let limits =
+            limits_of(&part_limits(vec![window(None, None, None, None)], None));
+
+        assert_eq!(window_ids(&limits), [WindowId::new(None)]);
+    }
+
+    /// An exact reset the part could not read leaves the reset text the
+    /// agent wrote, and the exact time of another window.
+    #[test]
+    fn a_missing_exact_reset_keeps_the_text_of_the_reset() {
+        let usage = PartUsage {
+            missing: vec![PartUsagePart::ResetTimes],
+            ..part_limits(
+                vec![
+                    window(Some(300), None, None, Some("Resets 5pm")),
+                    window(Some(10080), None, Some(1_000), None),
+                ],
+                None,
+            )
+        };
+
+        let limits = limits_of(&usage);
+
+        let Billing::UsageWindows(windows) = limits.billing() else {
+            panic!("usage windows: {limits:?}");
+        };
+        assert_eq!(windows.windows()[0].reset_text(), Some("Resets 5pm"));
+        assert_eq!(windows.windows()[0].resets_at(), None);
+        assert_eq!(windows.windows()[1].resets_at(), Some(time_of(1_000)));
+        assert_eq!(missing_of(&usage), [UsagePart::ResetTimes]);
+    }
+
+    /// Decision 19: a value the answer holds is read, even when the part
+    /// named it missing too.
+    #[test]
+    fn a_value_named_missing_too_is_read() {
+        let usage = PartUsage {
+            credits: Some(PartCredits {
+                left: Some(0.0),
+                used: None,
+                pool: None,
+                renews_at_ms: None,
+                is_unlimited: false,
+            }),
+            missing: vec![
+                PartUsagePart::Window(300),
+                PartUsagePart::Credits,
+                PartUsagePart::Window(10080),
+            ],
+            ..part_limits(vec![window(Some(300), None, None, None)], None)
+        };
+
+        assert_eq!(missing_of(&usage), [UsagePart::Window { minutes: 10080 }]);
+    }
+
+    /// The window of one model does not answer for the missing window of
+    /// every model of the same length.
+    #[test]
+    fn a_window_of_a_model_leaves_the_window_of_every_model_missing() {
+        let usage = PartUsage {
+            missing: vec![PartUsagePart::Window(10080)],
+            ..part_limits(
+                vec![window(Some(10080), Some("Opus"), None, None)],
+                None,
+            )
+        };
+
+        assert_eq!(missing_of(&usage), [UsagePart::Window { minutes: 10080 }]);
+    }
+
+    /// A group names only the windows the answer does not hold: the Opus
+    /// window is read, and the marker stays for the models left out.
+    #[test]
+    fn a_group_marker_names_only_the_windows_the_answer_does_not_hold() {
+        let usage = PartUsage {
+            missing: vec![PartUsagePart::ModelWindows(10080)],
+            ..part_limits(
+                vec![window(Some(10080), Some("Opus"), None, None)],
+                None,
+            )
+        };
+
+        let limits = limits_of(&usage);
+
+        assert_eq!(window_ids(&limits), [WindowId::days(7).for_model("Opus")]);
+        assert_eq!(
+            missing_of(&usage),
+            [UsagePart::ModelWindows { minutes: 10080 }]
+        );
+    }
+
+    /// Usage at zero is a value the provider observed.
+    #[test]
+    fn zero_usage_is_a_value() {
+        let limits = limits_of(&part_limits(
+            vec![PartWindow {
+                percent_used: 0.0,
+                ..window(Some(300), None, None, None)
+            }],
+            None,
+        ));
+
+        assert!(!limits.is_nothing());
     }
 
     #[test]

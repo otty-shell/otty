@@ -250,12 +250,14 @@ mod tests {
     use crate::agents::prices::{
         MockPriceList, ModelPrice, PriceList, ProviderRef, TokenPrices,
     };
+    use crate::engine::PluginEngine;
     use crate::https::MockHttpsSend;
     use crate::operations::v1::otty::host::http::Response;
     use crate::operations::v1::otty::host::types::{Command, NeedAction};
     use crate::system_keyring::MockKeyringRead;
     use crate::testing::{
-        TempDir, engine_with, example_env, load_example, no_prices, write_file,
+        TempDir, engine_with, example_env, load_example, load_programs_plugin,
+        no_prices, read_by_way, write_file,
     };
 
     const KEY: &str = "ex-made-up-key-0001";
@@ -621,19 +623,150 @@ mod tests {
         assert_eq!(usage.missing, [UsagePart::SpentThisMonth]);
     }
 
-    /// An account found in no folder gives the part no login: it reads
-    /// nothing and sends nothing.
+    /// Decision 19 of spec 2026-11-16-agents-mode: an account found in
+    /// no folder gives the part no way to read and no way to tell which
+    /// parts it has, so the read fails, and sends nothing.
     #[test]
-    fn an_account_in_no_folder_reads_nothing() {
+    fn an_account_in_no_folder_fails_its_read() {
         let mut https = MockHttpsSend::new();
         https.expect_send().never();
 
         let usage = usage_of(&account_in(AccountKind::Key, &[]), https);
 
-        let Ok(usage) = usage else {
-            panic!("the part's answer: {usage:?}");
+        assert!(matches!(usage, Err(ReadError::Failed(_))), "{usage:?}");
+    }
+
+    /// A folder of the agent with no login in it: the read fails with
+    /// the need that logs the user in there, not with an empty reading.
+    #[test]
+    fn a_folder_with_no_login_needs_the_user_to_log_in() {
+        let folder = TempDir::new();
+        let account =
+            account_in(AccountKind::Key, &[profile(AGENT, folder.path())]);
+        let mut https = MockHttpsSend::new();
+        https.expect_send().never();
+
+        let usage = usage_of(&account, https);
+
+        let Err(ReadError::NeedsUser(need)) = &usage else {
+            panic!("a need of the user: {usage:?}");
         };
-        assert!(usage.left.is_none());
+        assert!(
+            matches!(&need.action, NeedAction::Run(command)
+                if command.args == ["login"]),
+            "{need:?}"
+        );
+    }
+
+    /// The reading `way` the `programs` test plugin answers, as it crosses
+    /// the boundary of the component.
+    // A `ReadError` may hold a need, a record the contract can not box.
+    #[allow(clippy::result_large_err)]
+    fn reading_of(way: &str) -> Result<AccountUsage, ReadError> {
+        let cache = TempDir::new();
+        let engine =
+            PluginEngine::new(cache.path().to_path_buf()).expect("engine");
+        let plugin = load_programs_plugin(&engine);
+        let mut batch = plugin
+            .start_calls(&PartRef::provider("test-provider"))
+            .expect("a listed part");
+
+        read_by_way(&mut batch, "/nowhere", way)
+    }
+
+    /// A window of `minutes` of `model`, used `percent_used`.
+    fn window(
+        minutes: u32,
+        model: Option<&str>,
+        percent_used: f64,
+    ) -> LimitWindow {
+        LimitWindow {
+            length_minutes: Some(minutes),
+            model: model.map(String::from),
+            percent_used,
+            resets_at_ms: None,
+            reset_text: None,
+        }
+    }
+
+    /// Usage with nothing in it.
+    fn nothing() -> AccountUsage {
+        AccountUsage {
+            windows: Vec::new(),
+            credits: None,
+            extra_usage: None,
+            left: None,
+            key_limit: None,
+            spent_this_month: None,
+            plan: None,
+            recorded_at_ms: None,
+            missing: Vec::new(),
+        }
+    }
+
+    /// Decision 19 of spec 2026-11-16-agents-mode: a partial reading
+    /// crosses the boundary whole, with windows of five hours, a day and
+    /// a week, two models of the same length next to the window of every
+    /// model, a reset as text with no exact time, and its missing parts.
+    #[test]
+    fn a_partial_reading_crosses_the_boundary_with_its_missing_parts() {
+        let five_hours = LimitWindow {
+            reset_text: Some("Resets 5pm".to_string()),
+            ..window(300, None, 0.0)
+        };
+
+        let usage = reading_of("reading-partial");
+
+        assert_eq!(
+            usage,
+            Ok(AccountUsage {
+                windows: vec![
+                    five_hours,
+                    window(1440, None, 20.0),
+                    window(10080, None, 30.0),
+                    window(10080, Some("Opus"), 40.0),
+                    window(10080, Some("Sonnet"), 50.0),
+                ],
+                missing: vec![
+                    UsagePart::ModelWindows(10080),
+                    UsagePart::ResetTimes,
+                    UsagePart::ExtraUsage,
+                ],
+                ..nothing()
+            })
+        );
+    }
+
+    /// A reading of only the parts the part could not read keeps them.
+    #[test]
+    fn a_reading_of_only_missing_parts_crosses_the_boundary() {
+        let usage = reading_of("reading-missing-only");
+
+        assert_eq!(
+            usage,
+            Ok(AccountUsage {
+                missing: vec![UsagePart::MoneyLeft, UsagePart::SpentThisMonth],
+                ..nothing()
+            })
+        );
+    }
+
+    /// The genuine empty answer of an account with no usage to show:
+    /// no value and no missing part.
+    #[test]
+    fn an_empty_success_crosses_the_boundary() {
+        assert_eq!(reading_of("reading-empty"), Ok(nothing()));
+    }
+
+    /// A failed read keeps its error, here the need of a new login.
+    #[test]
+    fn a_failed_reading_keeps_its_error() {
+        let usage = reading_of("reading-failed");
+
+        let Err(ReadError::NeedsUser(need)) = &usage else {
+            panic!("a need of the user: {usage:?}");
+        };
+        assert_eq!(need.id, "log-in-again");
     }
 
     /// The bill the example's provider part reads of an organization

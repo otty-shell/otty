@@ -1,7 +1,11 @@
 //! The accounts the provider parts find, and the usage of one of them
 //! (spec 2026-11-23-accounts-apart-from-profiles, Decisions 5 and 8). Which
-//! way a part reads is its business, and with no way that works it answers
-//! nothing; the reads themselves are in `otty-agents-plugins`.
+//! way a part reads is its business; a reading names the parts it could
+//! not read, and a read that failed is an error (spec
+//! 2026-11-16-agents-mode, Decision 19). The reads themselves are in
+//! `otty-agents-plugins`.
+
+use std::time::SystemTime;
 
 use crate::account::Account;
 use crate::balance::Balance;
@@ -42,6 +46,16 @@ impl AccountUsage {
             AccountUsage::Limits(limits) => limits.missing(),
         }
     }
+
+    /// When the reading was true, for one read from an older record such
+    /// as a session file; `None` when the provider told it as it is now.
+    /// The time OTTY read it is apart from this.
+    pub fn recorded_at(&self) -> Option<SystemTime> {
+        match self {
+            AccountUsage::Balance(balance) => balance.recorded_at(),
+            AccountUsage::Limits(limits) => limits.recorded_at(),
+        }
+    }
 }
 
 /// The accounts the provider parts found, and their needs that belong to
@@ -73,6 +87,8 @@ impl FoundAccounts {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, SystemTime};
+
     use super::*;
     use crate::balance::Amount;
     use crate::limits::{Billing, UsageWindows};
@@ -107,5 +123,24 @@ mod tests {
 
         assert_eq!(limits.missing(), [UsagePart::ExtraUsage]);
         assert_eq!(balance.missing(), [UsagePart::SpentThisMonth]);
+    }
+
+    /// The time a reading was true reaches the usage OTTY takes, for the
+    /// limits of a subscription and for the money of a key alike.
+    #[test]
+    fn the_time_a_reading_was_true_reaches_the_usage() {
+        let recorded_at = SystemTime::UNIX_EPOCH + Duration::from_secs(60);
+
+        let limits =
+            AccountUsage::Limits(windows().with_recorded_at(recorded_at));
+        let balance = AccountUsage::Balance(
+            Balance::new(Amount::new(4.2, "USD"), None)
+                .with_recorded_at(recorded_at),
+        );
+        let now = AccountUsage::Limits(windows());
+
+        assert_eq!(limits.recorded_at(), Some(recorded_at));
+        assert_eq!(balance.recorded_at(), Some(recorded_at));
+        assert_eq!(now.recorded_at(), None);
     }
 }

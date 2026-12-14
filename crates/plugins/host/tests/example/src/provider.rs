@@ -139,7 +139,7 @@ impl Provider for Example {
         _given: &[GivenKey],
     ) -> Result<AccountUsage, ReadError> {
         let Some(login) = account_login(account) else {
-            return Ok(usage_from_the_agent(account));
+            return usage_from_the_agent(account);
         };
 
         let url = format!("{API}/balance");
@@ -252,26 +252,30 @@ fn session_spend(account: &Account) -> Option<Money> {
 /// keeps elsewhere, `example-agent usage` runs in a hidden terminal
 /// pointed at that folder, and its screen is the plan. The screen tells
 /// no money, so the money left is named missing. OTTY starts the
-/// terminal only for a read the user sees. With no such folder, or no
-/// terminal, the part answers nothing and sends nothing.
-fn usage_from_the_agent(account: &Account) -> AccountUsage {
-    let Some(folder) = account
-        .found_in
-        .iter()
-        .filter_map(agent_folder)
-        .find(|folder| is_keyless(folder))
-    else {
-        return no_usage();
+/// terminal only for a read the user sees. With no terminal the read
+/// fails with the host's error; a folder with no login at all needs the
+/// user to log in there; an account in no folder of the agent can not be
+/// read. None of them is an empty reading, and none sends anything.
+fn usage_from_the_agent(account: &Account) -> Result<AccountUsage, ReadError> {
+    let mut folders = account.found_in.iter().filter_map(agent_folder);
+    let Some(first) = folders.clone().next() else {
+        return Err(ReadError::Failed(
+            "the account is in no folder of the example agent".to_string(),
+        ));
+    };
+    let Some(folder) = folders.find(|folder| is_keyless(folder)) else {
+        return Err(ReadError::NeedsUser(needs::not_logged_in(
+            agent::login_in(first),
+        )));
     };
 
-    match usage_screen(folder) {
-        Ok(screen) => AccountUsage {
-            plan: Some(screen.trim().to_string()),
-            missing: vec![UsagePart::MoneyLeft],
-            ..no_usage()
-        },
-        Err(_) => no_usage(),
-    }
+    let screen = usage_screen(folder).map_err(ReadError::Host)?;
+
+    Ok(AccountUsage {
+        plan: Some(screen.trim().to_string()),
+        missing: vec![UsagePart::MoneyLeft],
+        ..no_usage()
+    })
 }
 
 /// Whether `auth.json` of `folder` is there and names no key.
@@ -344,8 +348,7 @@ fn is_bill_key(key: &str) -> bool {
     key.starts_with(ADMIN_PREFIX)
 }
 
-/// Usage with nothing in it: what the part answers when it has no way
-/// to read the account.
+/// Usage with nothing in it, which the answers of the part fill.
 fn no_usage() -> AccountUsage {
     AccountUsage {
         windows: Vec::new(),

@@ -31,7 +31,7 @@ use crate::refusal::Refusal;
 /// binary that was updated meanwhile is another build, and exits. It has
 /// no time in it, so a build can be reproduced.
 pub const BUILD_ID: &str = concat!(
-    "protocol-9/",
+    "protocol-10/",
     env!("CARGO_PKG_VERSION"),
     "/",
     env!("OTTY_PLUGIN_BUILD_COMMIT")
@@ -455,10 +455,80 @@ pub enum FromProcess {
 #[cfg(test)]
 mod tests {
     use otty_plugin_host::FileInfo;
-    use otty_plugin_host::agents::agent::PlaceKind;
+    use otty_plugin_host::agents::agent::{PlaceKind, ReadError};
+    use otty_plugin_host::agents::provider::{
+        AccountUsage, LimitWindow, UsagePart, UsageReading,
+    };
 
     use super::*;
     use crate::frame::{read_frame, write_frame};
+
+    /// Usage with nothing in it.
+    fn nothing() -> AccountUsage {
+        AccountUsage {
+            windows: Vec::new(),
+            credits: None,
+            extra_usage: None,
+            left: None,
+            key_limit: None,
+            spent_this_month: None,
+            plan: None,
+            recorded_at_ms: None,
+            missing: Vec::new(),
+        }
+    }
+
+    /// Decision 19 of spec 2026-11-16-agents-mode: every kind of reading
+    /// crosses the channel as the part gave it: a partial one with a
+    /// window named by its length, one of only missing parts, the genuine
+    /// empty success, and a failed read.
+    #[test]
+    fn every_kind_of_reading_crosses_the_channel_unchanged() {
+        let partial = AccountUsage {
+            windows: vec![LimitWindow {
+                length_minutes: Some(1440),
+                model: None,
+                percent_used: 0.0,
+                resets_at_ms: None,
+                reset_text: Some("Resets 5pm".to_string()),
+            }],
+            recorded_at_ms: Some(60_000),
+            missing: vec![
+                UsagePart::Window(300),
+                UsagePart::ModelWindows(10080),
+                UsagePart::ResetTimes,
+            ],
+            ..nothing()
+        };
+        let missing_only = AccountUsage {
+            missing: vec![UsagePart::MoneyLeft],
+            ..nothing()
+        };
+        let readings = [
+            UsageReading::new(Ok(partial), false),
+            UsageReading::new(Ok(missing_only), true),
+            UsageReading::new(Ok(nothing()), false),
+            UsageReading::new(Err(ReadError::Failed("refused".into())), false),
+        ];
+
+        for reading in readings {
+            let mut channel = Vec::new();
+
+            write_frame(&mut channel, &reading).expect("written");
+            let read: Option<UsageReading> =
+                read_frame(&mut channel.as_slice()).expect("read");
+
+            assert_eq!(read, Some(reading));
+        }
+    }
+
+    /// The protocol of the messages moved on with the usage parts named
+    /// by their length: a process of the protocol before is another
+    /// build.
+    #[test]
+    fn the_build_names_the_protocol_of_these_messages() {
+        assert!(BUILD_ID.starts_with("protocol-10/"), "{BUILD_ID}");
+    }
 
     fn profile() -> Profile {
         Profile {
