@@ -536,6 +536,41 @@ mod tests {
         assert!(answered.is_empty(), "the part needed no program");
     }
 
+    /// Decision 19 of spec 2026-11-16-agents-mode: a reading of only the
+    /// parts the part could not read is a reading, not the empty answer:
+    /// it is kept with its parts for the limits, and waits for no program.
+    #[test]
+    fn a_reading_of_only_missing_parts_is_kept_with_its_parts() {
+        let mut reads = AccountReads::default();
+        let missing_only = otty_agents::Limits::new(
+            otty_agents::Billing::UsageWindows(
+                otty_agents::UsageWindows::default(),
+            ),
+            None,
+        )
+        .with_missing(vec![otty_agents::UsagePart::Window { minutes: 300 }]);
+
+        let _ = reads.start(vec![chatgpt_login()], Which::Every, false);
+        reads.apply(loaded(
+            chatgpt_login(),
+            Ok(limits_usage(missing_only)),
+            at(10),
+        ));
+        let waits =
+            reads.start(vec![chatgpt_login()], Which::WaitingForPrograms, true);
+        let kept = reads
+            .of(&chatgpt_login())
+            .and_then(AccountRead::limits)
+            .and_then(|limits| limits.last_good())
+            .map(|(limits, _)| limits.missing().to_vec());
+
+        assert!(waits.is_empty(), "the reading needed no program");
+        assert_eq!(
+            kept,
+            Some(vec![otty_agents::UsagePart::Window { minutes: 300 }])
+        );
+    }
+
     /// A balance with nothing in it, read without the program, waits for
     /// it, as empty limits do: the part may read the key by asking the
     /// agent once the program may start.

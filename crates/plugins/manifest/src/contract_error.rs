@@ -21,23 +21,30 @@ pub enum ContractError {
     /// One contract is exported in two versions.
     #[error("The .wasm exports the `{0}` contract twice")]
     ExportedTwice(Contract),
-    /// A contract is exported with a version that is not semver.
+    /// A contract is exported in a version this OTTY does not support and
+    /// that is not newer than the one it does: one of the 0.x ids of the
+    /// contracts before v1, an earlier alpha or beta, or an id that is no
+    /// contract version at all. Releases before the first announced one
+    /// keep no backward compatibility (ADR 0002, point 4).
     #[error(
-        "The .wasm exports the `{contract}` contract as `{version}`, which \
-         is not a version such as 0.1.0"
+        "The .wasm is built for the `{contract}` contract `{version}`, but \
+         this OTTY supports `{contract}` {supported} only"
     )]
-    BadExportVersion {
+    UnsupportedVersion {
         /// The contract.
         contract: Contract,
-        /// The version as the export name writes it.
+        /// The version as the export name writes it, such as `0.1.0`, or
+        /// its name, such as `v1alpha1`.
         version: String,
+        /// The version this OTTY supports.
+        supported: ContractVersion,
     },
     /// A contract is exported in a version this OTTY does not know.
     #[error("Needs a newer OTTY ({contract} contract {version})")]
     NeedsNewerOtty {
         /// The contract.
         contract: Contract,
-        /// The exported version, without its patch.
+        /// The exported version.
         version: ContractVersion,
     },
     /// A part's contract is not exported.

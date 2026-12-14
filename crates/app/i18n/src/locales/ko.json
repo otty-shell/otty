@@ -906,6 +906,7 @@
     "plugins_error_no_catalog": "플러그인 카탈로그를 사용할 수 없습니다",
     "tpl_plugins_error_not_in_catalog": "플러그인 `{id}`이(가) 카탈로그에 없습니다",
     "tpl_plugins_error_needs_newer_otty": "최신 OTTY가 필요합니다 ({contract} 계약 {version})",
+    "tpl_plugins_error_unsupported_contract": "{contract} 계약 {version}용입니다. 이 OTTY는 {contract} {supported}만 지원합니다",
     "tpl_plugins_error_manifest": "플러그인 매니페스트가 거부되었습니다: {error}",
     "tpl_plugins_error_other_version": "매니페스트의 플러그인 버전은 {found}이지만 카탈로그에는 {expected}로 되어 있습니다",
     "tpl_plugins_error_missing_file": "플러그인에 `{name}` 파일이 없습니다",

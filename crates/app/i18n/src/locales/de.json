@@ -906,6 +906,7 @@
     "plugins_error_no_catalog": "Der Plugin-Katalog ist nicht verfügbar",
     "tpl_plugins_error_not_in_catalog": "Das Plugin `{id}` ist nicht im Katalog",
     "tpl_plugins_error_needs_newer_otty": "Braucht ein neueres OTTY (Vertrag {contract} {version})",
+    "tpl_plugins_error_unsupported_contract": "Für den Vertrag {contract} {version} gebaut, dieses OTTY unterstützt nur {contract} {supported}",
     "tpl_plugins_error_manifest": "Das Manifest des Plugins wird abgelehnt: {error}",
     "tpl_plugins_error_other_version": "Das Manifest enthält die Plugin-Version {found}, der Katalog nennt {expected}",
     "tpl_plugins_error_missing_file": "Das Plugin hat keine Datei `{name}`",

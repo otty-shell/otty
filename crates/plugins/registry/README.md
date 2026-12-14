@@ -29,7 +29,7 @@ of the newest older version to compare with, or `-` for the first one;
 with no release yet, and `lock-diff` prints Markdown lines for the pull
 request comment. `collect` writes the manifest, the `.wasm`, the icons,
 `SHA256SUMS` and `CONTRACTS`: one line `<contract> <major>.<minor>` per
-contract the `.wasm` exports, such as `agents.agent 0.1`. A failure prints
+contract the `.wasm` exports, such as `agents.agent v1`. A failure prints
 why and exits with 1.
 
 `index` reads three files from each release folder `<id>-v<version>`:

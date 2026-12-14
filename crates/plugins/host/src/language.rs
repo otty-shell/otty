@@ -2,19 +2,19 @@
 //! the one call into it (issue 20). It belongs to no part of the plugin:
 //! OTTY calls it when the user changes the language of its interface.
 
-pub mod v0_1;
+pub mod v1;
 
 use wasmtime::component::InstancePre;
 
 use crate::calls::{CallBatch, CallError, CallKind, CallState};
 use crate::contract::LanguageVersion;
-use crate::language::v0_1::exports::otty::language::language::GuestIndices;
+use crate::language::v1::exports::otty::language::language::GuestIndices;
 
 /// The language receiver of one loaded plugin, in the version its
 /// component exports.
 #[derive(Clone)]
 pub(crate) enum LanguageExports {
-    V0_1(GuestIndices),
+    V1(GuestIndices),
 }
 
 impl LanguageExports {
@@ -25,8 +25,8 @@ impl LanguageExports {
         instance_pre: &InstancePre<CallState>,
     ) -> wasmtime::Result<Self> {
         match version {
-            LanguageVersion::V0_1 => {
-                Ok(Self::V0_1(GuestIndices::new(instance_pre)?))
+            LanguageVersion::V1 => {
+                Ok(Self::V1(GuestIndices::new(instance_pre)?))
             },
         }
     }
@@ -39,7 +39,7 @@ impl LanguageExports {
         tag: &str,
     ) -> Result<bool, CallError> {
         batch.call(CallKind::Quick, |store, instance| match self {
-            LanguageExports::V0_1(indices) => {
+            LanguageExports::V1(indices) => {
                 let guest = indices.load(&mut *store, instance)?;
 
                 guest.call_language_changed(store, tag)

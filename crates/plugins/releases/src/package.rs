@@ -121,8 +121,9 @@ pub(crate) fn hashes_of(files: &BTreeMap<String, Vec<u8>>) -> FileHashes {
 }
 
 /// Refuses `wasm` when the contracts it exports do not fit the parts of
-/// `manifest`. A contract version this OTTY does not know is "Needs a
-/// newer OTTY"; any other misfit is a `.wasm` that does not run.
+/// `manifest`. A contract version after the one this OTTY supports is
+/// "Needs a newer OTTY", one before it is unsupported; any other misfit
+/// is a `.wasm` that does not run.
 pub(crate) fn check_contracts(
     manifest: &Manifest,
     wasm: &[u8],
@@ -138,6 +139,15 @@ pub(crate) fn check_contracts(
                 version,
             })
         },
+        Err(ContractError::UnsupportedVersion {
+            contract,
+            version,
+            supported,
+        }) => Err(InstallError::UnsupportedContractVersion {
+            contract: contract.key().to_string(),
+            version,
+            supported,
+        }),
         Err(error) => Err(InstallError::Compile(error.to_string())),
     }
 }
@@ -226,12 +236,15 @@ pub(crate) fn limit_of(manifest: &Manifest, name: &str) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use otty_plugin_manifest::ContractVersion;
+
     use super::*;
     #[cfg(unix)]
     use crate::testing::make_fifo;
     use crate::testing::{
-        TempDir, agent_only_wasm, example_files, needs_agent_0_2_error,
-        no_provider_contract_error, wasm_with_agent_0_2, write_folder,
+        TempDir, agent_only_wasm, example_files, needs_agent_v2_error,
+        no_provider_contract_error, wasm_with_agent_0_9, wasm_with_agent_v2,
+        write_folder,
     };
 
     /// A local folder the made-up plugin of a test comes from.
@@ -288,12 +301,34 @@ mod tests {
      {
         let folder = TempDir::new();
         let mut files = example_files("0.1.0");
-        files.insert("example.wasm".to_string(), wasm_with_agent_0_2());
+        files.insert("example.wasm".to_string(), wasm_with_agent_v2());
         write_folder(folder.path(), &files);
 
         let error = of_folder(folder.path(), &|_| {}).expect_err("refused");
 
-        assert_eq!(error, needs_agent_0_2_error());
+        assert_eq!(error, needs_agent_v2_error());
+    }
+
+    /// A folder whose `.wasm` exports a contract version before the one
+    /// this OTTY supports is unsupported, with both versions, and needs no
+    /// newer OTTY.
+    #[test]
+    fn a_folder_whose_wasm_exports_an_earlier_contract_is_unsupported() {
+        let folder = TempDir::new();
+        let mut files = example_files("0.1.0");
+        files.insert("example.wasm".to_string(), wasm_with_agent_0_9());
+        write_folder(folder.path(), &files);
+
+        let error = of_folder(folder.path(), &|_| {}).expect_err("refused");
+
+        assert_eq!(
+            error,
+            InstallError::UnsupportedContractVersion {
+                contract: String::from("agents.agent"),
+                version: String::from("0.9.0"),
+                supported: ContractVersion::stable(1),
+            }
+        );
     }
 
     #[test]

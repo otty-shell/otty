@@ -1,7 +1,8 @@
 # 0002 Plugins on trust: a registry, one plugin process, a frozen contract
 
 Status: accepted (owner, 2026-11-27); supersedes 0001; point 5 changed
-(owner, 2026-11-28); point 2 changed (owner, 2026-12-01)
+(owner, 2026-11-28); point 2 changed (owner, 2026-12-01); point 4 changed
+(owner, 2026-12-08)
 
 ## Context
 
@@ -105,8 +106,44 @@ Two more findings shaped this decision:
      terminals, keyring, env, clock, log and `price-of`.
 4. **The contract is OTTY's agent protocol, and it is frozen per
    version.** WIT is its first implementation. An OTTY update never
-   changes what a plugin built for a contract version may do or gets;
-   anything new comes in a new version, and old plugins keep working.
+   changes what a plugin built for a contract version may do or gets.
+   - **Names.** A contract version is named like a Kubernetes API
+     version: `v1`, `v2`, and `v1alpha1`, `v1beta1` for an alpha and a
+     beta. Its WIT id is `@<major>.0.0`, with `-alpha.N` or `-beta.N`:
+     `v1` is `otty:agents-provider@1.0.0`, `v1beta2` is
+     `@1.0.0-beta.2`. Its WIT files are in `wit/<package>/v1/` of the SDK,
+     and the host's bindings in a module `v1`. Code and docs say `v1` and
+     `v2`, never "old" or "new".
+   - **A compatible change stays in the same version,** with the same WIT
+     id, only when the component model, as wasmtime checks it when a
+     plugin is linked, takes a plugin built before the change and one
+     built after it alike. Wasmtime matches an import or an export by its
+     exact name first, then by its semver track: `@1.x.y` answers for any
+     `@1.*` (for `0.x`, only the same minor; an alpha, a beta and `0.0.x`
+     match only themselves). After the name, the types must fit: OTTY may
+     give a plugin more host functions than it imports, and a plugin may
+     export more functions than OTTY calls, but a record, a variant, an
+     enum or a function signature must be the same on both sides. So a
+     new host function a plugin may import is a compatible change; a new
+     function a plugin must export, a new field, a new case or a changed
+     signature is not.
+   - **An incompatible change makes a new major version,** such as `v2`.
+     OTTY keeps the earlier major working for as long as it decides then.
+   - **No backward compatibility before the first announced release.**
+     Until then a contract may move to a new version with nothing kept
+     for plugins built for the one before: OTTY supports exactly one
+     version of each contract, and refuses any other with a reason that
+     names the one it supports. The first contracts were `0.1.0`; on
+     2026-12-08 every contract moved to `v1`, with the provider's usage
+     naming the parts it could not read (spec 2026-11-16-agents-mode,
+     Decision 19), and the `0.1.0` plugins stopped loading until they are
+     built again.
+   - Changed on 2026-12-08: this point first said that anything new comes
+     in a new version and old plugins keep working, with versions
+     `0.1`, `0.2`. The owner chose Kubernetes-style names and no
+     compatibility before the first announced release, since no user has
+     a plugin yet.
+
    Before the first release the calls are renamed:
    - `numbers` becomes `read-usage`, with the answer `account-usage`
      (limit windows, balances, credits);

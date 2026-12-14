@@ -205,7 +205,7 @@ mod tests {
                 &manifest,
                 &["example.wasm", "example-agent.svg", "example-cloud.svg"],
             );
-            fs::write(release.join(CONTRACTS_FILE), "agents.agent 0.1\n")
+            fs::write(release.join(CONTRACTS_FILE), "agents.agent v1\n")
                 .expect("write");
         }
     }

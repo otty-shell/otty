@@ -44,7 +44,7 @@ ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 # binary at +16.5 MB stripped with these features. The contracts a
 # release's `.wasm` exports are read by otty-plugin-manifest, with the
 # wasmparser wasmtime is built with.
-wasmtime = { version = "48.0.10", default-features = false, features = [
+wasmtime = { version = "48.0.11", default-features = false, features = [
     "runtime",
     "cranelift",
     "component-model",
@@ -52,7 +52,7 @@ wasmtime = { version = "48.0.10", default-features = false, features = [
 ] }
 # WASI 0.2 linked with an empty context, so the standard library of a
 # `wasm32-wasip2` plugin works but sees no file, network or variable.
-wasmtime-wasi = { version = "48.0.10", default-features = false, features = ["p2"] }
+wasmtime-wasi = { version = "48.0.11", default-features = false, features = ["p2"] }
 
 [dev-dependencies]
 # Mocks of the HTTPS client, the system keyring and the app's program and

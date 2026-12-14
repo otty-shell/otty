@@ -5,6 +5,7 @@
 use std::time::{Duration, SystemTime};
 
 use crate::percent::Percent;
+use crate::usage_part::UsagePart;
 
 /// Seconds in an hour.
 const SECONDS_IN_HOUR: u64 = 60 * 60;
@@ -18,6 +19,7 @@ pub struct Limits {
     billing: Billing,
     plan: Option<String>,
     recorded_at: Option<SystemTime>,
+    missing: Vec<UsagePart>,
 }
 
 impl Limits {
@@ -38,6 +40,14 @@ impl Limits {
         self.recorded_at
     }
 
+    /// The parts the source could not read this time, such as the extra
+    /// usage when Claude Code's `/usage` screen answered in place of its
+    /// server (spec 2026-11-16-agents-mode, Decision 19). Empty when the
+    /// limits are complete.
+    pub fn missing(&self) -> &[UsagePart] {
+        &self.missing
+    }
+
     /// Limits from their parts.
     ///
     /// ```
@@ -55,25 +65,35 @@ impl Limits {
             billing,
             plan,
             recorded_at: None,
+            missing: Vec::new(),
         }
     }
 
     /// Whether the limits hold nothing to show: usage windows with no
-    /// window and no extra usage, what a provider part answers when it
-    /// has no way to read them (spec 2026-11-19-agent-plugins, issue 29).
+    /// window, no extra usage and no part the provider part could not
+    /// read. That is the genuine empty answer of an account with no usage
+    /// to show (spec 2026-11-16-agents-mode, Decision 19); limits that
+    /// name only missing parts are a reading.
     ///
     /// ```
-    /// use otty_agents::{Billing, Limits, UsageWindows};
+    /// use otty_agents::{Billing, Limits, UsagePart, UsageWindows};
     ///
     /// let nothing =
     ///     Limits::new(Billing::UsageWindows(UsageWindows::default()), None);
     ///
     /// assert!(nothing.is_nothing());
     /// assert!(!Limits::new(Billing::ApiKey, None).is_nothing());
+    /// assert!(
+    ///     !nothing
+    ///         .with_missing(vec![UsagePart::ExtraUsage])
+    ///         .is_nothing()
+    /// );
     /// ```
     pub fn is_nothing(&self) -> bool {
-        matches!(&self.billing, Billing::UsageWindows(usage)
-            if usage.windows().is_empty() && usage.extra_usage().is_none())
+        let no_values = matches!(&self.billing, Billing::UsageWindows(usage)
+            if usage.windows().is_empty() && usage.extra_usage().is_none());
+
+        no_values && self.missing.is_empty()
     }
 
     /// The same limits, recorded at `time` rather than told now.
@@ -91,6 +111,26 @@ impl Limits {
     /// ```
     pub fn with_recorded_at(mut self, time: SystemTime) -> Self {
         self.recorded_at = Some(time);
+        self
+    }
+
+    /// The same limits, with `missing` the parts the source could not
+    /// read this time.
+    ///
+    /// ```
+    /// use otty_agents::{Billing, Limits, UsagePart, UsageWindows};
+    ///
+    /// let limits =
+    ///     Limits::new(Billing::UsageWindows(UsageWindows::default()), None)
+    ///         .with_missing(vec![UsagePart::ExtraUsage, UsagePart::ResetTimes]);
+    ///
+    /// assert_eq!(
+    ///     limits.missing(),
+    ///     [UsagePart::ExtraUsage, UsagePart::ResetTimes]
+    /// );
+    /// ```
+    pub fn with_missing(mut self, missing: Vec<UsagePart>) -> Self {
+        self.missing = missing;
         self
     }
 }
@@ -457,6 +497,33 @@ impl Credits {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Decision 19 of spec 2026-11-16-agents-mode: limits that name only
+    /// the parts the part could not read are a reading, not the genuine
+    /// empty answer of an account with no usage to show.
+    #[test]
+    fn limits_of_only_missing_parts_are_not_nothing() {
+        let empty =
+            Limits::new(Billing::UsageWindows(UsageWindows::default()), None);
+        let missing_only = empty
+            .clone()
+            .with_missing(vec![UsagePart::Window { minutes: 300 }]);
+
+        assert!(empty.is_nothing());
+        assert!(!missing_only.is_nothing());
+    }
+
+    /// A window at zero is a value the provider read.
+    #[test]
+    fn a_window_at_zero_is_a_value() {
+        let window = LimitWindow::new(WindowId::hours(5), 0.0, None);
+        let limits = Limits::new(
+            Billing::UsageWindows(UsageWindows::new(vec![window], None)),
+            None,
+        );
+
+        assert!(!limits.is_nothing());
+    }
 
     fn usage(windows: &[(WindowId, f64)]) -> UsageWindows {
         let windows = windows

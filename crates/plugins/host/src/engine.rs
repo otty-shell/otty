@@ -17,7 +17,7 @@ use crate::contract::ContractExports;
 use crate::engine_error::EngineError;
 use crate::imports::refused_imports;
 use crate::load_error::LoadError;
-use crate::operations::v0_1::Operations;
+use crate::operations::v1::Operations;
 use crate::outside::Outside;
 use crate::plugin::LoadedPlugin;
 use crate::programs::StartProgram;
@@ -281,7 +281,7 @@ mod tests {
     use super::*;
     use crate::cache::LoadKind;
     use crate::testing::{
-        TEST_PLUGIN_MANIFEST, TempDir, fixture, fixture_with_agent_0_2,
+        TEST_PLUGIN_MANIFEST, TempDir, fixture, fixture_with_agent_v2,
         load_fixture, test_env,
     };
 
@@ -386,7 +386,7 @@ mod tests {
         let cache = TempDir::new();
         let engine =
             PluginEngine::new(cache.path().to_path_buf()).expect("engine");
-        let wasm = fixture_with_agent_0_2("minimal", cache.path());
+        let wasm = fixture_with_agent_v2("minimal", cache.path());
         let manifest = Manifest::parse(TEST_PLUGIN_MANIFEST).expect("valid");
 
         let error = engine
@@ -396,7 +396,7 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            "Needs a newer OTTY (agents.agent contract 0.2)"
+            "Needs a newer OTTY (agents.agent contract v2)"
         );
     }
 

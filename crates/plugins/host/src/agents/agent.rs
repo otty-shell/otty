@@ -2,10 +2,10 @@
 //! types of the newest version, and the calls into an agent part.
 //!
 //! A new version goes into its own module next to the old ones, such as
-//! `v0_2`; the types below then come from it, and the old version's arm
+//! `v1`; the types below then come from it, and the old version's arm
 //! of [`AgentCalls`] converts its types to them with `From`.
 
-pub mod v0_1;
+pub mod v1;
 
 use std::sync::Arc;
 
@@ -13,23 +13,23 @@ use wasmtime::Store;
 use wasmtime::component::{HasSelf, InstancePre, Linker};
 
 /// The newest agent contract's types, which the rest of OTTY uses.
-pub use crate::agents::agent::v0_1::exports::otty::agents_agent::agent::{
+pub use crate::agents::agent::v1::exports::otty::agents_agent::agent::{
     Answer, AnswerCost, Place, PlaceItem, PlaceKind, Profile, ProfilePlace,
     ProfileStatus, RecordCounts, Session, Spend, TokenCount,
 };
-use crate::agents::agent::v0_1::exports::otty::agents_agent::agent::{
+use crate::agents::agent::v1::exports::otty::agents_agent::agent::{
     Guest, GuestIndices,
 };
 /// The values of the `agents` domain both its contracts use, in the
 /// newest version.
-pub use crate::agents::agent::v0_1::otty::agents_agent::types::ReadError;
+pub use crate::agents::agent::v1::otty::agents_agent::types::ReadError;
 use crate::agents::prices::PriceList;
 /// Who served an answer, which prices it.
 pub use crate::agents::prices::{PricedCost, ProviderRef};
 use crate::calls::{CallBatch, CallError, CallKind, CallState};
 use crate::contract::AgentVersion;
 /// The host's types the agent contract uses.
-pub use crate::operations::v0_1::otty::host::types::{
+pub use crate::operations::v1::otty::host::types::{
     Command, HostError, KeyAsk, Need, NeedAction,
 };
 
@@ -37,7 +37,7 @@ pub use crate::operations::v0_1::otty::host::types::{
 /// component exports.
 #[derive(Clone)]
 pub(crate) enum AgentExports {
-    V0_1(GuestIndices),
+    V1(GuestIndices),
 }
 
 impl AgentExports {
@@ -48,9 +48,7 @@ impl AgentExports {
         instance_pre: &InstancePre<CallState>,
     ) -> wasmtime::Result<Self> {
         match version {
-            AgentVersion::V0_1 => {
-                Ok(Self::V0_1(GuestIndices::new(instance_pre)?))
-            },
+            AgentVersion::V1 => Ok(Self::V1(GuestIndices::new(instance_pre)?)),
         }
     }
 }
@@ -222,7 +220,7 @@ impl<'batch, 'plugin> AgentCalls<'batch, 'plugin> {
 
         self.batch
             .call(function.kind(), |store, instance| match &exports {
-                AgentExports::V0_1(indices) => {
+                AgentExports::V1(indices) => {
                     let guest = indices.load(&mut *store, instance)?;
 
                     call(&guest, store)
@@ -233,7 +231,7 @@ impl<'batch, 'plugin> AgentCalls<'batch, 'plugin> {
 
 /// The domain's shared values, `otty:agents-agent/types`, have no
 /// function to serve.
-impl crate::agents::agent::v0_1::otty::agents_agent::types::Host for CallState {}
+impl crate::agents::agent::v1::otty::agents_agent::types::Host for CallState {}
 
 /// Adds the domain's shared values, `otty:agents-agent/types`, and OTTY's
 /// price list, `otty:agents-agent/prices`, to `linker`: a component
@@ -242,7 +240,7 @@ impl crate::agents::agent::v0_1::otty::agents_agent::types::Host for CallState {
 pub(crate) fn add_types_to_linker(
     linker: &mut Linker<CallState>,
 ) -> wasmtime::Result<()> {
-    crate::agents::agent::v0_1::otty::agents_agent::types::add_to_linker::<
+    crate::agents::agent::v1::otty::agents_agent::types::add_to_linker::<
         CallState,
         HasSelf<CallState>,
     >(linker, |state| state)?;

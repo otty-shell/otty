@@ -10,7 +10,7 @@ use wasmtime::component::Resource;
 use crate::call_programs::RUN_TIME_CAP;
 use crate::call_terminals::{TERMINAL_TIME, TerminalHandle};
 use crate::calls::CallState;
-use crate::operations::v0_1::otty::host::terminal;
+use crate::operations::v1::otty::host::terminal;
 use crate::operations::{OperationError, table_error};
 
 impl terminal::Host for CallState {

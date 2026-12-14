@@ -906,6 +906,7 @@
     "plugins_error_no_catalog": "Каталог плагинов недоступен",
     "tpl_plugins_error_not_in_catalog": "Плагина `{id}` нет в каталоге",
     "tpl_plugins_error_needs_newer_otty": "Нужен более новый OTTY (контракт {contract} {version})",
+    "tpl_plugins_error_unsupported_contract": "Собран для контракта {contract} {version}, а этот OTTY поддерживает только {contract} {supported}",
     "tpl_plugins_error_manifest": "Манифест плагина отклонён: {error}",
     "tpl_plugins_error_other_version": "В манифесте версия плагина {found}, а в каталоге {expected}",
     "tpl_plugins_error_missing_file": "У плагина нет файла `{name}`",

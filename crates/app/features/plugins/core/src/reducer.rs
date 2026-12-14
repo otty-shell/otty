@@ -789,12 +789,12 @@ mod tests {
         PluginVersion::parse(text).expect("version")
     }
 
-    /// Why a plugin that exports version 0.2 of the agent contract is
+    /// Why a plugin that exports v2 of the agent contract is
     /// refused.
-    fn needs_agent_0_2() -> InstallError {
+    fn needs_agent_v2() -> InstallError {
         InstallError::NeedsNewerOtty {
             contract: String::from("agents.agent"),
-            version: ContractVersion::new(0, 2),
+            version: ContractVersion::stable(2),
         }
     }
 
@@ -1072,14 +1072,10 @@ mod tests {
             PluginsIntent::InstallFromCatalog(String::from("example")),
         );
 
-        let _ =
-            reduce(&mut state, PluginsIntent::Found(Err(needs_agent_0_2())));
+        let _ = reduce(&mut state, PluginsIntent::Found(Err(needs_agent_v2())));
 
         assert!(!state.is_busy());
-        assert_eq!(
-            state.error(),
-            Some(error_text(&needs_agent_0_2()).as_str())
-        );
+        assert_eq!(state.error(), Some(error_text(&needs_agent_v2()).as_str()));
         assert_eq!(state.dialog(), Some(&Dialog::AddPlugin));
     }
 

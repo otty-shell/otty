@@ -57,8 +57,9 @@
 //! of a key or the [`Limits`] of a subscription through the part that
 //! found it, in the folders it was found in, and `read_bill` reads the
 //! real [`Bill`] of an organization the same way. Where a part reads the
-//! usage from is its business; with no way that works it answers
-//! nothing. Nothing links the tokens of a profile to an account: an
+//! usage from is its business; a reading names the [`UsagePart`]s it could
+//! not read, and with no way that works the read fails with its error
+//! (spec 2026-11-16-agents-mode, Decision 19). Nothing links the tokens of a profile to an account: an
 //! account's money is only what its provider tells. Accounts are not
 //! added by hand (Decision 10).
 //!
@@ -151,6 +152,7 @@ mod stats_tally;
 #[cfg(test)]
 mod testing;
 mod token_count;
+mod usage_part;
 mod walk;
 
 pub use crate::account::{Account, AccountKey, AccountKind, FoundIn};
@@ -214,4 +216,5 @@ pub use crate::stats::{
 };
 pub use crate::stats_tally::{project_stats, session_stats};
 pub use crate::token_count::TokenCount;
+pub use crate::usage_part::UsagePart;
 pub use crate::walk::{Answer, SourceFailure};

@@ -1,11 +1,9 @@
-//! The provider contract: the bindings of each version the host keeps,
-//! the types of the newest version, and the calls into a provider part.
-//!
-//! A new version goes into its own module next to the old ones, such as
-//! `v0_2`; the types below then come from it, and the old version's arm
-//! of [`ProviderCalls`] converts its types to them with `From`.
+//! The provider contract: the bindings of v1, the one version the host
+//! supports (ADR 0002, point 4), its types, and the calls into a provider
+//! part. A v2 would go into a module `v2` next to `v1`; whether v1 then
+//! stays is decided by the rule of ADR 0002.
 
-pub mod v0_1;
+pub mod v1;
 
 use std::sync::Arc;
 
@@ -14,23 +12,24 @@ use wasmtime::component::InstancePre;
 
 use crate::agents::agent::ReadError;
 use crate::agents::prices::PriceList;
-/// The newest provider contract's types, which the rest of OTTY uses.
-pub use crate::agents::provider::v0_1::exports::otty::agents_provider::provider::{
+/// The types of v1 of the provider contract, which the rest of OTTY uses.
+pub use crate::agents::provider::v1::exports::otty::agents_provider::provider::{
     Account, AccountKind, AccountUsage, Bill, Credits, DayCost, DayRange,
     ExtraUsage, Found, GivenKey, KeyLimit, LimitWindow, LoginFolder, Money,
+    UsagePart,
 };
-use crate::agents::provider::v0_1::exports::otty::agents_provider::provider::{
+use crate::agents::provider::v1::exports::otty::agents_provider::provider::{
     Guest, GuestIndices,
 };
 use crate::calls::{CallBatch, CallError, CallKind, CallState};
 use crate::contract::ProviderVersion;
-use crate::operations::v0_1::otty::host::types::Command;
+use crate::operations::v1::otty::host::types::Command;
 
 /// The provider contract of one loaded plugin, in the version its
 /// component exports.
 #[derive(Clone)]
 pub(crate) enum ProviderExports {
-    V0_1(GuestIndices),
+    V1(GuestIndices),
 }
 
 impl ProviderExports {
@@ -41,8 +40,8 @@ impl ProviderExports {
         instance_pre: &InstancePre<CallState>,
     ) -> wasmtime::Result<Self> {
         match version {
-            ProviderVersion::V0_1 => {
-                Ok(Self::V0_1(GuestIndices::new(instance_pre)?))
+            ProviderVersion::V1 => {
+                Ok(Self::V1(GuestIndices::new(instance_pre)?))
             },
         }
     }
@@ -230,7 +229,7 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
 
         self.batch
             .call(function.kind(), |store, instance| match &exports {
-                ProviderExports::V0_1(indices) => {
+                ProviderExports::V1(indices) => {
                     let guest = indices.load(&mut *store, instance)?;
 
                     call(&guest, store)
@@ -251,12 +250,14 @@ mod tests {
     use crate::agents::prices::{
         MockPriceList, ModelPrice, PriceList, ProviderRef, TokenPrices,
     };
+    use crate::engine::PluginEngine;
     use crate::https::MockHttpsSend;
-    use crate::operations::v0_1::otty::host::http::Response;
-    use crate::operations::v0_1::otty::host::types::{Command, NeedAction};
+    use crate::operations::v1::otty::host::http::Response;
+    use crate::operations::v1::otty::host::types::{Command, NeedAction};
     use crate::system_keyring::MockKeyringRead;
     use crate::testing::{
-        TempDir, engine_with, example_env, load_example, no_prices, write_file,
+        TempDir, engine_with, example_env, load_example, load_programs_plugin,
+        no_prices, read_by_way, write_file,
     };
 
     const KEY: &str = "ex-made-up-key-0001";
@@ -601,9 +602,12 @@ mod tests {
         );
         assert!((spent.amount - 0.005).abs() < 1e-9, "{}", spent.amount);
         assert_eq!(spent.currency, "USD");
+        assert!(usage.missing.is_empty(), "{:?}", usage.missing);
     }
 
-    /// With no price for its model, the spend of the key is not known.
+    /// With no price for its model, the spend of the key is not known,
+    /// and the part says it could not read it (Decision 19 of spec
+    /// 2026-11-16-agents-mode).
     #[test]
     fn with_no_price_the_spend_is_not_told() {
         let folder = login_folder_with_session();
@@ -616,21 +620,153 @@ mod tests {
             panic!("the part's answer: {usage:?}");
         };
         assert!(usage.spent_this_month.is_none());
+        assert_eq!(usage.missing, [UsagePart::SpentThisMonth]);
     }
 
-    /// An account found in no folder gives the part no login: it reads
-    /// nothing and sends nothing.
+    /// Decision 19 of spec 2026-11-16-agents-mode: an account found in
+    /// no folder gives the part no way to read and no way to tell which
+    /// parts it has, so the read fails, and sends nothing.
     #[test]
-    fn an_account_in_no_folder_reads_nothing() {
+    fn an_account_in_no_folder_fails_its_read() {
         let mut https = MockHttpsSend::new();
         https.expect_send().never();
 
         let usage = usage_of(&account_in(AccountKind::Key, &[]), https);
 
-        let Ok(usage) = usage else {
-            panic!("the part's answer: {usage:?}");
+        assert!(matches!(usage, Err(ReadError::Failed(_))), "{usage:?}");
+    }
+
+    /// A folder of the agent with no login in it: the read fails with
+    /// the need that logs the user in there, not with an empty reading.
+    #[test]
+    fn a_folder_with_no_login_needs_the_user_to_log_in() {
+        let folder = TempDir::new();
+        let account =
+            account_in(AccountKind::Key, &[profile(AGENT, folder.path())]);
+        let mut https = MockHttpsSend::new();
+        https.expect_send().never();
+
+        let usage = usage_of(&account, https);
+
+        let Err(ReadError::NeedsUser(need)) = &usage else {
+            panic!("a need of the user: {usage:?}");
         };
-        assert!(usage.left.is_none());
+        assert!(
+            matches!(&need.action, NeedAction::Run(command)
+                if command.args == ["login"]),
+            "{need:?}"
+        );
+    }
+
+    /// The reading `way` the `programs` test plugin answers, as it crosses
+    /// the boundary of the component.
+    // A `ReadError` may hold a need, a record the contract can not box.
+    #[allow(clippy::result_large_err)]
+    fn reading_of(way: &str) -> Result<AccountUsage, ReadError> {
+        let cache = TempDir::new();
+        let engine =
+            PluginEngine::new(cache.path().to_path_buf()).expect("engine");
+        let plugin = load_programs_plugin(&engine);
+        let mut batch = plugin
+            .start_calls(&PartRef::provider("test-provider"))
+            .expect("a listed part");
+
+        read_by_way(&mut batch, "/nowhere", way)
+    }
+
+    /// A window of `minutes` of `model`, used `percent_used`.
+    fn window(
+        minutes: u32,
+        model: Option<&str>,
+        percent_used: f64,
+    ) -> LimitWindow {
+        LimitWindow {
+            length_minutes: Some(minutes),
+            model: model.map(String::from),
+            percent_used,
+            resets_at_ms: None,
+            reset_text: None,
+        }
+    }
+
+    /// Usage with nothing in it.
+    fn nothing() -> AccountUsage {
+        AccountUsage {
+            windows: Vec::new(),
+            credits: None,
+            extra_usage: None,
+            left: None,
+            key_limit: None,
+            spent_this_month: None,
+            plan: None,
+            recorded_at_ms: None,
+            missing: Vec::new(),
+        }
+    }
+
+    /// Decision 19 of spec 2026-11-16-agents-mode: a partial reading
+    /// crosses the boundary whole, with windows of five hours, a day and
+    /// a week, two models of the same length next to the window of every
+    /// model, a reset as text with no exact time, and its missing parts.
+    #[test]
+    fn a_partial_reading_crosses_the_boundary_with_its_missing_parts() {
+        let five_hours = LimitWindow {
+            reset_text: Some("Resets 5pm".to_string()),
+            ..window(300, None, 0.0)
+        };
+
+        let usage = reading_of("reading-partial");
+
+        assert_eq!(
+            usage,
+            Ok(AccountUsage {
+                windows: vec![
+                    five_hours,
+                    window(1440, None, 20.0),
+                    window(10080, None, 30.0),
+                    window(10080, Some("Opus"), 40.0),
+                    window(10080, Some("Sonnet"), 50.0),
+                ],
+                missing: vec![
+                    UsagePart::ModelWindows(10080),
+                    UsagePart::ResetTimes,
+                    UsagePart::ExtraUsage,
+                ],
+                ..nothing()
+            })
+        );
+    }
+
+    /// A reading of only the parts the part could not read keeps them.
+    #[test]
+    fn a_reading_of_only_missing_parts_crosses_the_boundary() {
+        let usage = reading_of("reading-missing-only");
+
+        assert_eq!(
+            usage,
+            Ok(AccountUsage {
+                missing: vec![UsagePart::MoneyLeft, UsagePart::SpentThisMonth],
+                ..nothing()
+            })
+        );
+    }
+
+    /// The genuine empty answer of an account with no usage to show:
+    /// no value and no missing part.
+    #[test]
+    fn an_empty_success_crosses_the_boundary() {
+        assert_eq!(reading_of("reading-empty"), Ok(nothing()));
+    }
+
+    /// A failed read keeps its error, here the need of a new login.
+    #[test]
+    fn a_failed_reading_keeps_its_error() {
+        let usage = reading_of("reading-failed");
+
+        let Err(ReadError::NeedsUser(need)) = &usage else {
+            panic!("a need of the user: {usage:?}");
+        };
+        assert_eq!(need.id, "log-in-again");
     }
 
     /// The bill the example's provider part reads of an organization

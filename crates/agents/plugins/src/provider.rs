@@ -37,7 +37,9 @@ use crate::pacing::UsagePacing;
 use crate::part_need::{called_part_need, command_to_start};
 use crate::price_list::price_list;
 use crate::sessions::read_error;
-use crate::values::{credits_of, limits_of, money_by_kind};
+use crate::values::{
+    credits_of, limits_of, missing_of, money_by_kind, time_of,
+};
 
 /// The name of the read of a part's accounts in reports.
 const READ_ACCOUNTS: &str = "accounts";
@@ -268,9 +270,12 @@ impl PluginProvider {
     /// part does not read is not read.
     ///
     /// What the user must do, such as log in again, comes from the part
-    /// as its need. Usage with nothing in it is the part's
-    /// "nothing": limits with no window and no credits, or a balance with
-    /// nothing in it.
+    /// as its need, and any other failure as its error. The answer is one
+    /// reading, taken part by part (spec 2026-11-16-agents-mode, Decision
+    /// 19): the parts the part could not read this time go with the limits
+    /// or the balance, as does the time the reading was true; usage with
+    /// no value and no missing part is the genuine empty answer of an
+    /// account with no usage to show.
     pub(crate) fn read(
         &self,
         account: &Account,
@@ -293,15 +298,20 @@ impl PluginProvider {
             &prices,
         )?;
 
+        let missing = missing_of(&usage);
         Ok(match account.kind() {
             AccountKind::Subscription => {
                 let plan = usage
                     .plan
                     .clone()
                     .or_else(|| account.plan().map(String::from));
-                AccountUsage::Limits(subscription_limits(&usage, plan))
+                let limits = subscription_limits(&usage, plan);
+
+                AccountUsage::Limits(limits.with_missing(missing))
             },
-            _ => AccountUsage::Balance(balance_of(&usage)),
+            _ => {
+                AccountUsage::Balance(balance_of(&usage).with_missing(missing))
+            },
         })
     }
 
@@ -600,7 +610,8 @@ fn given_keys(given: &[GivenSecret]) -> Vec<GivenKey> {
 
 /// What a key told in `usage`: the money left, the key's own limit, the
 /// money spent this month, with its kinds when the part counted it at API
-/// prices, and the credits.
+/// prices, the credits, and the time the money was true, when the part
+/// read it from an older record.
 fn balance_of(usage: &PartUsage) -> Balance {
     let key_limit = usage.key_limit.as_ref().and_then(|limit| {
         let used = amount_of(&limit.used)?;
@@ -610,18 +621,24 @@ fn balance_of(usage: &PartUsage) -> Balance {
         ))
     });
 
-    Balance::new(usage.left.as_ref().and_then(amount_of), key_limit)
-        .with_spent_this_month(
-            usage.spent_this_month.as_ref().and_then(amount_of),
-        )
-        .with_spent_by_kind(
-            usage
-                .spent_this_month
-                .as_ref()
-                .and_then(|spent| spent.by_kind.as_ref())
-                .map(money_by_kind),
-        )
-        .with_credits(usage.credits.as_ref().map(credits_of))
+    let balance =
+        Balance::new(usage.left.as_ref().and_then(amount_of), key_limit)
+            .with_spent_this_month(
+                usage.spent_this_month.as_ref().and_then(amount_of),
+            )
+            .with_spent_by_kind(
+                usage
+                    .spent_this_month
+                    .as_ref()
+                    .and_then(|spent| spent.by_kind.as_ref())
+                    .map(money_by_kind),
+            )
+            .with_credits(usage.credits.as_ref().map(credits_of));
+
+    match usage.recorded_at_ms {
+        Some(millis) => balance.with_recorded_at(time_of(millis)),
+        None => balance,
+    }
 }
 
 /// The limits of a subscription in `usage`: its windows with the extra
@@ -690,6 +707,7 @@ fn no_usage() -> PartUsage {
         spent_this_month: None,
         plan: None,
         recorded_at_ms: None,
+        missing: Vec::new(),
     }
 }
 
@@ -700,8 +718,10 @@ mod tests {
     use otty_agents::fixtures::given_secret;
     use otty_agents::{
         Credits, Dollars, ModelPrice, MoneyByKind, PriceTable, ProfileId,
+        UsagePart,
     };
     use otty_plugin_host::agents::prices::PricedCost;
+    use otty_plugin_host::agents::provider::UsagePart as PartUsagePart;
 
     use super::*;
     #[cfg(unix)]
@@ -772,6 +792,7 @@ mod tests {
             spent_this_month: None,
             plan: None,
             recorded_at_ms: None,
+            missing: Vec::new(),
         }
     }
 
@@ -1105,6 +1126,188 @@ mod tests {
             panic!("the limits: {usage:?}");
         };
         assert_eq!(limits.plan(), Some("Plus"));
+    }
+
+    /// Decision 19 of spec 2026-11-16-agents-mode: the parts a
+    /// subscription's read could not give reach its limits, also when
+    /// they hold extra usage.
+    #[test]
+    fn the_parts_a_subscription_could_not_read_reach_its_limits() {
+        let mut calls = MockProviderPartCalls::new();
+        calls.expect_read_usage().returning(|_, _, _, _| {
+            Ok(PartUsage {
+                windows: vec![
+                    otty_plugin_host::agents::provider::LimitWindow {
+                        length_minutes: Some(300),
+                        model: None,
+                        percent_used: 40.0,
+                        resets_at_ms: None,
+                        reset_text: Some("Resets 5pm".to_string()),
+                    },
+                ],
+                extra_usage: Some(
+                    otty_plugin_host::agents::provider::ExtraUsage {
+                        used: Some(3.0),
+                        monthly_limit: Some(50.0),
+                        currency: None,
+                    },
+                ),
+                missing: vec![
+                    PartUsagePart::ResetTimes,
+                    PartUsagePart::ModelWindows(10080),
+                ],
+                ..nothing()
+            })
+        });
+        let provider =
+            PluginProvider::made_up("example-cloud", &["coder"], calls);
+
+        let usage = provider.read(&subscription(), &[], true, &prices());
+
+        let Ok(AccountUsage::Limits(limits)) = &usage else {
+            panic!("the limits: {usage:?}");
+        };
+        assert!(
+            matches!(limits.billing(), Billing::UsageWindows(windows)
+                if windows.extra_usage().is_some()),
+            "{limits:?}"
+        );
+        assert_eq!(
+            limits.missing(),
+            [
+                UsagePart::ResetTimes,
+                UsagePart::ModelWindows { minutes: 10080 }
+            ]
+        );
+    }
+
+    /// The parts a key's read could not give reach its balance.
+    #[test]
+    fn the_parts_a_key_could_not_read_reach_its_balance() {
+        let mut calls = MockProviderPartCalls::new();
+        calls.expect_read_usage().returning(|_, _, _, _| {
+            Ok(PartUsage {
+                left: Some(usd(4.2)),
+                missing: vec![PartUsagePart::SpentThisMonth],
+                ..nothing()
+            })
+        });
+        let provider =
+            PluginProvider::made_up("example-cloud", &["coder"], calls);
+
+        let usage = provider.read(&key(), &[], true, &prices());
+
+        assert_eq!(
+            usage.as_ref().map(AccountUsage::missing),
+            Ok(&[UsagePart::SpentThisMonth][..])
+        );
+    }
+
+    /// The usage `answer` of a part as OTTY takes it for `account`.
+    fn read_as(
+        account: &Account,
+        answer: PartUsage,
+    ) -> Result<AccountUsage, SourceError> {
+        let mut calls = MockProviderPartCalls::new();
+        calls
+            .expect_read_usage()
+            .returning(move |_, _, _, _| Ok(answer.clone()));
+        let provider =
+            PluginProvider::made_up("example-cloud", &["coder"], calls);
+
+        provider.read(account, &[], true, &prices())
+    }
+
+    /// Decision 19: a reading of only the parts the part could not read
+    /// is a reading, with its parts, not the empty answer.
+    #[test]
+    fn a_reading_of_only_missing_parts_is_kept_with_its_parts() {
+        let answer = PartUsage {
+            missing: vec![PartUsagePart::Window(300)],
+            ..nothing()
+        };
+
+        let usage = read_as(&subscription(), answer);
+
+        let Ok(AccountUsage::Limits(limits)) = &usage else {
+            panic!("the limits: {usage:?}");
+        };
+        assert!(!limits.is_nothing(), "{limits:?}");
+        assert_eq!(limits.missing(), [UsagePart::Window { minutes: 300 }]);
+    }
+
+    /// Decision 19: usage with no value and no missing part is the
+    /// genuine empty answer of an account with no usage to show.
+    #[test]
+    fn a_genuine_empty_success_is_nothing() {
+        let limits = read_as(&subscription(), nothing());
+        let balance = read_as(&key(), nothing());
+
+        assert!(
+            matches!(&limits, Ok(AccountUsage::Limits(limits))
+                if limits.is_nothing()),
+            "{limits:?}"
+        );
+        assert!(
+            matches!(&balance, Ok(AccountUsage::Balance(balance))
+                if balance.is_nothing()),
+            "{balance:?}"
+        );
+    }
+
+    /// A balance of zero is money the provider observed.
+    #[test]
+    fn a_zero_balance_is_read() {
+        let answer = PartUsage {
+            left: Some(usd(0.0)),
+            ..nothing()
+        };
+
+        let usage = read_as(&key(), answer);
+
+        let Ok(AccountUsage::Balance(balance)) = &usage else {
+            panic!("the balance: {usage:?}");
+        };
+        assert_eq!(balance.left().map(Amount::value), Some(0.0));
+        assert!(!balance.is_nothing());
+    }
+
+    /// The money of a key read from an older record keeps the time it was
+    /// true, as the limits of a subscription do.
+    #[test]
+    fn a_monetary_reading_of_an_older_record_keeps_its_time() {
+        let answer = PartUsage {
+            left: Some(usd(4.2)),
+            recorded_at_ms: Some(60_000),
+            ..nothing()
+        };
+
+        let usage = read_as(&key(), answer);
+
+        assert_eq!(
+            usage.as_ref().map(AccountUsage::recorded_at),
+            Ok(Some(
+                SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(60)
+            ))
+        );
+    }
+
+    /// Usage that names no missing part is complete.
+    #[test]
+    fn usage_that_names_no_missing_part_is_complete() {
+        let mut calls = MockProviderPartCalls::new();
+        calls.expect_read_usage().returning(|_, _, _, _| {
+            Ok(PartUsage {
+                left: Some(usd(4.2)),
+                ..nothing()
+            })
+        });
+        let provider =
+            PluginProvider::made_up("example-cloud", &["coder"], calls);
+
+        let usage = provider.read(&key(), &[], true, &prices());
+
+        assert_eq!(usage.as_ref().map(AccountUsage::missing), Ok(&[][..]));
     }
 
     /// Issue 20: what the user must do comes from the part as its need;

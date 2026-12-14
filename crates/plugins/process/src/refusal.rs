@@ -86,7 +86,7 @@ mod tests {
             Refusal::Load(LoadError::Contracts(
                 ContractError::NeedsNewerOtty {
                     contract: Contract::Provider,
-                    version: ContractVersion::new(0, 2),
+                    version: ContractVersion::stable(2),
                 },
             )),
             Refusal::Load(LoadError::RefusedImports(vec![

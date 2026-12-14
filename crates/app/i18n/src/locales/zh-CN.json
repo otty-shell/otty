@@ -906,6 +906,7 @@
     "plugins_error_no_catalog": "插件目录不可用",
     "tpl_plugins_error_not_in_catalog": "插件 `{id}` 不在目录中",
     "tpl_plugins_error_needs_newer_otty": "需要更新版本的 OTTY（{contract} 契约 {version}）",
+    "tpl_plugins_error_unsupported_contract": "为 {contract} 契约 {version} 构建，但此 OTTY 只支持 {contract} {supported}",
     "tpl_plugins_error_manifest": "插件清单被拒绝：{error}",
     "tpl_plugins_error_other_version": "清单中的插件版本为 {found}，目录中列出的是 {expected}",
     "tpl_plugins_error_missing_file": "插件缺少文件 `{name}`",
