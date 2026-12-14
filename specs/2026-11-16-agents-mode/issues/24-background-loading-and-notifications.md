@@ -143,3 +143,24 @@ away now gives empty usage when the agent's program may not start, and that
 empty answer replaced the last good numbers, so the card vanished until the
 next read on screen. An empty answer of such a read now keeps the last good
 numbers and only marks the account as waiting for the program.
+
+### 2026-12-14
+
+The review of PR #140 changed what a read away does (issue 44, spec
+Decision 10, "Each number on its own"). A read away that gives nothing is
+no longer guessed to be waiting for the program: the host tells OTTY when
+it refused to start a program in such a read, and only a read that failed
+that way is deferred. A deferral keeps every number as it is, current, and
+keeps the time of the latest read; the card keeps loading while it has
+nothing to show; one read on screen follows when the mode opens. A genuine
+empty answer, at the start or on screen, is the answer. A failed read
+keeps every number, stale. No notification is shown for a partial, stale,
+deferred or skipped answer; "Numbers not found" is checked again after the
+usage, the bill and the prices answer, so the order of the answers does
+not change what is told.
+
+One read of an account runs at a time. Refresh reads for real: a Refresh
+during the user's own read is that read, and during a read of the timer or
+of the start it is one read on screen after it. The five-minute timer, no
+timer while the mode is away, and the reads again after a login, a key or
+new prices are as before.

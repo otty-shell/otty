@@ -421,6 +421,45 @@ These override Decision 6 and the canvas where they differ.
   came back and went missing again. A read while Agents mode is away, which
   may not start the agent's program, tells nothing and keeps the last good
   numbers.
+- **Each number on its own (review of PR #140, 2026-12-14).** This
+  completes the rule above with Decision 19. OTTY keeps, for each account,
+  every number on its own: each limit window by its length and model, the
+  group of model windows, the extra usage, the credits, the money left,
+  the key limit and the money spent this month with its parts. Each has
+  its value, when it was observed (the reading's `recorded-at` when it
+  tells one, else when OTTY read it) and whether it is stale.
+  - A value replaces the one before and is current, zero included.
+  - A number left out and named missing keeps the value before, stale,
+    with when it was observed; with none before, its row says "Could not
+    retrieve". A number left out and not named missing is gone: the
+    account no longer has it.
+  - A failed read keeps every value, stale, and the card says why. A
+    genuine empty answer (no value, nothing missing) removes every number:
+    on screen the card says "Numbers not found" and the user is told
+    once, by the rule above.
+  - A read while the mode is away that failed only because OTTY started no
+    program for it is deferred: nothing changes, not even the time of the
+    latest read, the card keeps loading while it has nothing to show, and
+    one read on screen follows when the mode opens. This is OTTY's own
+    restriction, never an answer of a plugin.
+  - Each row shows its own state: a stale row is grey with "Stale, last
+    observed 12 min ago"; a fresh row is not greyed by a stale one next to
+    it. A reset time shows only while it is ahead, or as the provider's
+    text on a current row. A reset that passed, or the reset of a stale
+    row, is "Next reset unknown"; a missing reset time alone is "Reset time
+    could not be retrieved" and leaves the percent current.
+  - A partial, stale or deferred answer is never told by a notification.
+  - Refresh reads the usage for real: each read reaches the provider part,
+    and no earlier answer is given again with a new time. One read of an
+    account runs at a time: a Refresh during the user's own read is that
+    read; during a read of the timer or of the start it is one read on
+    screen after it, however often it is pressed. The five-minute timer,
+    no timer while the mode is away, the start's reads without the agent's
+    program and the reads again after a login, a key or new prices stay.
+  - A failed read of an organization's bill keeps the last bill, grey as
+    stale, with when it was read (owner, 2026-12-14).
+  - The messages of the plugin process changed for the deferral: the
+    protocol is `protocol-11`.
 - **Loading screen.** Until the first reading of the profiles is done, the
   main area of Agents mode shows a spinner with "Looking for agents…" (as
   Containers does while it looks for engines). When it is done and nothing

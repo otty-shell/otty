@@ -145,3 +145,14 @@ the owner accepted it on 2026-11-17. A login, the API key question and any
 other question still end the reading with no key typed. Claude Code may
 renew its own login token while the probe runs; OTTY never reads or writes
 the token in the probe. The module docs of `usage_probe.rs` say the same.
+
+### 2026-12-14 (review of PR #140)
+
+The answer of a profile is no longer remembered for 4 min 30 s: a read in
+that time gave the earlier answer again with a new time, so Refresh showed
+old numbers as new. Each read now reaches the provider part. Point 6 still
+holds through the scheduler of Agents mode: the timer reads every five
+minutes, only while the mode is on screen, one read of an account at a
+time, and Refresh presses during a read are one read. A read while the mode
+is away still starts no hidden terminal; it is deferred and read again on
+screen.
