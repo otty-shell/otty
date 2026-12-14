@@ -137,11 +137,7 @@ impl Installer {
         let Some(version) = picked.version.filter(|version| {
             version.version() >= installed.version().semver()
         }) else {
-            return Err(picked
-                .too_new
-                .map_or(InstallError::NoVersion, |skipped| {
-                    skipped.needs_newer_otty()
-                }));
+            return Err(picked.no_version_error());
         };
 
         of_catalog(
@@ -258,17 +254,18 @@ impl Installer {
 mod tests {
     use std::path::Path;
 
-    use otty_plugin_manifest::PluginVersion;
+    use otty_plugin_manifest::{ContractVersion, PluginVersion};
     use otty_plugin_types::{InstallStep, Trust};
 
     use super::*;
     use crate::compiler::{CompilerError, MockPluginCompiler};
     use crate::package::{MANIFEST_FILE, sha256_hex};
     use crate::testing::{
-        FakeRegistry, FakeVersion, TempDir, agent, agent_only, at,
-        example_files, fork_version, install_from_catalog, open_installer,
-        part_is_on, provider, rebuilt_wasm, recorded, step_recorder,
-        template_manifest, test_installer, version_of, write_folder,
+        FakeRegistry, FakeVersion, TempDir, agent, agent_beta_error,
+        agent_only, at, example_files, fork_version, install_from_catalog,
+        open_installer, part_is_on, provider, rebuilt_wasm, recorded,
+        step_recorder, template_manifest, test_installer, version_of,
+        write_folder,
     };
 
     const REPO: &str = "someone/otty-plugin-example";
@@ -470,6 +467,58 @@ mod tests {
             Some("0.6.0")
         );
         assert_eq!(version_of(&installer, "example"), "0.1.0");
+    }
+
+    /// The review of PR #147: a newer version built for a beta of v1 is
+    /// no update, and the check names no version that needs a newer OTTY.
+    #[test]
+    fn a_newer_version_of_an_earlier_contract_is_not_too_new() {
+        let folder = TempDir::new();
+        let registry = FakeRegistry::new();
+        registry.publish("example", REPO, vec![FakeVersion::example("0.1.0")]);
+        let mut installer = test_installer(&folder, &registry);
+        install_from_catalog(&mut installer, "example");
+        registry.publish(
+            "example",
+            REPO,
+            vec![
+                FakeVersion::example("0.1.0"),
+                FakeVersion::example("0.6.0")
+                    .lists_agent_at(ContractVersion::beta(1, 1)),
+            ],
+        );
+        installer.refresh_catalog(at(2));
+
+        let report = installer.check_update("example");
+
+        assert_eq!(*report.outcome(), Ok(UpdateOutcome::UpToDate));
+        assert_eq!(report.too_new(), None);
+        assert_eq!(version_of(&installer, "example"), "0.1.0");
+    }
+
+    /// A reinstall when the catalog offers only a release built for a
+    /// beta of v1 is unsupported, never "Needs a newer OTTY".
+    #[test]
+    fn a_reinstall_with_only_an_earlier_contract_release_is_unsupported() {
+        let folder = TempDir::new();
+        let registry = FakeRegistry::new();
+        registry.publish("example", REPO, vec![FakeVersion::example("0.1.0")]);
+        let mut installer = test_installer(&folder, &registry);
+        install_from_catalog(&mut installer, "example");
+        registry.publish(
+            "example",
+            REPO,
+            vec![
+                FakeVersion::example("0.1.0").blocked("harm"),
+                FakeVersion::example("0.2.0")
+                    .lists_agent_at(ContractVersion::beta(1, 1)),
+            ],
+        );
+        installer.refresh_catalog(at(2));
+
+        let reinstalled = installer.reinstall("example");
+
+        assert_eq!(reinstalled, Err(agent_beta_error()));
     }
 
     /// A newer version whose file is not the one the catalog lists is

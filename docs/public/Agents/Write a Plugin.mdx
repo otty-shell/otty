@@ -281,32 +281,60 @@ screen asks again. A reading that started a program runs at most once in about 5
 account, and OTTY gives its last answer in between.
 
 A key that is not at its place is a normal case, such as a Claude Code profile whose
-`.credentials.json` is `{}` while Claude Code still works. Try your other ways then. When no way works, answer usage with nothing in
-it, not an error, and OTTY shows no limits.
+`.credentials.json` is `{}` while Claude Code still works. Try your other ways then. When no way
+works and you can not tell which parts the account has, the read fails: return the `ReadError` that
+says why, as it is. A refused or expired login is `NeedsUser` with the need that logs the user in
+again, a failed host operation is `Host`, and a part that reads no usage is `NotSupported`. Never
+answer an empty success for a read that failed.
 
 ### What you could not read
 
 A way may give only some of the numbers. Claude Code's `/usage` screen, for example, shows the
 windows but not the extra usage, and only a text such as "Resets 5pm" in place of the exact reset
-time. Name the parts the account has but you could not read this time in `AccountUsage::missing`,
-from OTTY's fixed list `agents::UsagePart`, so OTTY can keep their numbers from the last complete
-answer:
+time. OTTY takes each number on its own and uses it at once, so a partial reading is useful as it
+is. Name the parts the account has but you could not read this time in `AccountUsage::missing`, from
+OTTY's fixed list `agents::UsagePart`:
 
-| `UsagePart`          | The part                                                                 |
-| -------------------- | ------------------------------------------------------------------------ |
-| `FiveHourWindow`     | The five-hour window of every model (`length_minutes` 300, no `model`). |
-| `WeeklyWindow`       | The weekly window of every model (`length_minutes` 10080, no `model`).  |
-| `ModelWeeklyWindows` | The weekly windows of single models, such as Opus, all of them.          |
-| `ResetTimes`         | The exact reset times of the windows (`resets_at_ms`); `reset_text` may still be there. |
-| `ExtraUsage`         | `extra_usage`.                                                           |
-| `Credits`            | `credits`.                                                               |
-| `MoneyLeft`          | `left`.                                                                  |
-| `KeyLimit`           | `key_limit`.                                                             |
-| `SpentThisMonth`     | `spent_this_month`.                                                      |
+| `UsagePart`              | The part                                                                 |
+| ------------------------ | ------------------------------------------------------------------------ |
+| `Window(minutes)`        | The window of every model (no `model`) that lasts `minutes`: `Window(300)` the five-hour one, `Window(1440)` a daily one, `Window(10080)` the weekly one. |
+| `ModelWindows(minutes)`  | The windows of single models, such as Opus, that last `minutes`: the ones your answer does not hold. |
+| `ResetTimes`             | Not every exact reset time (`resets_at_ms`) could be read; `reset_text`, a window's percent and the exact time of another window stay usable. |
+| `ExtraUsage`             | `extra_usage`.                                                           |
+| `Credits`                | `credits`.                                                               |
+| `MoneyLeft`              | `left`.                                                                  |
+| `KeyLimit`               | `key_limit`.                                                             |
+| `SpentThisMonth`         | `spent_this_month`.                                                      |
 
-A part you leave out and do not name is one the account does not have. A complete answer, and
-usage with nothing in it, name nothing. The list is OTTY's: there is no way to add a part of your
-own.
+A window is named by its length, so a new length needs no change of the contract. A window whose
+length you do not know can not be named missing: return it as you read it, with no
+`length_minutes`, and never make up a length or use zero for one. The list is OTTY's: there is no way
+to add a kind of your own. Each part of an answer means one thing:
+
+| Your answer                                | What OTTY takes from it                                        |
+| ------------------------------------------ | -------------------------------------------------------------- |
+| A value, zero included                     | The provider observed it.                                      |
+| No value, its part in `missing`            | The account has it; you could not read it this time.          |
+| No value, its part not in `missing`        | The account does not have it.                                  |
+| No values, `missing` not empty             | A reading of only the parts you could not read.               |
+| No values, `missing` empty                 | The account has no usage to show: a genuine empty success.    |
+| `Err(ReadError)`                           | The read failed, for the reason the error gives.              |
+
+Do not give a value and name it missing too; if you do, OTTY takes the value. `ModelWindows` names
+only the windows your answer does not hold: a weekly Opus window next to `ModelWindows(10080)` keeps
+Opus current and says nothing of a Sonnet window you left out. `recorded_at_ms` tells when a
+reading from an older record, such as a session file, was true, for a subscription and a key alike.
+
+Four answers, one of each kind:
+
+- A partial reading: the `/usage` screen gave the five-hour window, with "Resets 5pm" in
+  `reset_text`, and nothing else: `missing` is `[Window(10080), ModelWindows(10080), ResetTimes,
+  ExtraUsage]`.
+- A reading of only missing parts: the server did not tell the money of a key this time: no values,
+  `missing` is `[MoneyLeft]`.
+- A genuine empty success: the account has nothing to show: no values, `missing` is empty.
+- A failed read: the provider refused the login: `Err(ReadError::NeedsUser(need))` with the need
+  that logs the user in again.
 
 When the provider tells nothing of what a key or an organization spent, the part may count it from
 the agent's own sessions in the account's folders: give it as `spent_this_month` with `by_kind`, a

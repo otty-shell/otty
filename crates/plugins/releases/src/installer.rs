@@ -177,11 +177,7 @@ impl Installer {
 
         let picked = pick_version(plugin, None);
         let Some(version) = picked.version else {
-            return Err(picked
-                .too_new
-                .map_or(InstallError::NoVersion, |skipped| {
-                    skipped.needs_newer_otty()
-                }));
+            return Err(picked.no_version_error());
         };
 
         of_catalog(
@@ -403,7 +399,7 @@ fn remove_folder(folder: &Path) {
 #[cfg(test)]
 mod tests {
     use otty_plugin_host::PluginEngine;
-    use otty_plugin_manifest::PartRef;
+    use otty_plugin_manifest::{ContractVersion, PartRef};
     use otty_plugin_types::{
         CatalogFreshness, DiskWork, InstalledPart, Source, Trust,
     };
@@ -413,10 +409,10 @@ mod tests {
     use crate::package::sha256_hex;
     use crate::testing::{
         FakeRegistry, FakeVersion, MockRecords, TempDir, accepting_compiler,
-        agent, agent_only_wasm, at, example_files, fork_version,
-        icons_folder_in, install_from_catalog, needs_agent_v2_error,
-        no_provider_contract_error, open_installer, part_is_on,
-        plugins_folder_in, provider, test_installer, write_folder,
+        agent, agent_beta_error, agent_only_wasm, at, example_files,
+        fork_version, icons_folder_in, install_from_catalog,
+        needs_agent_v2_error, no_provider_contract_error, open_installer,
+        part_is_on, plugins_folder_in, provider, test_installer, write_folder,
     };
 
     const REPO: &str = "someone/otty-plugin-example";
@@ -537,6 +533,49 @@ mod tests {
         let error = installer.find_in_catalog("example").expect_err("refused");
 
         assert_eq!(error, needs_agent_v2_error());
+    }
+
+    /// The review of PR #147: a plugin whose only release is built for a
+    /// beta of v1 is unsupported, never "Needs a newer OTTY".
+    #[test]
+    fn a_plugin_built_only_for_an_earlier_contract_is_unsupported() {
+        let folder = TempDir::new();
+        let registry = FakeRegistry::new();
+        registry.publish(
+            "example",
+            REPO,
+            vec![
+                FakeVersion::example("0.2.0")
+                    .lists_agent_at(ContractVersion::beta(1, 1)),
+            ],
+        );
+        let installer = test_installer(&folder, &registry);
+
+        let error = installer.find_in_catalog("example").expect_err("refused");
+
+        assert_eq!(error, agent_beta_error());
+    }
+
+    /// A newer release built for a beta of v1 is skipped, and the lower
+    /// release built for v1 is the one to install.
+    #[test]
+    fn a_mixed_catalog_installs_the_release_built_for_v1() {
+        let folder = TempDir::new();
+        let registry = FakeRegistry::new();
+        registry.publish(
+            "example",
+            REPO,
+            vec![
+                FakeVersion::example("0.2.0"),
+                FakeVersion::example("0.3.0")
+                    .lists_agent_at(ContractVersion::beta(1, 1)),
+            ],
+        );
+        let installer = test_installer(&folder, &registry);
+
+        let plan = installer.find_in_catalog("example").expect("a version");
+
+        assert_eq!(plan.manifest().plugin().version().to_string(), "0.2.0");
     }
 
     #[test]

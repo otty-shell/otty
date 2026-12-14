@@ -411,6 +411,17 @@ impl FakeVersion {
         self.with_file("example.wasm", &wasm_with_agent_v2())
     }
 
+    /// The same version as the catalog lists it with the `agents.agent`
+    /// contract at `agent`, such as a beta of v1; nothing of a skipped
+    /// version is downloaded, so its `.wasm` stays as it is.
+    pub(crate) fn lists_agent_at(mut self, agent: ContractVersion) -> Self {
+        let mut contracts = self.listed_contracts();
+        contracts.insert(String::from("agents.agent"), agent);
+        self.contracts = Some(contracts);
+
+        self
+    }
+
     /// The same version with the file `name` replaced.
     pub(crate) fn with_file(mut self, name: &str, bytes: &[u8]) -> Self {
         self.files.insert(name.to_string(), bytes.to_vec());
@@ -510,6 +521,16 @@ pub(crate) fn needs_agent_v2_error() -> InstallError {
     }
 }
 
+/// Why a plugin whose catalog lists only a beta of v1 of the
+/// `agents.agent` contract is refused.
+pub(crate) fn agent_beta_error() -> InstallError {
+    InstallError::UnsupportedContractVersion {
+        contract: String::from("agents.agent"),
+        version: String::from("v1beta1"),
+        supported: ContractVersion::stable(1),
+    }
+}
+
 /// Why the example plugin with [`agent_only_wasm`] is refused: its
 /// provider part `example-cloud` has no contract in the `.wasm`.
 pub(crate) fn no_provider_contract_error() -> InstallError {
@@ -523,8 +544,19 @@ pub(crate) fn no_provider_contract_error() -> InstallError {
 /// version is part of each name of the contract's interface, so every
 /// name is changed, in bytes of the same length.
 pub(crate) fn wasm_with_agent_v2() -> Vec<u8> {
+    wasm_with_agent_at(b"otty:agents-agent/agent@2.0.0")
+}
+
+/// The example's `.wasm` with the agent contract `0.9.0` in place of v1,
+/// a version before the one this OTTY supports.
+pub(crate) fn wasm_with_agent_0_9() -> Vec<u8> {
+    wasm_with_agent_at(b"otty:agents-agent/agent@0.9.0")
+}
+
+/// The example's `.wasm` with every name of the agent contract's v1
+/// interface changed to `agent`, a name of the same length.
+fn wasm_with_agent_at(agent: &[u8]) -> Vec<u8> {
     let agent_v1 = b"otty:agents-agent/agent@1.0.0";
-    let agent_v2 = b"otty:agents-agent/agent@2.0.0";
     let mut bytes = example_wasm();
 
     let mut start = 0;
@@ -533,8 +565,8 @@ pub(crate) fn wasm_with_agent_v2() -> Vec<u8> {
         .position(|window| window == agent_v1)
     {
         let at = start + found;
-        bytes[at..at + agent_v2.len()].copy_from_slice(agent_v2);
-        start = at + agent_v2.len();
+        bytes[at..at + agent.len()].copy_from_slice(agent);
+        start = at + agent.len();
     }
 
     bytes

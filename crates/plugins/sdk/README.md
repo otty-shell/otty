@@ -46,12 +46,18 @@ was found in and its needs. Where a number comes from is the plugin's
 business: `read-usage` reads an account any way it can, only in the folders
 of `Account::found_in`, from the provider's server with the login there,
 or by asking the agent itself; the provider world imports files,
-programs and hidden terminals for that. With no way that works the part
-answers usage with nothing in it, not an error. A way that gives only
-some numbers, such as the agent's `/usage` screen in place of the
-provider's server, names the parts it could not read in
-`AccountUsage::missing`, from OTTY's fixed list `agents::UsagePart`, so
-OTTY can keep their numbers from the last complete answer. In tests,
+programs and hidden terminals for that. OTTY takes each number of a
+reading on its own and uses it at once. A way that gives only some
+numbers, such as the agent's `/usage` screen in place of the provider's
+server, names the parts it could not read in `AccountUsage::missing`, from
+OTTY's fixed list `agents::UsagePart`, a window by its length in minutes,
+such as `UsagePart::Window(300)`. A part left out and not named is one the
+account does not have; no values and an empty `missing` is an account
+with no usage to show. When no way works and the part can not tell which
+parts the account has, the read fails with its `ReadError`, such as
+`NeedsUser` for a refused login, never with an empty answer. The
+`Provider` trait docs show a partial reading, one of only missing parts,
+an empty success and a failed read. In tests,
 `TestHost::as_provider` runs a call of a provider part. During
 `read-usage` OTTY answers `agents::price_of` too, so a provider whose
 server tells nothing of what a key spent may count it from the agent's
