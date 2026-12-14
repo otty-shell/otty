@@ -34,9 +34,10 @@ pub(crate) struct CallPrograms {
 }
 
 impl CallPrograms {
-    /// Whether the running call has run or started a program.
-    pub(crate) fn has_started(&self) -> bool {
-        self.talks.has_started()
+    /// Whether the host refused the running call a program because OTTY
+    /// starts none now.
+    pub(crate) fn was_refused(&self) -> bool {
+        self.talks.was_refused()
     }
 
     /// The programs of the calls of a part, started by `starter`, those
@@ -76,7 +77,6 @@ impl CallPrograms {
         let command = command_of(&self.paths, program, args, env);
         let starter = self.starter()?;
 
-        self.talks.note_start();
         let until = Instant::now() + timeout.min(RUN_TIME_CAP);
         let output = starter
             .run(&command, until, RUN_OUTPUT_CAP)
@@ -104,7 +104,6 @@ impl CallPrograms {
         self.talks.check_room()?;
         let starter = self.starter()?;
 
-        self.talks.note_start();
         let running = starter
             .start(&command)
             .map_err(|error| operation_error(program, &error))?;
@@ -153,14 +152,18 @@ impl CallPrograms {
     }
 
     /// The starter the app gave the host. A call batch without one is
-    /// refused as the contract's `not-allowed`: OTTY starts no programs
-    /// now, such as in a read while Agents mode is away.
-    fn starter(&self) -> Result<Arc<dyn StartProgram>, OperationError> {
-        self.starter.clone().ok_or_else(|| {
-            OperationError::NotAllowed(
+    /// refused as the contract's `not-allowed`, and the refusal is noted:
+    /// OTTY starts no programs now, such as in a read while Agents mode
+    /// is away.
+    fn starter(&mut self) -> Result<Arc<dyn StartProgram>, OperationError> {
+        let Some(starter) = self.starter.clone() else {
+            self.talks.note_refused();
+            return Err(OperationError::NotAllowed(
                 "this OTTY starts no programs for plugins now".to_string(),
-            )
-        })
+            ));
+        };
+
+        Ok(starter)
     }
 }
 
@@ -272,7 +275,7 @@ mod tests {
                 vec![],
             )),
         );
-        assert!(programs.has_started());
+        assert!(!programs.was_refused());
     }
 
     /// Issue 32: the login shell does not find `stand-in` by its name,
@@ -406,6 +409,7 @@ mod tests {
                 "this OTTY starts no programs for plugins now".to_string(),
             )),
         );
+        assert!(programs.was_refused(), "the refusal is noted");
     }
 
     #[test]
@@ -440,12 +444,12 @@ mod tests {
                 &[],
             )
             .expect("a talk");
-        assert!(programs.has_started());
+        assert!(!programs.was_refused());
 
         programs.end_call();
         programs.start_call();
 
-        assert!(!programs.has_started());
+        assert!(!programs.was_refused());
         assert_same(
             programs.next_line(talk, Duration::from_secs(1)),
             Err(OperationError::Failed(

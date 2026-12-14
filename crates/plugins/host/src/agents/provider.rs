@@ -82,14 +82,15 @@ impl ProviderFunction {
 }
 
 /// What a reading of an account's usage gave: the usage, or why the part
-/// could not read it, and whether the reading was slow, as one that ran a
-/// program or a hidden terminal is. Agents mode reads a slow one at most
-/// once in the five minutes of its limits. It crosses the plugin process
-/// as it is.
+/// could not read it, and whether the host refused it a program or a
+/// hidden terminal because OTTY starts none now, such as in a read while
+/// Agents mode is away. Only then is a refusal OTTY's own restriction and
+/// not a failure: the read on screen may start them. It crosses the
+/// plugin process as it is.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct UsageReading {
     answer: Result<AccountUsage, ReadError>,
-    is_slow: bool,
+    was_start_refused: bool,
 }
 
 impl UsageReading {
@@ -100,16 +101,25 @@ impl UsageReading {
         &self.answer
     }
 
-    /// Whether the reading ran a program or a hidden terminal.
-    pub fn is_slow(&self) -> bool {
-        self.is_slow
+    /// Whether the host refused the reading a program or a hidden
+    /// terminal because OTTY starts none now.
+    pub fn was_start_refused(&self) -> bool {
+        self.was_start_refused
     }
 
-    /// The reading that gave `answer`, slow when `is_slow`.
+    /// The reading that gave `answer`; `was_start_refused` when the host
+    /// refused it a program or a hidden terminal because OTTY starts none
+    /// now.
     // A `ReadError` may hold a need, a record the contract can not box.
     #[allow(clippy::result_large_err)]
-    pub fn new(answer: Result<AccountUsage, ReadError>, is_slow: bool) -> Self {
-        Self { answer, is_slow }
+    pub fn new(
+        answer: Result<AccountUsage, ReadError>,
+        was_start_refused: bool,
+    ) -> Self {
+        Self {
+            answer,
+            was_start_refused,
+        }
     }
 
     /// The usage, or why the part could not read it.
@@ -157,8 +167,8 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
 
     /// The usage of `account` right now, read any way the part can in
     /// the folders it was found in, with the keys of `given`, each with
-    /// its slot, and whether the reading was slow: one that ran a program
-    /// or a hidden terminal, which Agents mode paces. While it reads, the
+    /// its slot, and whether the host refused it a program or a hidden
+    /// terminal because OTTY starts none now. While it reads, the
     /// part may price tokens at `prices` with `prices.price-of`, such as
     /// what the agent's own sessions spent through a key (issue 22 of spec
     /// 2026-11-23-accounts-apart-from-profiles).
@@ -181,7 +191,7 @@ impl<'batch, 'plugin> ProviderCalls<'batch, 'plugin> {
 
             Ok(UsageReading {
                 answer: answer?,
-                is_slow: store.data().has_started_programs(),
+                was_start_refused: store.data().was_start_refused(),
             })
         })
     }

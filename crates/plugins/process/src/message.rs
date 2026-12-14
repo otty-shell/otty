@@ -31,7 +31,7 @@ use crate::refusal::Refusal;
 /// binary that was updated meanwhile is another build, and exits. It has
 /// no time in it, so a build can be reproduced.
 pub const BUILD_ID: &str = concat!(
-    "protocol-10/",
+    "protocol-11/",
     env!("CARGO_PKG_VERSION"),
     "/",
     env!("OTTY_PLUGIN_BUILD_COMMIT")
@@ -522,12 +522,12 @@ mod tests {
         }
     }
 
-    /// The protocol of the messages moved on with the usage parts named
-    /// by their length: a process of the protocol before is another
-    /// build.
+    /// The protocol of the messages moved on when a reading of usage
+    /// told whether the host refused it a start, in place of whether it
+    /// was slow: a process of the protocol before is another build.
     #[test]
     fn the_build_names_the_protocol_of_these_messages() {
-        assert!(BUILD_ID.starts_with("protocol-10/"), "{BUILD_ID}");
+        assert!(BUILD_ID.starts_with("protocol-11/"), "{BUILD_ID}");
     }
 
     fn profile() -> Profile {

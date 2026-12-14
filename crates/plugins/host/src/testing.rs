@@ -280,7 +280,7 @@ pub(crate) fn read_by_way(
     reading_by_way(batch, folder, way).into_answer()
 }
 
-/// [`read_by_way`], with whether the reading was slow.
+/// [`read_by_way`], with whether the host refused it a start.
 pub(crate) fn reading_by_way(
     batch: &mut CallBatch<'_>,
     folder: &str,

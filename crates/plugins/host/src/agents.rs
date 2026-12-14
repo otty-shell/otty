@@ -6,8 +6,9 @@
 //! An agent part prices the tokens of its answers itself, asking OTTY's
 //! [`prices::PriceList`] that the app gives each read of spend. What the
 //! host's generic types keep for the domain is in one slot: the price
-//! list for a call. A reading of usage says whether it was slow; how often
-//! a slow one runs is Agents mode's to decide.
+//! list for a call. A reading of usage says whether the host refused it a
+//! program or a hidden terminal because OTTY starts none now; what that
+//! means for the screen is Agents mode's to decide.
 //!
 //! Calling a part is no domain's business: the batch, the deadlines, the
 //! health of a part and the reports of its failures are at the crate

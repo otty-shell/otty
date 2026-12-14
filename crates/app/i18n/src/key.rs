@@ -1259,6 +1259,18 @@ pub enum Key {
     AgentsCreditsNoBalance,
     /// A limit window that starts again within the minute.
     AgentsResetsNow,
+    /// A usage window whose known reset already passed: the next one is not known yet.
+    AgentsNextResetUnknown,
+    /// A usage window whose exact reset time the provider part could not read this time.
+    AgentsResetNotRetrieved,
+    /// A number the account has that no read could give yet.
+    AgentsCouldNotRetrieve,
+    /// A number a later read could not read again, with when it was observed, such as "12 min ago". Placeholder: `{time}`.
+    TplAgentsLastObserved,
+    /// The usage windows of single models of one length, such as "7 days, each model". Placeholder: `{length}`.
+    TplAgentsModelWindows,
+    /// Why a read while Agents mode is away waits: OTTY started no program for it.
+    AgentsProgramsNotStartedAway,
     /// When limits read from a session file were recorded there, such as "30 min ago". Placeholder: `{time}`.
     TplAgentsLimitsRecorded,
     /// The limits were never read; the reasons follow. Placeholder: `{error}`.
@@ -2127,7 +2139,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 969] = [
+    pub(super) const ALL: [Self; 975] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2696,6 +2708,12 @@ impl Key {
         Self::AgentsCreditsAvailable,
         Self::AgentsCreditsNoBalance,
         Self::AgentsResetsNow,
+        Self::AgentsNextResetUnknown,
+        Self::AgentsResetNotRetrieved,
+        Self::AgentsCouldNotRetrieve,
+        Self::TplAgentsLastObserved,
+        Self::TplAgentsModelWindows,
+        Self::AgentsProgramsNotStartedAway,
         Self::TplAgentsLimitsRecorded,
         Self::TplAgentsLimitsNotAvailable,
         Self::TplAgentsLimitsReadFailed,

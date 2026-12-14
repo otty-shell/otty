@@ -29,12 +29,18 @@ const WEEKDAY_KEYS: [Key; 7] = [
 /// in UTC when it is not known:
 /// "Resets in 2 h 10 min, at 15:30" within a day, "Resets on Thursday at
 /// 09:00" within six days, "Resets on Nov 23 at 09:00" later. A reset
-/// within the minute, or already past, is "Resets now".
+/// within the minute is "Resets now". A reset at `now` or already past
+/// leaves the next one unknown: no countdown is made up (review of PR
+/// #140, point 3).
 pub(crate) fn resets_text(
     now: SystemTime,
     resets_at: SystemTime,
     time_zone: Option<&TimeZone>,
 ) -> String {
+    if resets_at <= now {
+        return i18n::t(Key::AgentsNextResetUnknown).to_string();
+    }
+
     let seconds_left = resets_at
         .duration_since(now)
         .map_or(0, |left| left.as_secs());
@@ -208,18 +214,26 @@ mod tests {
     }
 
     #[test]
-    fn a_reset_within_the_minute_or_past_is_now() {
+    fn a_reset_within_the_minute_is_now() {
         assert_eq!(
             resets_text(monday(), after(30), Some(&moscow())),
             i18n::t(Key::AgentsResetsNow)
         );
+    }
+
+    /// Review of PR #140, point 3: once a known reset passed, no countdown
+    /// is made up; the next reset is unknown until a read tells it.
+    #[test]
+    fn a_reset_that_passed_leaves_the_next_one_unknown() {
+        let past = monday() - Duration::from_secs(HOUR);
+
         assert_eq!(
-            resets_text(
-                monday(),
-                monday() - Duration::from_secs(HOUR),
-                Some(&moscow())
-            ),
-            i18n::t(Key::AgentsResetsNow)
+            resets_text(monday(), past, Some(&moscow())),
+            i18n::t(Key::AgentsNextResetUnknown)
+        );
+        assert_eq!(
+            resets_text(monday(), monday(), Some(&moscow())),
+            i18n::t(Key::AgentsNextResetUnknown)
         );
     }
 

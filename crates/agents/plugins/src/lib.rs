@@ -27,7 +27,6 @@ mod account_usage;
 mod agent;
 mod bill;
 mod own_login;
-mod pacing;
 mod part_need;
 mod places;
 mod price_list;

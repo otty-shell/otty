@@ -27,14 +27,15 @@ pub(crate) struct CallSlots<T> {
     stop: fn(&mut T),
     next: u64,
     slots: BTreeMap<u64, Started<T>>,
-    has_started: bool,
+    was_refused: bool,
 }
 
 impl<T> CallSlots<T> {
-    /// Whether the running call has started something of this kind, even
-    /// when the start failed.
-    pub(crate) fn has_started(&self) -> bool {
-        self.has_started
+    /// Whether the host refused the running call a start of this kind
+    /// because OTTY starts none now, such as in a read while Agents mode
+    /// is away.
+    pub(crate) fn was_refused(&self) -> bool {
+        self.was_refused
     }
 
     /// No item yet. `what` names the kind in errors, such as `talk`; each
@@ -50,13 +51,13 @@ impl<T> CallSlots<T> {
             stop,
             next: 0,
             slots: BTreeMap::new(),
-            has_started: false,
+            was_refused: false,
         }
     }
 
-    /// A call begins: nothing has started in it yet.
+    /// A call begins: nothing was refused in it yet.
     pub(crate) fn start_call(&mut self) {
-        self.has_started = false;
+        self.was_refused = false;
     }
 
     /// The call ended: every item it started is stopped, and the handles
@@ -77,9 +78,10 @@ impl<T> CallSlots<T> {
         )))
     }
 
-    /// The running call starts something of this kind now.
-    pub(crate) fn note_start(&mut self) {
-        self.has_started = true;
+    /// The host refused the running call a start of this kind: OTTY
+    /// starts none now.
+    pub(crate) fn note_refused(&mut self) {
+        self.was_refused = true;
     }
 
     /// Keeps `item`, which the plugin names `name`, until its time is up
@@ -223,14 +225,14 @@ mod tests {
         let mut slots = flags();
         let stopped = Flag::default();
         slots.start_call();
-        slots.note_start();
+        slots.note_refused();
         let handle = slots.insert("flag", Rc::clone(&stopped));
 
         slots.end_call();
         slots.start_call();
 
         assert!(stopped.get());
-        assert!(!slots.has_started());
+        assert!(!slots.was_refused(), "a new call");
         assert_eq!(
             slots.running(handle).err(),
             Some(OperationError::Failed(

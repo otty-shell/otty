@@ -163,10 +163,10 @@ mod tests {
     }
 
     /// Issue 13: while Agents mode is away a read starts no hidden
-    /// terminal, and is not slow, so it is not paced and the next read on
+    /// terminal, and says the host refused it one, so the next read on
     /// screen starts it.
     #[test]
-    fn a_batch_without_programs_starts_no_terminal_and_is_not_paced() {
+    fn a_batch_without_programs_starts_no_terminal_and_says_it_was_refused() {
         let cache = TempDir::new();
         let mut terminal = MockRunningTerminal::new();
         terminal.expect_send_keys().returning(|_| Ok(()));
@@ -203,8 +203,8 @@ mod tests {
             ),
             "{away:?}"
         );
-        assert!(!away.is_slow());
+        assert!(away.was_start_refused());
         assert!(on_screen.answer().is_ok(), "{on_screen:?}");
-        assert!(on_screen.is_slow());
+        assert!(!on_screen.was_start_refused());
     }
 }

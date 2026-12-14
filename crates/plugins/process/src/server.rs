@@ -469,7 +469,7 @@ mod tests {
         let start = serde_json::json!({
             "id": 1,
             "request": {"Start": {
-                "build": "protocol-9/0.1.0/abc",
+                "build": "protocol-10/0.1.0/abc",
                 "setup": "of another shape",
             }},
         });

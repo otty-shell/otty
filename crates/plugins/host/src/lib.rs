@@ -44,8 +44,8 @@
 //! The host starts no program itself: the app gives the engine a
 //! [`StartProgram`] and a [`StartTerminal`], and the host keeps the time
 //! and output limits, and stops what a call started when it ends. A
-//! reading of usage that ran a program or a terminal is slow, and says so,
-//! so Agents mode paces it.
+//! reading of usage that the host refused a program or a terminal because
+//! OTTY starts none now says so, so Agents mode reads it again on screen.
 //!
 //! The host runs inside the plugin process of `otty-plugin-process`, so
 //! the values of the contracts and the errors of a call are `serde` types

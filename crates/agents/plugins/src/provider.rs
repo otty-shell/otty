@@ -19,11 +19,10 @@ use otty_agents::{
     Profile, ProgramPlace, ProviderEntry, ProviderId, SourceError, Unavailable,
     UsageWindows, agent_of,
 };
-use otty_plugin_host::agents::agent::{HostError, ReadError};
 use otty_plugin_host::agents::prices::PriceList;
 use otty_plugin_host::agents::provider::{
     Account as PartAccount, AccountKind as PartKind, AccountUsage as PartUsage,
-    Bill as PartBill, DayRange, LoginFolder, Money,
+    Bill as PartBill, DayRange, LoginFolder, Money, UsageReading,
 };
 use otty_plugin_manifest::PartRef;
 use otty_plugin_process::{
@@ -33,7 +32,6 @@ use otty_plugin_types::PluginFailureKind;
 
 use crate::agent::program_places;
 use crate::bill::{bill_of, day_range};
-use crate::pacing::UsagePacing;
 use crate::part_need::{called_part_need, command_to_start};
 use crate::price_list::price_list;
 use crate::sessions::read_error;
@@ -67,8 +65,9 @@ pub(crate) trait ProviderPartCalls: Send + Sync {
     /// `given` under their slots. The read starts the programs and hidden
     /// terminals the part declares only when `starts_programs`, and the
     /// part may price tokens at `prices` while it reads. A read that starts
-    /// none, which the host refused as `not-allowed`, gives usage with
-    /// nothing in it.
+    /// none and failed because the host refused it a start gives
+    /// [`Unavailable::ProgramsNotStartedAway`]: it waits for a read on
+    /// screen.
     fn read_usage(
         &self,
         account: &PartAccount,
@@ -165,10 +164,7 @@ impl PluginProvider {
         });
 
         let health = part.health().clone();
-        let calls = Box::new(PartCalls {
-            part,
-            pacing: UsagePacing::default(),
-        });
+        let calls = Box::new(PartCalls { part });
         let provider =
             Self::of_calls(entry, health, calls).with_logins_of(login_agents);
         Some(Self {
@@ -425,10 +421,10 @@ struct OwnProgram {
     places: Vec<PathBuf>,
 }
 
-/// The real calls of a provider part, with the pace of its slow readings.
+/// The real calls of a provider part. Every read of usage reaches the
+/// part: OTTY gives no earlier answer again (review of PR #140, point 4).
 struct PartCalls {
     part: Arc<CalledPart>,
-    pacing: UsagePacing,
 }
 
 impl ProviderPartCalls for PartCalls {
@@ -461,19 +457,20 @@ impl ProviderPartCalls for PartCalls {
         starts_programs: bool,
         prices: &Arc<dyn PriceList>,
     ) -> Result<PartUsage, SourceError> {
-        // The pace is kept inside the read of the part: a paused part is
-        // not read at all, and a remembered answer counts as an answer.
         let read = |batch: &mut CallBatch<'_>| {
-            self.pacing.read(&account.id, || {
-                batch.provider()?.read_usage(account, given, prices)
-            })
+            batch.provider()?.read_usage(account, given, prices)
         };
-        let answer = match starts_programs {
+        let reading = match starts_programs {
             true => self.part.read(READ_USAGE, read)?,
             false => self.part.read_starting_nothing(READ_USAGE, read)?,
         };
 
-        usage_read_now(answer, starts_programs).map_err(|error| {
+        if waits_for_screen(&reading, starts_programs) {
+            return Err(SourceError::NotAvailable(
+                Unavailable::ProgramsNotStartedAway,
+            ));
+        }
+        reading.into_answer().map_err(|error| {
             let not_supported =
                 SourceError::NotAvailable(Unavailable::NoAccountSource);
 
@@ -677,38 +674,15 @@ fn amount_of(money: &Money) -> Option<Amount> {
     Amount::new(money.amount, &money.currency)
 }
 
-/// The part's `answer` to a read of usage as OTTY takes it. In a read that
-/// starts no programs, a refusal of the host as `not-allowed`, such as of
-/// a hidden terminal while Agents mode is away, means nothing to read now:
-/// it gives usage with nothing in it, so the account waits for the next
-/// read on screen, which starts them. Any other answer stays as it is.
-// A `ReadError` may hold a need, a record the contract can not box.
-#[allow(clippy::result_large_err)]
-fn usage_read_now(
-    answer: Result<PartUsage, ReadError>,
-    starts_programs: bool,
-) -> Result<PartUsage, ReadError> {
-    match (answer, starts_programs) {
-        (Err(ReadError::Host(HostError::NotAllowed(_))), false) => {
-            Ok(no_usage())
-        },
-        (answer, _) => answer,
-    }
-}
-
-/// Usage with nothing in it: no window, no credits and no money.
-fn no_usage() -> PartUsage {
-    PartUsage {
-        windows: Vec::new(),
-        credits: None,
-        extra_usage: None,
-        left: None,
-        key_limit: None,
-        spent_this_month: None,
-        plan: None,
-        recorded_at_ms: None,
-        missing: Vec::new(),
-    }
+/// Whether the part's `reading`, in a read that starts programs only
+/// when `starts_programs`, failed only because the host refused it a
+/// program or a hidden terminal: OTTY starts none while Agents mode is
+/// away. That is OTTY's own restriction, not an answer of the part, so
+/// the read waits for the next one on screen, which starts them. A
+/// refusal on screen, a refusal of anything else and a reading the part
+/// answered stay as they are.
+fn waits_for_screen(reading: &UsageReading, starts_programs: bool) -> bool {
+    !starts_programs && reading.was_start_refused() && reading.answer().is_err()
 }
 
 #[cfg(test)]
@@ -720,6 +694,7 @@ mod tests {
         Credits, Dollars, ModelPrice, MoneyByKind, PriceTable, ProfileId,
         UsagePart,
     };
+    use otty_plugin_host::agents::agent::{HostError, ReadError};
     use otty_plugin_host::agents::prices::PricedCost;
     use otty_plugin_host::agents::provider::UsagePart as PartUsagePart;
 
@@ -1631,35 +1606,48 @@ mod tests {
     }
 
     /// A part that reads by a hidden terminal, which the host refused in a
-    /// read that starts no programs, has nothing to give yet: the read
-    /// gives usage with nothing in it, so the account waits for the next
-    /// read on screen, which starts the terminal.
+    /// read that starts no programs, could not read: the read waits for
+    /// the next one on screen, which starts the terminal. That is OTTY's
+    /// own restriction, not an answer of the part.
     #[test]
-    fn a_read_in_the_background_the_host_refused_gives_nothing() {
-        let usage = usage_read_now(refused(), false);
+    fn a_read_in_the_background_the_host_refused_a_start_waits() {
+        let reading = UsageReading::new(refused(), true);
 
-        assert_eq!(usage, Ok(nothing()));
+        assert!(waits_for_screen(&reading, false));
     }
 
     /// A read on screen may start programs, so a refusal there stays the
     /// error it is.
     #[test]
     fn a_read_on_screen_the_host_refused_stays_an_error() {
-        let usage = usage_read_now(refused(), true);
+        let reading = UsageReading::new(refused(), true);
 
-        assert_eq!(usage, refused());
+        assert!(!waits_for_screen(&reading, true));
     }
 
-    /// Only a refusal is nothing to read now: a read in the background
-    /// that failed stays a failure.
+    /// Only the refusal of a start waits: a read in the background that the
+    /// host refused something else, such as an address that is not HTTPS,
+    /// or that failed, stays a failure.
     #[test]
-    fn a_read_in_the_background_that_failed_stays_an_error() {
-        let failed = ReadError::Host(HostError::Failed(
+    fn a_read_in_the_background_refused_something_else_stays_an_error() {
+        let not_https = Err(ReadError::Host(HostError::NotAllowed(
+            "not an HTTPS address: http://example.com".to_string(),
+        )));
+        let failed = Err(ReadError::Host(HostError::Failed(
             "the terminal closed".to_string(),
-        ));
+        )));
 
-        let usage = usage_read_now(Err(failed.clone()), false);
+        assert!(!waits_for_screen(&UsageReading::new(not_https, false), false));
+        assert!(!waits_for_screen(&UsageReading::new(failed, false), false));
+    }
 
-        assert_eq!(usage, Err(failed));
+    /// A part that answered although the host refused it a start, such as
+    /// with the numbers of a file, gave a reading: it is taken part by
+    /// part.
+    #[test]
+    fn a_reading_despite_a_refused_start_is_a_reading() {
+        let reading = UsageReading::new(Ok(nothing()), true);
+
+        assert!(!waits_for_screen(&reading, false));
     }
 }

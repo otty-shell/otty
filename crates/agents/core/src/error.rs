@@ -137,6 +137,12 @@ pub enum Unavailable {
     /// sent the answer back.
     #[error("the read stopped")]
     ReadStopped,
+    /// A read while Agents mode was away failed only because OTTY started
+    /// no program and no hidden terminal for it, which the provider part
+    /// needed. That is OTTY's own restriction, not an answer of the part:
+    /// the read on screen may start them (review of PR #140, point 2).
+    #[error("the read waits for Agents mode to start the agent's program")]
+    ProgramsNotStartedAway,
     /// No provider part gives a login command for OTTY's own login: the
     /// part is not on, or it offers no "Log in with".
     #[error("the plugin gives no login command")]
