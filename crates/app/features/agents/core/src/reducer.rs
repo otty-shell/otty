@@ -56,7 +56,10 @@ pub(super) fn reduce(
             state.set_active(false);
             Vec::new()
         },
-        AgentsIntent::Refresh => reads::load_profiles(state),
+        AgentsIntent::Refresh => {
+            state.press_refresh();
+            reads::load_profiles(state)
+        },
         AgentsIntent::PluginsLoading => {
             state.plugins_loading();
             Vec::new()
@@ -150,13 +153,14 @@ pub(super) fn reduce(
             }
 
             state.accounts_mut().apply_bill(loaded);
-            Vec::new()
+            tell_numbers_not_found_of_shown(state, now)
         },
         AgentsIntent::PricesLoaded(loaded) => {
             let check = real_failures::prices(&loaded);
             state.apply_prices(loaded);
 
             let mut outcomes = state.told_mut().tell(check);
+            outcomes.extend(tell_numbers_not_found_of_shown(state, now));
             outcomes.extend(reads::count_at_new_prices(state));
             outcomes
         },
@@ -484,10 +488,36 @@ fn is_still_shown(state: &AgentsState, profile: &Profile, what: &str) -> bool {
     false
 }
 
-/// Tell once that the read of `account`, named `name`, that just ended at
-/// `now` found no numbers, when it could start the agent's program (owner,
+/// Check again, at `now`, every shown account whose latest read could
+/// start the agent's program: an answer of the bill or of the list prices
+/// may leave numbers that can not show, such as spend at API prices with
+/// no prices, so the cards and the notifications end the same whichever
+/// answer ends last (review of PR #140).
+fn tell_numbers_not_found_of_shown(
+    state: &mut AgentsState,
+    now: SystemTime,
+) -> Vec<AgentsOutcome> {
+    let shown: Vec<Account> = state
+        .accounts()
+        .shown(state.saved())
+        .into_iter()
+        .cloned()
+        .collect();
+
+    let mut outcomes = Vec::new();
+    for account in shown {
+        let name = account_name(state.registry(), state.saved(), &account);
+        outcomes.extend(tell_numbers_not_found(state, &account, &name, now));
+    }
+    outcomes
+}
+
+/// Tell once that the read of `account`, named `name`, found no numbers at
+/// `now`, when its latest read could start the agent's program (owner,
 /// 2026-12-02). A read while Agents mode was away tells nothing: the
-/// read on screen may still find them.
+/// read on screen may still find them. A partial reading, a reading of
+/// only missing parts, a stale row or a deferred read tell nothing either:
+/// only a card that says "Numbers not found" does.
 fn tell_numbers_not_found(
     state: &mut AgentsState,
     account: &Account,
@@ -996,8 +1026,8 @@ mod tests {
         let read_at = |account: &otty_agents::Account| {
             state
                 .accounts()
-                .limits(account, state.registry())
-                .and_then(|limits| limits.last_good().map(|(_, at)| at))
+                .usage_of(account, state.registry())
+                .and_then(|read| read.readings().read_at())
         };
         assert_eq!(read_at(&claude_login()), None);
         assert_eq!(read_at(&chatgpt_login()), Some(at(10)));

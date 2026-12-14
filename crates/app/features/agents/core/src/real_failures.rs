@@ -269,7 +269,7 @@ mod tests {
         agents, at, chatgpt_login, claude, codex, connected, env,
         five_hour_limits, io_failed_text, limits_usage, no_limits_usage,
         prices_answer, prices_loaded, profiles_loaded_with_problem, reduce,
-        sessions_loaded, usage_loaded, with_accounts,
+        sessions_loaded, subscription_reading, usage_loaded, with_accounts,
         with_accounts_in_background, with_profiles,
     };
     use crate::types::LoadedSessions;
@@ -532,8 +532,8 @@ mod tests {
         assert_eq!(gone_again, [expected]);
     }
 
-    /// While Agents mode is away the agent's program may not start, so an
-    /// empty read tells nothing: the read on screen may find the numbers.
+    /// While Agents mode is away the agent's program may not start, so a
+    /// read away tells nothing: the read on screen may find the numbers.
     #[test]
     fn numbers_not_found_away_are_not_told() {
         let mut state = with_accounts_in_background(&[(
@@ -554,10 +554,8 @@ mod tests {
     /// API prices has no numbers to show when the price read fails and no
     /// prices were kept. Whichever answer ends last, the usage or the
     /// prices, the cards and the notifications end the same: the user is
-    /// told once. Today the check runs only after the usage answer, so the
-    /// order "usage, then failed prices" tells nothing.
+    /// told once.
     #[test]
-    #[ignore = "PR #140 review, stage 1: fails until stage 2"]
     fn numbers_not_found_are_told_whichever_answer_ends_last() {
         let key = crate::testing::found_key("anthropic");
         let spent = otty_agents::Balance::new(None, None)
@@ -596,5 +594,66 @@ mod tests {
 
         assert_eq!(told_prices_first.len(), 1, "{told_prices_first:?}");
         assert_eq!(told_usage_first, told_prices_first);
+    }
+
+    /// Review of PR #140, point 5: of the seven readings of one account
+    /// only step 6, the genuine empty answer on screen, tells the numbers
+    /// not found, once; the same answer again tells nothing. No reading
+    /// that is partial or names parts missing tells anything.
+    #[test]
+    fn the_review_sequence_tells_numbers_not_found_once() {
+        use otty_agents::UsagePart::{ExtraUsage, Window};
+
+        let mut state = with_chatgpt();
+        let five_hours = Window { minutes: 300 };
+        let weekly = Window { minutes: 10_080 };
+        let steps = [
+            subscription_reading(Some(30.0), None, Some(10.0), vec![weekly]),
+            subscription_reading(
+                Some(40.0),
+                Some(60.0),
+                None,
+                vec![ExtraUsage],
+            ),
+            subscription_reading(
+                None,
+                Some(65.0),
+                Some(15.0),
+                vec![five_hours],
+            ),
+            subscription_reading(
+                None,
+                None,
+                None,
+                vec![five_hours, weekly, ExtraUsage],
+            ),
+            subscription_reading(
+                Some(55.0),
+                Some(70.0),
+                Some(18.0),
+                Vec::new(),
+            ),
+            subscription_reading(None, None, None, Vec::new()),
+            subscription_reading(None, None, None, Vec::new()),
+            subscription_reading(
+                Some(60.0),
+                Some(75.0),
+                Some(20.0),
+                Vec::new(),
+            ),
+        ];
+
+        let told: Vec<usize> = steps
+            .into_iter()
+            .map(|usage| {
+                let outcomes = reduce(
+                    &mut state,
+                    usage_loaded(&chatgpt_login(), usage, at(10)),
+                );
+                told_at(outcomes).len()
+            })
+            .collect();
+
+        assert_eq!(told, [0, 0, 0, 0, 0, 1, 0, 0]);
     }
 }

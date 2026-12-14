@@ -16,18 +16,17 @@ pub(crate) mod account_reads;
 pub(crate) mod add_account_dialog;
 pub(crate) mod bill;
 pub(crate) mod key_dialog;
-pub(crate) mod limits;
 pub(crate) mod login_tabs;
 pub(crate) mod naming;
 pub(crate) mod own_login_actions;
 pub(crate) mod spent_this_month;
+pub(crate) mod usage_readings;
 
 use otty_agents::{
     Account, AccountKind, FoundAccounts, GivenKey, PartNeed, Registry,
 };
 
-use self::account_reads::AccountReads;
-use self::limits::AccountLimits;
+use self::account_reads::{AccountRead, AccountReads};
 use crate::agents_setup::AgentsSetup;
 use crate::freshness::Which;
 use crate::types::{LoadedAccountUsage, LoadedBill};
@@ -67,16 +66,15 @@ impl Accounts {
         &self.reads
     }
 
-    /// The limits of the subscription `account` as its provider part in
-    /// `registry` read them; `None` before a read, or when no part reads
-    /// it.
-    pub(crate) fn limits(
+    /// What the provider part in `registry` read of `account`; `None`
+    /// before a read, or when no part reads it.
+    pub(crate) fn usage_of(
         &self,
         account: &Account,
         registry: &Registry,
-    ) -> Option<&AccountLimits> {
+    ) -> Option<&AccountRead> {
         registry.reader_of(account)?;
-        self.reads.of(account)?.limits()
+        self.reads.of(account).filter(|read| read.has_reader())
     }
 
     /// Take `found`, the accounts a read of the profiles found. An account

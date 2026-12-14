@@ -5,7 +5,7 @@ use std::time::SystemTime;
 use jiff::tz::TimeZone;
 use otty_agents::{
     Account, AccountUsage, Agent, AgentCommand, AgentEnv, AgentId,
-    AgentSession, Answer, Bill, FetchedPrices, FoundAccounts, GivenKey, Limits,
+    AgentSession, Answer, Bill, FetchedPrices, FoundAccounts, GivenKey,
     OwnLogin, Profile, ProfileStatus, ProjectStats, Registry, SessionId,
     SessionStats, SourceError, SourceFailure, Spend,
 };
@@ -123,20 +123,6 @@ pub enum SessionsRead {
     Failed(Vec<SourceFailure>),
     /// OTTY does not know the agent of the profile: it has no sessions.
     NoWay,
-}
-
-/// What a read of the limits of one subscription gave, as its account
-/// keeps them.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum LimitsRead {
-    /// The limits with the part that answered: the provider part of the
-    /// account.
-    Answered(Limits),
-    /// The part failed, with why.
-    Failed(Vec<SourceFailure>),
-    /// Nothing reads the limits: no plugin reads the account, or its part
-    /// had no way to read them.
-    NoSources,
 }
 
 /// What a count of the tokens one profile spent gave.

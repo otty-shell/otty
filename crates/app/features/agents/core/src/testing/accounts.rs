@@ -6,9 +6,9 @@ use std::time::{Duration, SystemTime};
 
 use otty_agents::{
     Account, AccountKind, AccountUsage, AgentCommand, AgentId, Billing,
-    FoundAccounts, FoundIn, GivenKey, KeyRef, LimitWindow, Limits, OwnLogin,
-    Profile, ProfileStatus, ProviderId, Registry, SourceError, UsageWindows,
-    WindowId,
+    ExtraUsage, FoundAccounts, FoundIn, GivenKey, KeyRef, LimitWindow, Limits,
+    OwnLogin, Profile, ProfileStatus, ProviderId, Registry, SourceError,
+    UsagePart, UsageWindows, WindowId,
 };
 
 use super::profiles::{claude, codex, connected, loaded_profiles};
@@ -118,6 +118,33 @@ pub(crate) fn five_hour_limits(percent: f64) -> Limits {
         Billing::UsageWindows(UsageWindows::new(vec![window], None)),
         None,
     )
+}
+
+/// A reading of a subscription, as in the review of PR #140: the
+/// five-hour window `five_hours` and the weekly one `weekly` used, in
+/// percent, the extra usage `extra` spent in dollars, and the parts named
+/// `missing`. A value left `None` is absent from the reading.
+pub(crate) fn subscription_reading(
+    five_hours: Option<f64>,
+    weekly: Option<f64>,
+    extra: Option<f64>,
+    missing: Vec<UsagePart>,
+) -> Result<AccountUsage, SourceError> {
+    let windows = [
+        (WindowId::hours(5), five_hours),
+        (WindowId::days(7), weekly),
+    ]
+    .into_iter()
+    .filter_map(|(id, percent)| Some(LimitWindow::new(id, percent?, None)))
+    .collect();
+    let extra = extra.map(|spent| {
+        ExtraUsage::new(Some(spent), None, Some(String::from("USD")))
+    });
+    let usage = UsageWindows::new(windows, extra);
+
+    Ok(limits_usage(
+        Limits::new(Billing::UsageWindows(usage), None).with_missing(missing),
+    ))
 }
 
 /// The usage of a subscription whose provider part read `limits`.

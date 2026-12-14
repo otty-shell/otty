@@ -1103,6 +1103,23 @@ mod tests {
         assert_eq!(limits.plan(), Some("Plus"));
     }
 
+    /// Review of PR #140, point 4: each read reaches the provider part, so
+    /// a Refresh right after a read reads again; no earlier answer is
+    /// given again with a new time.
+    #[test]
+    fn each_read_reaches_the_part() {
+        let mut calls = MockProviderPartCalls::new();
+        calls
+            .expect_read_usage()
+            .times(2)
+            .returning(|_, _, _, _| Ok(nothing()));
+        let provider =
+            PluginProvider::made_up("example-cloud", &["coder"], calls);
+
+        let _ = provider.read(&subscription(), &[], true, &prices());
+        let _ = provider.read(&subscription(), &[], true, &prices());
+    }
+
     /// Decision 19 of spec 2026-11-16-agents-mode: the parts a
     /// subscription's read could not give reach its limits, also when
     /// they hold extra usage.
@@ -1637,7 +1654,10 @@ mod tests {
             "the terminal closed".to_string(),
         )));
 
-        assert!(!waits_for_screen(&UsageReading::new(not_https, false), false));
+        assert!(!waits_for_screen(
+            &UsageReading::new(not_https, false),
+            false
+        ));
         assert!(!waits_for_screen(&UsageReading::new(failed, false), false));
     }
 

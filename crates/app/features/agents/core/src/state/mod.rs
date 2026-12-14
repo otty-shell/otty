@@ -44,6 +44,7 @@ pub(crate) struct AgentsState {
     env: AgentEnv,
     plugins_folder: Option<PathBuf>,
     is_active: bool,
+    is_refresh_pressed: bool,
     told: ToldProblems,
     are_plugins_loading: bool,
     profiles: Profiles,
@@ -401,6 +402,7 @@ impl AgentsState {
             env,
             plugins_folder: None,
             is_active: false,
+            is_refresh_pressed: false,
             told: ToldProblems::default(),
             are_plugins_loading: false,
             profiles: Profiles::default(),
@@ -494,6 +496,18 @@ impl AgentsState {
     /// registry: the parts that are off and the updates that wait.
     pub(crate) fn set_plugin_notes(&mut self, notes: PluginNotes) {
         self.plugin_notes = notes;
+    }
+
+    /// The user pressed Refresh: the reads the profiles read asks for
+    /// next are the user's own (review of PR #140, point 4).
+    pub(crate) fn press_refresh(&mut self) {
+        self.is_refresh_pressed = true;
+    }
+
+    /// Whether the user pressed Refresh since the reads were last asked
+    /// for; it is forgotten.
+    pub(crate) fn take_refresh_pressed(&mut self) -> bool {
+        std::mem::take(&mut self.is_refresh_pressed)
     }
 
     /// Make Agents mode active or not. Leaving it closes the open menu.

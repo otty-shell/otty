@@ -35,7 +35,8 @@ pub(crate) use left_panel::{
     LeftPanelViewModel, ProfileRowViewModel, ProfilesSectionViewModel,
 };
 pub(crate) use limits::{
-    CreditsViewModel, LimitsUsage, LimitsViewModel, UsageRowViewModel,
+    CreditsViewModel, LimitsUsage, LimitsViewModel, RowFreshness,
+    UsageRowViewModel,
 };
 pub(crate) use main_area::MainAreaViewModel;
 pub(crate) use menus::{

@@ -16,7 +16,7 @@ use otty_agents::{FetchedPrices, MoneyByKind, MoneyTotal, TokenCount};
 use otty_app_i18n::{self as i18n, Key};
 
 use super::breakdown::{Breakdown, BreakdownLine};
-use super::limits::UsageRowViewModel;
+use super::limits::{RowFreshness, UsageRowViewModel};
 use super::time_text::date_time_text;
 use super::{NOT_READ_YET, UNKNOWN};
 
@@ -43,9 +43,10 @@ pub(crate) struct MoneyViewModel {
     /// 2026-11-23-accounts-apart-from-profiles); `None` for an account that
     /// is not one, or whose bill could not be read, which `failure` tells.
     pub(crate) organization_bill: Option<OrganizationBillViewModel>,
-    /// Whether the money is older, drawn greyed, because the latest read
-    /// failed.
-    pub(crate) is_stale: bool,
+    /// Whether the money spent this month that shows, the provider's
+    /// count, the spend at API prices or the bill, is current, stale or
+    /// could not be retrieved.
+    pub(crate) spent_freshness: RowFreshness,
     /// Why the latest read failed, or why the bill could not be read.
     pub(crate) failure: Option<String>,
 }

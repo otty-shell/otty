@@ -20,15 +20,13 @@ pub(crate) fn view<'a>(
     title: &'static str,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
-    let is_stale = vm.is_stale;
-
     let figures: Vec<Element<'a, AgentsIntent>> = match vm.usage {
         LimitsUsage::Windows(windows) => windows
             .into_iter()
-            .map(|window| blocks::usage_figure(window, is_stale, palette))
+            .map(|window| blocks::usage_figure(window, palette))
             .collect(),
         LimitsUsage::Credits(credits) => {
-            vec![credits_figure(credits, is_stale, palette)]
+            vec![credits_figure(credits, palette)]
         },
     };
 
@@ -47,18 +45,19 @@ pub(crate) fn view<'a>(
 /// bar when the pool is known.
 fn credits_figure<'a>(
     credits: CreditsViewModel,
-    is_stale: bool,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
+    let is_greyed = credits.freshness.is_greyed();
     let name = i18n::t(Key::AgentsFieldCredits).to_string();
     let explain = credits
         .line
         .into_iter()
         .chain(credits.note.map(String::from))
+        .chain(credits.freshness.stale_line().map(String::from))
         .collect();
-    let value = blocks::figure_value(credits.value, is_stale, palette);
+    let value = blocks::figure_value(credits.value, is_greyed, palette);
 
-    blocks::figure(name, explain, value, credits.percent, is_stale, palette)
+    blocks::figure(name, explain, value, credits.percent, is_greyed, palette)
 }
 
 #[cfg(test)]
@@ -67,7 +66,7 @@ mod tests {
     use otty_app_theme::theme::ThemeManager;
 
     use super::*;
-    use crate::model::UsageRowViewModel;
+    use crate::model::{RowFreshness, UsageRowViewModel};
 
     fn limits() -> LimitsViewModel {
         LimitsViewModel {
@@ -80,15 +79,16 @@ mod tests {
                     resets: Some(String::from(
                         "Resets in 2 h 10 min, at 15:30",
                     )),
+                    freshness: RowFreshness::Current,
                 },
                 UsageRowViewModel {
                     name: String::from("Extra usage this month"),
                     used: String::from("$4.20"),
                     percent: None,
                     resets: None,
+                    freshness: RowFreshness::Current,
                 },
             ]),
-            is_stale: true,
             recorded: Some(String::from("Recorded in a session 1 h ago")),
             failure: Some(String::from("Could not read again: y")),
         }
@@ -150,8 +150,8 @@ mod tests {
                 percent: None,
                 line: None,
                 note: None,
+                freshness: RowFreshness::Current,
             }),
-            is_stale: false,
             ..limits()
         };
         let themes = ThemeManager::new();
@@ -173,8 +173,8 @@ mod tests {
                 percent: None,
                 line: None,
                 note: Some("This plan does not report a balance."),
+                freshness: RowFreshness::Current,
             }),
-            is_stale: false,
             recorded: None,
             failure: None,
             ..limits()

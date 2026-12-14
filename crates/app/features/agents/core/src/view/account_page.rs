@@ -125,7 +125,7 @@ mod tests {
     use crate::model::{
         AccountUsageViewModel, FactViewModel, LimitsViewModel, MoneyViewModel,
         NeedFixViewModel, NeedViewModel, NumbersCard,
-        OrganizationBillViewModel, UsageRowViewModel,
+        OrganizationBillViewModel, RowFreshness, UsageRowViewModel,
     };
     use crate::need::NeedAction;
     use crate::testing::text_at;
@@ -148,9 +148,9 @@ mod tests {
                             used: String::from("42 % used"),
                             percent: Some(42),
                             resets: None,
+                            freshness: RowFreshness::Current,
                         },
                     ]),
-                    is_stale: false,
                     recorded: None,
                     failure: None,
                 },
@@ -298,8 +298,8 @@ mod tests {
                     spent: Some(String::from("$42.00")),
                     spent_at_api_prices: None,
                     organization_bill: None,
-                    is_stale: false,
                     failure: None,
+                    spent_freshness: RowFreshness::Current,
                 },
             ))),
             ..page()
@@ -334,8 +334,8 @@ mod tests {
                         crate::testing::spent_at_api_prices(),
                     ),
                     organization_bill: None,
-                    is_stale: false,
                     failure: None,
+                    spent_freshness: RowFreshness::Current,
                 },
             ))),
             ..page()
@@ -491,8 +491,8 @@ mod tests {
                     organization_bill: Some(
                         OrganizationBillViewModel::WaitsForAdminKey,
                     ),
-                    is_stale: false,
                     failure: None,
+                    spent_freshness: RowFreshness::Current,
                 },
             ))),
             ..page()
@@ -585,9 +585,9 @@ mod tests {
                             percent: Some(25),
                             line: Some(String::from("3 760 left")),
                             note: None,
+                            freshness: RowFreshness::Current,
                         },
                     ),
-                    is_stale: false,
                     recorded: None,
                     failure: None,
                 },

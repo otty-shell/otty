@@ -150,10 +150,10 @@ mod tests {
     }
 
     /// While Agents mode is away a read may not start the agent's program:
-    /// one that gave nothing waits for it, so the card loads until the
-    /// read on screen.
+    /// one deferred for it waits, so the card loads until the read on
+    /// screen (review of PR #140, point 2).
     #[test]
-    fn an_empty_read_away_loads_until_the_read_on_screen() {
+    fn a_deferred_read_away_loads_until_the_read_on_screen() {
         let mut state = with_accounts_in_background(&[(
             codex(),
             connected(),
@@ -161,7 +161,13 @@ mod tests {
         )]);
         let _ = reduce(
             &mut state,
-            usage_loaded(&chatgpt_login(), Ok(no_limits_usage()), at(10)),
+            usage_loaded(
+                &chatgpt_login(),
+                Err(otty_agents::SourceError::NotAvailable(
+                    otty_agents::Unavailable::ProgramsNotStartedAway,
+                )),
+                at(10),
+            ),
         );
 
         let card = account_card(&state, &chatgpt_login(), now());

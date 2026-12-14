@@ -197,7 +197,6 @@ struct Terminal {
     screen: String,
 }
 
-
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;

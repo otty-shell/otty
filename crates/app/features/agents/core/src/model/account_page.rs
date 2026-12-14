@@ -139,9 +139,8 @@ fn plan(state: &AgentsState, account: &Account) -> Option<String> {
         return Some(plan.to_string());
     }
 
-    let limits = state.accounts().limits(account, state.registry())?;
-    let (answer, _) = limits.last_good()?;
-    answer.plan().map(String::from)
+    let read = state.accounts().usage_of(account, state.registry())?;
+    read.readings().plan().map(String::from)
 }
 
 #[cfg(test)]
@@ -343,7 +342,7 @@ mod tests {
         else {
             panic!("the limits block stays");
         };
-        assert!(limits.is_stale);
+        assert!(limits.windows()[0].freshness.is_greyed());
         assert_eq!(limits.windows().len(), 1, "the last numbers stay");
         assert!(limits.failure.is_some());
     }

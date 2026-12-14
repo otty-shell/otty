@@ -20,7 +20,7 @@ use otty_ui_kit::{fonts, spacing};
 
 use crate::event::AgentsIntent;
 use crate::model::{
-    BreakdownLine, FactViewModel, NumbersCard, UsageRowViewModel,
+    BreakdownLine, FactViewModel, NumbersCard, RowFreshness, UsageRowViewModel,
 };
 
 /// The widget id of the spinner of a card whose numbers are read.
@@ -183,23 +183,31 @@ pub(crate) fn figures_card<'a>(
 }
 
 /// One figure of a usage window or of money, the same for every billing:
-/// its name and when it resets, how much is used, and the bar when it has
-/// a limit.
+/// its name, when it resets and, for a stale value, when it was last
+/// observed, how much is used, and the bar when it has a limit. A stale
+/// value, or one that could not be retrieved, is greyed on its own row
+/// (review of PR #140, point 3).
 pub(crate) fn usage_figure<'a>(
     row: UsageRowViewModel,
-    is_stale: bool,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
-    let value = figure_value(row.used, is_stale, palette);
+    let is_greyed = row.freshness.is_greyed();
+    let explain = freshness_lines(&row.freshness, row.resets);
+    let value = figure_value(row.used, is_greyed, palette);
 
-    figure(
-        row.name,
-        row.resets.into_iter().collect(),
-        value,
-        row.percent,
-        is_stale,
-        palette,
-    )
+    figure(row.name, explain, value, row.percent, is_greyed, palette)
+}
+
+/// The muted lines under the name of a figure: `resets`, then when a
+/// stale value was last observed.
+pub(crate) fn freshness_lines(
+    freshness: &RowFreshness,
+    resets: Option<String>,
+) -> Vec<String> {
+    resets
+        .into_iter()
+        .chain(freshness.stale_line().map(String::from))
+        .collect()
 }
 
 /// One figure of a data card (issue 24): its name with its own muted
