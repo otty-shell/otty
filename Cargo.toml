@@ -65,7 +65,7 @@ cursor-icon = { version = "1.2.0", default-features = false }
 nix = { version = "0.31.2", features = ["term", "fs", "hostname"]}
 signal-hook = "0.4.3"
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0.149"
+serde_json = "1.0.157"
 mockall = "0.15.0"
 # Dates, times and time zones. Only `std` here: the crate that reads the
 # user's time zone turns on the features for it.
