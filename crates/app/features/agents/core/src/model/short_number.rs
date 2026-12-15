@@ -121,9 +121,12 @@ fn limits_now(state: &AgentsState, account: &Account) -> Option<ShortNumber> {
     }
 
     let (answer, _) = limits.last_good()?;
-    match answer.billing() {
-        Billing::UsageWindows(usage) => {
-            let percent = usage.most_used()?.percent_used().rounded();
+    let Billing::Subscription(usage) = answer.billing() else {
+        return None;
+    };
+    match usage.most_used() {
+        Some(most_used) => {
+            let percent = most_used.percent_used().rounded();
             let tone = if percent >= NEARLY_USED {
                 SessionTone::Waiting
             } else {
@@ -135,10 +138,7 @@ fn limits_now(state: &AgentsState, account: &Account) -> Option<ShortNumber> {
                 tone,
             ))
         },
-        Billing::Credits(credits) => {
-            Some(ShortNumber::muted(credits_left(credits)?))
-        },
-        _ => None,
+        None => Some(ShortNumber::muted(credits_left(usage.credits()?)?)),
     }
 }
 
@@ -189,7 +189,8 @@ mod tests {
     use otty_agents::fixtures::format_change;
     use otty_agents::{
         Credits, DaySpend, Dollars, Limits, ModelTokens, MoneyTotal,
-        ProfileStatus, ProviderRef, SourceError, Spend, TokenCount,
+        ProfileStatus, ProviderRef, SourceError, Spend, Subscription,
+        TokenCount,
     };
 
     use super::*;
@@ -205,7 +206,11 @@ mod tests {
 
     fn credits(left: f64) -> Limits {
         Limits::new(
-            Billing::Credits(Credits::new(Some(left), None, None, None)),
+            Billing::Subscription(Subscription::new(
+                Vec::new(),
+                Some(Credits::new(Some(left), None, None, None)),
+                None,
+            )),
             None,
         )
     }
@@ -284,7 +289,11 @@ mod tests {
     #[test]
     fn unlimited_credits_say_so() {
         let state = chatgpt_with_limits(Limits::new(
-            Billing::Credits(Credits::unlimited()),
+            Billing::Subscription(Subscription::new(
+                Vec::new(),
+                Some(Credits::unlimited()),
+                None,
+            )),
             None,
         ));
 

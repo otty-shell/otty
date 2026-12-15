@@ -487,8 +487,8 @@ mod tests {
     fn only_an_empty_answer_without_programs_waits_for_them() {
         let mut reads = AccountReads::default();
         let nothing = otty_agents::Limits::new(
-            otty_agents::Billing::UsageWindows(
-                otty_agents::UsageWindows::default(),
+            otty_agents::Billing::Subscription(
+                otty_agents::Subscription::default(),
             ),
             None,
         );
@@ -522,8 +522,8 @@ mod tests {
     fn a_reading_of_only_missing_parts_is_kept_with_its_parts() {
         let mut reads = AccountReads::default();
         let missing_only = otty_agents::Limits::new(
-            otty_agents::Billing::UsageWindows(
-                otty_agents::UsageWindows::default(),
+            otty_agents::Billing::Subscription(
+                otty_agents::Subscription::default(),
             ),
             None,
         )

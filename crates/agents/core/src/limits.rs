@@ -51,10 +51,14 @@ impl Limits {
     /// Limits from their parts.
     ///
     /// ```
-    /// use otty_agents::{Billing, Credits, Limits};
+    /// use otty_agents::{Billing, Credits, Limits, Subscription};
     ///
     /// let limits = Limits::new(
-    ///     Billing::Credits(Credits::unlimited()),
+    ///     Billing::Subscription(Subscription::new(
+    ///         Vec::new(),
+    ///         Some(Credits::unlimited()),
+    ///         None,
+    ///     )),
     ///     Some(String::from("Enterprise")),
     /// );
     ///
@@ -69,17 +73,17 @@ impl Limits {
         }
     }
 
-    /// Whether the limits hold nothing to show: usage windows with no
-    /// window, no extra usage and no part the provider part could not
-    /// read. That is the genuine empty answer of an account with no usage
-    /// to show (spec 2026-11-16-agents-mode, Decision 19); limits that
-    /// name only missing parts are a reading.
+    /// Whether the limits hold nothing to show: a subscription with no
+    /// window, no credits, no extra usage and no part the provider part
+    /// could not read. That is the genuine empty answer of an account with
+    /// no usage to show (spec 2026-11-16-agents-mode, Decision 19); limits
+    /// that name only missing parts are a reading.
     ///
     /// ```
-    /// use otty_agents::{Billing, Limits, UsagePart, UsageWindows};
+    /// use otty_agents::{Billing, Limits, Subscription, UsagePart};
     ///
     /// let nothing =
-    ///     Limits::new(Billing::UsageWindows(UsageWindows::default()), None);
+    ///     Limits::new(Billing::Subscription(Subscription::default()), None);
     ///
     /// assert!(nothing.is_nothing());
     /// assert!(!Limits::new(Billing::ApiKey, None).is_nothing());
@@ -90,8 +94,10 @@ impl Limits {
     /// );
     /// ```
     pub fn is_nothing(&self) -> bool {
-        let no_values = matches!(&self.billing, Billing::UsageWindows(usage)
-            if usage.windows().is_empty() && usage.extra_usage().is_none());
+        let no_values = matches!(&self.billing, Billing::Subscription(usage)
+            if usage.windows().is_empty()
+                && usage.credits().is_none()
+                && usage.extra_usage().is_none());
 
         no_values && self.missing.is_empty()
     }
@@ -118,10 +124,10 @@ impl Limits {
     /// read this time.
     ///
     /// ```
-    /// use otty_agents::{Billing, Limits, UsagePart, UsageWindows};
+    /// use otty_agents::{Billing, Limits, Subscription, UsagePart};
     ///
     /// let limits =
-    ///     Limits::new(Billing::UsageWindows(UsageWindows::default()), None)
+    ///     Limits::new(Billing::Subscription(Subscription::default()), None)
     ///         .with_missing(vec![UsagePart::ExtraUsage, UsagePart::ResetTimes]);
     ///
     /// assert_eq!(
@@ -139,26 +145,35 @@ impl Limits {
 /// missing: the screen shows only what the source gave.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Billing {
-    /// A subscription with usage windows.
-    UsageWindows(UsageWindows),
-    /// A pool of credits, such as an enterprise plan.
-    Credits(Credits),
+    /// A subscription: its usage windows, its credits and its extra
+    /// usage, any of them, read together.
+    Subscription(Subscription),
     /// An API key charged per token. It has no numbers of its own: the
     /// money comes from the tokens spent.
     ApiKey,
 }
 
-/// The usage windows of a subscription and its extra usage.
+/// What one reading told of a subscription: its usage windows, the
+/// credits of an account paid for by a pool of credits, and the extra
+/// usage it may buy. A reading may hold any of them together, such as a
+/// weekly window next to a balance of credits (spec
+/// 2026-11-16-agents-mode, Decision 19).
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct UsageWindows {
+pub struct Subscription {
     windows: Vec<LimitWindow>,
+    credits: Option<Credits>,
     extra_usage: Option<ExtraUsage>,
 }
 
-impl UsageWindows {
+impl Subscription {
     /// The windows of today, such as the five-hour and the weekly one.
     pub fn windows(&self) -> &[LimitWindow] {
         &self.windows
+    }
+
+    /// The credits of the account, when it is paid for by a pool of them.
+    pub fn credits(&self) -> Option<&Credits> {
+        self.credits.as_ref()
     }
 
     /// The extra usage the account may buy, when the plan has it turned on.
@@ -166,22 +181,26 @@ impl UsageWindows {
         self.extra_usage.as_ref()
     }
 
-    /// Usage windows from their parts.
+    /// A subscription from what one reading told of it.
     ///
     /// ```
-    /// use otty_agents::{LimitWindow, UsageWindows, WindowId};
+    /// use otty_agents::{Credits, LimitWindow, Subscription, WindowId};
     ///
-    /// let window = LimitWindow::new(WindowId::hours(5), 42.0, None);
-    /// let usage = UsageWindows::new(vec![window], None);
+    /// let window = LimitWindow::new(WindowId::days(7), 42.0, None);
+    /// let credits = Credits::new(Some(12.5), None, None, None);
+    /// let subscription = Subscription::new(vec![window], Some(credits), None);
     ///
-    /// assert_eq!(usage.windows().len(), 1);
+    /// assert_eq!(subscription.windows().len(), 1);
+    /// assert_eq!(subscription.credits().and_then(Credits::left), Some(12.5));
     /// ```
     pub fn new(
         windows: Vec<LimitWindow>,
+        credits: Option<Credits>,
         extra_usage: Option<ExtraUsage>,
     ) -> Self {
         Self {
             windows,
+            credits,
             extra_usage,
         }
     }
@@ -190,13 +209,14 @@ impl UsageWindows {
     /// `None` when there is no window.
     ///
     /// ```
-    /// use otty_agents::{LimitWindow, UsageWindows, WindowId};
+    /// use otty_agents::{LimitWindow, Subscription, WindowId};
     ///
-    /// let usage = UsageWindows::new(
+    /// let usage = Subscription::new(
     ///     vec![
     ///         LimitWindow::new(WindowId::hours(5), 12.0, None),
     ///         LimitWindow::new(WindowId::days(7), 42.0, None),
     ///     ],
+    ///     None,
     ///     None,
     /// );
     ///
@@ -504,7 +524,7 @@ mod tests {
     #[test]
     fn limits_of_only_missing_parts_are_not_nothing() {
         let empty =
-            Limits::new(Billing::UsageWindows(UsageWindows::default()), None);
+            Limits::new(Billing::Subscription(Subscription::default()), None);
         let missing_only = empty
             .clone()
             .with_missing(vec![UsagePart::Window { minutes: 300 }]);
@@ -518,23 +538,47 @@ mod tests {
     fn a_window_at_zero_is_a_value() {
         let window = LimitWindow::new(WindowId::hours(5), 0.0, None);
         let limits = Limits::new(
-            Billing::UsageWindows(UsageWindows::new(vec![window], None)),
+            Billing::Subscription(Subscription::new(vec![window], None, None)),
             None,
         );
 
         assert!(!limits.is_nothing());
     }
 
-    fn usage(windows: &[(WindowId, f64)]) -> UsageWindows {
+    /// The review of PR #147: a subscription holds its windows, credits
+    /// and extra usage together, and any one of them is something to show.
+    #[test]
+    fn a_subscription_holds_windows_credits_and_extra_usage_together() {
+        let window = LimitWindow::new(WindowId::days(7), 40.0, None);
+        let credits = Credits::new(Some(0.0), None, None, None);
+        let extra = ExtraUsage::new(Some(3.0), Some(50.0), None);
+        let all = Subscription::new(
+            vec![window],
+            Some(credits.clone()),
+            Some(extra.clone()),
+        );
+        let only_credits = Subscription::new(Vec::new(), Some(credits), None);
+        let only_extra = Subscription::new(Vec::new(), None, Some(extra));
+
+        assert_eq!(all.windows().len(), 1);
+        assert_eq!(all.credits().and_then(Credits::left), Some(0.0));
+        assert_eq!(all.extra_usage().and_then(ExtraUsage::spent), Some(3.0));
+        for subscription in [all, only_credits, only_extra] {
+            let limits = Limits::new(Billing::Subscription(subscription), None);
+            assert!(!limits.is_nothing(), "{limits:?}");
+        }
+    }
+
+    fn usage(windows: &[(WindowId, f64)]) -> Subscription {
         let windows = windows
             .iter()
             .map(|(id, percent)| LimitWindow::new(id.clone(), *percent, None))
             .collect();
 
-        UsageWindows::new(windows, None)
+        Subscription::new(windows, None, None)
     }
 
-    fn most_used_id(usage: &UsageWindows) -> Option<&WindowId> {
+    fn most_used_id(usage: &Subscription) -> Option<&WindowId> {
         usage.most_used().map(LimitWindow::id)
     }
 
@@ -571,7 +615,7 @@ mod tests {
     #[test]
     fn no_window_has_no_most_used_one() {
         let extra = ExtraUsage::new(Some(12.5), Some(50.0), None);
-        let usage = UsageWindows::new(Vec::new(), Some(extra));
+        let usage = Subscription::new(Vec::new(), None, Some(extra));
 
         assert_eq!(usage.most_used(), None);
     }

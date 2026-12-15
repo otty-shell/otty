@@ -1,7 +1,9 @@
 use std::time::SystemTime;
 
 use jiff::tz::TimeZone;
-use otty_agents::{Billing, Credits, ExtraUsage, LimitWindow, Percent};
+use otty_agents::{
+    Billing, Credits, ExtraUsage, LimitWindow, Percent, Subscription,
+};
 use otty_app_i18n::{self as i18n, Key};
 
 use super::reset_time::resets_text;
@@ -68,17 +70,8 @@ impl LimitsViewModel {
         };
 
         let usage = match value.billing() {
-            Billing::UsageWindows(usage) => {
-                let mut windows: Vec<UsageRowViewModel> = usage
-                    .windows()
-                    .iter()
-                    .map(|window| window_bar(window, now, time_zone))
-                    .collect();
-                windows.extend(usage.extra_usage().map(extra_usage_bar));
-                LimitsUsage::Windows(windows)
-            },
-            Billing::Credits(credits) => {
-                LimitsUsage::Credits(credits_window(credits, now, time_zone))
+            Billing::Subscription(usage) => {
+                subscription_usage(usage, now, time_zone)
             },
             _ => LimitsUsage::Windows(Vec::new()),
         };
@@ -300,12 +293,40 @@ fn credits_window(
     }
 }
 
+/// What the Usage block shows of `subscription`: a bar for each window
+/// and the extra usage, or the credits block of an account that told only
+/// its credits. The card that shows windows and credits together is the
+/// second stage of PR #140.
+fn subscription_usage(
+    subscription: &Subscription,
+    now: SystemTime,
+    time_zone: Option<&TimeZone>,
+) -> LimitsUsage {
+    let has_windows = !subscription.windows().is_empty()
+        || subscription.extra_usage().is_some();
+
+    match (has_windows, subscription.credits()) {
+        (false, Some(credits)) => {
+            LimitsUsage::Credits(credits_window(credits, now, time_zone))
+        },
+        _ => {
+            let mut windows: Vec<UsageRowViewModel> = subscription
+                .windows()
+                .iter()
+                .map(|window| window_bar(window, now, time_zone))
+                .collect();
+            windows.extend(subscription.extra_usage().map(extra_usage_bar));
+            LimitsUsage::Windows(windows)
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
     use otty_agents::{
-        Account, Limits, Profile, SourceError, Unavailable, UsageWindows,
+        Account, Limits, Profile, SourceError, Subscription, Unavailable,
         WindowId,
     };
 
@@ -396,8 +417,9 @@ mod tests {
         );
         let weekly = LimitWindow::new(WindowId::days(7), 103.4, None);
         let limits = Limits::new(
-            Billing::UsageWindows(UsageWindows::new(
+            Billing::Subscription(Subscription::new(
                 vec![five_hours, weekly],
+                None,
                 None,
             )),
             Some(String::from("Plus")),
@@ -459,7 +481,11 @@ mod tests {
         let extra =
             ExtraUsage::new(Some(4.2), Some(50.0), Some(String::from("USD")));
         let limits = Limits::new(
-            Billing::UsageWindows(UsageWindows::new(Vec::new(), Some(extra))),
+            Billing::Subscription(Subscription::new(
+                Vec::new(),
+                None,
+                Some(extra),
+            )),
             None,
         );
         read_limits(&mut state, Ok(limits), now());
@@ -663,11 +689,15 @@ mod tests {
         let mut state = with_login(codex(), chatgpt_login());
         let renews_at = now() + Duration::from_secs(14 * DAY);
         let pool = Limits::new(
-            Billing::Credits(Credits::new(
-                Some(67_999.6),
-                Some(12_000.4),
-                Some(80_000.0),
-                Some(renews_at),
+            Billing::Subscription(Subscription::new(
+                Vec::new(),
+                Some(Credits::new(
+                    Some(67_999.6),
+                    Some(12_000.4),
+                    Some(80_000.0),
+                    Some(renews_at),
+                )),
+                None,
             )),
             Some(String::from("Enterprise")),
         );
@@ -704,7 +734,11 @@ mod tests {
     fn a_credits_answer_has_credits_and_no_windows() {
         let mut state = with_login(codex(), chatgpt_login());
         let limits = Limits::new(
-            Billing::Credits(Credits::new(Some(10.0), None, None, None)),
+            Billing::Subscription(Subscription::new(
+                Vec::new(),
+                Some(Credits::new(Some(10.0), None, None, None)),
+                None,
+            )),
             None,
         );
         let _ = reduce(

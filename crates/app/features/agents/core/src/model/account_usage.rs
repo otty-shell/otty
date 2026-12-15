@@ -279,7 +279,7 @@ fn spent_at_api_prices(
 mod tests {
     use otty_agents::{
         Billing, Credits, DaySpend, Limits, ModelTokens, ProviderRef, Spend,
-        TokenCount,
+        Subscription, TokenCount,
     };
 
     use super::*;
@@ -357,10 +357,9 @@ mod tests {
     #[test]
     fn credits_show_in_a_credits_block() {
         let state = chatgpt_with_limits(Limits::new(
-            Billing::Credits(Credits::new(
-                None,
-                Some(1240.0),
-                Some(5000.0),
+            Billing::Subscription(Subscription::new(
+                Vec::new(),
+                Some(Credits::new(None, Some(1240.0), Some(5000.0), None)),
                 None,
             )),
             None,
