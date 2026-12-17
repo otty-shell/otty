@@ -89,10 +89,10 @@ pub trait Provider {
     ///     missing: Vec::new(),
     /// };
     ///
-    /// // A partial reading: the agent's `/usage` screen tells the
-    /// // five-hour window, with the reset as the agent wrote it, and no
-    /// // extra usage. The weekly window it shows too, but not that of
-    /// // each model.
+    /// // A partial reading: the screen showed the five-hour window and
+    /// // its reset text. The plugin could not retrieve the account-wide
+    /// // weekly window, the weekly model windows, exact reset times or
+    /// // extra usage.
     /// let partial = AccountUsage {
     ///     windows: vec![LimitWindow {
     ///         length_minutes: Some(300),
@@ -129,7 +129,9 @@ pub trait Provider {
     ///         action: NeedAction::OpenPage("https://example.com".to_string()),
     ///     }));
     ///
-    /// assert_eq!(partial.missing.len(), 4);
+    /// assert_eq!(partial.windows[0].length_minutes, Some(300));
+    /// assert!(partial.missing.contains(&UsagePart::Window(10080)));
+    /// assert!(partial.missing.contains(&UsagePart::ModelWindows(10080)));
     /// assert_eq!(missing_only.missing, [UsagePart::MoneyLeft]);
     /// assert!(empty.is_ok_and(|usage| usage.missing.is_empty()));
     /// assert!(failed.is_err());
