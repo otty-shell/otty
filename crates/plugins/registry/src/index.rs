@@ -13,7 +13,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use otty_plugin_manifest::{Contract, MANIFEST_FILE, Manifest, ManifestError};
+use otty_plugin_manifest::{
+    Contract, ContractVersion, MANIFEST_FILE, Manifest, ManifestError,
+};
 use otty_plugin_types::MAX_MANIFEST_BYTES;
 
 use crate::entry::{Entry, EntryError, read_entries};
@@ -290,14 +292,8 @@ fn is_old_contract_line(line: &str) -> bool {
         return false;
     };
     let is_contract = Contract::ALL.iter().any(|known| known.key() == key);
-    let Some((major, minor)) = version.split_once('.') else {
-        return false;
-    };
-    let is_number = |text: &str| {
-        !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
-    };
 
-    is_contract && is_number(major) && is_number(minor)
+    is_contract && ContractVersion::is_old_form(version)
 }
 
 /// The manifest kept in the release folder `folder` of the release `tag`,

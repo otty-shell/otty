@@ -93,65 +93,66 @@ pub(crate) fn pick_version<'a>(
 /// later one or a contract with no name here, whichever contract sorts
 /// first: a newer OTTY alone would not run the release, so it must not be
 /// told to need one. A version the catalog writes in a form this OTTY
-/// does not read, such as `0.1` of a catalog written before v1, is such
-/// an earlier one. `None` when every contract fits.
+/// does not read is such an earlier one when it is the old form
+/// `<major>.<minor>` of a known contract, such as `agents.agent 0.1` of a
+/// catalog written before v1, the rule the registry's index leaves a
+/// release out by; any other form, such as `v1.2`, and any version of a
+/// contract with no name here needs a newer OTTY. `None` when every
+/// contract fits.
 fn contract_mismatch(version: &RegistryVersion) -> Option<SkippedVersion> {
     let number = version.version().to_string();
 
-    let unreadable = version.unreadable_contracts().iter().next();
-    if let Some((key, written)) = unreadable {
-        return Some(SkippedVersion::unreadable(
-            &number,
-            key,
-            written,
-            supported_of(key),
-        ));
-    }
-
-    let mismatches: Vec<(&str, ContractVersion, SkipReason)> = version
+    let read = version
         .contracts()
         .iter()
         .filter(|(key, contract_version)| {
-            let known = Contract::ALL
-                .into_iter()
-                .find(|contract| contract.key() == key.as_str());
-
-            !known.is_some_and(|contract| contract_version.is_known(contract))
+            !known_contract(key)
+                .is_some_and(|contract| contract_version.is_known(contract))
         })
         .map(|(key, contract_version)| {
             let reason = skip_reason(key, *contract_version);
-            (key.as_str(), *contract_version, reason)
-        })
-        .collect();
+            SkippedVersion::new(&number, key, *contract_version, reason)
+        });
+    let unreadable =
+        version.unreadable_contracts().iter().map(|(key, written)| {
+            let reason = unreadable_reason(key, written);
+            SkippedVersion::unreadable(&number, key, written, reason)
+        });
+    let mismatches: Vec<SkippedVersion> = read.chain(unreadable).collect();
 
-    let earlier = mismatches.iter().find(|(_, _, reason)| {
-        matches!(reason, SkipReason::Unsupported { .. })
+    let earlier = mismatches.iter().find(|skipped| {
+        matches!(skipped.reason(), SkipReason::Unsupported { .. })
     });
-    earlier
-        .or(mismatches.first())
-        .map(|(key, contract_version, reason)| {
-            SkippedVersion::new(&number, key, *contract_version, *reason)
-        })
+    earlier.or(mismatches.first()).cloned()
 }
 
-/// The version of the contract `key` this OTTY supports. A contract it has
-/// no name for, whose version is no name either, is told against v1, the
-/// first version of every contract.
-fn supported_of(key: &str) -> ContractVersion {
+/// Why a version that exports the contract `key` at `written`, a text
+/// that is no version name, is skipped: the old form `<major>.<minor>` of
+/// a known contract came before the supported version; any other text
+/// needs a newer OTTY.
+fn unreadable_reason(key: &str, written: &str) -> SkipReason {
+    match known_contract(key) {
+        Some(contract) if ContractVersion::is_old_form(written) => {
+            SkipReason::Unsupported {
+                supported: contract.supported_version(),
+            }
+        },
+        _ => SkipReason::NeedsNewerOtty,
+    }
+}
+
+/// The contract this OTTY knows by the key `key`.
+fn known_contract(key: &str) -> Option<Contract> {
     Contract::ALL
         .into_iter()
         .find(|contract| contract.key() == key)
-        .map_or(ContractVersion::stable(1), Contract::supported_version)
 }
 
 /// Why a version that exports the contract `key` at `version` is skipped:
 /// a contract this OTTY has no name for, or a version after the one it
 /// supports, needs a newer OTTY; a version before it is unsupported.
 fn skip_reason(key: &str, version: ContractVersion) -> SkipReason {
-    let known = Contract::ALL
-        .into_iter()
-        .find(|contract| contract.key() == key);
-    let Some(contract) = known else {
+    let Some(contract) = known_contract(key) else {
         return SkipReason::NeedsNewerOtty;
     };
 
@@ -537,6 +538,67 @@ mod tests {
                 supported: ContractVersion::stable(1),
             }
         );
+    }
+
+    /// The review of PR #147: a version of a known contract written in a
+    /// form that is not the old one, such as `v1.2`, or any version of a
+    /// contract with no name here, needs a newer OTTY, named as written.
+    #[test]
+    fn a_version_of_a_new_form_or_an_unknown_contract_needs_a_newer_otty() {
+        let unknown = r#"{
+              "version": "0.3.0",
+              "contracts": {
+                "agents.agent": "v1",
+                "terminal.block": "0.1"
+              },
+              "commit": "c0ffee",
+              "files": {}
+            }"#
+        .to_string();
+        for (versions, contract, written) in [
+            (written_version("0.3.0", "v1.2"), "agents.agent", "v1.2"),
+            (unknown, "terminal.block", "0.1"),
+        ] {
+            let plugin = plugin_of_catalog(&versions);
+
+            let picked = pick_version(&plugin, None);
+
+            assert_eq!(picked.unsupported, None, "{written}");
+            assert_eq!(
+                picked.no_version_error(),
+                InstallError::NeedsNewerOtty {
+                    contract: contract.to_string(),
+                    version: written.to_string(),
+                },
+                "{written}"
+            );
+        }
+    }
+
+    /// An earlier contract still wins over one of a new form in the same
+    /// release.
+    #[test]
+    fn an_earlier_contract_wins_over_one_of_a_new_form() {
+        let plugin = plugin_of_catalog(
+            r#"{
+              "version": "0.3.0",
+              "contracts": {
+                "agents.agent": "v2.0",
+                "agents.provider": "v1beta1"
+              },
+              "commit": "c0ffee",
+              "files": {}
+            }"#,
+        );
+
+        let picked = pick_version(&plugin, None);
+
+        assert_eq!(picked.too_new, None);
+        assert!(matches!(
+            picked.no_version_error(),
+            InstallError::UnsupportedContractVersion { ref version, .. }
+                if version == "v1beta1"
+        ));
     }
 
     /// An update looks only at versions newer than the installed one.

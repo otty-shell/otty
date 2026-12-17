@@ -31,8 +31,10 @@ pub enum InstallError {
         /// The contract, such as `agents.agent`; a newer catalog may name
         /// one this OTTY has no name for.
         contract: String,
-        /// The version the `.wasm` exports, such as `v2`.
-        version: ContractVersion,
+        /// The version the `.wasm` exports, such as `v2`, or as the catalog
+        /// or the `.wasm` writes one that is no contract version, such as
+        /// `1.1.0`.
+        version: String,
     },
     /// The `.wasm` exports a version of a contract before the one this
     /// OTTY supports, such as a beta of v1 on an OTTY of v1: a newer OTTY

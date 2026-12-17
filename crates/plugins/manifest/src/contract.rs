@@ -245,6 +245,7 @@ impl ContractVersion {
     ///     Some(ContractVersion::beta(2, 3))
     /// );
     /// assert_eq!(ContractVersion::parse("0.1"), None);
+    /// assert_eq!(ContractVersion::parse("v01"), None);
     /// ```
     pub fn parse(text: &str) -> Option<Self> {
         let rest = text.strip_prefix('v')?;
@@ -267,6 +268,27 @@ impl ContractVersion {
         Some(Self { major, stage })
     }
 
+    /// Whether `text` is a version written in the old form
+    /// `<major>.<minor>`, such as `0.1`, which the contracts were named by
+    /// before v1. Such a version came before v1; any other text that is
+    /// no version name is of a form after it.
+    ///
+    /// ```
+    /// use otty_plugin_manifest::ContractVersion;
+    ///
+    /// assert!(ContractVersion::is_old_form("0.1"));
+    /// assert!(!ContractVersion::is_old_form("v1"));
+    /// assert!(!ContractVersion::is_old_form("v1.2"));
+    /// ```
+    pub fn is_old_form(text: &str) -> bool {
+        let is_number = |part: &str| {
+            !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())
+        };
+
+        text.split_once('.')
+            .is_some_and(|(major, minor)| is_number(major) && is_number(minor))
+    }
+
     /// Whether this OTTY supports this version of `contract`: only the
     /// one [`Contract::supported_version`] names.
     ///
@@ -284,14 +306,12 @@ impl ContractVersion {
 
 impl fmt::Display for ContractVersion {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let major = self.major;
+
         match self.stage {
-            Stage::Alpha(number) => {
-                write!(formatter, "v{}alpha{number}", self.major)
-            },
-            Stage::Beta(number) => {
-                write!(formatter, "v{}beta{number}", self.major)
-            },
-            Stage::Stable => write!(formatter, "v{}", self.major),
+            Stage::Alpha(number) => write!(formatter, "v{major}alpha{number}"),
+            Stage::Beta(number) => write!(formatter, "v{major}beta{number}"),
+            Stage::Stable => write!(formatter, "v{major}"),
         }
     }
 }
@@ -340,11 +360,13 @@ fn stage_of_prerelease(pre: &str) -> Option<Stage> {
     }
 }
 
-/// `text` as a number of digits only, with no sign and no space.
+/// `text` as a number of digits only, with no sign, no space and no
+/// leading zero: `0` itself is a number, `01` is not.
 fn number_of(text: &str) -> Option<u64> {
     let is_digits =
         !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
-    if !is_digits {
+    let has_leading_zero = text.len() > 1 && text.starts_with('0');
+    if !is_digits || has_leading_zero {
         return None;
     }
 
@@ -354,6 +376,38 @@ fn number_of(text: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The review of PR #147: a number with a leading zero is no version
+    /// name; a zero alone is one where a zero may be.
+    #[test]
+    fn a_version_name_with_a_leading_zero_is_refused() {
+        for text in ["v01", "v1beta01", "v1alpha00", "v010"] {
+            assert_eq!(ContractVersion::parse(text), None, "{text}");
+        }
+
+        assert_eq!(
+            ContractVersion::parse("v1beta0"),
+            Some(ContractVersion::beta(1, 0))
+        );
+        assert_eq!(
+            ContractVersion::parse("v10"),
+            Some(ContractVersion::stable(10))
+        );
+        assert_eq!(ContractVersion::parse("v0"), None);
+    }
+
+    /// The old form `<major>.<minor>` the contracts were named by before
+    /// v1, told from a new form OTTY does not read.
+    #[test]
+    fn the_old_form_of_a_version_is_major_dot_minor() {
+        for text in ["0.1", "0.2", "1.0", "10.20"] {
+            assert!(ContractVersion::is_old_form(text), "{text}");
+        }
+        for text in ["v1", "v1.2", "1", "1.0.0", "0.1-beta", ".1", "1.", "a.b"]
+        {
+            assert!(!ContractVersion::is_old_form(text), "{text}");
+        }
+    }
 
     /// Issue 21: the contracts of a domain are named by the domain and the
     /// extension point, `agents.agent`; the language receiver belongs to no

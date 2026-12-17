@@ -517,7 +517,7 @@ impl FakeVersion {
 pub(crate) fn needs_agent_v2_error() -> InstallError {
     InstallError::NeedsNewerOtty {
         contract: String::from("agents.agent"),
-        version: ContractVersion::stable(2),
+        version: "v2".to_string(),
     }
 }
 

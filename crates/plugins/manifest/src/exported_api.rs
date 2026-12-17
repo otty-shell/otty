@@ -5,7 +5,7 @@
 //! host and the registry's tool read them by one rule, and the tool builds
 //! without wasmtime.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use semver::Version;
@@ -37,7 +37,7 @@ impl ExportedApi {
     /// contracts and are left out. Refused when one contract is exported
     /// twice, or with a WIT id that is no contract version: one after the
     /// supported version, such as `2.1.0` or `1.0.1`, needs a newer OTTY,
-    /// named by its major; any other, such as the `0.1.0` of the contracts
+    /// named as written; any other, such as the `0.1.0` of the contracts
     /// before v1, is not supported. As in [`ExportedApi::check`], a
     /// contract before the supported version wins over one past it.
     ///
@@ -56,6 +56,7 @@ impl ExportedApi {
         names: impl Iterator<Item = &'a str>,
     ) -> Result<Self, ContractError> {
         let mut versions = BTreeMap::new();
+        let mut seen = BTreeSet::new();
         let mut too_new = None;
 
         for name in names {
@@ -68,6 +69,9 @@ impl ExportedApi {
             let Some(contract) = contract else {
                 continue;
             };
+            if !seen.insert(contract) {
+                return Err(ContractError::ExportedTwice(contract));
+            }
             let exported = Version::parse(version)
                 .ok()
                 .and_then(|parsed| ContractVersion::of_export(&parsed));
@@ -82,9 +86,7 @@ impl ExportedApi {
                 }
             };
 
-            if versions.insert(contract, exported).is_some() {
-                return Err(ContractError::ExportedTwice(contract));
-            }
+            versions.insert(contract, exported);
         }
 
         if let Some(error) = too_new {
@@ -141,7 +143,7 @@ impl ExportedApi {
         if let Some((contract, version)) = later {
             return Err(ContractError::NeedsNewerOtty {
                 contract: *contract,
-                version: *version,
+                version: version.to_string(),
             });
         }
 
@@ -185,20 +187,18 @@ impl fmt::Display for ExportedApi {
 
 /// Why the WIT id `version` of an export of `contract`, which has no
 /// contract version, is refused: after the supported version in the order
-/// of semver, such as `2.1.0` or `1.0.1`, it needs a newer OTTY, named by
-/// its major, `v2` or `v1`; else, such as `0.1.0`, `1.0.0-rc.1` or an id
-/// that is not semver, it is not supported.
+/// of semver, such as `2.1.0` or `1.0.1`, it needs a newer OTTY, named as
+/// written; else, such as `0.1.0`, `1.0.0-rc.1` or an id that is not
+/// semver, it is not supported.
 fn unreadable_export(contract: Contract, version: &str) -> ContractError {
     let supported = contract.supported_version();
     let first = Version::new(supported.major(), 0, 0);
-    let later = Version::parse(version)
-        .ok()
-        .filter(|parsed| *parsed > first);
+    let is_later = Version::parse(version).is_ok_and(|parsed| parsed > first);
 
-    match later {
-        Some(later) => ContractError::NeedsNewerOtty {
+    match is_later {
+        true => ContractError::NeedsNewerOtty {
             contract,
-            version: ContractVersion::stable(later.major),
+            version: version.to_string(),
         },
         _ => ContractError::UnsupportedVersion {
             contract,
@@ -318,7 +318,8 @@ mod tests {
     }
 
     /// The review of PR #147: an export past v1 that has no contract
-    /// version, such as `2.1.0` or `2.0.1`, needs a newer OTTY.
+    /// version, such as `2.1.0` or `2.0.1`, needs a newer OTTY, and is
+    /// named as the `.wasm` writes it.
     #[test]
     fn an_export_past_v1_of_another_form_needs_a_newer_otty() {
         for id in ["2.1.0", "2.0.1", "2.0.0-rc.1"] {
@@ -330,9 +331,33 @@ mod tests {
                 exported,
                 Err(ContractError::NeedsNewerOtty {
                     contract: Contract::Agent,
-                    version: ContractVersion::stable(2),
+                    version: id.to_string(),
                 }),
                 "{id}"
+            );
+        }
+    }
+
+    /// The review of PR #147: a contract exported at v1 and at a later id
+    /// of another form is exported twice, in either order.
+    #[test]
+    fn a_contract_at_v1_and_at_a_later_id_is_exported_twice() {
+        for names in [
+            [
+                "otty:agents-agent/agent@1.0.0",
+                "otty:agents-agent/agent@2.1.0",
+            ],
+            [
+                "otty:agents-agent/agent@2.1.0",
+                "otty:agents-agent/agent@1.0.0",
+            ],
+        ] {
+            let exported = ExportedApi::of_exports(names.into_iter());
+
+            assert_eq!(
+                exported,
+                Err(ContractError::ExportedTwice(Contract::Agent)),
+                "{names:?}"
             );
         }
     }
@@ -346,13 +371,18 @@ mod tests {
 
             let exported = ExportedApi::of_exports([name.as_str()].into_iter());
 
+            let error = exported.expect_err(id);
             assert_eq!(
-                exported,
-                Err(ContractError::NeedsNewerOtty {
+                error,
+                ContractError::NeedsNewerOtty {
                     contract: Contract::Agent,
-                    version: ContractVersion::stable(1),
-                }),
+                    version: id.to_string(),
+                },
                 "{id}"
+            );
+            assert_eq!(
+                error.to_string(),
+                format!("Needs a newer OTTY (agents.agent contract {id})")
             );
         }
     }
@@ -424,7 +454,7 @@ mod tests {
             error,
             ContractError::NeedsNewerOtty {
                 contract: Contract::Agent,
-                version: ContractVersion::stable(2),
+                version: "v2".to_string(),
             }
         );
         assert_eq!(
@@ -495,7 +525,7 @@ mod tests {
             checked,
             Err(ContractError::NeedsNewerOtty {
                 contract: Contract::Provider,
-                version: ContractVersion::stable(3),
+                version: "v3".to_string(),
             })
         );
     }

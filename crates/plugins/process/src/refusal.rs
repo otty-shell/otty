@@ -66,7 +66,7 @@ pub enum Refusal {
 #[cfg(test)]
 mod tests {
     use otty_plugin_manifest::{
-        Contract, ContractError, ContractVersion, PartRef, ProgramPlaceError,
+        Contract, ContractError, PartRef, ProgramPlaceError,
     };
 
     use super::*;
@@ -86,7 +86,7 @@ mod tests {
             Refusal::Load(LoadError::Contracts(
                 ContractError::NeedsNewerOtty {
                     contract: Contract::Provider,
-                    version: ContractVersion::stable(2),
+                    version: "v2".to_string(),
                 },
             )),
             Refusal::Load(LoadError::RefusedImports(vec![

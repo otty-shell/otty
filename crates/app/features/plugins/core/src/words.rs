@@ -21,7 +21,7 @@ pub(crate) fn error_text(error: &InstallError) -> String {
         },
         InstallError::NeedsNewerOtty { contract, version } => i18n::filled(
             Key::TplPluginsErrorNeedsNewerOtty,
-            &[("contract", contract), ("version", &version.to_string())],
+            &[("contract", contract), ("version", version)],
         ),
         InstallError::UnsupportedContractVersion {
             contract,
@@ -165,7 +165,7 @@ mod tests {
     fn needs_a_newer_otty_names_the_contract_and_its_version() {
         let text = error_text(&InstallError::NeedsNewerOtty {
             contract: String::from("agents.agent"),
-            version: ContractVersion::stable(2),
+            version: "v2".to_string(),
         });
 
         assert_eq!(

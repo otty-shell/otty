@@ -117,36 +117,31 @@ impl SkippedVersion {
         contract_version: ContractVersion,
         reason: SkipReason,
     ) -> Self {
-        let skip = match reason {
-            SkipReason::NeedsNewerOtty => Skip::TooNew(contract_version),
-            SkipReason::Unsupported { supported } => Skip::Earlier {
-                written: contract_version.to_string(),
-                supported,
-            },
-        };
-
-        Self {
-            version: version.to_string(),
-            contract: contract.to_string(),
-            skip,
-        }
+        Self::unreadable(
+            version,
+            contract,
+            &contract_version.to_string(),
+            reason,
+        )
     }
 
-    /// The plugin version `version`, skipped as unsupported because the
+    /// The plugin version `version`, skipped for `reason` because the
     /// catalog writes its version of the contract `contract` as `written`,
-    /// a text that is no version name this OTTY reads, such as `0.1` of a
-    /// catalog written before v1; `supported` is the version this OTTY
-    /// supports.
+    /// a text that is no version name this OTTY reads: `0.1` of a catalog
+    /// written before v1 is unsupported, a form after v1 needs a newer
+    /// OTTY. The reason names the text as written.
     ///
     /// ```
     /// use otty_plugin_manifest::ContractVersion;
-    /// use otty_plugin_types::{InstallError, SkippedVersion};
+    /// use otty_plugin_types::{InstallError, SkipReason, SkippedVersion};
     ///
     /// let skipped = SkippedVersion::unreadable(
     ///     "0.1.0",
     ///     "agents.agent",
     ///     "0.1",
-    ///     ContractVersion::stable(1),
+    ///     SkipReason::Unsupported {
+    ///         supported: ContractVersion::stable(1),
+    ///     },
     /// );
     ///
     /// assert_eq!(
@@ -163,15 +158,20 @@ impl SkippedVersion {
         version: &str,
         contract: &str,
         written: &str,
-        supported: ContractVersion,
+        reason: SkipReason,
     ) -> Self {
-        Self {
-            version: version.to_string(),
-            contract: contract.to_string(),
-            skip: Skip::Earlier {
+        let skip = match reason {
+            SkipReason::NeedsNewerOtty => Skip::TooNew(written.to_string()),
+            SkipReason::Unsupported { supported } => Skip::Earlier {
                 written: written.to_string(),
                 supported,
             },
+        };
+
+        Self {
+            version: version.to_string(),
+            contract: contract.to_string(),
+            skip,
         }
     }
 
@@ -205,9 +205,9 @@ impl SkippedVersion {
     /// ```
     pub fn error(&self) -> InstallError {
         match &self.skip {
-            Skip::TooNew(version) => InstallError::NeedsNewerOtty {
+            Skip::TooNew(written) => InstallError::NeedsNewerOtty {
                 contract: self.contract.clone(),
-                version: *version,
+                version: written.clone(),
             },
             Skip::Earlier { written, supported } => {
                 InstallError::UnsupportedContractVersion {
@@ -260,8 +260,8 @@ pub enum SkipReason {
 /// Why a version was skipped, with the contract version it exports.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Skip {
-    /// A later version than this OTTY supports.
-    TooNew(ContractVersion),
+    /// A later version than this OTTY supports, as written.
+    TooNew(String),
     /// An earlier version than `supported`, as the catalog wrote it.
     Earlier {
         written: String,
