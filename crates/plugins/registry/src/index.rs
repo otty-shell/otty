@@ -4,14 +4,16 @@
 //! whose release is not made yet is left out, so the catalog never names
 //! a file that is not there. The icon of each version is read from the
 //! manifest its release keeps, by the rule OTTY shows an installed plugin
-//! by: the icon of its first part. A release whose `CONTRACTS` this tool
-//! does not read, such as one written before v1, is left out too, with
-//! why, and the rest of the catalog is built: OTTY could not install it.
+//! by: the icon of its first part. A release whose `CONTRACTS` names a
+//! version of the old form `<major>.<minor>`, such as `agents.agent 0.1`
+//! of a release made before v1, is left out too, with why, and the rest
+//! of the catalog is built: OTTY could not install it. Any other line of
+//! `CONTRACTS` that is not read refuses the build.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use otty_plugin_manifest::{MANIFEST_FILE, Manifest, ManifestError};
+use otty_plugin_manifest::{Contract, MANIFEST_FILE, Manifest, ManifestError};
 use otty_plugin_types::MAX_MANIFEST_BYTES;
 
 use crate::entry::{Entry, EntryError, read_entries};
@@ -44,9 +46,9 @@ impl BuiltIndex {
     }
 }
 
-/// A release left out of the catalog: its `CONTRACTS` has a line this
-/// tool does not read, such as `agents.agent 0.1` of a release written
-/// before v1.
+/// A release left out of the catalog: its `CONTRACTS` names a version of
+/// the old form `<major>.<minor>`, such as `agents.agent 0.1` of a release
+/// made before v1.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("the release {tag} is left out: {error}")]
 pub struct LeftOutRelease {
@@ -109,8 +111,9 @@ pub enum IndexError {
 /// `SHA256SUMS`, `CONTRACTS` and the manifest, and whose files are under
 /// `download`. A version with no release folder is left out, and so is a
 /// plugin with no released version; a release folder with no manifest is
-/// refused. A release whose `CONTRACTS` has a line that is not read is
-/// left out and named in [`BuiltIndex::left_out`].
+/// refused. A release whose `CONTRACTS` names a version of the old form
+/// `<major>.<minor>` is left out and named in [`BuiltIndex::left_out`];
+/// any other broken line refuses the build.
 pub fn build_index(
     plugins: &Path,
     releases: &Path,
@@ -158,7 +161,7 @@ pub fn write_index(
 }
 
 /// The versions of `entry` whose release folder is in `releases`; a
-/// release whose `CONTRACTS` has a line that is not read goes to
+/// release whose `CONTRACTS` names a version of the old form goes to
 /// `left_out` instead.
 fn released_versions(
     entry: &Entry,
@@ -183,7 +186,10 @@ fn released_versions(
         let files = parse_sha256_sums(&sums).map_err(broken)?;
         let contracts = match parse_contracts(&contracts) {
             Ok(contracts) => contracts,
-            Err(error @ ReleaseFilesError::BadContractLine(_)) => {
+            Err(ReleaseFilesError::BadContractLine(line))
+                if is_old_contract_line(&line) =>
+            {
+                let error = ReleaseFilesError::BadContractLine(line);
                 left_out.push(LeftOutRelease { tag, error });
                 continue;
             },
@@ -203,6 +209,25 @@ fn released_versions(
     }
 
     Ok(versions)
+}
+
+/// Whether `line` of `CONTRACTS` names a contract this tool knows at a
+/// version of the old form `<major>.<minor>`, such as `agents.agent 0.1`
+/// of a release made before v1. Any other line that is not read is a
+/// mistake, which refuses the build.
+fn is_old_contract_line(line: &str) -> bool {
+    let Some((key, version)) = line.split_once(' ') else {
+        return false;
+    };
+    let is_contract = Contract::ALL.iter().any(|known| known.key() == key);
+    let Some((major, minor)) = version.split_once('.') else {
+        return false;
+    };
+    let is_number = |text: &str| {
+        !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
+    };
+
+    is_contract && is_number(major) && is_number(minor)
 }
 
 /// The manifest kept in the release folder `folder` of the release `tag`,
@@ -494,6 +519,35 @@ mod tests {
 
         assert_eq!(first, second);
         assert!(first.ends_with("}\n"));
+    }
+
+    /// The review of PR #147: only a release of the old form is left out;
+    /// any other line that is not read, such as two spaces or a contract
+    /// with no such name, still refuses the build.
+    #[test]
+    fn a_broken_contracts_line_of_another_kind_is_refused() {
+        for line in ["agents.agent  v1", "agent v1", "agents.other 0.1"] {
+            let folder = TempDir::new();
+            registry(folder.path(), &[("0.1.0", COMMIT_A)], &["0.1.0"]);
+            fs::write(
+                release_folder(folder.path(), "0.1.0").join(CONTRACTS_FILE),
+                format!("{line}\n"),
+            )
+            .expect("write");
+
+            let error = built(folder.path()).expect_err(line);
+
+            assert!(
+                matches!(
+                    &error,
+                    IndexError::ReleaseFiles {
+                        tag,
+                        error: ReleaseFilesError::BadContractLine(bad),
+                    } if tag == "example-v0.1.0" && bad == line
+                ),
+                "{line}: {error}"
+            );
+        }
     }
 
     #[test]

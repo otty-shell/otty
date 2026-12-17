@@ -35,9 +35,10 @@ why and exits with 1.
 `index` reads three files from each release folder `<id>-v<version>`:
 `SHA256SUMS`, `CONTRACTS` and `otty-plugin.toml`, which must be the
 manifest `SHA256SUMS` lists; a release folder with no manifest is refused.
-A release whose `CONTRACTS` has a line `index` does not read, such as
-`agents.agent 0.1` of a release made before v1, is left out of the
-catalog with a warning, and the rest is built. OTTY itself keeps a
+A release whose `CONTRACTS` names a version of the old form
+`<major>.<minor>`, such as `agents.agent 0.1` of a release made before
+v1, is left out of the catalog with a warning, and the rest is built; any
+other line `index` does not read refuses the build. OTTY itself keeps a
 contract version of another form in `registry.json` as written and
 leaves only that version out.
 From the manifest each version of `registry.json` gets an optional
