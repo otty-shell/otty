@@ -117,23 +117,29 @@ impl ExportedApi {
     /// contract exported, and every exported contract of a kind of part
     /// has a part. A version past the supported one is "Needs a newer
     /// OTTY"; one before it, such as an earlier beta, is not supported.
-    /// The versions are told first, whatever else does not fit.
+    /// The versions are told first, whatever else does not fit, and of
+    /// several, a version before the supported one wins over one past it,
+    /// whichever contract it is: a newer OTTY alone would not run the
+    /// plugin.
     pub fn check(&self, manifest: &Manifest) -> Result<(), ContractError> {
-        for (contract, version) in &self.versions {
-            let supported = contract.supported_version();
-            if *version > supported {
-                return Err(ContractError::NeedsNewerOtty {
-                    contract: *contract,
-                    version: *version,
-                });
-            }
-            if *version != supported {
-                return Err(ContractError::UnsupportedVersion {
-                    contract: *contract,
-                    version: version.to_string(),
-                    supported,
-                });
-            }
+        let earlier = self.versions.iter().find(|(contract, version)| {
+            **version < contract.supported_version()
+        });
+        if let Some((contract, version)) = earlier {
+            return Err(ContractError::UnsupportedVersion {
+                contract: *contract,
+                version: version.to_string(),
+                supported: contract.supported_version(),
+            });
+        }
+        let later = self.versions.iter().find(|(contract, version)| {
+            **version > contract.supported_version()
+        });
+        if let Some((contract, version)) = later {
+            return Err(ContractError::NeedsNewerOtty {
+                contract: *contract,
+                version: *version,
+            });
         }
 
         let parts = manifest.parts();
@@ -305,6 +311,41 @@ mod tests {
             checked,
             Err(ContractError::UnsupportedVersion {
                 contract: Contract::Agent,
+                version: "v1beta1".to_string(),
+                supported: ContractVersion::stable(1),
+            })
+        );
+    }
+
+    /// The review of PR #147: of one plugin's contracts, an earlier one
+    /// wins over a later one, whichever contract it is, since a newer
+    /// OTTY alone would not run the plugin.
+    #[test]
+    fn an_earlier_contract_wins_over_a_later_one_in_either_order() {
+        let agent_beta = exports(&[
+            "otty:agents-agent/agent@1.0.0-beta.1",
+            "otty:agents-provider/provider@2.0.0",
+        ]);
+        let provider_beta = exports(&[
+            "otty:agents-agent/agent@2.0.0",
+            "otty:agents-provider/provider@1.0.0-beta.1",
+        ]);
+
+        let agent_checked = agent_beta.check(&agent_only());
+        let provider_checked = provider_beta.check(&agent_only());
+
+        assert_eq!(
+            agent_checked,
+            Err(ContractError::UnsupportedVersion {
+                contract: Contract::Agent,
+                version: "v1beta1".to_string(),
+                supported: ContractVersion::stable(1),
+            })
+        );
+        assert_eq!(
+            provider_checked,
+            Err(ContractError::UnsupportedVersion {
+                contract: Contract::Provider,
                 version: "v1beta1".to_string(),
                 supported: ContractVersion::stable(1),
             })

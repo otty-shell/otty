@@ -61,8 +61,9 @@ pub(crate) fn pick_version<'a>(
             continue;
         }
 
-        if let Some((contract, contract_version)) = unknown_contract(version) {
-            let reason = skip_reason(contract, contract_version);
+        if let Some((contract, contract_version, reason)) =
+            contract_mismatch(version)
+        {
             let skipped = SkippedVersion::new(
                 &number.to_string(),
                 contract,
@@ -92,22 +93,35 @@ pub(crate) fn pick_version<'a>(
     }
 }
 
-/// The first contract `version` exports that this OTTY does not know, by
-/// its key, or in that version.
-fn unknown_contract(
+/// The contract of `version` that keeps this OTTY from running it, with
+/// its version and why, of all the contracts it exports that do not fit.
+/// An earlier version of a contract than the one this OTTY supports wins
+/// over a later one or a contract with no name here, whichever contract
+/// sorts first: a newer OTTY alone would not run the release, so it must
+/// not be told to need one. `None` when every contract fits.
+fn contract_mismatch(
     version: &RegistryVersion,
-) -> Option<(&str, ContractVersion)> {
-    version
+) -> Option<(&str, ContractVersion, SkipReason)> {
+    let mismatches: Vec<(&str, ContractVersion, SkipReason)> = version
         .contracts()
         .iter()
-        .find(|(key, contract_version)| {
+        .filter(|(key, contract_version)| {
             let known = Contract::ALL
                 .into_iter()
                 .find(|contract| contract.key() == key.as_str());
 
             !known.is_some_and(|contract| contract_version.is_known(contract))
         })
-        .map(|(key, contract_version)| (key.as_str(), *contract_version))
+        .map(|(key, contract_version)| {
+            let reason = skip_reason(key, *contract_version);
+            (key.as_str(), *contract_version, reason)
+        })
+        .collect();
+
+    let earlier = mismatches.iter().find(|(_, _, reason)| {
+        matches!(reason, SkipReason::Unsupported { .. })
+    });
+    earlier.or(mismatches.first()).copied()
 }
 
 /// Why a version that exports the contract `key` at `version` is skipped:
@@ -336,6 +350,88 @@ mod tests {
                 .map(|skipped| skipped.version().to_string()),
             Some("0.3.0".to_string())
         );
+    }
+
+    /// The stable version `number` whose `.wasm` exports the agent
+    /// contract at `agent` and the provider contract at `provider`.
+    fn version_with(
+        number: &str,
+        agent: ContractVersion,
+        provider: ContractVersion,
+    ) -> RegistryVersion {
+        let number = PluginVersion::parse(number).expect("a version");
+        let contracts = BTreeMap::from([
+            ("agents.agent".to_string(), agent),
+            ("agents.provider".to_string(), provider),
+        ]);
+
+        RegistryVersion::new(
+            number.semver(),
+            "c0ffee",
+            contracts,
+            BTreeMap::new(),
+        )
+    }
+
+    /// A beta of v1 for one contract and v2 for the other, in both
+    /// orders, as two releases that differ only by which contract is which.
+    fn beta_and_v2_both_ways() -> [(ContractVersion, ContractVersion); 2] {
+        let beta = ContractVersion::beta(1, 1);
+        let v2 = ContractVersion::stable(2);
+
+        [(beta, v2), (v2, beta)]
+    }
+
+    /// The review of PR #147: of one release's contracts, an earlier one
+    /// wins over a later one, whichever contract sorts first: the release
+    /// is unsupported, and no notice asks for a newer OTTY.
+    #[test]
+    fn an_earlier_contract_wins_over_a_later_one_in_one_release() {
+        for (agent, provider) in beta_and_v2_both_ways() {
+            let plugin = plugin(vec![version_with("0.2.0", agent, provider)]);
+
+            let picked = pick_version(&plugin, None);
+
+            assert_eq!(picked.version, None, "{agent} {provider}");
+            assert_eq!(picked.too_new, None, "{agent} {provider}");
+            assert!(
+                matches!(
+                    picked.no_version_error(),
+                    InstallError::UnsupportedContractVersion { ref version, .. }
+                        if version == "v1beta1"
+                ),
+                "{agent} {provider}: {:?}",
+                picked.no_version_error()
+            );
+        }
+    }
+
+    /// A release with an earlier and a later contract is skipped in
+    /// either order, and an older release built for v1 is still picked.
+    #[test]
+    fn past_a_release_of_both_mismatches_the_v1_release_is_picked() {
+        for (agent, provider) in beta_and_v2_both_ways() {
+            let plugin = plugin(vec![
+                version("0.2.0"),
+                version_with("0.3.0", agent, provider),
+            ]);
+
+            let picked = pick_version(&plugin, None);
+
+            assert_eq!(
+                picked.version.map(|version| version.version().to_string()),
+                Some("0.2.0".to_string()),
+                "{agent} {provider}"
+            );
+            assert_eq!(picked.too_new, None, "{agent} {provider}");
+            assert_eq!(
+                picked
+                    .unsupported
+                    .map(|skipped| skipped.version().to_string()),
+                Some("0.3.0".to_string()),
+                "{agent} {provider}"
+            );
+        }
     }
 
     /// An update looks only at versions newer than the installed one.
