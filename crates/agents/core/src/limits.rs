@@ -161,7 +161,9 @@ pub enum Billing {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Subscription {
     windows: Vec<LimitWindow>,
-    credits: Option<Credits>,
+    /// Boxed, as most subscriptions have none and the answers of a read
+    /// travel in the app's messages, as the credits of a `Balance` do.
+    credits: Option<Box<Credits>>,
     extra_usage: Option<ExtraUsage>,
 }
 
@@ -173,7 +175,7 @@ impl Subscription {
 
     /// The credits of the account, when it is paid for by a pool of them.
     pub fn credits(&self) -> Option<&Credits> {
-        self.credits.as_ref()
+        self.credits.as_deref()
     }
 
     /// The extra usage the account may buy, when the plan has it turned on.
@@ -200,7 +202,7 @@ impl Subscription {
     ) -> Self {
         Self {
             windows,
-            credits,
+            credits: credits.map(Box::new),
             extra_usage,
         }
     }
@@ -552,11 +554,8 @@ mod tests {
         let window = LimitWindow::new(WindowId::days(7), 40.0, None);
         let credits = Credits::new(Some(0.0), None, None, None);
         let extra = ExtraUsage::new(Some(3.0), Some(50.0), None);
-        let all = Subscription::new(
-            vec![window],
-            Some(credits.clone()),
-            Some(extra.clone()),
-        );
+        let all =
+            Subscription::new(vec![window], Some(credits), Some(extra.clone()));
         let only_credits = Subscription::new(Vec::new(), Some(credits), None);
         let only_extra = Subscription::new(Vec::new(), None, Some(extra));
 
