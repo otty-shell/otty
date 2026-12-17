@@ -14,9 +14,9 @@ use std::time::SystemTime;
 
 use otty_agents::{
     Account, AccountKind, AccountUsage, Agent, AgentCommand, AgentId,
-    ApiPrices, Balance, Bill, BillDays, FoundIn, GivenSecret, KeyLimit,
-    LaunchError, LogInWith, OwnLogin, PartNeed, Profile, ProgramPlace,
-    ProviderEntry, ProviderId, SourceError, Unavailable, agent_of,
+    ApiPrices, Bill, BillDays, FoundIn, GivenSecret, LaunchError, LogInWith,
+    OwnLogin, PartNeed, Profile, ProgramPlace, ProviderEntry, ProviderId,
+    SourceError, Unavailable, agent_of,
 };
 use otty_plugin_host::agents::agent::{HostError, ReadError};
 use otty_plugin_host::agents::prices::PriceList;
@@ -36,9 +36,7 @@ use crate::pacing::UsagePacing;
 use crate::part_need::{called_part_need, command_to_start};
 use crate::price_list::price_list;
 use crate::sessions::read_error;
-use crate::values::{
-    amount_of, credits_of, limits_of, missing_of, money_by_kind, time_of,
-};
+use crate::values::{balance_missing, balance_of, limits_missing, limits_of};
 
 /// The name of the read of a part's accounts in reports.
 const READ_ACCOUNTS: &str = "accounts";
@@ -297,7 +295,6 @@ impl PluginProvider {
             &prices,
         )?;
 
-        let missing = missing_of(&usage);
         Ok(match account.kind() {
             AccountKind::Subscription => {
                 let plan = usage
@@ -305,11 +302,15 @@ impl PluginProvider {
                     .clone()
                     .or_else(|| account.plan().map(String::from));
                 let limits = limits_of(&usage, plan);
+                let missing = limits_missing(&usage, &limits);
 
                 AccountUsage::Limits(limits.with_missing(missing))
             },
             _ => {
-                AccountUsage::Balance(balance_of(&usage).with_missing(missing))
+                let balance = balance_of(&usage);
+                let missing = balance_missing(&usage, &balance);
+
+                AccountUsage::Balance(balance.with_missing(missing))
             },
         })
     }
@@ -605,39 +606,6 @@ fn given_keys(given: &[GivenSecret]) -> Vec<GivenKey> {
             key: given.secret().secret().to_string(),
         })
         .collect()
-}
-
-/// What a key told in `usage`: the money left, the key's own limit, the
-/// money spent this month, with its kinds when the part counted it at API
-/// prices, the credits, and the time the money was true, when the part
-/// read it from an older record.
-fn balance_of(usage: &PartUsage) -> Balance {
-    let key_limit = usage.key_limit.as_ref().and_then(|limit| {
-        let used = amount_of(&limit.used)?;
-        Some(KeyLimit::new(
-            used,
-            limit.limit.as_ref().and_then(amount_of),
-        ))
-    });
-
-    let balance =
-        Balance::new(usage.left.as_ref().and_then(amount_of), key_limit)
-            .with_spent_this_month(
-                usage.spent_this_month.as_ref().and_then(amount_of),
-            )
-            .with_spent_by_kind(
-                usage
-                    .spent_this_month
-                    .as_ref()
-                    .and_then(|spent| spent.by_kind.as_ref())
-                    .map(money_by_kind),
-            )
-            .with_credits(usage.credits.as_ref().map(credits_of));
-
-    match usage.recorded_at_ms {
-        Some(millis) => balance.with_recorded_at(time_of(millis)),
-        None => balance,
-    }
 }
 
 /// The part's `answer` to a read of usage as OTTY takes it. In a read that
