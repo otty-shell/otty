@@ -514,14 +514,15 @@ mod tests {
         let vm = AccountPageViewModel {
             usage: Some(AccountUsageViewModel::Credits(LimitsViewModel {
                 updated: Some(String::from("Updated just now")),
-                usage: crate::model::LimitsUsage::Credits(
-                    crate::model::CreditsViewModel {
+                usage: crate::model::LimitsUsage::Credits {
+                    credits: crate::model::CreditsViewModel {
                         value: String::from("1 240 of 5 000 used"),
                         percent: Some(25),
                         line: Some(String::from("3 760 left")),
                         note: None,
                     },
-                ),
+                    extra_usage: None,
+                },
                 is_stale: false,
                 recorded: None,
                 failure: None,

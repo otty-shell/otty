@@ -93,7 +93,7 @@ fn limits(
     let limits =
         LimitsViewModel::from_limits(account_limits, now, state.time_zone())?;
 
-    if matches!(limits.usage, LimitsUsage::Credits(_)) {
+    if matches!(limits.usage, LimitsUsage::Credits { .. }) {
         return Some(AccountUsageViewModel::Credits(limits));
     }
     Some(AccountUsageViewModel::Limits(limits))

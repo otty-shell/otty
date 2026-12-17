@@ -102,14 +102,22 @@ impl LimitsViewModel {
     pub(crate) fn windows(&self) -> &[UsageRowViewModel] {
         match &self.usage {
             LimitsUsage::Windows(windows) => windows,
-            LimitsUsage::Credits(_) => &[],
+            LimitsUsage::Credits { .. } => &[],
         }
     }
 
     /// The credits; `None` for usage windows.
     pub(crate) fn credits(&self) -> Option<&CreditsViewModel> {
         match &self.usage {
-            LimitsUsage::Credits(credits) => Some(credits),
+            LimitsUsage::Credits { credits, .. } => Some(credits),
+            LimitsUsage::Windows(_) => None,
+        }
+    }
+
+    /// The extra usage shown with the credits; `None` for usage windows.
+    pub(crate) fn extra_usage(&self) -> Option<&UsageRowViewModel> {
+        match &self.usage {
+            LimitsUsage::Credits { extra_usage, .. } => extra_usage.as_ref(),
             LimitsUsage::Windows(_) => None,
         }
     }
@@ -122,8 +130,14 @@ pub(crate) enum LimitsUsage {
     /// One bar for each usage window, then the extra usage, in the order
     /// of the answer; none while nothing was read.
     Windows(Vec<UsageRowViewModel>),
-    /// The credits of an account paid for by credits.
-    Credits(CreditsViewModel),
+    /// The credits of an account that told no usage window, then its
+    /// extra usage, when it told one.
+    Credits {
+        /// The credits.
+        credits: CreditsViewModel,
+        /// The bar of the extra usage.
+        extra_usage: Option<UsageRowViewModel>,
+    },
 }
 
 /// One row of the Usage block: a usage window or the extra usage of a
@@ -294,20 +308,20 @@ fn credits_window(
 }
 
 /// What the Usage block shows of `subscription`: a bar for each window
-/// and the extra usage, or the credits block of an account that told only
-/// its credits. The card that shows windows and credits together is the
-/// second stage of PR #140.
+/// and the extra usage, or, with no window, the credits and the extra
+/// usage bar, as the left panel shows the credits then. The card that
+/// shows windows and credits together is the second stage of PR #140.
 fn subscription_usage(
     subscription: &Subscription,
     now: SystemTime,
     time_zone: Option<&TimeZone>,
 ) -> LimitsUsage {
-    let has_windows = !subscription.windows().is_empty()
-        || subscription.extra_usage().is_some();
+    let has_windows = !subscription.windows().is_empty();
 
     match (has_windows, subscription.credits()) {
-        (false, Some(credits)) => {
-            LimitsUsage::Credits(credits_window(credits, now, time_zone))
+        (false, Some(credits)) => LimitsUsage::Credits {
+            credits: credits_window(credits, now, time_zone),
+            extra_usage: subscription.extra_usage().map(extra_usage_bar),
         },
         _ => {
             let mut windows: Vec<UsageRowViewModel> = subscription
@@ -728,6 +742,36 @@ mod tests {
                 note: None,
             })
         );
+    }
+
+    /// The review of PR #147: credits with extra usage and no window show
+    /// the credits, as the left panel does, and the extra usage bar after
+    /// them.
+    #[test]
+    fn credits_with_extra_usage_and_no_window_show_both() {
+        let mut state = with_login(codex(), chatgpt_login());
+        let extra =
+            ExtraUsage::new(Some(4.2), Some(50.0), Some(String::from("USD")));
+        let limits = Limits::new(
+            Billing::Subscription(Subscription::new(
+                Vec::new(),
+                Some(Credits::new(Some(10.0), None, None, None)),
+                Some(extra.clone()),
+            )),
+            None,
+        );
+        let _ = reduce(
+            &mut state,
+            usage_loaded(&chatgpt_login(), Ok(limits_usage(limits)), now()),
+        );
+
+        let vm = limits_of(&state).expect("the credits show");
+
+        assert_eq!(
+            vm.credits().map(|credits| credits.value.clone()),
+            Some(i18n::filled(Key::TplAgentsCreditsLeft, &[("amount", "10")]))
+        );
+        assert_eq!(vm.extra_usage(), Some(&extra_usage_bar(&extra)));
     }
 
     #[test]
