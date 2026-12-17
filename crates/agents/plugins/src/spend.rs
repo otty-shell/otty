@@ -655,8 +655,9 @@ mod tests {
                 other => panic!("a failed read: {other:?}"),
             })
             .collect();
-        let other_part =
-            provider.read(&cloud_account(), &[], true, &Arc::default());
+        let other_part = provider
+            .read(&cloud_account(), &[], true, &Arc::default())
+            .into_usage();
 
         assert_eq!(
             failures,

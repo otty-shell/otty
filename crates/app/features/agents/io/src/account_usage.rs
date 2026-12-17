@@ -98,6 +98,7 @@ pub fn load_account_usage(
             account: fallback,
             usage: Err(read_stopped()),
             read_at: SystemTime::now(),
+            waits_for_screen: false,
         },
         AgentsIntent::AccountUsageLoaded,
     )
@@ -109,7 +110,8 @@ pub fn load_account_usage(
 /// variable. Each call reaches the provider part, which gives no earlier
 /// answer again, so the time the read ended is the time OTTY read it; a
 /// reading from an older record carries its own time (review of PR #140,
-/// point 4).
+/// point 4). A reading away that OTTY refused a program start keeps its
+/// values and waits for one read on screen (owner, 2026-12-17).
 fn read_account_usage(
     providers: &[PluginProvider],
     account: Account,
@@ -118,7 +120,7 @@ fn read_account_usage(
     prices: &Arc<ApiPrices>,
     env_var: impl Fn(&str) -> Option<String>,
 ) -> LoadedAccountUsage {
-    let usage = otty_agents_plugins::read_account_usage(
+    let read = otty_agents_plugins::read_account_usage(
         providers,
         &account,
         given,
@@ -129,7 +131,8 @@ fn read_account_usage(
 
     LoadedAccountUsage {
         account,
-        usage,
+        waits_for_screen: read.waits_for_screen(),
+        usage: read.into_usage(),
         read_at: SystemTime::now(),
     }
 }

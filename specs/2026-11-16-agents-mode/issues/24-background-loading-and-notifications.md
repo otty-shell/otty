@@ -165,3 +165,16 @@ during the user's own read is that read, and during a read of the timer or
 of the start it is one read on screen after it. The five-minute timer, no
 timer while the mode is away, and the reads again after a login, a key or
 new prices are as before.
+
+### 2026-12-17
+
+The owner added a catch-up read. A read while Agents mode is away that
+gives some values although OTTY refused to start a program for it is taken
+as a reading, its values current and the rest stale or "Could not
+retrieve", and the account waits for the screen: opening the mode reads it
+once with the program, though the read is fresh; such a read that ends
+after the mode opened is followed by one at once. The plugin layer tells it
+apart (`UsageRead::waits_for_screen`) from the host's own record that it
+refused a start during the read. A partial read with no refused start is
+the answer and is not read again while fresh. A second entry after the
+catch-up reads nothing.

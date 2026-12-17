@@ -143,6 +143,7 @@ mod tests {
                 account: organization(),
                 usage: Ok(AccountUsage::Balance(balance)),
                 read_at: at(10),
+                waits_for_screen: false,
             }),
         );
         let _ = reduce(&mut state, bill_loaded(Ok(bill_of(40, 2))));

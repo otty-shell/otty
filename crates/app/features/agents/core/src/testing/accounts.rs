@@ -163,6 +163,23 @@ pub(crate) fn usage_loaded(
         account: account.clone(),
         usage,
         read_at,
+        waits_for_screen: false,
+    })
+}
+
+/// The answer of a read of `account` while Agents mode was away that ended
+/// at `read_at` with `usage`, although OTTY refused to start a program for
+/// it: one read on screen catches up the rest.
+pub(crate) fn usage_loaded_refused(
+    account: &Account,
+    usage: AccountUsage,
+    read_at: SystemTime,
+) -> AgentsIntent {
+    AgentsIntent::AccountUsageLoaded(crate::types::LoadedAccountUsage {
+        account: account.clone(),
+        usage: Ok(usage),
+        read_at,
+        waits_for_screen: true,
     })
 }
 
@@ -260,6 +277,7 @@ pub(crate) fn with_key_read(
             account: account.clone(),
             usage,
             read_at: at(10),
+            waits_for_screen: false,
         }),
     );
 

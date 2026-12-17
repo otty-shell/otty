@@ -1434,4 +1434,101 @@ mod tests {
         assert!(skipped.is_empty(), "a read is on its way");
         assert_eq!(login_read_at(&state), read_at);
     }
+
+    // The catch-up read (owner, 2026-12-17).
+
+    /// A read away of the [`claude_login`] that gave its five-hour window
+    /// at `read_at` and named its weekly one missing, as the API gave the
+    /// one and the host refused the hidden terminal for the other.
+    fn login_partly_read(read_at: SystemTime) -> AgentsIntent {
+        let partial = five_hour_limits(10.0).with_missing(vec![
+            otty_agents::UsagePart::Window { minutes: 10_080 },
+        ]);
+
+        crate::testing::usage_loaded_refused(
+            &claude_login(),
+            limits_usage(partial),
+            read_at,
+        )
+    }
+
+    /// The same partial read, with no start refused.
+    fn login_partly_read_not_refused(read_at: SystemTime) -> AgentsIntent {
+        let partial = five_hour_limits(10.0).with_missing(vec![
+            otty_agents::UsagePart::Window { minutes: 10_080 },
+        ]);
+
+        usage_loaded(&claude_login(), Ok(limits_usage(partial)), read_at)
+    }
+
+    /// A partial read of the start with a refused start keeps its values,
+    /// and opening the mode reads once with the program, though the read
+    /// is fresh.
+    #[test]
+    fn a_partial_read_away_refused_a_start_reads_once_on_entry() {
+        let mut state = started(true, login_partly_read);
+        let percent = |state: &AgentsState| {
+            let read = state.accounts().reads().of(&claude_login())?;
+            let window = read.readings().windows().first()?;
+            window.metric().observed().map(|seen| !seen.is_stale())
+        };
+        let kept = percent(&state);
+
+        let opened = own_reads(reduce(&mut state, AgentsIntent::Enter));
+
+        assert_eq!(kept, Some(true), "the five-hour window is current");
+        assert_eq!(opened, [claude_login()]);
+    }
+
+    /// The same read landing after the mode opened reads once more at once,
+    /// with the program.
+    #[test]
+    fn a_partial_read_refused_a_start_landing_on_screen_reads_again_at_once() {
+        let mut state =
+            AgentsState::new(agents(), crate::testing::registry(), env());
+        for intent in [
+            AgentsIntent::LoadInBackground,
+            fresh_accounts_loaded(
+                &[(claude(), connected(), vec![claude_login()])],
+                crate::AgentsSetup::default(),
+            ),
+            sessions_loaded(&claude(), Vec::new()),
+            AgentsIntent::Enter,
+        ] {
+            let _ = reduce(&mut state, intent);
+        }
+
+        let landed =
+            reduce(&mut state, login_partly_read(crate::testing::real_now()));
+        let after_that =
+            reduce(&mut state, login_answered(crate::testing::real_now()));
+
+        assert_eq!(landed, vec![usage_read(claude_login(), true)]);
+        assert!(own_reads(after_that).is_empty(), "one catch-up only");
+    }
+
+    /// A partial read away with no start refused is the answer: opening the
+    /// mode while it is fresh reads nothing again.
+    #[test]
+    fn a_partial_read_away_with_no_refused_start_is_not_read_again() {
+        let mut state = started(true, login_partly_read_not_refused);
+
+        let opened = own_reads(reduce(&mut state, AgentsIntent::Enter));
+
+        assert!(opened.is_empty(), "{opened:?}");
+    }
+
+    /// Once the catch-up read ended, opening the mode again reads nothing.
+    #[test]
+    fn a_second_entry_after_the_catch_up_reads_nothing() {
+        let mut state = started(true, login_partly_read);
+        let first = own_reads(reduce(&mut state, AgentsIntent::Enter));
+        let _ = reduce(&mut state, login_answered(crate::testing::real_now()));
+        let _ = reduce(&mut state, AgentsIntent::Leave);
+
+        let second = own_reads(reduce(&mut state, AgentsIntent::Enter));
+
+        assert_eq!(first, [claude_login()]);
+        assert!(second.is_empty(), "{second:?}");
+    }
 }

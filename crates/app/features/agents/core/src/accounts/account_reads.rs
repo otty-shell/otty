@@ -18,6 +18,10 @@
 //!   changes, not even the time of the latest read, and the account waits
 //!   for a read on screen.
 //!
+//! A reading away that gave values although OTTY refused to start a
+//! program for it is taken as a reading, and the account also waits for
+//! one read on screen that catches up the rest (owner, 2026-12-17).
+//!
 //! A read asked for but not started, such as one asked while another is
 //! on its way or while the numbers are fresh, changes nothing either. A
 //! Refresh pressed while a read the user did not ask for is on its way
@@ -100,7 +104,8 @@ impl AccountRead {
     }
 
     /// Whether the usage waits for the agent's program: a read while
-    /// Agents mode was away was deferred, and the read on screen may start
+    /// Agents mode was away was deferred, or gave values although OTTY
+    /// refused to start a program for it, and the read on screen may start
     /// it.
     pub(crate) fn waits_for_programs(&self) -> bool {
         self.waits_for_programs
@@ -163,11 +168,14 @@ impl AccountRead {
     /// a deferral changes nothing and waits for the agent's program; no
     /// part that reads the account draws nothing; a failure keeps every
     /// value stale and says why; a genuine empty answer clears the
-    /// numbers; a reading is taken metric by metric.
+    /// numbers; a reading is taken metric by metric. A reading away during
+    /// which OTTY refused to start a program, `waits_for_screen`, also
+    /// waits for one read on screen to catch up the rest.
     fn apply(
         &mut self,
         usage: Result<AccountUsage, SourceError>,
         read_at: SystemTime,
+        waits_for_screen: bool,
     ) {
         if self.drops_answer {
             self.drops_answer = false;
@@ -206,7 +214,7 @@ impl AccountRead {
         }
 
         self.reads.end_at(read_at);
-        self.waits_for_programs = false;
+        self.waits_for_programs = waits_for_screen;
     }
 
     /// Forget what was read, its bill too, so the account is read again
@@ -344,7 +352,7 @@ impl AccountReads {
             return;
         };
 
-        read.apply(loaded.usage, loaded.read_at);
+        read.apply(loaded.usage, loaded.read_at, loaded.waits_for_screen);
     }
 
     /// Take the answer of the read of the bill of one organization; an
@@ -426,6 +434,7 @@ mod tests {
             account,
             usage,
             read_at,
+            waits_for_screen: false,
         }
     }
 

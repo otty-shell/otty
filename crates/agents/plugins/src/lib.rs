@@ -40,7 +40,7 @@ mod testing;
 mod timestamp;
 mod values;
 
-pub use crate::account_usage::{find_accounts, read_account_usage};
+pub use crate::account_usage::{UsageRead, find_accounts, read_account_usage};
 pub use crate::agent::PluginAgent;
 pub use crate::bill::read_bill;
 pub use crate::own_login::{log_in_command, own_login_accounts};

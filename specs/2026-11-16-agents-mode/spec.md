@@ -443,6 +443,15 @@ These override Decision 6 and the canvas where they differ.
     latest read, the card keeps loading while it has nothing to show, and
     one read on screen follows when the mode opens. This is OTTY's own
     restriction, never an answer of a plugin.
+  - **A catch-up read (owner, 2026-12-17).** A read while the mode is away
+    that gave some values although OTTY refused to start a program for it
+    is taken as a reading: its values are current, the other parts stale
+    or "Could not retrieve". The account also waits for the screen:
+    opening the mode reads it once with the program, though the read is
+    fresh, and a read like that ending after the mode opened is followed by
+    one at once. One read of an account at a time and the Refresh rules
+    still hold. A partial read during which no start was refused reads
+    nothing again.
   - Each row shows its own state: a stale row is grey with "Stale, last
     observed 12 min ago"; a fresh row is not greyed by a stale one next to
     it. A reset time shows only while it is ahead, or as the provider's

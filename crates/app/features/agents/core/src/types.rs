@@ -185,6 +185,10 @@ pub struct LoadedAccountUsage {
     pub usage: Result<AccountUsage, SourceError>,
     /// When the read ended.
     pub read_at: SystemTime,
+    /// Whether a read while Agents mode was away gave values although OTTY
+    /// refused to start a program for it: the values are taken, and one
+    /// read on screen follows to catch up the rest (owner, 2026-12-17).
+    pub waits_for_screen: bool,
 }
 
 /// The answer of [`AgentsOutcome::PrepareOwnLogin`](crate::AgentsOutcome):

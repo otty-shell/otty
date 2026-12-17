@@ -29,6 +29,7 @@ use otty_plugin_process::{
 };
 use otty_plugin_types::PluginFailureKind;
 
+use crate::account_usage::UsageRead;
 use crate::agent::program_places;
 use crate::bill::{bill_of, day_range};
 use crate::part_need::{called_part_need, command_to_start};
@@ -64,16 +65,17 @@ pub(crate) trait ProviderPartCalls: Send + Sync {
     /// `given` under their slots. The read starts the programs and hidden
     /// terminals the part declares only when `starts_programs`, and the
     /// part may price tokens at `prices` while it reads. A read that starts
-    /// none and failed because the host refused it a start gives
-    /// [`Unavailable::ProgramsNotStartedAway`]: it waits for a read on
-    /// screen.
+    /// none and failed, or gave no value, because the host refused it a
+    /// start gives [`Unavailable::ProgramsNotStartedAway`]: it waits for a
+    /// read on screen. One that gave values despite the refusal gives them,
+    /// and waits for a read on screen to catch up the rest.
     fn read_usage(
         &self,
         account: &PartAccount,
         given: &[GivenKey],
         starts_programs: bool,
         prices: &Arc<dyn PriceList>,
-    ) -> Result<PartUsage, SourceError>;
+    ) -> Result<PartReading, SourceError>;
 
     /// The bill of the organization `account` over `days`, read in its
     /// folders with the keys of `given` under their slots.
@@ -91,6 +93,41 @@ pub(crate) trait ProviderPartCalls: Send + Sync {
         &self,
         folder: &Path,
     ) -> Result<Option<AgentCommand>, SourceError>;
+}
+
+/// What a part answered a read of usage, and whether a read on screen
+/// follows to catch up what the host did not let it read away: it refused
+/// the part a start, and the part still gave values (owner, 2026-12-17).
+pub(crate) struct PartReading {
+    usage: PartUsage,
+    waits_for_screen: bool,
+}
+
+impl PartReading {
+    /// What the part answered.
+    fn usage(&self) -> &PartUsage {
+        &self.usage
+    }
+
+    /// Whether a read on screen follows to catch up the rest.
+    fn waits_for_screen(&self) -> bool {
+        self.waits_for_screen
+    }
+
+    /// The part's answer `usage`, which waits for a read on screen when
+    /// `waits_for_screen`.
+    fn new(usage: PartUsage, waits_for_screen: bool) -> Self {
+        Self {
+            usage,
+            waits_for_screen,
+        }
+    }
+}
+
+impl From<PartUsage> for PartReading {
+    fn from(usage: PartUsage) -> Self {
+        Self::new(usage, false)
+    }
 }
 
 /// One provider part of a loaded plugin, with the entry it puts in the
@@ -271,43 +308,37 @@ impl PluginProvider {
     /// or the balance, as does the time the reading was true; usage with
     /// no value and no missing part is the genuine empty answer of an
     /// account with no usage to show.
+    ///
+    /// A reading away that gave values although the host refused the part
+    /// a start waits for one read on screen to catch up the rest
+    /// ([`UsageRead::waits_for_screen`]).
     pub(crate) fn read(
         &self,
         account: &Account,
         given: &[GivenSecret],
         starts_programs: bool,
         prices: &Arc<ApiPrices>,
-    ) -> Result<AccountUsage, SourceError> {
+    ) -> UsageRead {
         if !self.reads(account) {
-            return Err(SourceError::NotAvailable(
-                Unavailable::NoAccountSource,
-            ));
+            let not_read =
+                SourceError::NotAvailable(Unavailable::NoAccountSource);
+            return UsageRead::new(Err(not_read), false);
         }
 
         let given = given_keys(given);
         let prices = price_list(prices);
-        let usage = self.calls.read_usage(
+        let reading = match self.calls.read_usage(
             &part_account(account),
             &given,
             starts_programs,
             &prices,
-        )?;
+        ) {
+            Ok(reading) => reading,
+            Err(error) => return UsageRead::new(Err(error), false),
+        };
 
-        let missing = missing_of(&usage);
-        Ok(match account.kind() {
-            AccountKind::Subscription => {
-                let plan = usage
-                    .plan
-                    .clone()
-                    .or_else(|| account.plan().map(String::from));
-                let limits = limits_of(&usage, plan);
-
-                AccountUsage::Limits(limits.with_missing(missing))
-            },
-            _ => {
-                AccountUsage::Balance(balance_of(&usage).with_missing(missing))
-            },
-        })
+        let usage = usage_of(account, reading.usage());
+        UsageRead::new(Ok(usage), reading.waits_for_screen())
     }
 
     /// The bill up to `now` of the organization `account`, read once by
@@ -455,7 +486,7 @@ impl ProviderPartCalls for PartCalls {
         given: &[GivenKey],
         starts_programs: bool,
         prices: &Arc<dyn PriceList>,
-    ) -> Result<PartUsage, SourceError> {
+    ) -> Result<PartReading, SourceError> {
         let read = |batch: &mut CallBatch<'_>| {
             batch.provider()?.read_usage(account, given, prices)
         };
@@ -464,17 +495,20 @@ impl ProviderPartCalls for PartCalls {
             false => self.part.read_starting_nothing(READ_USAGE, read)?,
         };
 
-        if waits_for_screen(&reading, starts_programs) {
+        if is_deferred(&reading, starts_programs) {
             return Err(SourceError::NotAvailable(
                 Unavailable::ProgramsNotStartedAway,
             ));
         }
-        reading.into_answer().map_err(|error| {
+        let waits_for_screen = was_refused_away(&reading, starts_programs);
+        let usage = reading.into_answer().map_err(|error| {
             let not_supported =
                 SourceError::NotAvailable(Unavailable::NoAccountSource);
 
             read_error(&self.part, READ_USAGE, &error, not_supported, None)
-        })
+        })?;
+
+        Ok(PartReading::new(usage, waits_for_screen))
     }
 
     fn read_bill(
@@ -637,21 +671,46 @@ fn balance_of(usage: &PartUsage) -> Balance {
     }
 }
 
+/// The usage of `account` the part's `usage` tells: the limits of a
+/// subscription, else the balance of a key or an organization, each with
+/// the parts the part could not read (spec Decision 19).
+fn usage_of(account: &Account, usage: &PartUsage) -> AccountUsage {
+    let missing = missing_of(usage);
+
+    match account.kind() {
+        AccountKind::Subscription => {
+            let plan = usage
+                .plan
+                .clone()
+                .or_else(|| account.plan().map(String::from));
+            let limits = limits_of(usage, plan);
+
+            AccountUsage::Limits(limits.with_missing(missing))
+        },
+        _ => AccountUsage::Balance(balance_of(usage).with_missing(missing)),
+    }
+}
+
 /// An amount of money the part read; `None` when it is not a number.
 fn amount_of(money: &Money) -> Option<Amount> {
     Amount::new(money.amount, &money.currency)
 }
 
-/// Whether the part's `reading`, in a read that starts programs only
-/// when `starts_programs`, gave nothing only because the host refused it a
-/// program or a hidden terminal: OTTY starts none while Agents mode is
-/// away. The part then failed, or answered no value, at most the parts it
-/// missed (review of PR #147). That is OTTY's own restriction, not an
-/// answer of the part, so the read waits for the next one on screen,
-/// which starts them. A refusal on screen, a refusal of anything else
-/// and a reading with values stay as they are.
-fn waits_for_screen(reading: &UsageReading, starts_programs: bool) -> bool {
-    if starts_programs || !reading.was_start_refused() {
+/// Whether the host refused the part a program or a hidden terminal in
+/// `reading`, a read that starts programs only when `starts_programs`:
+/// OTTY starts none while Agents mode is away. A refusal on screen, or of
+/// anything else, is no such refusal.
+fn was_refused_away(reading: &UsageReading, starts_programs: bool) -> bool {
+    !starts_programs && reading.was_start_refused()
+}
+
+/// Whether `reading` gave nothing only because the host refused the part
+/// a start away ([`was_refused_away`]): the part failed, or answered no
+/// value, at most the parts it missed (review of PR #147). That is OTTY's
+/// own restriction, not an answer of the part, so the read waits for the
+/// next one on screen, which starts them. A reading with values is taken.
+fn is_deferred(reading: &UsageReading, starts_programs: bool) -> bool {
+    if !was_refused_away(reading, starts_programs) {
         return false;
     }
 
@@ -1043,7 +1102,7 @@ mod tests {
         for account in [of_another_plugin, of_another_provider] {
             assert!(!provider.reads(&account));
             assert_eq!(
-                provider.read(&account, &[], true, &prices()),
+                provider.read(&account, &[], true, &prices()).into_usage(),
                 Err(SourceError::NotAvailable(Unavailable::NoAccountSource))
             );
         }
@@ -1076,13 +1135,14 @@ mod tests {
                         },
                     ],
                     ..nothing()
-                })
+                }
+                .into())
             });
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
         let account = subscription().with_plan(Some("Plus".into()));
 
-        let usage = provider.read(&account, &[], false, &prices());
+        let usage = provider.read(&account, &[], false, &prices()).into_usage();
 
         let Ok(AccountUsage::Limits(limits)) = usage else {
             panic!("the limits: {usage:?}");
@@ -1099,12 +1159,16 @@ mod tests {
         calls
             .expect_read_usage()
             .times(2)
-            .returning(|_, _, _, _| Ok(nothing()));
+            .returning(|_, _, _, _| Ok(nothing().into()));
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
 
-        let _ = provider.read(&subscription(), &[], true, &prices());
-        let _ = provider.read(&subscription(), &[], true, &prices());
+        let _ = provider
+            .read(&subscription(), &[], true, &prices())
+            .into_usage();
+        let _ = provider
+            .read(&subscription(), &[], true, &prices())
+            .into_usage();
     }
 
     /// Decision 19 of spec 2026-11-16-agents-mode: the parts a
@@ -1136,12 +1200,15 @@ mod tests {
                     PartUsagePart::ModelWindows(10080),
                 ],
                 ..nothing()
-            })
+            }
+            .into())
         });
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
 
-        let usage = provider.read(&subscription(), &[], true, &prices());
+        let usage = provider
+            .read(&subscription(), &[], true, &prices())
+            .into_usage();
 
         let Ok(AccountUsage::Limits(limits)) = &usage else {
             panic!("the limits: {usage:?}");
@@ -1169,12 +1236,13 @@ mod tests {
                 left: Some(usd(4.2)),
                 missing: vec![PartUsagePart::SpentThisMonth],
                 ..nothing()
-            })
+            }
+            .into())
         });
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
 
-        let usage = provider.read(&key(), &[], true, &prices());
+        let usage = provider.read(&key(), &[], true, &prices()).into_usage();
 
         assert_eq!(
             usage.as_ref().map(AccountUsage::missing),
@@ -1190,11 +1258,11 @@ mod tests {
         let mut calls = MockProviderPartCalls::new();
         calls
             .expect_read_usage()
-            .returning(move |_, _, _, _| Ok(answer.clone()));
+            .returning(move |_, _, _, _| Ok(answer.clone().into()));
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
 
-        provider.read(account, &[], true, &prices())
+        provider.read(account, &[], true, &prices()).into_usage()
     }
 
     /// A window of every model of `minutes`, used `percent_used`.
@@ -1458,12 +1526,13 @@ mod tests {
             Ok(PartUsage {
                 left: Some(usd(4.2)),
                 ..nothing()
-            })
+            }
+            .into())
         });
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
 
-        let usage = provider.read(&key(), &[], true, &prices());
+        let usage = provider.read(&key(), &[], true, &prices()).into_usage();
 
         assert_eq!(usage.as_ref().map(AccountUsage::missing), Ok(&[][..]));
     }
@@ -1487,7 +1556,7 @@ mod tests {
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
 
-        let usage = provider.read(&key(), &[], true, &prices());
+        let usage = provider.read(&key(), &[], true, &prices()).into_usage();
 
         assert_eq!(usage, Err(SourceError::NeedsUser(need())));
     }
@@ -1505,12 +1574,12 @@ mod tests {
                     if slot == "admin" && key == "sk-made-up-admin-1")
             })
             .times(1)
-            .returning(|_, _, _, _| Ok(nothing()));
+            .returning(|_, _, _, _| Ok(nothing().into()));
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
         let given = [given_secret("admin", "sk-made-up-admin-1")];
 
-        let usage = provider.read(&key(), &given, true, &prices());
+        let usage = provider.read(&key(), &given, true, &prices()).into_usage();
 
         assert!(matches!(usage, Ok(AccountUsage::Balance(_))), "{usage:?}");
     }
@@ -1531,12 +1600,13 @@ mod tests {
                     is_unlimited: false,
                 }),
                 ..nothing()
-            })
+            }
+            .into())
         });
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
 
-        let usage = provider.read(&key(), &[], true, &prices());
+        let usage = provider.read(&key(), &[], true, &prices()).into_usage();
 
         let Ok(AccountUsage::Balance(balance)) = usage else {
             panic!("a balance: {usage:?}");
@@ -1571,12 +1641,13 @@ mod tests {
                     ..usd(0.000_073)
                 }),
                 ..nothing()
-            })
+            }
+            .into())
         });
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
 
-        let usage = provider.read(&key(), &[], true, &prices());
+        let usage = provider.read(&key(), &[], true, &prices()).into_usage();
 
         let Ok(AccountUsage::Balance(balance)) = usage else {
             panic!("a balance: {usage:?}");
@@ -1601,7 +1672,7 @@ mod tests {
             .expect_read_usage()
             .withf(|_, _, _, prices| prices.price_of("m", None).is_some())
             .times(1)
-            .returning(|_, _, _, _| Ok(nothing()));
+            .returning(|_, _, _, _| Ok(nothing().into()));
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
         let table = PriceTable::new(vec![ModelPrice::new(
@@ -1610,7 +1681,7 @@ mod tests {
         )]);
         let prices = Arc::new(ApiPrices::new(table, Arc::default()));
 
-        let usage = provider.read(&key(), &[], true, &prices);
+        let usage = provider.read(&key(), &[], true, &prices).into_usage();
 
         assert!(usage.is_ok(), "{usage:?}");
     }
@@ -1629,12 +1700,15 @@ mod tests {
                     },
                 ),
                 ..nothing()
-            })
+            }
+            .into())
         });
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
 
-        let usage = provider.read(&subscription(), &[], true, &prices());
+        let usage = provider
+            .read(&subscription(), &[], true, &prices())
+            .into_usage();
 
         let Ok(AccountUsage::Limits(limits)) = usage else {
             panic!("the limits: {usage:?}");
@@ -1796,7 +1870,7 @@ mod tests {
     fn a_read_in_the_background_the_host_refused_a_start_waits() {
         let reading = UsageReading::new(refused(), true);
 
-        assert!(waits_for_screen(&reading, false));
+        assert!(is_deferred(&reading, false));
     }
 
     /// A read on screen may start programs, so a refusal there stays the
@@ -1805,7 +1879,7 @@ mod tests {
     fn a_read_on_screen_the_host_refused_stays_an_error() {
         let reading = UsageReading::new(refused(), true);
 
-        assert!(!waits_for_screen(&reading, true));
+        assert!(!is_deferred(&reading, true));
     }
 
     /// Only the refusal of a start waits: a read in the background that the
@@ -1820,11 +1894,8 @@ mod tests {
             "the terminal closed".to_string(),
         )));
 
-        assert!(!waits_for_screen(
-            &UsageReading::new(not_https, false),
-            false
-        ));
-        assert!(!waits_for_screen(&UsageReading::new(failed, false), false));
+        assert!(!is_deferred(&UsageReading::new(not_https, false), false));
+        assert!(!is_deferred(&UsageReading::new(failed, false), false));
     }
 
     /// A part that answered values although the host refused it a start,
@@ -1847,7 +1918,45 @@ mod tests {
 
         let reading = UsageReading::new(Ok(usage), true);
 
-        assert!(!waits_for_screen(&reading, false));
+        assert!(!is_deferred(&reading, false));
+        assert!(was_refused_away(&reading, false), "it waits to catch up");
+    }
+
+    /// Owner, 2026-12-17: a reading away that gave values although the host
+    /// refused the part a start keeps its values and waits for one read on
+    /// screen; a reading with no refusal waits for none.
+    #[test]
+    fn a_reading_with_values_after_a_refused_start_waits_to_catch_up() {
+        let five_hours = || PartUsage {
+            windows: vec![otty_plugin_host::agents::provider::LimitWindow {
+                length_minutes: Some(300),
+                model: None,
+                percent_used: 40.0,
+                resets_at_ms: None,
+                reset_text: None,
+            }],
+            missing: vec![PartUsagePart::Window(10_080)],
+            ..nothing()
+        };
+        let read =
+            |waits_for_screen: bool| {
+                let mut calls = MockProviderPartCalls::new();
+                calls.expect_read_usage().returning(move |_, _, _, _| {
+                    Ok(PartReading::new(five_hours(), waits_for_screen))
+                });
+                PluginProvider::made_up("example-cloud", &["coder"], calls)
+                    .read(&subscription(), &[], false, &prices())
+            };
+
+        let refused = read(true);
+        let not_refused = read(false);
+
+        assert!(refused.waits_for_screen());
+        assert!(matches!(
+            refused.usage(),
+            Ok(AccountUsage::Limits(limits)) if !limits.is_nothing()
+        ));
+        assert!(!not_refused.waits_for_screen());
     }
 
     /// Review of PR #147: the part's API failed and the host refused its
@@ -1870,8 +1979,8 @@ mod tests {
         let on_screen = UsageReading::new(Ok(missing_only()), true);
         let not_refused = UsageReading::new(Ok(missing_only()), false);
 
-        assert!(waits_for_screen(&away, false));
-        assert!(!waits_for_screen(&on_screen, true));
-        assert!(!waits_for_screen(&not_refused, false));
+        assert!(is_deferred(&away, false));
+        assert!(!is_deferred(&on_screen, true));
+        assert!(!is_deferred(&not_refused, false));
     }
 }
