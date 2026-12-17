@@ -29,10 +29,10 @@ impl AccountUsage {
     /// for a complete answer.
     ///
     /// ```
-    /// use otty_agents::{AccountUsage, Billing, Limits, UsagePart, UsageWindows};
+    /// use otty_agents::{AccountUsage, Billing, Limits, Subscription, UsagePart};
     ///
     /// let limits =
-    ///     Limits::new(Billing::UsageWindows(UsageWindows::default()), None)
+    ///     Limits::new(Billing::Subscription(Subscription::default()), None)
     ///         .with_missing(vec![UsagePart::ExtraUsage]);
     ///
     /// assert_eq!(
@@ -91,10 +91,10 @@ mod tests {
 
     use super::*;
     use crate::balance::Amount;
-    use crate::limits::{Billing, UsageWindows};
+    use crate::limits::{Billing, Subscription};
 
     fn windows() -> Limits {
-        Limits::new(Billing::UsageWindows(UsageWindows::default()), None)
+        Limits::new(Billing::Subscription(Subscription::default()), None)
     }
 
     /// Decision 19 of spec 2026-11-16-agents-mode: usage that names no

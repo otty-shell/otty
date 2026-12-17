@@ -8,7 +8,7 @@ use otty_agents::{
     Account, AccountKind, AccountUsage, AgentCommand, AgentId, Billing,
     ExtraUsage, FoundAccounts, FoundIn, GivenKey, KeyRef, LimitWindow, Limits,
     OwnLogin, Profile, ProfileStatus, ProviderId, Registry, SourceError,
-    UsagePart, UsageWindows, WindowId,
+    Subscription, UsagePart, WindowId,
 };
 
 use super::profiles::{claude, codex, connected, loaded_profiles};
@@ -115,7 +115,7 @@ pub(crate) fn five_hour_limits(percent: f64) -> Limits {
     let window = LimitWindow::new(WindowId::hours(5), percent, Some(resets_at));
 
     Limits::new(
-        Billing::UsageWindows(UsageWindows::new(vec![window], None)),
+        Billing::Subscription(Subscription::new(vec![window], None, None)),
         None,
     )
 }
@@ -140,10 +140,10 @@ pub(crate) fn subscription_reading(
     let extra = extra.map(|spent| {
         ExtraUsage::new(Some(spent), None, Some(String::from("USD")))
     });
-    let usage = UsageWindows::new(windows, extra);
+    let usage = Subscription::new(windows, None, extra);
 
     Ok(limits_usage(
-        Limits::new(Billing::UsageWindows(usage), None).with_missing(missing),
+        Limits::new(Billing::Subscription(usage), None).with_missing(missing),
     ))
 }
 
@@ -411,7 +411,7 @@ pub(crate) fn with_accounts_in_background(
 /// them: no window and no credits.
 pub(crate) fn no_limits_usage() -> AccountUsage {
     limits_usage(Limits::new(
-        Billing::UsageWindows(UsageWindows::default()),
+        Billing::Subscription(Subscription::default()),
         None,
     ))
 }

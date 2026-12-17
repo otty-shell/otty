@@ -640,6 +640,16 @@ owner decided:
   host would not start a program in the background is OTTY's own
   business (PR #140), not the contract's; nor are scheduling and the
   states of the screen.
+- **A mixed reading.** One reading of a subscription may hold windows,
+  credits and extra usage together, such as a weekly window next to a
+  balance of credits, as a Codex usage answer has. Every value given is
+  kept: windows never hide the credits, and credits never hide the
+  windows. A marker of one metric stays next to the value of another:
+  a window with `missing` = `[credits]` keeps the window and says the
+  credits could not be read, and the other way round. In OTTY this is one
+  `otty_agents::Subscription` with its `windows()`, `credits()` and
+  `extra_usage()`, under `Billing::Subscription`; an API key is
+  `Billing::ApiKey`, and the money of a key is a `Balance`, as before.
 - **The time of a reading.** `recorded-at-ms` tells when a reading read
   from an older record was true, for a subscription and for a key alike,
   apart from the time OTTY read it.

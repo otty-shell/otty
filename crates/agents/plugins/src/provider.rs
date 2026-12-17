@@ -14,10 +14,9 @@ use std::time::SystemTime;
 
 use otty_agents::{
     Account, AccountKind, AccountUsage, Agent, AgentCommand, AgentId, Amount,
-    ApiPrices, Balance, Bill, BillDays, Billing, ExtraUsage, FoundIn,
-    GivenSecret, KeyLimit, LaunchError, Limits, LogInWith, OwnLogin, PartNeed,
-    Profile, ProgramPlace, ProviderEntry, ProviderId, SourceError, Unavailable,
-    UsageWindows, agent_of,
+    ApiPrices, Balance, Bill, BillDays, FoundIn, GivenSecret, KeyLimit,
+    LaunchError, LogInWith, OwnLogin, PartNeed, Profile, ProgramPlace,
+    ProviderEntry, ProviderId, SourceError, Unavailable, agent_of,
 };
 use otty_plugin_host::agents::prices::PriceList;
 use otty_plugin_host::agents::provider::{
@@ -301,7 +300,7 @@ impl PluginProvider {
                     .plan
                     .clone()
                     .or_else(|| account.plan().map(String::from));
-                let limits = subscription_limits(&usage, plan);
+                let limits = limits_of(&usage, plan);
 
                 AccountUsage::Limits(limits.with_missing(missing))
             },
@@ -638,37 +637,6 @@ fn balance_of(usage: &PartUsage) -> Balance {
     }
 }
 
-/// The limits of a subscription in `usage`: its windows with the extra
-/// usage it may buy, else its credits, with the plan `plan` and the time
-/// the usage was true.
-fn subscription_limits(usage: &PartUsage, plan: Option<String>) -> Limits {
-    let with_plan = PartUsage {
-        plan,
-        ..usage.clone()
-    };
-    let limits = limits_of(&with_plan);
-
-    let (Some(extra), Billing::UsageWindows(usage)) =
-        (&usage.extra_usage, limits.billing())
-    else {
-        return limits;
-    };
-    let extra = ExtraUsage::new(
-        extra.used,
-        extra.monthly_limit,
-        extra.currency.clone(),
-    );
-    let usage = UsageWindows::new(usage.windows().to_vec(), Some(extra));
-    let with_extra = Limits::new(
-        Billing::UsageWindows(usage),
-        limits.plan().map(String::from),
-    );
-    match limits.recorded_at() {
-        Some(time) => with_extra.with_recorded_at(time),
-        None => with_extra,
-    }
-}
-
 /// An amount of money the part read; `None` when it is not a number.
 fn amount_of(money: &Money) -> Option<Amount> {
     Amount::new(money.amount, &money.currency)
@@ -691,8 +659,8 @@ mod tests {
 
     use otty_agents::fixtures::given_secret;
     use otty_agents::{
-        Credits, Dollars, ModelPrice, MoneyByKind, PriceTable, ProfileId,
-        UsagePart,
+        Billing, Credits, Dollars, ExtraUsage, Limits, ModelPrice, MoneyByKind,
+        PriceTable, ProfileId, Subscription, UsagePart, WindowId,
     };
     use otty_plugin_host::agents::agent::{HostError, ReadError};
     use otty_plugin_host::agents::prices::PricedCost;
@@ -1160,7 +1128,7 @@ mod tests {
             panic!("the limits: {usage:?}");
         };
         assert!(
-            matches!(limits.billing(), Billing::UsageWindows(windows)
+            matches!(limits.billing(), Billing::Subscription(windows)
                 if windows.extra_usage().is_some()),
             "{limits:?}"
         );
@@ -1208,6 +1176,185 @@ mod tests {
             PluginProvider::made_up("example-cloud", &["coder"], calls);
 
         provider.read(account, &[], true, &prices())
+    }
+
+    /// A window of every model of `minutes`, used `percent_used`.
+    fn part_window(
+        minutes: u32,
+        percent_used: f64,
+    ) -> otty_plugin_host::agents::provider::LimitWindow {
+        otty_plugin_host::agents::provider::LimitWindow {
+            length_minutes: Some(minutes),
+            model: None,
+            percent_used,
+            resets_at_ms: None,
+            reset_text: None,
+        }
+    }
+
+    /// Credits of a subscription with `left` left.
+    fn part_credits(left: f64) -> otty_plugin_host::agents::provider::Credits {
+        otty_plugin_host::agents::provider::Credits {
+            left: Some(left),
+            used: None,
+            pool: None,
+            renews_at_ms: None,
+            is_unlimited: false,
+        }
+    }
+
+    /// Extra usage of a subscription with `used` spent.
+    fn part_extra_usage(
+        used: f64,
+    ) -> otty_plugin_host::agents::provider::ExtraUsage {
+        otty_plugin_host::agents::provider::ExtraUsage {
+            used: Some(used),
+            monthly_limit: Some(50.0),
+            currency: None,
+        }
+    }
+
+    /// The subscription of `usage`, the limits of a read that answered.
+    fn subscription_of(
+        usage: &Result<AccountUsage, SourceError>,
+    ) -> (&Limits, &Subscription) {
+        let Ok(AccountUsage::Limits(limits)) = usage else {
+            panic!("the limits: {usage:?}");
+        };
+        let Billing::Subscription(subscription) = limits.billing() else {
+            panic!("a subscription: {limits:?}");
+        };
+
+        (limits, subscription)
+    }
+
+    /// The ids of the windows of `subscription`.
+    fn window_ids(subscription: &Subscription) -> Vec<WindowId> {
+        subscription
+            .windows()
+            .iter()
+            .map(|window| window.id().clone())
+            .collect()
+    }
+
+    /// The review of PR #147: a window and credits of zero in one reading
+    /// both reach the limits, and the markers their values answer go;
+    /// the weekly window stays missing.
+    #[test]
+    fn a_window_and_zero_credits_survive_together() {
+        let answer = PartUsage {
+            windows: vec![part_window(300, 10.0)],
+            credits: Some(part_credits(0.0)),
+            missing: vec![
+                PartUsagePart::Window(300),
+                PartUsagePart::Credits,
+                PartUsagePart::Window(10080),
+            ],
+            ..nothing()
+        };
+
+        let usage = read_as(&subscription(), answer);
+
+        let (limits, subscription) = subscription_of(&usage);
+        assert_eq!(window_ids(subscription), [WindowId::hours(5)]);
+        assert_eq!(
+            subscription.credits(),
+            Some(&Credits::new(Some(0.0), None, None, None))
+        );
+        assert_eq!(limits.missing(), [UsagePart::Window { minutes: 10080 }]);
+    }
+
+    /// Two windows and credits, read from an older record, reach the
+    /// limits together with the plan and the time they were true.
+    #[test]
+    fn two_windows_and_credits_keep_the_plan_and_the_time() {
+        let answer = PartUsage {
+            windows: vec![part_window(300, 10.0), part_window(10080, 40.0)],
+            credits: Some(part_credits(12.5)),
+            plan: Some("Pro".to_string()),
+            recorded_at_ms: Some(60_000),
+            ..nothing()
+        };
+
+        let usage = read_as(&subscription(), answer);
+
+        let (limits, subscription) = subscription_of(&usage);
+        assert_eq!(
+            window_ids(subscription),
+            [WindowId::hours(5), WindowId::days(7)]
+        );
+        assert_eq!(subscription.credits().and_then(Credits::left), Some(12.5));
+        assert_eq!(limits.plan(), Some("Pro"));
+        assert_eq!(
+            limits.recorded_at(),
+            Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(60))
+        );
+        assert!(limits.missing().is_empty());
+    }
+
+    /// Each reading keeps the value it gave and the marker of the other
+    /// metric: a window with the credits missing, then the credits with
+    /// the window missing.
+    #[test]
+    fn each_reading_keeps_its_value_and_the_marker_of_the_other() {
+        let window_read = PartUsage {
+            windows: vec![part_window(300, 10.0)],
+            missing: vec![PartUsagePart::Credits],
+            ..nothing()
+        };
+        let credits_read = PartUsage {
+            credits: Some(part_credits(12.5)),
+            missing: vec![PartUsagePart::Window(300)],
+            ..nothing()
+        };
+
+        let first = read_as(&subscription(), window_read);
+        let second = read_as(&subscription(), credits_read);
+
+        let (limits, subscription) = subscription_of(&first);
+        assert_eq!(window_ids(subscription), [WindowId::hours(5)]);
+        assert_eq!(subscription.credits(), None);
+        assert_eq!(limits.missing(), [UsagePart::Credits]);
+        let (limits, subscription) = subscription_of(&second);
+        assert!(subscription.windows().is_empty());
+        assert_eq!(subscription.credits().and_then(Credits::left), Some(12.5));
+        assert_eq!(limits.missing(), [UsagePart::Window { minutes: 300 }]);
+    }
+
+    /// Extra usage alone, and a window, credits and extra usage together:
+    /// every field given reaches the limits, and neither is empty.
+    #[test]
+    fn extra_usage_alone_and_all_three_together_survive() {
+        let extra_only = PartUsage {
+            extra_usage: Some(part_extra_usage(3.0)),
+            ..nothing()
+        };
+        let all_three = PartUsage {
+            windows: vec![part_window(300, 10.0)],
+            credits: Some(part_credits(12.5)),
+            extra_usage: Some(part_extra_usage(3.0)),
+            ..nothing()
+        };
+
+        let alone = read_as(&subscription(), extra_only);
+        let together = read_as(&subscription(), all_three);
+
+        let (limits, subscription) = subscription_of(&alone);
+        assert!(!limits.is_nothing(), "{limits:?}");
+        assert!(subscription.windows().is_empty());
+        assert_eq!(subscription.credits(), None);
+        assert_eq!(
+            subscription.extra_usage().and_then(ExtraUsage::spent),
+            Some(3.0)
+        );
+        let (limits, subscription) = subscription_of(&together);
+        assert!(!limits.is_nothing(), "{limits:?}");
+        assert_eq!(window_ids(subscription), [WindowId::hours(5)]);
+        assert_eq!(subscription.credits().and_then(Credits::left), Some(12.5));
+        assert_eq!(
+            subscription.extra_usage().and_then(ExtraUsage::spent),
+            Some(3.0)
+        );
     }
 
     /// Decision 19: a reading of only the parts the part could not read
@@ -1473,7 +1620,7 @@ mod tests {
         let Ok(AccountUsage::Limits(limits)) = usage else {
             panic!("the limits: {usage:?}");
         };
-        let Billing::UsageWindows(usage) = limits.billing() else {
+        let Billing::Subscription(usage) = limits.billing() else {
             panic!("usage windows: {limits:?}");
         };
         assert_eq!(

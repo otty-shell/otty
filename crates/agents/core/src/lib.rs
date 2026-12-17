@@ -176,7 +176,7 @@ pub use crate::given_key::{
 };
 pub use crate::launch_error::LaunchError;
 pub use crate::limits::{
-    Billing, Credits, ExtraUsage, LimitWindow, Limits, UsageWindows, WindowId,
+    Billing, Credits, ExtraUsage, LimitWindow, Limits, Subscription, WindowId,
 };
 pub use crate::local_time::{LocalNow, days_before};
 pub use crate::money_estimate::{AnswerCost, MoneyByKind, MoneyTotal};

@@ -142,15 +142,16 @@ mod tests {
             usage: Some(NumbersCard::Numbers(AccountUsageViewModel::Limits(
                 LimitsViewModel {
                     updated: Some(String::from("Updated 2 min ago")),
-                    usage: crate::model::LimitsUsage::Windows(vec![
-                        UsageRowViewModel {
+                    usage: crate::model::LimitsUsage {
+                        windows: vec![UsageRowViewModel {
                             name: String::from("5 hours"),
                             used: String::from("42 % used"),
                             percent: Some(42),
                             resets: None,
                             freshness: RowFreshness::Current,
-                        },
-                    ]),
+                        }],
+                        credits: None,
+                    },
                     recorded: None,
                     failure: None,
                 },
@@ -579,15 +580,16 @@ mod tests {
             usage: Some(NumbersCard::Numbers(AccountUsageViewModel::Credits(
                 LimitsViewModel {
                     updated: Some(String::from("Updated just now")),
-                    usage: crate::model::LimitsUsage::Credits(
-                        crate::model::CreditsViewModel {
+                    usage: crate::model::LimitsUsage {
+                        windows: Vec::new(),
+                        credits: Some(crate::model::CreditsViewModel {
                             value: String::from("1 240 of 5 000 used"),
                             percent: Some(25),
                             line: Some(String::from("3 760 left")),
                             note: None,
                             freshness: RowFreshness::Current,
-                        },
-                    ),
+                        }),
+                    },
                     recorded: None,
                     failure: None,
                 },

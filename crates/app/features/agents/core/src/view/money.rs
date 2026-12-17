@@ -270,9 +270,10 @@ mod tests {
         };
         let limits = LimitsViewModel {
             updated: Some(String::from("Updated 2 min ago")),
-            usage: crate::model::LimitsUsage::Windows(vec![row(
-                "Today", "$12.40", None,
-            )]),
+            usage: crate::model::LimitsUsage {
+                windows: vec![row("Today", "$12.40", None)],
+                credits: None,
+            },
             recorded: None,
             failure: None,
         };

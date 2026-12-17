@@ -974,8 +974,8 @@ mod tests {
     fn a_genuine_empty_answer_at_the_start_is_not_read_again_while_fresh() {
         let mut state = started(true, |read_at| {
             let nothing = otty_agents::Limits::new(
-                otty_agents::Billing::UsageWindows(
-                    otty_agents::UsageWindows::default(),
+                otty_agents::Billing::Subscription(
+                    otty_agents::Subscription::default(),
                 ),
                 None,
             );

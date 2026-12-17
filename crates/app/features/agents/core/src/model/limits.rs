@@ -1,5 +1,5 @@
 //! The Limits or Credits card of a subscription (spec Decisions 5, 9 and
-//! 10): each usage window with its bar, the extra usage, or the credits,
+//! 10): each usage window with its bar, the extra usage and the credits,
 //! built from the account's numbers metric by metric
 //! ([`UsageReadings`]). Each row says on its own whether it is current,
 //! stale with when it was last observed, or could not be retrieved
@@ -24,8 +24,7 @@ use crate::failure_text::failure_reasons;
 pub(crate) struct LimitsViewModel {
     /// When the latest reading was taken, such as "Updated 2 min ago".
     pub(crate) updated: Option<String>,
-    /// The usage windows of a subscription, or the credits of an account
-    /// paid for by credits.
+    /// The usage windows and the credits of a subscription.
     pub(crate) usage: LimitsUsage,
     /// How old the latest reading is when the source read it from a record
     /// in a session file rather than told it as it is now.
@@ -57,7 +56,7 @@ impl LimitsViewModel {
             let failures = failures?;
             return Some(Self {
                 updated: None,
-                usage: LimitsUsage::Windows(Vec::new()),
+                usage: LimitsUsage::default(),
                 recorded: None,
                 failure: Some(i18n::with_error(
                     Key::TplAgentsLimitsNotAvailable,
@@ -66,30 +65,26 @@ impl LimitsViewModel {
             });
         }
 
-        let usage = match (readings.credits(), readings.windows().is_empty()) {
-            (Some(credits), true) => {
-                LimitsUsage::Credits(credits_view(credits, now, time_zone))
-            },
-            _ => {
-                let mut rows: Vec<UsageRowViewModel> = readings
-                    .windows()
-                    .iter()
-                    .map(|window| window_row(window, now, time_zone))
-                    .collect();
-                rows.extend(
-                    readings
-                        .model_groups_not_retrieved()
-                        .iter()
-                        .map(|minutes| model_group_row(*minutes)),
-                );
-                rows.extend(
-                    readings
-                        .extra_usage()
-                        .map(|extra| extra_usage_row(extra, now)),
-                );
-                LimitsUsage::Windows(rows)
-            },
-        };
+        let mut windows: Vec<UsageRowViewModel> = readings
+            .windows()
+            .iter()
+            .map(|window| window_row(window, now, time_zone))
+            .collect();
+        windows.extend(
+            readings
+                .model_groups_not_retrieved()
+                .iter()
+                .map(|minutes| model_group_row(*minutes)),
+        );
+        windows.extend(
+            readings
+                .extra_usage()
+                .map(|extra| extra_usage_row(extra, now)),
+        );
+        let credits = readings
+            .credits()
+            .map(|credits| credits_view(credits, now, time_zone));
+        let usage = LimitsUsage { windows, credits };
 
         Some(Self {
             updated: readings
@@ -114,46 +109,39 @@ impl LimitsViewModel {
     /// Whether the block shows a number a read gave, current or stale,
     /// not only rows that could not be retrieved or why the reads failed.
     pub(crate) fn has_numbers(&self) -> bool {
-        match &self.usage {
-            LimitsUsage::Windows(rows) => {
-                rows.iter().any(UsageRowViewModel::has_number)
-            },
-            LimitsUsage::Credits(credits) => {
+        let LimitsUsage { windows, credits } = &self.usage;
+
+        windows.iter().any(UsageRowViewModel::has_number)
+            || credits.as_ref().is_some_and(|credits| {
                 credits.freshness != RowFreshness::NotRetrieved
-            },
-        }
+            })
     }
 }
 
 #[cfg(test)]
 impl LimitsViewModel {
-    /// The rows of the usage windows; none for credits.
+    /// The rows of the usage windows.
     pub(crate) fn windows(&self) -> &[UsageRowViewModel] {
-        match &self.usage {
-            LimitsUsage::Windows(windows) => windows,
-            LimitsUsage::Credits(_) => &[],
-        }
+        &self.usage.windows
     }
 
-    /// The credits; `None` for usage windows.
+    /// The credits, when the account has them.
     pub(crate) fn credits(&self) -> Option<&CreditsViewModel> {
-        match &self.usage {
-            LimitsUsage::Credits(credits) => Some(credits),
-            LimitsUsage::Windows(_) => None,
-        }
+        self.usage.credits.as_ref()
     }
 }
 
-/// What the Usage block of a subscription shows: its usage windows or its
-/// credits.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum LimitsUsage {
+/// What the Usage block of a subscription shows: its usage windows and
+/// its credits, each with its own freshness, as one reading may hold both
+/// (spec Decision 19).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct LimitsUsage {
     /// One bar for each usage window, then the groups of model windows that
     /// could not be retrieved, then the extra usage; none while nothing
     /// was read.
-    Windows(Vec<UsageRowViewModel>),
-    /// The credits of an account paid for by credits.
-    Credits(CreditsViewModel),
+    pub(crate) windows: Vec<UsageRowViewModel>,
+    /// The credits of the account, when it has them.
+    pub(crate) credits: Option<CreditsViewModel>,
 }
 
 /// How fresh the value of one row is (review of PR #140, point 3).
@@ -470,7 +458,7 @@ mod tests {
 
     use otty_agents::{
         Account, Billing, LimitWindow, Limits, Profile, SourceError,
-        Unavailable, UsagePart, UsageWindows,
+        Subscription, Unavailable, UsagePart,
     };
 
     use super::*;
@@ -569,8 +557,9 @@ mod tests {
         );
         let weekly = LimitWindow::new(WindowId::days(7), 103.4, None);
         let limits = Limits::new(
-            Billing::UsageWindows(UsageWindows::new(
+            Billing::Subscription(Subscription::new(
                 vec![five_hours, weekly],
+                None,
                 None,
             )),
             Some(String::from("Plus")),
@@ -587,22 +576,25 @@ mod tests {
                     Key::TplAgentsUpdated,
                     &[("time", &i18n::with_count(Key::TplMinutesAgo, 2))]
                 )),
-                usage: LimitsUsage::Windows(vec![
-                    UsageRowViewModel {
-                        name: String::from("5 hours"),
-                        used: percent_used(42),
-                        percent: Some(42),
-                        resets: resets_at(now() + HOUR_LATER),
-                        freshness: RowFreshness::Current,
-                    },
-                    UsageRowViewModel {
-                        name: String::from("7 days"),
-                        used: percent_used(100),
-                        percent: Some(100),
-                        resets: None,
-                        freshness: RowFreshness::Current,
-                    },
-                ]),
+                usage: LimitsUsage {
+                    windows: vec![
+                        UsageRowViewModel {
+                            name: String::from("5 hours"),
+                            used: percent_used(42),
+                            percent: Some(42),
+                            resets: resets_at(now() + HOUR_LATER),
+                            freshness: RowFreshness::Current,
+                        },
+                        UsageRowViewModel {
+                            name: String::from("7 days"),
+                            used: percent_used(100),
+                            percent: Some(100),
+                            resets: None,
+                            freshness: RowFreshness::Current,
+                        },
+                    ],
+                    credits: None
+                },
                 recorded: None,
                 failure: None,
             }
@@ -618,8 +610,8 @@ mod tests {
                 .with_reset_text("Resets Nov 20, 10am (Europe/Berlin)");
 
         let mut state = with_login(claude(), claude_login());
-        let usage = UsageWindows::new(vec![with_text, with_both], None);
-        let limits = Limits::new(Billing::UsageWindows(usage), None);
+        let usage = Subscription::new(vec![with_text, with_both], None, None);
+        let limits = Limits::new(Billing::Subscription(usage), None);
         read_limits(&mut state, Ok(limits), now());
 
         let vm = limits_of(&state).expect("the limits show");
@@ -636,7 +628,11 @@ mod tests {
         let extra =
             ExtraUsage::new(Some(4.2), Some(50.0), Some(String::from("USD")));
         let limits = Limits::new(
-            Billing::UsageWindows(UsageWindows::new(Vec::new(), Some(extra))),
+            Billing::Subscription(Subscription::new(
+                Vec::new(),
+                None,
+                Some(extra),
+            )),
             None,
         );
         read_limits(&mut state, Ok(limits), now());
@@ -848,11 +844,15 @@ mod tests {
         let mut state = with_login(codex(), chatgpt_login());
         let renews_at = now() + Duration::from_secs(14 * DAY);
         let pool = Limits::new(
-            Billing::Credits(Credits::new(
-                Some(67_999.6),
-                Some(12_000.4),
-                Some(80_000.0),
-                Some(renews_at),
+            Billing::Subscription(Subscription::new(
+                Vec::new(),
+                Some(Credits::new(
+                    Some(67_999.6),
+                    Some(12_000.4),
+                    Some(80_000.0),
+                    Some(renews_at),
+                )),
+                None,
             )),
             Some(String::from("Enterprise")),
         );
@@ -890,7 +890,11 @@ mod tests {
     fn a_credits_answer_has_credits_and_no_windows() {
         let mut state = with_login(codex(), chatgpt_login());
         let limits = Limits::new(
-            Billing::Credits(Credits::new(Some(10.0), None, None, None)),
+            Billing::Subscription(Subscription::new(
+                Vec::new(),
+                Some(Credits::new(Some(10.0), None, None, None)),
+                None,
+            )),
             None,
         );
         let _ = reduce(
@@ -907,6 +911,61 @@ mod tests {
         );
     }
 
+    /// PR #147: one subscription reading with windows and credits shows
+    /// both on the card; the credits row stays next to the windows.
+    #[test]
+    fn a_reading_with_windows_and_credits_shows_both() {
+        let mut state = with_login(codex(), chatgpt_login());
+        let limits = Limits::new(
+            Billing::Subscription(Subscription::new(
+                vec![LimitWindow::new(WindowId::hours(5), 30.0, None)],
+                Some(Credits::new(Some(10.0), None, None, None)),
+                None,
+            )),
+            None,
+        );
+        let _ = reduce(
+            &mut state,
+            usage_loaded(&chatgpt_login(), Ok(limits_usage(limits)), now()),
+        );
+
+        let vm = limits_of(&state).expect("the limits show");
+
+        let windows: Vec<&str> =
+            vm.windows().iter().map(|row| row.used.as_str()).collect();
+        assert_eq!(windows, [percent_used(30)]);
+        assert_eq!(
+            vm.credits().map(|credits| credits.value.clone()),
+            Some(i18n::filled(Key::TplAgentsCreditsLeft, &[("amount", "10")]))
+        );
+        assert!(vm.has_numbers());
+    }
+
+    /// Zero credits left are shown as 0, not hidden.
+    #[test]
+    fn zero_credits_left_show_as_zero() {
+        let mut state = with_login(codex(), chatgpt_login());
+        let limits = Limits::new(
+            Billing::Subscription(Subscription::new(
+                vec![LimitWindow::new(WindowId::hours(5), 30.0, None)],
+                Some(Credits::new(Some(0.0), None, None, None)),
+                None,
+            )),
+            None,
+        );
+        let _ = reduce(
+            &mut state,
+            usage_loaded(&chatgpt_login(), Ok(limits_usage(limits)), now()),
+        );
+
+        let vm = limits_of(&state).expect("the limits show");
+
+        assert_eq!(
+            vm.credits().map(|credits| credits.value.clone()),
+            Some(i18n::filled(Key::TplAgentsCreditsLeft, &[("amount", "0")]))
+        );
+    }
+
     /// Review of PR #140, point 5: a known reset passes while a refresh
     /// fails. The percent of the period before stays, stale, with when it
     /// was observed, the countdown stops, and the next reset is unknown;
@@ -918,10 +977,10 @@ mod tests {
         let passed_reset = now() - Duration::from_secs(HOUR);
         let window =
             LimitWindow::new(WindowId::hours(5), 40.0, Some(passed_reset));
-        let usage = UsageWindows::new(vec![window], None);
+        let usage = Subscription::new(vec![window], None, None);
         read_limits(
             &mut state,
-            Ok(Limits::new(Billing::UsageWindows(usage), None)),
+            Ok(Limits::new(Billing::Subscription(usage), None)),
             two_hours_ago,
         );
         let down = SourceError::Network(String::from("down"));
@@ -947,20 +1006,20 @@ mod tests {
         let mut state = with_login(claude(), claude_login());
         let ten_minutes_ago = now() - Duration::from_secs(10 * MINUTE);
         let five_hours = LimitWindow::new(WindowId::hours(5), 30.0, None);
-        let first = UsageWindows::new(vec![five_hours], None);
+        let first = Subscription::new(vec![five_hours], None, None);
         read_limits(
             &mut state,
-            Ok(Limits::new(Billing::UsageWindows(first), None)
+            Ok(Limits::new(Billing::Subscription(first), None)
                 .with_missing(vec![UsagePart::Window { minutes: 10_080 }])),
             ten_minutes_ago,
         );
         let not_retrieved = limits_of(&state).expect("the limits show");
         let weekly = LimitWindow::new(WindowId::days(7), 60.0, None);
-        let second = UsageWindows::new(vec![weekly], None);
+        let second = Subscription::new(vec![weekly], None, None);
         read_limits(
             &mut state,
             Ok(
-                Limits::new(Billing::UsageWindows(second), None).with_missing(
+                Limits::new(Billing::Subscription(second), None).with_missing(
                     vec![
                         UsagePart::Window { minutes: 300 },
                         UsagePart::ModelWindows { minutes: 10_080 },
@@ -1007,7 +1066,7 @@ mod tests {
     fn a_reading_of_only_missing_parts_has_no_numbers() {
         let mut state = with_login(claude(), claude_login());
         let nothing =
-            Limits::new(Billing::UsageWindows(UsageWindows::default()), None)
+            Limits::new(Billing::Subscription(Subscription::default()), None)
                 .with_missing(vec![UsagePart::Window { minutes: 300 }]);
         read_limits(&mut state, Ok(nothing), now());
 

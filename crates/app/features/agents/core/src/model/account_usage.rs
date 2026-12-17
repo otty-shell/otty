@@ -104,7 +104,7 @@ pub(crate) fn spent_amount_text(spent: &SpentThisMonth<'_>) -> String {
     }
 }
 
-/// The usage windows or the credits of a subscription, as the reads of
+/// The usage windows and the credits of a subscription, as the reads of
 /// its provider part left them. The login hint is left out: the need of
 /// the page says what to do.
 fn limits(
@@ -115,7 +115,9 @@ fn limits(
     let read = state.accounts().usage_of(account, state.registry())?;
     let limits = LimitsViewModel::of(read, now, state.time_zone())?;
 
-    if matches!(limits.usage, LimitsUsage::Credits(_)) {
+    // An account that told only its credits has the Credits card.
+    let LimitsUsage { windows, credits } = &limits.usage;
+    if windows.is_empty() && credits.is_some() {
         return Some(AccountUsageViewModel::Credits(limits));
     }
     Some(AccountUsageViewModel::Limits(limits))
@@ -377,7 +379,7 @@ fn spent_at_api_prices(
 mod tests {
     use otty_agents::{
         Balance, Billing, Credits, DaySpend, Limits, ModelTokens, ProviderRef,
-        Spend, TokenCount,
+        Spend, Subscription, TokenCount,
     };
 
     use super::*;
@@ -455,10 +457,9 @@ mod tests {
     #[test]
     fn credits_show_in_a_credits_block() {
         let state = chatgpt_with_limits(Limits::new(
-            Billing::Credits(Credits::new(
-                None,
-                Some(1240.0),
-                Some(5000.0),
+            Billing::Subscription(Subscription::new(
+                Vec::new(),
+                Some(Credits::new(None, Some(1240.0), Some(5000.0), None)),
                 None,
             )),
             None,

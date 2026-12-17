@@ -6,8 +6,8 @@
 use std::time::{Duration, SystemTime};
 
 use otty_agents::{
-    Billing, Credits, Dollars, LimitWindow, Limits, MoneyByKind, Profile,
-    ProviderRef, TokenCount, UsagePart, UsageWindows, WindowId,
+    Billing, Credits, Dollars, ExtraUsage, LimitWindow, Limits, MoneyByKind,
+    Profile, ProviderRef, Subscription, TokenCount, UsagePart, WindowId,
 };
 use otty_plugin_host::agents::agent::{
     PricedCost, Profile as PartProfile, ProviderRef as PartProviderRef,
@@ -68,10 +68,11 @@ pub(crate) fn provider_of(provider: &PartProviderRef) -> ProviderRef {
     }
 }
 
-/// The limits in the usage a provider part read: its usage windows,
-/// else its credits; a plan and the time the usage was true, when the
-/// part tells.
-pub(crate) fn limits_of(limits: &PartUsage) -> Limits {
+/// The limits of a subscription in the usage a provider part read, built
+/// once: its usage windows, its credits and its extra usage, any of them
+/// together (spec 2026-11-16-agents-mode, Decision 19), with the plan
+/// `plan` and the time the usage was true, when the part tells.
+pub(crate) fn limits_of(limits: &PartUsage, plan: Option<String>) -> Limits {
     let windows: Vec<LimitWindow> = limits
         .windows
         .iter()
@@ -93,12 +94,13 @@ pub(crate) fn limits_of(limits: &PartUsage) -> Limits {
         })
         .collect();
 
-    let billing = match (&limits.credits, windows.is_empty()) {
-        (Some(credits), true) => Billing::Credits(credits_of(credits)),
-        _ => Billing::UsageWindows(UsageWindows::new(windows, None)),
-    };
+    let credits = limits.credits.as_ref().map(credits_of);
+    let extra_usage = limits.extra_usage.as_ref().map(|extra| {
+        ExtraUsage::new(extra.used, extra.monthly_limit, extra.currency.clone())
+    });
+    let subscription = Subscription::new(windows, credits, extra_usage);
 
-    let read = Limits::new(billing, limits.plan.clone());
+    let read = Limits::new(Billing::Subscription(subscription), plan);
     match limits.recorded_at_ms {
         Some(millis) => read.with_recorded_at(time_of(millis)),
         None => read,
@@ -175,6 +177,11 @@ mod tests {
 
     use super::*;
 
+    /// The limits of `usage` with its own plan.
+    fn limits(usage: &PartUsage) -> Limits {
+        limits_of(usage, usage.plan.clone())
+    }
+
     fn part_limits(
         windows: Vec<PartWindow>,
         credits: Option<PartCredits>,
@@ -202,10 +209,10 @@ mod tests {
             reset_text: None,
         };
 
-        let limits = limits_of(&part_limits(vec![window], None));
+        let limits = limits(&part_limits(vec![window], None));
 
-        let Billing::UsageWindows(usage) = limits.billing() else {
-            panic!("usage windows: {limits:?}");
+        let Billing::Subscription(usage) = limits.billing() else {
+            panic!("a subscription: {limits:?}");
         };
         let window = &usage.windows()[0];
         assert_eq!(window.id(), &WindowId::hours(5).for_model("Opus"));
@@ -223,11 +230,15 @@ mod tests {
             is_unlimited: false,
         };
 
-        let limits = limits_of(&part_limits(Vec::new(), Some(credits)));
+        let limits = limits(&part_limits(Vec::new(), Some(credits)));
 
         assert_eq!(
             limits.billing(),
-            &Billing::Credits(Credits::new(Some(12.0), None, Some(20.0), None))
+            &Billing::Subscription(Subscription::new(
+                Vec::new(),
+                Some(Credits::new(Some(12.0), None, Some(20.0), None)),
+                None,
+            ))
         );
     }
 
@@ -250,8 +261,8 @@ mod tests {
 
     /// The ids of the windows of `limits`.
     fn window_ids(limits: &Limits) -> Vec<WindowId> {
-        let Billing::UsageWindows(usage) = limits.billing() else {
-            panic!("usage windows: {limits:?}");
+        let Billing::Subscription(usage) = limits.billing() else {
+            panic!("a subscription: {limits:?}");
         };
 
         usage
@@ -315,7 +326,7 @@ mod tests {
             window(Some(10080), None, None, None),
         ];
 
-        let limits = limits_of(&part_limits(windows, None));
+        let limits = limits(&part_limits(windows, None));
 
         assert_eq!(
             window_ids(&limits),
@@ -334,7 +345,7 @@ mod tests {
             window(Some(10080), Some("Sonnet"), None, None),
         ];
 
-        let limits = limits_of(&part_limits(windows, None));
+        let limits = limits(&part_limits(windows, None));
 
         assert_eq!(
             window_ids(&limits),
@@ -351,7 +362,7 @@ mod tests {
     #[test]
     fn a_window_with_no_length_is_kept_as_it_was_read() {
         let limits =
-            limits_of(&part_limits(vec![window(None, None, None, None)], None));
+            limits(&part_limits(vec![window(None, None, None, None)], None));
 
         assert_eq!(window_ids(&limits), [WindowId::new(None)]);
     }
@@ -371,10 +382,10 @@ mod tests {
             )
         };
 
-        let limits = limits_of(&usage);
+        let limits = limits(&usage);
 
-        let Billing::UsageWindows(windows) = limits.billing() else {
-            panic!("usage windows: {limits:?}");
+        let Billing::Subscription(windows) = limits.billing() else {
+            panic!("a subscription: {limits:?}");
         };
         assert_eq!(windows.windows()[0].reset_text(), Some("Resets 5pm"));
         assert_eq!(windows.windows()[0].resets_at(), None);
@@ -432,7 +443,7 @@ mod tests {
             )
         };
 
-        let limits = limits_of(&usage);
+        let limits = limits(&usage);
 
         assert_eq!(window_ids(&limits), [WindowId::days(7).for_model("Opus")]);
         assert_eq!(
@@ -444,7 +455,7 @@ mod tests {
     /// Usage at zero is a value the provider observed.
     #[test]
     fn zero_usage_is_a_value() {
-        let limits = limits_of(&part_limits(
+        let limits = limits(&part_limits(
             vec![PartWindow {
                 percent_used: 0.0,
                 ..window(Some(300), None, None, None)

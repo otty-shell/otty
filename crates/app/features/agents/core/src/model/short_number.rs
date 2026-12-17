@@ -191,7 +191,8 @@ mod tests {
     use otty_agents::fixtures::format_change;
     use otty_agents::{
         Credits, DaySpend, Dollars, Limits, ModelTokens, MoneyTotal,
-        ProfileStatus, ProviderRef, SourceError, Spend, TokenCount,
+        ProfileStatus, ProviderRef, SourceError, Spend, Subscription,
+        TokenCount,
     };
 
     use super::*;
@@ -207,10 +208,9 @@ mod tests {
 
     fn credits(left: f64) -> Limits {
         Limits::new(
-            otty_agents::Billing::Credits(Credits::new(
-                Some(left),
-                None,
-                None,
+            otty_agents::Billing::Subscription(Subscription::new(
+                Vec::new(),
+                Some(Credits::new(Some(left), None, None, None)),
                 None,
             )),
             None,
@@ -291,7 +291,11 @@ mod tests {
     #[test]
     fn unlimited_credits_say_so() {
         let state = chatgpt_with_limits(Limits::new(
-            otty_agents::Billing::Credits(Credits::unlimited()),
+            otty_agents::Billing::Subscription(Subscription::new(
+                Vec::new(),
+                Some(Credits::unlimited()),
+                None,
+            )),
             None,
         ));
 

@@ -426,8 +426,9 @@ struct ReadingValues<'a> {
 }
 
 impl<'a> ReadingValues<'a> {
-    /// The values `usage` holds: the windows, the extra usage or the
-    /// credits of a subscription; the money of a key or an organization.
+    /// The values `usage` holds: the windows, the credits and the extra
+    /// usage of a subscription, each on its own; the money of a key or an
+    /// organization.
     fn of(usage: &'a AccountUsage) -> Self {
         let mut values = Self {
             windows: &[],
@@ -442,13 +443,10 @@ impl<'a> ReadingValues<'a> {
         match usage {
             AccountUsage::Limits(limits) => {
                 values.plan = limits.plan();
-                match limits.billing() {
-                    Billing::UsageWindows(usage) => {
-                        values.windows = usage.windows();
-                        values.extra_usage = usage.extra_usage();
-                    },
-                    Billing::Credits(credits) => values.credits = Some(credits),
-                    _ => {},
+                if let Billing::Subscription(subscription) = limits.billing() {
+                    values.windows = subscription.windows();
+                    values.credits = subscription.credits();
+                    values.extra_usage = subscription.extra_usage();
                 }
             },
             AccountUsage::Balance(balance) => {
@@ -521,7 +519,7 @@ fn minutes_long(minutes: u32) -> Duration {
 
 #[cfg(test)]
 mod tests {
-    use otty_agents::{Balance, Limits, UsageWindows};
+    use otty_agents::{Balance, Credits, Limits, Subscription};
 
     use super::*;
     use crate::testing::at;
@@ -545,10 +543,10 @@ mod tests {
         let extra = extra.map(|spent| {
             ExtraUsage::new(Some(spent), None, Some(String::from("USD")))
         });
-        let usage = UsageWindows::new(windows, extra);
+        let usage = Subscription::new(windows, None, extra);
 
         AccountUsage::Limits(
-            Limits::new(Billing::UsageWindows(usage), None)
+            Limits::new(Billing::Subscription(usage), None)
                 .with_missing(missing),
         )
     }
@@ -775,18 +773,95 @@ mod tests {
         assert!(readings.has_values());
     }
 
+    /// PR #147: a subscription reading may hold windows and credits
+    /// together. The credits are a metric on its own: present, then named
+    /// missing (stale, with when they were observed), then neither read
+    /// nor missing (removed), while the five-hour window stays current.
+    #[test]
+    fn the_credits_of_a_subscription_are_kept_apart_from_its_windows() {
+        let mut readings = UsageReadings::default();
+        let reading = |credits: Option<Credits>, missing| {
+            let usage = Subscription::new(
+                vec![window(WindowId::hours(5), 30.0)],
+                credits,
+                None,
+            );
+            AccountUsage::Limits(
+                Limits::new(Billing::Subscription(usage), None)
+                    .with_missing(missing),
+            )
+        };
+        let credits = |readings: &UsageReadings| {
+            readings.credits().map(|credits| {
+                let observed =
+                    credits.observed().expect("the credits were read");
+                (
+                    observed.value().left(),
+                    observed.is_stale(),
+                    observed.observed_at(),
+                )
+            })
+        };
+        let window_is_current = |readings: &UsageReadings| {
+            readings.windows()[0]
+                .metric()
+                .observed()
+                .is_some_and(|window| !window.is_stale())
+        };
+
+        readings.apply(
+            &reading(
+                Some(Credits::new(Some(120.0), None, None, None)),
+                Vec::new(),
+            ),
+            at(10),
+        );
+        let present = (credits(&readings), window_is_current(&readings));
+        readings.apply(&reading(None, vec![UsagePart::Credits]), at(20));
+        let missing = (credits(&readings), window_is_current(&readings));
+        readings.apply(&reading(None, Vec::new()), at(30));
+        let gone = (credits(&readings), window_is_current(&readings));
+
+        assert_eq!(present, (Some((Some(120.0), false, at(10))), true));
+        assert_eq!(missing, (Some((Some(120.0), true, at(10))), true));
+        assert_eq!(gone, (None, true));
+    }
+
+    /// Zero credits left are a value, not credits that are gone.
+    #[test]
+    fn zero_credits_are_a_value() {
+        let mut readings = UsageReadings::default();
+        let usage = Subscription::new(
+            Vec::new(),
+            Some(Credits::new(Some(0.0), None, None, None)),
+            None,
+        );
+
+        readings.apply(
+            &AccountUsage::Limits(Limits::new(
+                Billing::Subscription(usage),
+                None,
+            )),
+            at(10),
+        );
+
+        let left = readings.credits().and_then(Metric::observed);
+        assert_eq!(left.map(|left| left.value().left()), Some(Some(0.0)));
+    }
+
     /// A reading recorded long ago is true at its recorded time, and does
     /// not replace a value observed after it.
     #[test]
     fn an_old_recorded_reading_never_looks_newer() {
         let mut readings = UsageReadings::default();
         let recorded = |percent, recorded_at| {
-            let usage = UsageWindows::new(
+            let usage = Subscription::new(
                 vec![window(WindowId::hours(5), percent)],
+                None,
                 None,
             );
             AccountUsage::Limits(
-                Limits::new(Billing::UsageWindows(usage), None)
+                Limits::new(Billing::Subscription(usage), None)
                     .with_recorded_at(recorded_at),
             )
         };
