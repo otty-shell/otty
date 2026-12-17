@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use otty_agents::{
-    Account, AccountKind, AccountUsage, Agent, AgentCommand, AgentId, Amount,
+    Account, AccountKind, AccountUsage, Agent, AgentCommand, AgentId,
     ApiPrices, Balance, Bill, BillDays, FoundIn, GivenSecret, KeyLimit,
     LaunchError, LogInWith, OwnLogin, PartNeed, Profile, ProgramPlace,
     ProviderEntry, ProviderId, SourceError, Unavailable, agent_of,
@@ -22,7 +22,7 @@ use otty_plugin_host::agents::agent::{HostError, ReadError};
 use otty_plugin_host::agents::prices::PriceList;
 use otty_plugin_host::agents::provider::{
     Account as PartAccount, AccountKind as PartKind, AccountUsage as PartUsage,
-    Bill as PartBill, DayRange, LoginFolder, Money,
+    Bill as PartBill, DayRange, LoginFolder,
 };
 use otty_plugin_manifest::PartRef;
 use otty_plugin_process::{
@@ -37,7 +37,7 @@ use crate::part_need::{called_part_need, command_to_start};
 use crate::price_list::price_list;
 use crate::sessions::read_error;
 use crate::values::{
-    credits_of, limits_of, missing_of, money_by_kind, time_of,
+    amount_of, credits_of, limits_of, missing_of, money_by_kind, time_of,
 };
 
 /// The name of the read of a part's accounts in reports.
@@ -640,11 +640,6 @@ fn balance_of(usage: &PartUsage) -> Balance {
     }
 }
 
-/// An amount of money the part read; `None` when it is not a number.
-fn amount_of(money: &Money) -> Option<Amount> {
-    Amount::new(money.amount, &money.currency)
-}
-
 /// The part's `answer` to a read of usage as OTTY takes it. In a read that
 /// starts no programs, a refusal of the host as `not-allowed`, such as of
 /// a hidden terminal while Agents mode is away, means nothing to read now:
@@ -685,11 +680,13 @@ mod tests {
 
     use otty_agents::fixtures::given_secret;
     use otty_agents::{
-        Billing, Credits, Dollars, ExtraUsage, Limits, ModelPrice, MoneyByKind,
-        PriceTable, ProfileId, Subscription, UsagePart, WindowId,
+        Amount, Billing, Credits, Dollars, ExtraUsage, Limits, ModelPrice,
+        MoneyByKind, PriceTable, ProfileId, Subscription, UsagePart, WindowId,
     };
     use otty_plugin_host::agents::prices::PricedCost;
-    use otty_plugin_host::agents::provider::UsagePart as PartUsagePart;
+    use otty_plugin_host::agents::provider::{
+        Money, UsagePart as PartUsagePart,
+    };
 
     use super::*;
     #[cfg(unix)]

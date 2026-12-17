@@ -6,15 +6,16 @@
 use std::time::{Duration, SystemTime};
 
 use otty_agents::{
-    Billing, Credits, Dollars, ExtraUsage, LimitWindow, Limits, MoneyByKind,
-    Profile, ProviderRef, Subscription, TokenCount, UsagePart, WindowId,
+    Amount, Billing, Credits, Dollars, ExtraUsage, LimitWindow, Limits,
+    MoneyByKind, Profile, ProviderRef, Subscription, TokenCount, UsagePart,
+    WindowId,
 };
 use otty_plugin_host::agents::agent::{
     PricedCost, Profile as PartProfile, ProviderRef as PartProviderRef,
     TokenCount as PartTokenCount,
 };
 use otty_plugin_host::agents::provider::{
-    AccountUsage as PartUsage, Credits as PartCredits,
+    AccountUsage as PartUsage, Credits as PartCredits, Money,
     UsagePart as PartUsagePart,
 };
 
@@ -136,9 +137,15 @@ pub(crate) fn credits_of(credits: &PartCredits) -> Credits {
     )
 }
 
+/// An amount of money the part read; `None` when it is not a number.
+pub(crate) fn amount_of(money: &Money) -> Option<Amount> {
+    Amount::new(money.amount, &money.currency)
+}
+
 /// Whether `usage` holds the value of the part `part`: a window of every
-/// model of its length, or the one value it names. A group never is held
-/// as a whole.
+/// model of its length, or the one value it names, as OTTY keeps it: an
+/// amount that is not a number is dropped, so it is not held. A group
+/// never is held as a whole.
 fn holds(usage: &PartUsage, part: &PartUsagePart) -> bool {
     match part {
         PartUsagePart::Window(minutes) => usage.windows.iter().any(|window| {
@@ -146,9 +153,19 @@ fn holds(usage: &PartUsage, part: &PartUsagePart) -> bool {
         }),
         PartUsagePart::ExtraUsage => usage.extra_usage.is_some(),
         PartUsagePart::Credits => usage.credits.is_some(),
-        PartUsagePart::MoneyLeft => usage.left.is_some(),
-        PartUsagePart::KeyLimit => usage.key_limit.is_some(),
-        PartUsagePart::SpentThisMonth => usage.spent_this_month.is_some(),
+        PartUsagePart::MoneyLeft => {
+            usage.left.as_ref().and_then(amount_of).is_some()
+        },
+        PartUsagePart::KeyLimit => usage
+            .key_limit
+            .as_ref()
+            .and_then(|limit| amount_of(&limit.used))
+            .is_some(),
+        PartUsagePart::SpentThisMonth => usage
+            .spent_this_month
+            .as_ref()
+            .and_then(amount_of)
+            .is_some(),
         _ => false,
     }
 }
@@ -172,7 +189,8 @@ fn usage_part_of(part: PartUsagePart) -> UsagePart {
 #[cfg(test)]
 mod tests {
     use otty_plugin_host::agents::provider::{
-        LimitWindow as PartWindow, UsagePart as PartUsagePart,
+        KeyLimit as PartKeyLimit, LimitWindow as PartWindow,
+        UsagePart as PartUsagePart,
     };
 
     use super::*;
@@ -414,6 +432,40 @@ mod tests {
         };
 
         assert_eq!(missing_of(&usage), [UsagePart::Window { minutes: 10080 }]);
+    }
+
+    /// The review of PR #147: a value OTTY can not turn into a number is
+    /// dropped, so a marker of it stays: the usage then names it missing.
+    #[test]
+    fn a_value_that_is_not_a_number_stays_missing() {
+        let nan = Money {
+            amount: f64::NAN,
+            currency: "USD".to_string(),
+            by_kind: None,
+        };
+        let usage = PartUsage {
+            left: Some(nan.clone()),
+            key_limit: Some(PartKeyLimit {
+                used: nan.clone(),
+                limit: None,
+            }),
+            spent_this_month: Some(nan),
+            missing: vec![
+                PartUsagePart::MoneyLeft,
+                PartUsagePart::KeyLimit,
+                PartUsagePart::SpentThisMonth,
+            ],
+            ..part_limits(Vec::new(), None)
+        };
+
+        assert_eq!(
+            missing_of(&usage),
+            [
+                UsagePart::MoneyLeft,
+                UsagePart::KeyLimit,
+                UsagePart::SpentThisMonth
+            ]
+        );
     }
 
     /// The window of one model does not answer for the missing window of
