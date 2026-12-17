@@ -150,7 +150,8 @@ The review of PR #140 changed what a read away does (issue 44, spec
 Decision 10, "Each number on its own"). A read away that gives nothing is
 no longer guessed to be waiting for the program: the host tells OTTY when
 it refused to start a program in such a read, and only a read that failed
-that way is deferred. A deferral keeps every number as it is, current, and
+that way, or answered no value and at most the parts it missed, is
+deferred. A deferral keeps every number as it is, current, and
 keeps the time of the latest read; the card keeps loading while it has
 nothing to show; one read on screen follows when the mode opens. A genuine
 empty answer, at the start or on screen, is the answer. A failed read

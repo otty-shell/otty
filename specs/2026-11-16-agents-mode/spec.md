@@ -437,8 +437,9 @@ These override Decision 6 and the canvas where they differ.
     genuine empty answer (no value, nothing missing) removes every number:
     on screen the card says "Numbers not found" and the user is told
     once, by the rule above.
-  - A read while the mode is away that failed only because OTTY started no
-    program for it is deferred: nothing changes, not even the time of the
+  - A read while the mode is away that failed, or gave no value and at
+    most the parts it missed, only because OTTY refused to start a program
+    for it is deferred: nothing changes, not even the time of the
     latest read, the card keeps loading while it has nothing to show, and
     one read on screen follows when the mode opens. This is OTTY's own
     restriction, never an answer of a plugin.

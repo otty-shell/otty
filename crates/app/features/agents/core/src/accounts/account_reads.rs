@@ -13,9 +13,10 @@
 //!   no usage to show, and every number is gone;
 //! - a failure: every value stays with its time, marked stale, and the
 //!   card says why;
-//! - a deferral: a read while Agents mode was away that failed only
-//!   because OTTY started no program for it. Nothing changes, not even the
-//!   time of the latest read, and the account waits for a read on screen.
+//! - a deferral: a read while Agents mode was away that failed, or gave
+//!   no value, only because OTTY started no program for it. Nothing
+//!   changes, not even the time of the latest read, and the account waits
+//!   for a read on screen.
 //!
 //! A read asked for but not started, such as one asked while another is
 //! on its way or while the numbers are fresh, changes nothing either. A

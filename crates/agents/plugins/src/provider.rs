@@ -643,14 +643,33 @@ fn amount_of(money: &Money) -> Option<Amount> {
 }
 
 /// Whether the part's `reading`, in a read that starts programs only
-/// when `starts_programs`, failed only because the host refused it a
+/// when `starts_programs`, gave nothing only because the host refused it a
 /// program or a hidden terminal: OTTY starts none while Agents mode is
-/// away. That is OTTY's own restriction, not an answer of the part, so
-/// the read waits for the next one on screen, which starts them. A
-/// refusal on screen, a refusal of anything else and a reading the part
-/// answered stay as they are.
+/// away. The part then failed, or answered no value, at most the parts it
+/// missed (review of PR #147). That is OTTY's own restriction, not an
+/// answer of the part, so the read waits for the next one on screen,
+/// which starts them. A refusal on screen, a refusal of anything else
+/// and a reading with values stay as they are.
 fn waits_for_screen(reading: &UsageReading, starts_programs: bool) -> bool {
-    !starts_programs && reading.was_start_refused() && reading.answer().is_err()
+    if starts_programs || !reading.was_start_refused() {
+        return false;
+    }
+
+    match reading.answer() {
+        Ok(usage) => holds_no_value(usage),
+        Err(_) => true,
+    }
+}
+
+/// Whether `usage` holds no number: no window, credits, extra usage or
+/// money, whatever parts it names missing.
+fn holds_no_value(usage: &PartUsage) -> bool {
+    usage.windows.is_empty()
+        && usage.credits.is_none()
+        && usage.extra_usage.is_none()
+        && usage.left.is_none()
+        && usage.key_limit.is_none()
+        && usage.spent_this_month.is_none()
 }
 
 #[cfg(test)]
@@ -1808,13 +1827,51 @@ mod tests {
         assert!(!waits_for_screen(&UsageReading::new(failed, false), false));
     }
 
-    /// A part that answered although the host refused it a start, such as
-    /// with the numbers of a file, gave a reading: it is taken part by
+    /// A part that answered values although the host refused it a start,
+    /// such as the numbers of a file, gave a reading: it is taken part by
     /// part.
     #[test]
-    fn a_reading_despite_a_refused_start_is_a_reading() {
-        let reading = UsageReading::new(Ok(nothing()), true);
+    fn a_reading_with_values_despite_a_refused_start_is_a_reading() {
+        let five_hours = otty_plugin_host::agents::provider::LimitWindow {
+            length_minutes: Some(300),
+            model: None,
+            percent_used: 40.0,
+            resets_at_ms: None,
+            reset_text: None,
+        };
+        let usage = PartUsage {
+            windows: vec![five_hours],
+            missing: vec![PartUsagePart::Window(10_080)],
+            ..nothing()
+        };
+
+        let reading = UsageReading::new(Ok(usage), true);
 
         assert!(!waits_for_screen(&reading, false));
+    }
+
+    /// Review of PR #147: the part's API failed and the host refused its
+    /// hidden terminal in a read away, so the part could only name the
+    /// parts it missed. That is OTTY's own restriction, as a failure is: the
+    /// read waits for the one on screen, and the numbers before stay as
+    /// they are. On screen the same answer is a reading.
+    #[test]
+    fn only_missing_parts_after_a_refused_start_away_wait() {
+        let missing_only = || PartUsage {
+            missing: vec![
+                PartUsagePart::Window(300),
+                PartUsagePart::Window(10_080),
+                PartUsagePart::ExtraUsage,
+            ],
+            ..nothing()
+        };
+
+        let away = UsageReading::new(Ok(missing_only()), true);
+        let on_screen = UsageReading::new(Ok(missing_only()), true);
+        let not_refused = UsageReading::new(Ok(missing_only()), false);
+
+        assert!(waits_for_screen(&away, false));
+        assert!(!waits_for_screen(&on_screen, true));
+        assert!(!waits_for_screen(&not_refused, false));
     }
 }

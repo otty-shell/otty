@@ -595,4 +595,68 @@ mod tests {
             &[],
         );
     }
+
+    /// Review of PR #147: a reading of only missing windows after one that
+    /// had them keeps them on the card, stale with when they were observed;
+    /// the card neither empties nor drops them.
+    #[test]
+    fn a_reading_of_only_missing_windows_keeps_the_windows_stale() {
+        use otty_agents::UsagePart::Window;
+
+        let mut state = on_screen();
+        let windows = vec![
+            otty_agents::LimitWindow::new(
+                otty_agents::WindowId::hours(5),
+                40.0,
+                None,
+            ),
+            otty_agents::LimitWindow::new(
+                otty_agents::WindowId::days(7),
+                60.0,
+                None,
+            ),
+        ];
+        let first = otty_agents::Subscription::new(windows, None, None);
+        let read_at = minutes_ago(20);
+        let _ = read(
+            &mut state,
+            crate::testing::limits_usage(otty_agents::Limits::new(
+                otty_agents::Billing::Subscription(first),
+                None,
+            )),
+            read_at,
+        );
+
+        let told = read(
+            &mut state,
+            subscription(
+                None,
+                None,
+                None,
+                vec![Window { minutes: 300 }, Window { minutes: 10_080 }],
+            ),
+            minutes_ago(1),
+        );
+
+        let vm = limits_card(&state);
+        let freshness: Vec<&RowFreshness> =
+            vm.windows().iter().map(|row| &row.freshness).collect();
+        assert!(told.is_empty(), "{told:?}");
+        assert_eq!(
+            freshness,
+            [
+                &RowFreshness::Stale(last_observed(read_at)),
+                &RowFreshness::Stale(last_observed(read_at)),
+            ]
+        );
+        shown(
+            vm,
+            &[
+                &percent_used(40),
+                &percent_used(60),
+                &last_observed(read_at),
+            ],
+            &[i18n::t(Key::AgentsCouldNotRetrieve)],
+        );
+    }
 }
