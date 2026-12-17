@@ -56,6 +56,17 @@ impl Limits {
     /// usage when Claude Code's `/usage` screen answered in place of its
     /// server (spec 2026-11-16-agents-mode, Decision 19). Empty when the
     /// limits are complete.
+    ///
+    /// ```
+    /// use otty_agents::{Billing, Limits, Subscription, UsagePart};
+    ///
+    /// let read =
+    ///     Limits::new(Billing::Subscription(Subscription::default()), None);
+    /// let partial = read.clone().with_missing(vec![UsagePart::ExtraUsage]);
+    ///
+    /// assert!(read.missing().is_empty());
+    /// assert_eq!(partial.missing(), [UsagePart::ExtraUsage]);
+    /// ```
     pub fn missing(&self) -> &[UsagePart] {
         &self.missing
     }

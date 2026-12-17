@@ -35,12 +35,45 @@ pub struct BuiltIndex {
 
 impl BuiltIndex {
     /// The catalog.
+    ///
+    /// ```
+    /// use otty_plugin_registry::build_index;
+    ///
+    /// let folder = std::env::temp_dir().join("otty-build-index-example");
+    /// let plugins = folder.join("plugins");
+    /// std::fs::create_dir_all(&plugins).expect("a folder");
+    ///
+    /// let built =
+    ///     build_index(&plugins, &folder.join("releases"), "https://example.com")
+    ///         .expect("the catalog is built");
+    ///
+    /// assert!(built.registry().plugins().is_empty());
+    /// assert!(built.left_out().is_empty());
+    /// ```
     pub fn registry(&self) -> &Registry {
         &self.registry
     }
 
     /// The releases left out because their `CONTRACTS` is not read, in
     /// the order of the author files and their versions.
+    ///
+    /// ```no_run
+    /// use std::path::Path;
+    ///
+    /// use otty_plugin_registry::build_index;
+    ///
+    /// let built = build_index(
+    ///     Path::new("plugins"),
+    ///     Path::new("releases"),
+    ///     "https://example.com/releases/download",
+    /// )
+    /// .expect("the catalog is built");
+    ///
+    /// println!("{} plugins", built.registry().plugins().len());
+    /// for release in built.left_out() {
+    ///     eprintln!("{}: {}", release.tag(), release.error());
+    /// }
+    /// ```
     pub fn left_out(&self) -> &[LeftOutRelease] {
         &self.left_out
     }
@@ -58,11 +91,48 @@ pub struct LeftOutRelease {
 
 impl LeftOutRelease {
     /// The release, such as `anthropic-v0.1.0`.
+    ///
+    /// ```no_run
+    /// use std::path::Path;
+    ///
+    /// use otty_plugin_registry::build_index;
+    ///
+    /// let built = build_index(
+    ///     Path::new("plugins"),
+    ///     Path::new("releases"),
+    ///     "https://example.com/releases/download",
+    /// )
+    /// .expect("the catalog is built");
+    ///
+    /// println!("{} plugins", built.registry().plugins().len());
+    /// for release in built.left_out() {
+    ///     eprintln!("{}: {}", release.tag(), release.error());
+    /// }
+    /// ```
     pub fn tag(&self) -> &str {
         &self.tag
     }
 
-    /// Why its `CONTRACTS` is not read.
+    /// Why its `CONTRACTS` is not read: a line of the old form, such as
+    /// `agents.agent 0.1`.
+    ///
+    /// ```no_run
+    /// use std::path::Path;
+    ///
+    /// use otty_plugin_registry::build_index;
+    ///
+    /// let built = build_index(
+    ///     Path::new("plugins"),
+    ///     Path::new("releases"),
+    ///     "https://example.com/releases/download",
+    /// )
+    /// .expect("the catalog is built");
+    ///
+    /// println!("{} plugins", built.registry().plugins().len());
+    /// for release in built.left_out() {
+    ///     eprintln!("{}: {}", release.tag(), release.error());
+    /// }
+    /// ```
     pub fn error(&self) -> &ReleaseFilesError {
         &self.error
     }

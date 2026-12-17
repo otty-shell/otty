@@ -221,6 +221,27 @@ impl SkippedVersion {
 }
 
 /// Why a version was skipped for its contracts.
+///
+/// ```
+/// use otty_plugin_manifest::ContractVersion;
+/// use otty_plugin_types::{SkipReason, SkippedVersion};
+///
+/// let earlier = SkippedVersion::new(
+///     "0.7.0",
+///     "agents.agent",
+///     ContractVersion::beta(1, 1),
+///     SkipReason::Unsupported {
+///         supported: ContractVersion::stable(1),
+///     },
+/// );
+///
+/// assert_eq!(
+///     earlier.reason(),
+///     SkipReason::Unsupported {
+///         supported: ContractVersion::stable(1)
+///     }
+/// );
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkipReason {
     /// It exports a contract this OTTY has no name for, or a later version

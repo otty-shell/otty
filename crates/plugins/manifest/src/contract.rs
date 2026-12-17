@@ -120,11 +120,25 @@ pub struct ContractVersion {
 
 impl ContractVersion {
     /// The major number, `1` of `v1` and of `v1beta2`.
+    ///
+    /// ```
+    /// use otty_plugin_manifest::ContractVersion;
+    ///
+    /// assert_eq!(ContractVersion::stable(1).major(), 1);
+    /// assert_eq!(ContractVersion::beta(1, 2).major(), 1);
+    /// ```
     pub fn major(self) -> u64 {
         self.major
     }
 
     /// Whether the version is an alpha, a beta or stable.
+    ///
+    /// ```
+    /// use otty_plugin_manifest::{ContractVersion, Stage};
+    ///
+    /// assert_eq!(ContractVersion::stable(1).stage(), Stage::Stable);
+    /// assert_eq!(ContractVersion::beta(1, 2).stage(), Stage::Beta(2));
+    /// ```
     pub fn stage(self) -> Stage {
         self.stage
     }
@@ -255,6 +269,14 @@ impl ContractVersion {
 
     /// Whether this OTTY supports this version of `contract`: only the
     /// one [`Contract::supported_version`] names.
+    ///
+    /// ```
+    /// use otty_plugin_manifest::{Contract, ContractVersion};
+    ///
+    /// assert!(ContractVersion::stable(1).is_known(Contract::Agent));
+    /// assert!(!ContractVersion::beta(1, 1).is_known(Contract::Agent));
+    /// assert!(!ContractVersion::stable(2).is_known(Contract::Agent));
+    /// ```
     pub fn is_known(self, contract: Contract) -> bool {
         self == contract.supported_version()
     }
@@ -277,6 +299,14 @@ impl fmt::Display for ContractVersion {
 /// How far a contract version is: an alpha and a beta may still change
 /// incompatibly; a stable version changes only in ways the component
 /// model takes as compatible. They are ordered alpha, beta, stable.
+///
+/// ```
+/// use otty_plugin_manifest::Stage;
+///
+/// assert!(Stage::Alpha(2) < Stage::Beta(1));
+/// assert!(Stage::Beta(1) < Stage::Beta(2));
+/// assert!(Stage::Beta(9) < Stage::Stable);
+/// ```
 #[derive(
     Debug,
     Clone,
