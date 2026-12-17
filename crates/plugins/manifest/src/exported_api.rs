@@ -35,9 +35,9 @@ impl ExportedApi {
 
     /// The contracts among the export names `names`; other exports are not
     /// contracts and are left out. Refused when one contract is exported
-    /// twice, or with a WIT id that is no contract version: one past the
-    /// supported major, such as `2.1.0`, needs a newer OTTY as its major
-    /// version, `v2`; any other, such as the `0.1.0` of the contracts
+    /// twice, or with a WIT id that is no contract version: one after the
+    /// supported version, such as `2.1.0` or `1.0.1`, needs a newer OTTY,
+    /// named by its major; any other, such as the `0.1.0` of the contracts
     /// before v1, is not supported. As in [`ExportedApi::check`], a
     /// contract before the supported version wins over one past it.
     ///
@@ -184,18 +184,21 @@ impl fmt::Display for ExportedApi {
 }
 
 /// Why the WIT id `version` of an export of `contract`, which has no
-/// contract version, is refused: past the supported major, such as
-/// `2.1.0`, it needs a newer OTTY as `v2`; else it is not supported.
+/// contract version, is refused: after the supported version in the order
+/// of semver, such as `2.1.0` or `1.0.1`, it needs a newer OTTY, named by
+/// its major, `v2` or `v1`; else, such as `0.1.0`, `1.0.0-rc.1` or an id
+/// that is not semver, it is not supported.
 fn unreadable_export(contract: Contract, version: &str) -> ContractError {
     let supported = contract.supported_version();
-    let major = Version::parse(version).ok().map(|parsed| parsed.major);
+    let first = Version::new(supported.major(), 0, 0);
+    let later = Version::parse(version)
+        .ok()
+        .filter(|parsed| *parsed > first);
 
-    match major {
-        Some(major) if major > supported.major() => {
-            ContractError::NeedsNewerOtty {
-                contract,
-                version: ContractVersion::stable(major),
-            }
+    match later {
+        Some(later) => ContractError::NeedsNewerOtty {
+            contract,
+            version: ContractVersion::stable(later.major),
         },
         _ => ContractError::UnsupportedVersion {
             contract,
@@ -328,6 +331,47 @@ mod tests {
                 Err(ContractError::NeedsNewerOtty {
                     contract: Contract::Agent,
                     version: ContractVersion::stable(2),
+                }),
+                "{id}"
+            );
+        }
+    }
+
+    /// The review of PR #147: an export of v1 with a minor or a patch,
+    /// such as `1.1.0` or `1.0.1`, is newer than v1, not older.
+    #[test]
+    fn an_export_of_v1_with_a_minor_or_a_patch_needs_a_newer_otty() {
+        for id in ["1.1.0", "1.0.1"] {
+            let name = format!("otty:agents-agent/agent@{id}");
+
+            let exported = ExportedApi::of_exports([name.as_str()].into_iter());
+
+            assert_eq!(
+                exported,
+                Err(ContractError::NeedsNewerOtty {
+                    contract: Contract::Agent,
+                    version: ContractVersion::stable(1),
+                }),
+                "{id}"
+            );
+        }
+    }
+
+    /// Before v1 stays unsupported: a pre-release of v1 that is no alpha
+    /// or beta, and the 0.x versions.
+    #[test]
+    fn an_export_before_v1_of_another_form_is_not_supported() {
+        for id in ["1.0.0-rc.1", "0.2.0"] {
+            let name = format!("otty:agents-agent/agent@{id}");
+
+            let exported = ExportedApi::of_exports([name.as_str()].into_iter());
+
+            assert_eq!(
+                exported,
+                Err(ContractError::UnsupportedVersion {
+                    contract: Contract::Agent,
+                    version: id.to_string(),
+                    supported: ContractVersion::stable(1),
                 }),
                 "{id}"
             );
