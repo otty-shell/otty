@@ -7,7 +7,7 @@
 
 use wasmtime::component::{HasSelf, Linker};
 
-/// The types of OTTY's price list, in the newest agent contract.
+/// The types of OTTY's price list, in v1 of the agent contract.
 pub use crate::agents::agent::v1::otty::agents_agent::prices::{
     LongPromptPrice, ModelPrice, PricedCost, ProviderRef, TokenPrices,
 };
