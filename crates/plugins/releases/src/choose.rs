@@ -63,16 +63,8 @@ pub(crate) fn pick_version<'a>(
             continue;
         }
 
-        if let Some((contract, contract_version, reason)) =
-            contract_mismatch(version)
-        {
-            let skipped = SkippedVersion::new(
-                &number.to_string(),
-                contract,
-                contract_version,
-                reason,
-            );
-            match reason {
+        if let Some(skipped) = contract_mismatch(version) {
+            match skipped.reason() {
                 SkipReason::NeedsNewerOtty => too_new.get_or_insert(skipped),
                 SkipReason::Unsupported { .. } => {
                     unsupported.get_or_insert(skipped)
@@ -95,15 +87,27 @@ pub(crate) fn pick_version<'a>(
     }
 }
 
-/// The contract of `version` that keeps this OTTY from running it, with
-/// its version and why, of all the contracts it exports that do not fit.
-/// An earlier version of a contract than the one this OTTY supports wins
-/// over a later one or a contract with no name here, whichever contract
-/// sorts first: a newer OTTY alone would not run the release, so it must
-/// not be told to need one. `None` when every contract fits.
-fn contract_mismatch(
-    version: &RegistryVersion,
-) -> Option<(&str, ContractVersion, SkipReason)> {
+/// `version` skipped for the contract that keeps this OTTY from running
+/// it, of all the contracts it exports that do not fit. An earlier
+/// version of a contract than the one this OTTY supports wins over a
+/// later one or a contract with no name here, whichever contract sorts
+/// first: a newer OTTY alone would not run the release, so it must not be
+/// told to need one. A version the catalog writes in a form this OTTY
+/// does not read, such as `0.1` of a catalog written before v1, is such
+/// an earlier one. `None` when every contract fits.
+fn contract_mismatch(version: &RegistryVersion) -> Option<SkippedVersion> {
+    let number = version.version().to_string();
+
+    let unreadable = version.unreadable_contracts().iter().next();
+    if let Some((key, written)) = unreadable {
+        return Some(SkippedVersion::unreadable(
+            &number,
+            key,
+            written,
+            supported_of(key),
+        ));
+    }
+
     let mismatches: Vec<(&str, ContractVersion, SkipReason)> = version
         .contracts()
         .iter()
@@ -123,7 +127,21 @@ fn contract_mismatch(
     let earlier = mismatches.iter().find(|(_, _, reason)| {
         matches!(reason, SkipReason::Unsupported { .. })
     });
-    earlier.or(mismatches.first()).copied()
+    earlier
+        .or(mismatches.first())
+        .map(|(key, contract_version, reason)| {
+            SkippedVersion::new(&number, key, *contract_version, *reason)
+        })
+}
+
+/// The version of the contract `key` this OTTY supports. A contract it has
+/// no name for, whose version is no name either, is told against v1, the
+/// first version of every contract.
+fn supported_of(key: &str) -> ContractVersion {
+    Contract::ALL
+        .into_iter()
+        .find(|contract| contract.key() == key)
+        .map_or(ContractVersion::stable(1), Contract::supported_version)
 }
 
 /// Why a version that exports the contract `key` at `version` is skipped:
@@ -148,6 +166,7 @@ fn skip_reason(key: &str, version: ContractVersion) -> SkipReason {
 mod tests {
     use std::collections::BTreeMap;
 
+    use otty_plugin_registry::Registry;
     use otty_plugin_types::InstallError;
 
     use super::*;
@@ -434,6 +453,90 @@ mod tests {
                 "{agent} {provider}"
             );
         }
+    }
+
+    /// The plugin `example` of a catalog whose versions are `versions`,
+    /// written as JSON.
+    fn plugin_of_catalog(versions: &str) -> RegistryPlugin {
+        let text = format!(
+            r#"{{
+              "download": "https://example.com/download",
+              "plugins": {{
+                "example": {{
+                  "name": "Example",
+                  "description": "An example.",
+                  "repository": "https://github.com/someone/example",
+                  "official": false,
+                  "versions": [{versions}]
+                }}
+              }}
+            }}"#
+        );
+        let registry = Registry::parse(&text).expect("a catalog");
+
+        registry.plugins()["example"].clone()
+    }
+
+    /// The version `number` of a catalog whose agent contract is written
+    /// `agent`.
+    fn written_version(number: &str, agent: &str) -> String {
+        format!(
+            r#"{{
+              "version": "{number}",
+              "contracts": {{
+                "agents.agent": "{agent}",
+                "agents.provider": "v1"
+              }},
+              "commit": "c0ffee",
+              "files": {{}}
+            }}"#
+        )
+    }
+
+    /// The review of PR #147: a release whose contract version is written
+    /// in a form this OTTY does not read, such as `0.1` of a catalog
+    /// written before v1, is skipped as unsupported, and the release of v1
+    /// is picked.
+    #[test]
+    fn a_release_of_a_contract_version_of_another_form_is_unsupported() {
+        let plugin = plugin_of_catalog(&format!(
+            "{}, {}",
+            written_version("0.3.0", "0.1"),
+            written_version("0.2.0", "v1")
+        ));
+
+        let picked = pick_version(&plugin, None);
+
+        assert_eq!(
+            picked.version.map(|version| version.version().to_string()),
+            Some("0.2.0".to_string())
+        );
+        assert_eq!(picked.too_new, None);
+        assert_eq!(
+            picked
+                .unsupported
+                .map(|skipped| skipped.version().to_string()),
+            Some("0.3.0".to_string())
+        );
+    }
+
+    /// With no other release, the reason names the text as the catalog
+    /// wrote it and the version this OTTY supports.
+    #[test]
+    fn a_contract_version_of_another_form_is_named_as_written() {
+        let plugin = plugin_of_catalog(&written_version("0.3.0", "0.1"));
+
+        let picked = pick_version(&plugin, None);
+
+        assert_eq!(picked.version, None);
+        assert_eq!(
+            picked.no_version_error(),
+            InstallError::UnsupportedContractVersion {
+                contract: "agents.agent".to_string(),
+                version: "0.1".to_string(),
+                supported: ContractVersion::stable(1),
+            }
+        );
     }
 
     /// An update looks only at versions newer than the installed one.

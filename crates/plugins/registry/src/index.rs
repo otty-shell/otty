@@ -4,7 +4,9 @@
 //! whose release is not made yet is left out, so the catalog never names
 //! a file that is not there. The icon of each version is read from the
 //! manifest its release keeps, by the rule OTTY shows an installed plugin
-//! by: the icon of its first part.
+//! by: the icon of its first part. A release whose `CONTRACTS` this tool
+//! does not read, such as one written before v1, is left out too, with
+//! why, and the rest of the catalog is built: OTTY could not install it.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -21,6 +23,48 @@ use crate::release_files::{
     CONTRACTS_FILE, ReleaseFilesError, SHA256SUMS_FILE, parse_contracts,
     parse_sha256_sums, sha256_hex,
 };
+
+/// The catalog built, and the releases left out of it with why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuiltIndex {
+    registry: Registry,
+    left_out: Vec<LeftOutRelease>,
+}
+
+impl BuiltIndex {
+    /// The catalog.
+    pub fn registry(&self) -> &Registry {
+        &self.registry
+    }
+
+    /// The releases left out because their `CONTRACTS` is not read, in
+    /// the order of the author files and their versions.
+    pub fn left_out(&self) -> &[LeftOutRelease] {
+        &self.left_out
+    }
+}
+
+/// A release left out of the catalog: its `CONTRACTS` has a line this
+/// tool does not read, such as `agents.agent 0.1` of a release written
+/// before v1.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("the release {tag} is left out: {error}")]
+pub struct LeftOutRelease {
+    tag: String,
+    error: ReleaseFilesError,
+}
+
+impl LeftOutRelease {
+    /// The release, such as `anthropic-v0.1.0`.
+    pub fn tag(&self) -> &str {
+        &self.tag
+    }
+
+    /// Why its `CONTRACTS` is not read.
+    pub fn error(&self) -> &ReleaseFilesError {
+        &self.error
+    }
+}
 
 /// Why `registry.json` can not be built.
 #[derive(Debug, thiserror::Error)]
@@ -65,17 +109,19 @@ pub enum IndexError {
 /// `SHA256SUMS`, `CONTRACTS` and the manifest, and whose files are under
 /// `download`. A version with no release folder is left out, and so is a
 /// plugin with no released version; a release folder with no manifest is
-/// refused.
+/// refused. A release whose `CONTRACTS` has a line that is not read is
+/// left out and named in [`BuiltIndex::left_out`].
 pub fn build_index(
     plugins: &Path,
     releases: &Path,
     download: &str,
-) -> Result<Registry, IndexError> {
+) -> Result<BuiltIndex, IndexError> {
     let entries = read_entries(plugins)?;
 
     let mut catalog = BTreeMap::new();
+    let mut left_out = Vec::new();
     for entry in &entries {
-        let versions = released_versions(entry, releases)?;
+        let versions = released_versions(entry, releases, &mut left_out)?;
         if versions.is_empty() {
             continue;
         }
@@ -89,29 +135,35 @@ pub fn build_index(
         catalog.insert(entry.id().to_string(), plugin);
     }
 
-    Ok(Registry::new(download, catalog))
+    Ok(BuiltIndex {
+        registry: Registry::new(download, catalog),
+        left_out,
+    })
 }
 
 /// Builds the catalog as [`build_index`] does and writes it as
-/// `registry.json` to the file `out`.
+/// `registry.json` to the file `out`. Gives the releases left out.
 pub fn write_index(
     plugins: &Path,
     releases: &Path,
     download: &str,
     out: &Path,
-) -> Result<(), IndexError> {
-    let registry = build_index(plugins, releases, download)?;
-    let text = registry.to_json()?;
+) -> Result<Vec<LeftOutRelease>, IndexError> {
+    let built = build_index(plugins, releases, download)?;
+    let text = built.registry.to_json()?;
 
     write(out, text.as_bytes())?;
 
-    Ok(())
+    Ok(built.left_out)
 }
 
-/// The versions of `entry` whose release folder is in `releases`.
+/// The versions of `entry` whose release folder is in `releases`; a
+/// release whose `CONTRACTS` has a line that is not read goes to
+/// `left_out` instead.
 fn released_versions(
     entry: &Entry,
     releases: &Path,
+    left_out: &mut Vec<LeftOutRelease>,
 ) -> Result<Vec<RegistryVersion>, IndexError> {
     let mut versions = Vec::new();
 
@@ -129,7 +181,14 @@ fn released_versions(
         let sums = read_text(&folder.join(SHA256SUMS_FILE))?;
         let contracts = read_text(&folder.join(CONTRACTS_FILE))?;
         let files = parse_sha256_sums(&sums).map_err(broken)?;
-        let contracts = parse_contracts(&contracts).map_err(broken)?;
+        let contracts = match parse_contracts(&contracts) {
+            Ok(contracts) => contracts,
+            Err(error @ ReleaseFilesError::BadContractLine(_)) => {
+                left_out.push(LeftOutRelease { tag, error });
+                continue;
+            },
+            Err(error) => return Err(broken(error)),
+        };
         let manifest = released_manifest(&folder, &tag, &files)?;
 
         let released = RegistryVersion::new(
@@ -241,6 +300,47 @@ mod tests {
 
     fn built(folder: &Path) -> Result<Registry, IndexError> {
         build_index(&folder.join("plugins"), &folder.join("releases"), DOWNLOAD)
+            .map(|built| built.registry().clone())
+    }
+
+    /// The review of PR #147: a release whose `CONTRACTS` this tool does
+    /// not read, such as one written before v1, is left out with why, and
+    /// the rest of the catalog is built.
+    #[test]
+    fn a_release_of_an_old_contracts_file_is_left_out_with_why() {
+        let folder = TempDir::new();
+        registry(
+            folder.path(),
+            &[("0.2.0", COMMIT_B), ("0.1.0", COMMIT_A)],
+            &["0.1.0", "0.2.0"],
+        );
+        fs::write(
+            release_folder(folder.path(), "0.1.0").join(CONTRACTS_FILE),
+            "agents.agent 0.1\n",
+        )
+        .expect("write");
+
+        let built = build_index(
+            &folder.path().join("plugins"),
+            &folder.path().join("releases"),
+            DOWNLOAD,
+        )
+        .expect("built");
+
+        let versions: Vec<String> = built.registry().plugins()["example"]
+            .versions()
+            .iter()
+            .map(|version| version.version().to_string())
+            .collect();
+        assert_eq!(versions, ["0.2.0"]);
+        assert_eq!(built.left_out().len(), 1);
+        assert_eq!(built.left_out()[0].tag(), "example-v0.1.0");
+        assert_eq!(
+            built.left_out()[0].to_string(),
+            "the release example-v0.1.0 is left out: CONTRACTS has a line \
+             that is not `<contract> <version>`, such as `agents.agent v1`: \
+             agents.agent 0.1"
+        );
     }
 
     #[test]
