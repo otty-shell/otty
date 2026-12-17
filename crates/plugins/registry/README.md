@@ -28,7 +28,7 @@ of the newest older version to compare with, or `-` for the first one;
 `unreleased` prints `<id> <version> <commit> <repository>` for each version
 with no release yet, and `lock-diff` prints Markdown lines for the pull
 request comment. `collect` writes the manifest, the `.wasm`, the icons,
-`SHA256SUMS` and `CONTRACTS`: one line `<contract> <major>.<minor>` per
+`SHA256SUMS` and `CONTRACTS`: one line `<contract> <version>` per
 contract the `.wasm` exports, such as `agents.agent v1`. A failure prints
 why and exits with 1.
 
