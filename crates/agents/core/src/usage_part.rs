@@ -14,6 +14,38 @@
 /// the answer does not hold: a weekly Opus window in the answer stays
 /// read next to `ModelWindows { minutes: 10080 }`, and says nothing of a
 /// Sonnet window the answer left out.
+///
+/// ```
+/// use std::time::Duration;
+///
+/// use otty_agents::{
+///     Billing, LimitWindow, Limits, Subscription, UsagePart, WindowId,
+/// };
+///
+/// // The five-hour window is read; the weekly window, the weekly windows
+/// // of the models and the exact reset times are not.
+/// let window = LimitWindow::new(WindowId::hours(5), 42.0, None);
+/// let limits = Limits::new(
+///     Billing::Subscription(Subscription::new(vec![window], None, None)),
+///     None,
+/// )
+/// .with_missing(vec![
+///     UsagePart::Window { minutes: 10080 },
+///     UsagePart::ModelWindows { minutes: 10080 },
+///     UsagePart::ResetTimes,
+/// ]);
+///
+/// assert!(
+///     limits
+///         .missing()
+///         .contains(&UsagePart::Window { minutes: 10080 })
+/// );
+/// assert!(!limits.is_nothing());
+/// assert_eq!(
+///     WindowId::days(7).length(),
+///     Some(Duration::from_secs(10080 * 60))
+/// );
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum UsagePart {
     /// The window of every model, with no model of its own, that lasts

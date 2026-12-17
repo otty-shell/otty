@@ -64,6 +64,10 @@ mod tests {
 
     use super::*;
     use crate::model::{RowFreshness, UsageRowViewModel};
+    use crate::testing::{
+        chatgpt_on_screen, credits_left_text, five_hours_and_credits,
+        last_observed_text, minutes_ago, percent_used_text,
+    };
 
     fn limits() -> LimitsViewModel {
         LimitsViewModel {
@@ -140,6 +144,40 @@ mod tests {
             updated.y >= title.y + title.height,
             "{updated:?} should be under {title:?}"
         );
+    }
+
+    /// The review of PR #147: the extra usage shows after the credits.
+    #[test]
+    fn credits_show_with_the_extra_usage_after_them() {
+        let vm = LimitsViewModel {
+            usage: LimitsUsage {
+                windows: vec![UsageRowViewModel {
+                    name: String::from("Extra usage"),
+                    used: String::from("$4.20 of $50.00"),
+                    percent: Some(8),
+                    resets: None,
+                    freshness: RowFreshness::Current,
+                }],
+                credits: Some(CreditsViewModel {
+                    value: String::from("3 760 left"),
+                    percent: None,
+                    line: None,
+                    note: None,
+                    freshness: RowFreshness::Current,
+                }),
+            },
+            ..limits()
+        };
+        let themes = ThemeManager::new();
+        let mut ui = simulator(view(
+            vm,
+            i18n::t(Key::AgentsUsage),
+            themes.current().ui(),
+        ));
+
+        ui.find("3 760 left").expect("the credits should show");
+        ui.find("$4.20 of $50.00")
+            .expect("the extra usage should show");
     }
 
     #[test]
@@ -226,63 +264,6 @@ mod tests {
         }
     }
 
-    /// The minute `minutes` before [`crate::testing::now`].
-    fn minutes_ago(minutes: u64) -> std::time::SystemTime {
-        crate::testing::now() - std::time::Duration::from_secs(minutes * 60)
-    }
-
-    /// A reading of the ChatGPT login: the five-hour window `percent`
-    /// used, `credits` left, extra usage `extra` spent in dollars, and the
-    /// parts named `missing`.
-    fn subscription(
-        percent: Option<f64>,
-        credits: Option<f64>,
-        extra: Option<f64>,
-        missing: Vec<otty_agents::UsagePart>,
-    ) -> otty_agents::AccountUsage {
-        let windows = percent
-            .map(|percent| {
-                otty_agents::LimitWindow::new(
-                    otty_agents::WindowId::hours(5),
-                    percent,
-                    None,
-                )
-            })
-            .into_iter()
-            .collect();
-        let credits = credits.map(|left| {
-            otty_agents::Credits::new(Some(left), None, None, None)
-        });
-        let extra = extra.map(|spent| {
-            otty_agents::ExtraUsage::new(
-                Some(spent),
-                None,
-                Some(String::from("USD")),
-            )
-        });
-        let usage = otty_agents::Subscription::new(windows, credits, extra);
-
-        crate::testing::limits_usage(
-            otty_agents::Limits::new(
-                otty_agents::Billing::Subscription(usage),
-                None,
-            )
-            .with_missing(missing),
-        )
-    }
-
-    /// Agents mode on screen with the ChatGPT login found in Codex.
-    fn on_screen() -> crate::state::AgentsState {
-        crate::testing::with_accounts(
-            &[(
-                crate::testing::codex(),
-                crate::testing::connected(),
-                vec![crate::testing::chatgpt_login()],
-            )],
-            crate::AgentsSetup::default(),
-        )
-    }
-
     /// Read the login on screen with `usage` at `read_at`: the
     /// notifications told.
     fn read(
@@ -355,27 +336,6 @@ mod tests {
         }
     }
 
-    fn credits_left(left: f64) -> String {
-        i18n::filled(
-            Key::TplAgentsCreditsLeft,
-            &[("amount", &i18n::rounded_number(left))],
-        )
-    }
-
-    fn percent_used(percent: u64) -> String {
-        i18n::with_count(Key::TplAgentsPercentUsed, percent)
-    }
-
-    fn last_observed(observed_at: std::time::SystemTime) -> String {
-        i18n::filled(
-            Key::TplAgentsLastObserved,
-            &[(
-                "time",
-                &i18n::time_ago_since(crate::testing::now(), observed_at),
-            )],
-        )
-    }
-
     /// The texts the card shows.
     fn shown(vm: LimitsViewModel, texts: &[&str], hidden: &[&str]) {
         let themes = ThemeManager::new();
@@ -400,7 +360,7 @@ mod tests {
     fn credits_and_windows_of_one_subscription_through_six_readings() {
         use otty_agents::UsagePart::{Credits, Window};
 
-        let mut state = on_screen();
+        let mut state = chatgpt_on_screen();
         let five_hours = Window { minutes: 300 };
         let credits_name = i18n::t(Key::AgentsFieldCredits);
         let not_retrieved = i18n::t(Key::AgentsCouldNotRetrieve);
@@ -416,7 +376,7 @@ mod tests {
 
         told.extend(read(
             &mut state,
-            subscription(None, Some(12.5), None, vec![five_hours]),
+            five_hours_and_credits(None, Some(12.5), None, vec![five_hours]),
             t1,
         ));
         assert_eq!(
@@ -430,11 +390,15 @@ mod tests {
             Some(&RowFreshness::Current)
         );
         assert!(vm.has_numbers());
-        shown(vm, &[not_retrieved, credits_name, &credits_left(12.5)], &[]);
+        shown(
+            vm,
+            &[not_retrieved, credits_name, &credits_left_text(12.5)],
+            &[],
+        );
 
         told.extend(read(
             &mut state,
-            subscription(Some(40.0), None, None, vec![Credits]),
+            five_hours_and_credits(Some(40.0), None, None, vec![Credits]),
             t2,
         ));
         assert_eq!(
@@ -449,13 +413,17 @@ mod tests {
         );
         shown(
             vm,
-            &[&percent_used(40), &credits_left(12.5), &last_observed(t1)],
+            &[
+                &percent_used_text(40),
+                &credits_left_text(12.5),
+                &last_observed_text(t1),
+            ],
             &[not_retrieved],
         );
 
         told.extend(read(
             &mut state,
-            subscription(Some(45.0), Some(0.0), None, Vec::new()),
+            five_hours_and_credits(Some(45.0), Some(0.0), None, Vec::new()),
             t3,
         ));
         assert_eq!(
@@ -464,13 +432,13 @@ mod tests {
         );
         shown(
             limits_card(&state),
-            &[&percent_used(45), &credits_left(0.0)],
-            &[&credits_left(12.5)],
+            &[&percent_used_text(45), &credits_left_text(0.0)],
+            &[&credits_left_text(12.5)],
         );
 
         told.extend(read(
             &mut state,
-            subscription(None, Some(8.0), None, vec![five_hours]),
+            five_hours_and_credits(None, Some(8.0), None, vec![five_hours]),
             t4,
         ));
         assert_eq!(
@@ -479,13 +447,17 @@ mod tests {
         );
         shown(
             limits_card(&state),
-            &[&percent_used(45), &last_observed(t3), &credits_left(8.0)],
+            &[
+                &percent_used_text(45),
+                &last_observed_text(t3),
+                &credits_left_text(8.0),
+            ],
             &[],
         );
 
         told.extend(read(
             &mut state,
-            subscription(Some(50.0), None, None, Vec::new()),
+            five_hours_and_credits(Some(50.0), None, None, Vec::new()),
             t5,
         ));
         assert_eq!(stored_numbers(&state), (Stored::Current(50.0, t5), None));
@@ -493,13 +465,13 @@ mod tests {
         assert_eq!(vm.credits(), None);
         shown(
             vm,
-            &[&percent_used(50)],
-            &[credits_name, &credits_left(8.0)],
+            &[&percent_used_text(50)],
+            &[credits_name, &credits_left_text(8.0)],
         );
 
         told.extend(read(
             &mut state,
-            subscription(Some(55.0), None, None, vec![Credits]),
+            five_hours_and_credits(Some(55.0), None, None, vec![Credits]),
             t6,
         ));
         assert_eq!(
@@ -513,8 +485,8 @@ mod tests {
         );
         shown(
             vm,
-            &[&percent_used(55), credits_name, not_retrieved],
-            &[&credits_left(8.0)],
+            &[&percent_used_text(55), credits_name, not_retrieved],
+            &[&credits_left_text(8.0)],
         );
 
         assert!(told.is_empty(), "{told:?}");
@@ -526,11 +498,11 @@ mod tests {
     fn a_first_read_of_only_missing_markers_keeps_the_card() {
         use otty_agents::UsagePart::{Credits, Window};
 
-        let mut state = on_screen();
+        let mut state = chatgpt_on_screen();
 
         let told = read(
             &mut state,
-            subscription(
+            five_hours_and_credits(
                 None,
                 None,
                 None,
@@ -552,11 +524,11 @@ mod tests {
     /// An account that told only its credits keeps the Credits card.
     #[test]
     fn credits_alone_have_the_credits_card() {
-        let mut state = on_screen();
+        let mut state = chatgpt_on_screen();
 
         let _ = read(
             &mut state,
-            subscription(None, Some(7.0), None, Vec::new()),
+            five_hours_and_credits(None, Some(7.0), None, Vec::new()),
             minutes_ago(1),
         );
 
@@ -575,11 +547,16 @@ mod tests {
     /// both.
     #[test]
     fn the_extra_usage_shows_beside_the_windows_and_the_credits() {
-        let mut state = on_screen();
+        let mut state = chatgpt_on_screen();
 
         let _ = read(
             &mut state,
-            subscription(Some(20.0), Some(3.0), Some(4.2), Vec::new()),
+            five_hours_and_credits(
+                Some(20.0),
+                Some(3.0),
+                Some(4.2),
+                Vec::new(),
+            ),
             minutes_ago(1),
         );
 
@@ -588,9 +565,9 @@ mod tests {
         shown(
             vm,
             &[
-                &percent_used(20),
+                &percent_used_text(20),
                 i18n::t(Key::AgentsExtraUsage),
-                &credits_left(3.0),
+                &credits_left_text(3.0),
             ],
             &[],
         );
@@ -603,7 +580,7 @@ mod tests {
     fn a_reading_of_only_missing_windows_keeps_the_windows_stale() {
         use otty_agents::UsagePart::Window;
 
-        let mut state = on_screen();
+        let mut state = chatgpt_on_screen();
         let windows = vec![
             otty_agents::LimitWindow::new(
                 otty_agents::WindowId::hours(5),
@@ -629,7 +606,7 @@ mod tests {
 
         let told = read(
             &mut state,
-            subscription(
+            five_hours_and_credits(
                 None,
                 None,
                 None,
@@ -645,16 +622,16 @@ mod tests {
         assert_eq!(
             freshness,
             [
-                &RowFreshness::Stale(last_observed(read_at)),
-                &RowFreshness::Stale(last_observed(read_at)),
+                &RowFreshness::Stale(last_observed_text(read_at)),
+                &RowFreshness::Stale(last_observed_text(read_at)),
             ]
         );
         shown(
             vm,
             &[
-                &percent_used(40),
-                &percent_used(60),
-                &last_observed(read_at),
+                &percent_used_text(40),
+                &percent_used_text(60),
+                &last_observed_text(read_at),
             ],
             &[i18n::t(Key::AgentsCouldNotRetrieve)],
         );

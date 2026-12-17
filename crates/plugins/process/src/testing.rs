@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use otty_plugin_host::agents::provider::AccountUsage;
 use otty_plugin_manifest::{Environment, Manifest};
 
 use crate::client::PluginProcess;
@@ -78,4 +79,19 @@ pub(crate) fn host_fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../host/tests/fixtures")
         .join(format!("{name}.wasm"))
+}
+
+/// Usage with nothing in it.
+pub(crate) fn empty_usage() -> AccountUsage {
+    AccountUsage {
+        windows: Vec::new(),
+        credits: None,
+        extra_usage: None,
+        left: None,
+        key_limit: None,
+        spent_this_month: None,
+        plan: None,
+        recorded_at_ms: None,
+        missing: Vec::new(),
+    }
 }

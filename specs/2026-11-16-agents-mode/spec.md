@@ -49,9 +49,10 @@ the list of agents.
 - **Source**: one way to get a piece of data, such as "ask the agent's
   server" or "read the agent's files". Sources of the same data are tried in
   order (Decision 5).
-- **Billing**: how the account of a profile is paid for: a subscription
-  with usage windows, a pool of credits, or an API key that is charged per
-  token (Decision 9).
+- **Billing**: how the account of a profile is paid for: a subscription,
+  or an API key that is charged per token. One reading of a subscription
+  may hold usage windows, a pool of credits and extra usage together, and
+  every value it gives is kept (Decision 9, changed by Decision 19).
 
 ## Decisions
 
@@ -360,6 +361,19 @@ number in the left panel follow it:
 - **Budget**: the user can set a monthly budget for an API key profile in
   Edit. It is saved in `agents.json`, only drawn as a bar, and never stops
   anything.
+
+**Changed on 2026-12-17 by Decision 19 ("A mixed reading").** The table
+above stays as it was agreed, but its first two rows are no longer two
+kinds of billing that exclude each other. There are two kinds now: a
+subscription and an API key. One reading of a subscription may report
+usage windows, credits and extra usage together, and each value is kept
+when the reading is converted: windows never drop the credits, and
+credits never drop the windows. For example, a reading with a weekly
+window at 40 % and 12.5 credits left keeps both values. Only the short
+number in the left panel still picks one of them: the most used window
+(`40 % used`), and the credits left only when there is no window. The
+billing block that shows every value is built in PR #140. The API key
+row is unchanged.
 
 ### 10. Changes after the owner used the first build (2026-11-16)
 

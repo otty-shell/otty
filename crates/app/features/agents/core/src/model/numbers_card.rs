@@ -163,9 +163,7 @@ mod tests {
             &mut state,
             usage_loaded(
                 &chatgpt_login(),
-                Err(otty_agents::SourceError::NotAvailable(
-                    otty_agents::Unavailable::ProgramsNotStartedAway,
-                )),
+                crate::testing::deferred_usage(),
                 at(10),
             ),
         );

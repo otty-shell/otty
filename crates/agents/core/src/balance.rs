@@ -142,6 +142,20 @@ impl Balance {
 
     /// When the money was true, for money read from an older record. `None`
     /// when the provider told it as it is now.
+    ///
+    /// ```
+    /// use std::time::{Duration, SystemTime};
+    ///
+    /// use otty_agents::Balance;
+    ///
+    /// let at = SystemTime::UNIX_EPOCH + Duration::from_secs(60);
+    ///
+    /// assert_eq!(Balance::new(None, None).recorded_at(), None);
+    /// assert_eq!(
+    ///     Balance::new(None, None).with_recorded_at(at).recorded_at(),
+    ///     Some(at)
+    /// );
+    /// ```
     pub fn recorded_at(&self) -> Option<SystemTime> {
         self.recorded_at
     }
@@ -150,6 +164,16 @@ impl Balance {
     /// money spent this month when it had no price for a model (spec
     /// 2026-11-16-agents-mode, Decision 19). Empty when the balance is
     /// complete.
+    ///
+    /// ```
+    /// use otty_agents::{Amount, Balance, UsagePart};
+    ///
+    /// let balance = Balance::new(Amount::new(4.2, "USD"), None)
+    ///     .with_missing(vec![UsagePart::SpentThisMonth]);
+    ///
+    /// assert_eq!(balance.missing(), [UsagePart::SpentThisMonth]);
+    /// assert!(Balance::new(None, None).missing().is_empty());
+    /// ```
     pub fn missing(&self) -> &[UsagePart] {
         &self.missing
     }

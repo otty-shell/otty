@@ -6,15 +6,16 @@
 use std::time::{Duration, SystemTime};
 
 use otty_agents::{
-    Billing, Credits, Dollars, ExtraUsage, LimitWindow, Limits, MoneyByKind,
-    Profile, ProviderRef, Subscription, TokenCount, UsagePart, WindowId,
+    Amount, Balance, Billing, Credits, Dollars, ExtraUsage, KeyLimit,
+    LimitWindow, Limits, MoneyByKind, Profile, ProviderRef, Subscription,
+    TokenCount, UsagePart, WindowId,
 };
 use otty_plugin_host::agents::agent::{
     PricedCost, Profile as PartProfile, ProviderRef as PartProviderRef,
     TokenCount as PartTokenCount,
 };
 use otty_plugin_host::agents::provider::{
-    AccountUsage as PartUsage, Credits as PartCredits,
+    AccountUsage as PartUsage, Credits as PartCredits, Money,
     UsagePart as PartUsagePart,
 };
 
@@ -107,19 +108,52 @@ pub(crate) fn limits_of(limits: &PartUsage, plan: Option<String>) -> Limits {
     }
 }
 
-/// The parts of `usage` the provider part could not read, as OTTY's own
-/// parts, in the order the part named them (spec 2026-11-16-agents-mode,
-/// Decision 19). Usage that names none is complete. A part whose value
-/// the usage holds is read, so it is left out even when the part named
-/// it; a group, the windows of single models, and the exact reset times
-/// name only what the usage does not hold, so they stay.
-pub(crate) fn missing_of(usage: &PartUsage) -> Vec<UsagePart> {
-    usage
-        .missing
-        .iter()
-        .filter(|part| !holds(usage, part))
-        .map(|part| usage_part_of(*part))
-        .collect()
+/// The parts a subscription could not read in `usage`, as OTTY's own
+/// parts, in the order the part named them first, each once (spec
+/// 2026-11-16-agents-mode, Decision 19). Only the parts of a subscription
+/// are kept: its windows, the windows of its models, the exact reset
+/// times, the extra usage and the credits. A part whose value `limits`,
+/// as OTTY built them, holds is read, so it is left out even when the
+/// part named it; a group, the windows of single models, names only what
+/// the limits do not hold, so it stays, even with no window. The exact
+/// reset times are those of the windows the limits hold, so they stay only
+/// next to a window.
+pub(crate) fn limits_missing(
+    usage: &PartUsage,
+    limits: &Limits,
+) -> Vec<UsagePart> {
+    let Billing::Subscription(subscription) = limits.billing() else {
+        return Vec::new();
+    };
+
+    missing_where(usage, |part| match part {
+        UsagePart::Window { minutes } => {
+            !holds_window(subscription.windows(), *minutes)
+        },
+        UsagePart::ModelWindows { .. } => true,
+        UsagePart::ResetTimes => !subscription.windows().is_empty(),
+        UsagePart::ExtraUsage => subscription.extra_usage().is_none(),
+        UsagePart::Credits => subscription.credits().is_none(),
+        _ => false,
+    })
+}
+
+/// The parts a key could not read in `usage`, as [`limits_missing`] gives
+/// them for a subscription. Only the parts of a key are kept: the money
+/// left, the key's limit, the money spent this month and the credits; a
+/// part whose value `balance`, as OTTY built it, holds is read. An amount
+/// that is not a number is not in the balance, so its part stays.
+pub(crate) fn balance_missing(
+    usage: &PartUsage,
+    balance: &Balance,
+) -> Vec<UsagePart> {
+    missing_where(usage, |part| match part {
+        UsagePart::MoneyLeft => balance.left().is_none(),
+        UsagePart::KeyLimit => balance.key_limit().is_none(),
+        UsagePart::SpentThisMonth => balance.spent_this_month().is_none(),
+        UsagePart::Credits => balance.credits().is_none(),
+        _ => false,
+    })
 }
 
 /// The credits a part read.
@@ -136,21 +170,68 @@ pub(crate) fn credits_of(credits: &PartCredits) -> Credits {
     )
 }
 
-/// Whether `usage` holds the value of the part `part`: a window of every
-/// model of its length, or the one value it names. A group never is held
-/// as a whole.
-fn holds(usage: &PartUsage, part: &PartUsagePart) -> bool {
-    match part {
-        PartUsagePart::Window(minutes) => usage.windows.iter().any(|window| {
-            window.model.is_none() && window.length_minutes == Some(*minutes)
-        }),
-        PartUsagePart::ExtraUsage => usage.extra_usage.is_some(),
-        PartUsagePart::Credits => usage.credits.is_some(),
-        PartUsagePart::MoneyLeft => usage.left.is_some(),
-        PartUsagePart::KeyLimit => usage.key_limit.is_some(),
-        PartUsagePart::SpentThisMonth => usage.spent_this_month.is_some(),
-        _ => false,
+/// An amount of money the part read; `None` when it is not a number.
+pub(crate) fn amount_of(money: &Money) -> Option<Amount> {
+    Amount::new(money.amount, &money.currency)
+}
+
+/// What a key told in `usage`: the money left, the key's own limit, the
+/// money spent this month, with its kinds when the part counted it at API
+/// prices, the credits, and the time the money was true, when the part
+/// read it from an older record.
+pub(crate) fn balance_of(usage: &PartUsage) -> Balance {
+    let key_limit = usage.key_limit.as_ref().and_then(|limit| {
+        let used = amount_of(&limit.used)?;
+        Some(KeyLimit::new(
+            used,
+            limit.limit.as_ref().and_then(amount_of),
+        ))
+    });
+
+    let balance =
+        Balance::new(usage.left.as_ref().and_then(amount_of), key_limit)
+            .with_spent_this_month(
+                usage.spent_this_month.as_ref().and_then(amount_of),
+            )
+            .with_spent_by_kind(
+                usage
+                    .spent_this_month
+                    .as_ref()
+                    .and_then(|spent| spent.by_kind.as_ref())
+                    .map(money_by_kind),
+            )
+            .with_credits(usage.credits.as_ref().map(credits_of));
+
+    match usage.recorded_at_ms {
+        Some(millis) => balance.with_recorded_at(time_of(millis)),
+        None => balance,
     }
+}
+
+/// The parts `usage` names missing for which `is_missing` holds, as OTTY's
+/// own parts, each once, in the order the part named them first.
+fn missing_where(
+    usage: &PartUsage,
+    is_missing: impl Fn(&UsagePart) -> bool,
+) -> Vec<UsagePart> {
+    let mut missing = Vec::new();
+
+    for part in usage.missing.iter().map(|part| usage_part_of(*part)) {
+        if is_missing(&part) && !missing.contains(&part) {
+            missing.push(part);
+        }
+    }
+
+    missing
+}
+
+/// Whether `windows` hold the window of every model of `minutes`.
+fn holds_window(windows: &[LimitWindow], minutes: u32) -> bool {
+    let length = Duration::from_secs(u64::from(minutes) * 60);
+
+    windows.iter().any(|window| {
+        window.id().model().is_none() && window.id().length() == Some(length)
+    })
 }
 
 /// OTTY's part of the contract's usage part `part`: the same list.
@@ -172,14 +253,26 @@ fn usage_part_of(part: PartUsagePart) -> UsagePart {
 #[cfg(test)]
 mod tests {
     use otty_plugin_host::agents::provider::{
+        ExtraUsage as PartExtraUsage, KeyLimit as PartKeyLimit,
         LimitWindow as PartWindow, UsagePart as PartUsagePart,
     };
 
     use super::*;
+    use crate::testing::empty_usage;
 
     /// The limits of `usage` with its own plan.
     fn limits(usage: &PartUsage) -> Limits {
         limits_of(usage, usage.plan.clone())
+    }
+
+    /// The parts a subscription answering `usage` could not read.
+    fn subscription_missing(usage: &PartUsage) -> Vec<UsagePart> {
+        limits_missing(usage, &limits(usage))
+    }
+
+    /// The parts a key answering `usage` could not read.
+    fn key_missing(usage: &PartUsage) -> Vec<UsagePart> {
+        balance_missing(usage, &balance_of(usage))
     }
 
     fn part_limits(
@@ -189,13 +282,8 @@ mod tests {
         PartUsage {
             windows,
             credits,
-            extra_usage: None,
-            left: None,
-            key_limit: None,
-            spent_this_month: None,
             plan: Some("Pro".to_string()),
-            recorded_at_ms: None,
-            missing: Vec::new(),
+            ..empty_usage()
         }
     }
 
@@ -290,11 +378,11 @@ mod tests {
                 PartUsagePart::KeyLimit,
                 PartUsagePart::SpentThisMonth,
             ],
-            ..part_limits(Vec::new(), None)
+            ..part_limits(vec![window(None, None, None, None)], None)
         };
 
         assert_eq!(
-            missing_of(&usage),
+            subscription_missing(&usage),
             [
                 UsagePart::Window { minutes: 300 },
                 UsagePart::Window { minutes: 1440 },
@@ -303,6 +391,12 @@ mod tests {
                 UsagePart::ResetTimes,
                 UsagePart::ExtraUsage,
                 UsagePart::Credits,
+            ]
+        );
+        assert_eq!(
+            key_missing(&usage),
+            [
+                UsagePart::Credits,
                 UsagePart::MoneyLeft,
                 UsagePart::KeyLimit,
                 UsagePart::SpentThisMonth,
@@ -310,10 +404,82 @@ mod tests {
         );
     }
 
+    /// The review of PR #147: exact reset times are missing only of a
+    /// window the subscription holds, so with no window the marker tells
+    /// nothing.
+    #[test]
+    fn missing_reset_times_with_no_window_are_nothing() {
+        let usage = PartUsage {
+            missing: vec![PartUsagePart::ResetTimes],
+            ..part_limits(Vec::new(), None)
+        };
+
+        let read = limits(&usage).with_missing(subscription_missing(&usage));
+
+        assert!(read.missing().is_empty());
+        assert!(read.is_nothing());
+    }
+
+    /// The windows of the models are a group: with no window the marker
+    /// still tells that they apply and were not read.
+    #[test]
+    fn missing_model_windows_with_no_window_are_a_reading() {
+        let usage = PartUsage {
+            missing: vec![PartUsagePart::ModelWindows(10080)],
+            ..part_limits(Vec::new(), None)
+        };
+
+        let read = limits(&usage).with_missing(subscription_missing(&usage));
+
+        assert_eq!(
+            read.missing(),
+            [UsagePart::ModelWindows { minutes: 10080 }]
+        );
+        assert!(!read.is_nothing());
+    }
+
+    /// The review of PR #147: a subscription keeps no marker of a key's
+    /// money, so one that told only its plan and the money left as
+    /// missing told nothing.
+    #[test]
+    fn a_subscription_with_only_a_marker_of_money_is_nothing() {
+        let usage = PartUsage {
+            missing: vec![PartUsagePart::MoneyLeft],
+            ..part_limits(Vec::new(), None)
+        };
+
+        let read = limits(&usage).with_missing(subscription_missing(&usage));
+
+        assert_eq!(read.plan(), Some("Pro"));
+        assert!(read.is_nothing());
+    }
+
+    /// A key keeps no extra usage and no marker of it: neither belongs
+    /// to a key.
+    #[test]
+    fn a_key_keeps_neither_the_extra_usage_nor_its_marker() {
+        let usage = PartUsage {
+            extra_usage: Some(PartExtraUsage {
+                used: Some(4.2),
+                monthly_limit: Some(50.0),
+                currency: Some("USD".to_string()),
+            }),
+            missing: vec![PartUsagePart::ExtraUsage],
+            ..part_limits(Vec::new(), None)
+        };
+
+        let read = balance_of(&usage).with_missing(key_missing(&usage));
+
+        assert!(read.missing().is_empty());
+        assert!(read.is_nothing());
+    }
+
     /// Usage that names no missing part is complete.
     #[test]
     fn usage_with_no_missing_part_misses_nothing() {
-        assert!(missing_of(&part_limits(Vec::new(), None)).is_empty());
+        assert!(
+            subscription_missing(&part_limits(Vec::new(), None)).is_empty()
+        );
     }
 
     /// Windows of five hours, a day and a week keep their lengths: a
@@ -390,7 +556,7 @@ mod tests {
         assert_eq!(windows.windows()[0].reset_text(), Some("Resets 5pm"));
         assert_eq!(windows.windows()[0].resets_at(), None);
         assert_eq!(windows.windows()[1].resets_at(), Some(time_of(1_000)));
-        assert_eq!(missing_of(&usage), [UsagePart::ResetTimes]);
+        assert_eq!(subscription_missing(&usage), [UsagePart::ResetTimes]);
     }
 
     /// Decision 19: a value the answer holds is read, even when the part
@@ -413,7 +579,69 @@ mod tests {
             ..part_limits(vec![window(Some(300), None, None, None)], None)
         };
 
-        assert_eq!(missing_of(&usage), [UsagePart::Window { minutes: 10080 }]);
+        assert_eq!(
+            subscription_missing(&usage),
+            [UsagePart::Window { minutes: 10080 }]
+        );
+    }
+
+    /// The review of PR #147: a value OTTY can not turn into a number is
+    /// dropped, so a marker of it stays: the usage then names it missing.
+    #[test]
+    fn a_value_that_is_not_a_number_stays_missing() {
+        let nan = Money {
+            amount: f64::NAN,
+            currency: "USD".to_string(),
+            by_kind: None,
+        };
+        let usage = PartUsage {
+            left: Some(nan.clone()),
+            key_limit: Some(PartKeyLimit {
+                used: nan.clone(),
+                limit: None,
+            }),
+            spent_this_month: Some(nan),
+            missing: vec![
+                PartUsagePart::MoneyLeft,
+                PartUsagePart::KeyLimit,
+                PartUsagePart::SpentThisMonth,
+            ],
+            ..part_limits(Vec::new(), None)
+        };
+
+        assert_eq!(
+            key_missing(&usage),
+            [
+                UsagePart::MoneyLeft,
+                UsagePart::KeyLimit,
+                UsagePart::SpentThisMonth
+            ]
+        );
+    }
+
+    /// The review of PR #147: a part named twice is missing once, in the
+    /// order the plugin named the parts first.
+    #[test]
+    fn a_part_named_twice_is_missing_once_in_the_plugin_s_order() {
+        let usage = PartUsage {
+            missing: vec![
+                PartUsagePart::ExtraUsage,
+                PartUsagePart::Window(300),
+                PartUsagePart::ExtraUsage,
+                PartUsagePart::ResetTimes,
+                PartUsagePart::Window(300),
+            ],
+            ..part_limits(vec![window(None, None, None, None)], None)
+        };
+
+        assert_eq!(
+            subscription_missing(&usage),
+            [
+                UsagePart::ExtraUsage,
+                UsagePart::Window { minutes: 300 },
+                UsagePart::ResetTimes,
+            ]
+        );
     }
 
     /// The window of one model does not answer for the missing window of
@@ -428,7 +656,10 @@ mod tests {
             )
         };
 
-        assert_eq!(missing_of(&usage), [UsagePart::Window { minutes: 10080 }]);
+        assert_eq!(
+            subscription_missing(&usage),
+            [UsagePart::Window { minutes: 10080 }]
+        );
     }
 
     /// A group names only the windows the answer does not hold: the Opus
@@ -447,7 +678,7 @@ mod tests {
 
         assert_eq!(window_ids(&limits), [WindowId::days(7).for_model("Opus")]);
         assert_eq!(
-            missing_of(&usage),
+            subscription_missing(&usage),
             [UsagePart::ModelWindows { minutes: 10080 }]
         );
     }

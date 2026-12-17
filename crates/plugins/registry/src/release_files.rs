@@ -1,8 +1,8 @@
 //! The two files a release of the registry keeps besides the plugin's
 //! own, which `registry.json` is built from: `SHA256SUMS`, the SHA-256 of
 //! every file in the format of `sha256sum`, and `CONTRACTS`, the contracts
-//! the `.wasm` exports, one `<contract> <major>.<minor>` line each, such
-//! as `agents.agent v1`.
+//! the `.wasm` exports, one `<contract> <version>` line each, such as
+//! `agents.agent v1`.
 
 use std::collections::BTreeMap;
 
@@ -23,9 +23,11 @@ pub enum ReleaseFilesError {
         "{SHA256SUMS_FILE} has a line that is not `<sha-256>  <file name>`: {0}"
     )]
     BadSumLine(String),
-    /// A line of `CONTRACTS` is not `<contract> <major>.<minor>`.
+    /// A line of `CONTRACTS` is not `<contract> <version>`, such as
+    /// `agents.agent v1`.
     #[error(
-        "{CONTRACTS_FILE} has a line that is not `<contract> <major>.<minor>`: {0}"
+        "{CONTRACTS_FILE} has a line that is not `<contract> <version>`, such \
+         as `agents.agent v1`: {0}"
     )]
     BadContractLine(String),
     /// A file or a contract is listed twice.
@@ -243,6 +245,7 @@ mod tests {
         for line in [
             "agents.agent",
             "agents.agent 0.1",
+            "agents.agent 1.0",
             "agents.agent 1.0.0",
             "agents.agent v1.0",
             "agents.other v1",
@@ -254,5 +257,13 @@ mod tests {
                 ReleaseFilesError::BadContractLine(line.to_string())
             );
         }
+        // The review of PR #147: the message names the shape the parser
+        // reads, with a line that fits, and shows the line that does not.
+        let error = parse_contracts("agents.agent 1.0").expect_err("refused");
+        assert_eq!(
+            error.to_string(),
+            "CONTRACTS has a line that is not `<contract> <version>`, such \
+             as `agents.agent v1`: agents.agent 1.0"
+        );
     }
 }

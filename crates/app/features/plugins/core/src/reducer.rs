@@ -678,7 +678,7 @@ mod tests {
     use otty_app_domain::place::AppPlace;
     use otty_app_domain::web_page::{PageOpenError, WebPage, WebPageError};
     use otty_app_i18n::{self as i18n, Key};
-    use otty_plugin_manifest::{ContractVersion, PluginVersion};
+    use otty_plugin_manifest::PluginVersion;
     use otty_plugin_types::fixtures::{
         example_manifest, install_plan, report, with_part_on,
     };
@@ -794,7 +794,7 @@ mod tests {
     fn needs_agent_v2() -> InstallError {
         InstallError::NeedsNewerOtty {
             contract: String::from("agents.agent"),
-            version: ContractVersion::stable(2),
+            version: "v2".to_string(),
         }
     }
 

@@ -138,6 +138,14 @@ Two more findings shaped this decision:
      naming the parts it could not read (spec 2026-11-16-agents-mode,
      Decision 19), and the `0.1.0` plugins stopped loading until they are
      built again.
+   - **Older OTTY builds lose the catalog.** A build from before this
+     move reads the contract versions of `registry.json` as `0.1`, so it
+     can not read a catalog that lists `v1` contracts: it loses the whole
+     catalog, not just the new versions. This is accepted, since no OTTY
+     is released to users yet (the owner's decision: no backward
+     compatibility before the first announced release). From this move
+     on, OTTY keeps a contract version it can not read as written and
+     leaves out only that version of the plugin.
    - Changed on 2026-12-08: this point first said that anything new comes
      in a new version and old plugins keep working, with versions
      `0.1`, `0.2`. The owner chose Kubernetes-style names and no

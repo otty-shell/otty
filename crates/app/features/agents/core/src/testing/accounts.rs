@@ -147,6 +147,47 @@ pub(crate) fn subscription_reading(
     ))
 }
 
+/// A subscription reading of the five-hour window `percent` used, the
+/// credits `credits` left and the extra usage `extra` spent in dollars, each
+/// on its own, with the parts named `missing`.
+pub(crate) fn five_hours_and_credits(
+    percent: Option<f64>,
+    credits: Option<f64>,
+    extra: Option<f64>,
+    missing: Vec<UsagePart>,
+) -> AccountUsage {
+    let windows = percent
+        .map(|percent| LimitWindow::new(WindowId::hours(5), percent, None))
+        .into_iter()
+        .collect();
+    let credits = credits
+        .map(|left| otty_agents::Credits::new(Some(left), None, None, None));
+    let extra = extra.map(|spent| {
+        ExtraUsage::new(Some(spent), None, Some(String::from("USD")))
+    });
+    let usage = Subscription::new(windows, credits, extra);
+
+    limits_usage(
+        Limits::new(Billing::Subscription(usage), None).with_missing(missing),
+    )
+}
+
+/// The answer of a read while Agents mode was away that OTTY deferred: it
+/// started no program for it.
+pub(crate) fn deferred_usage() -> Result<AccountUsage, SourceError> {
+    Err(SourceError::NotAvailable(
+        otty_agents::Unavailable::ProgramsNotStartedAway,
+    ))
+}
+
+/// Agents mode on screen with the [`chatgpt_login`] found in Codex.
+pub(crate) fn chatgpt_on_screen() -> AgentsState {
+    with_accounts(
+        &[(codex(), connected(), vec![chatgpt_login()])],
+        AgentsSetup::default(),
+    )
+}
+
 /// The usage of a subscription whose provider part read `limits`.
 pub(crate) fn limits_usage(limits: Limits) -> AccountUsage {
     AccountUsage::Limits(limits)

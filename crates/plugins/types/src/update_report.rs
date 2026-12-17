@@ -75,8 +75,7 @@ pub enum UpdateOutcome {
 pub struct SkippedVersion {
     version: String,
     contract: String,
-    contract_version: ContractVersion,
-    reason: SkipReason,
+    skip: Skip,
 }
 
 impl SkippedVersion {
@@ -86,8 +85,27 @@ impl SkippedVersion {
     }
 
     /// Why it was skipped.
+    ///
+    /// ```
+    /// use otty_plugin_manifest::ContractVersion;
+    /// use otty_plugin_types::{SkipReason, SkippedVersion};
+    ///
+    /// let skipped = SkippedVersion::new(
+    ///     "0.6.0",
+    ///     "agents.agent",
+    ///     ContractVersion::stable(2),
+    ///     SkipReason::NeedsNewerOtty,
+    /// );
+    ///
+    /// assert_eq!(skipped.reason(), SkipReason::NeedsNewerOtty);
+    /// ```
     pub fn reason(&self) -> SkipReason {
-        self.reason
+        match &self.skip {
+            Skip::TooNew(_) => SkipReason::NeedsNewerOtty,
+            Skip::Earlier { supported, .. } => SkipReason::Unsupported {
+                supported: *supported,
+            },
+        }
     }
 
     /// The plugin version `version`, skipped for `reason` because it
@@ -99,11 +117,61 @@ impl SkippedVersion {
         contract_version: ContractVersion,
         reason: SkipReason,
     ) -> Self {
+        Self::unreadable(
+            version,
+            contract,
+            &contract_version.to_string(),
+            reason,
+        )
+    }
+
+    /// The plugin version `version`, skipped for `reason` because the
+    /// catalog writes its version of the contract `contract` as `written`,
+    /// a text that is no version name this OTTY reads: `0.1` of a catalog
+    /// written before v1 is unsupported, a form after v1 needs a newer
+    /// OTTY. The reason names the text as written.
+    ///
+    /// ```
+    /// use otty_plugin_manifest::ContractVersion;
+    /// use otty_plugin_types::{InstallError, SkipReason, SkippedVersion};
+    ///
+    /// let skipped = SkippedVersion::unreadable(
+    ///     "0.1.0",
+    ///     "agents.agent",
+    ///     "0.1",
+    ///     SkipReason::Unsupported {
+    ///         supported: ContractVersion::stable(1),
+    ///     },
+    /// );
+    ///
+    /// assert_eq!(
+    ///     skipped.error().to_string(),
+    ///     "Built for the agents.agent contract 0.1, but this OTTY supports \
+    ///      agents.agent v1 only"
+    /// );
+    /// assert!(matches!(
+    ///     skipped.error(),
+    ///     InstallError::UnsupportedContractVersion { .. }
+    /// ));
+    /// ```
+    pub fn unreadable(
+        version: &str,
+        contract: &str,
+        written: &str,
+        reason: SkipReason,
+    ) -> Self {
+        let skip = match reason {
+            SkipReason::NeedsNewerOtty => Skip::TooNew(written.to_string()),
+            SkipReason::Unsupported { supported } => Skip::Earlier {
+                written: written.to_string(),
+                supported,
+            },
+        };
+
         Self {
             version: version.to_string(),
             contract: contract.to_string(),
-            contract_version,
-            reason,
+            skip,
         }
     }
 
@@ -136,16 +204,16 @@ impl SkippedVersion {
     /// ));
     /// ```
     pub fn error(&self) -> InstallError {
-        match self.reason {
-            SkipReason::NeedsNewerOtty => InstallError::NeedsNewerOtty {
+        match &self.skip {
+            Skip::TooNew(written) => InstallError::NeedsNewerOtty {
                 contract: self.contract.clone(),
-                version: self.contract_version,
+                version: written.clone(),
             },
-            SkipReason::Unsupported { supported } => {
+            Skip::Earlier { written, supported } => {
                 InstallError::UnsupportedContractVersion {
                     contract: self.contract.clone(),
-                    version: self.contract_version.to_string(),
-                    supported,
+                    version: written.clone(),
+                    supported: *supported,
                 }
             },
         }
@@ -153,6 +221,27 @@ impl SkippedVersion {
 }
 
 /// Why a version was skipped for its contracts.
+///
+/// ```
+/// use otty_plugin_manifest::ContractVersion;
+/// use otty_plugin_types::{SkipReason, SkippedVersion};
+///
+/// let earlier = SkippedVersion::new(
+///     "0.7.0",
+///     "agents.agent",
+///     ContractVersion::beta(1, 1),
+///     SkipReason::Unsupported {
+///         supported: ContractVersion::stable(1),
+///     },
+/// );
+///
+/// assert_eq!(
+///     earlier.reason(),
+///     SkipReason::Unsupported {
+///         supported: ContractVersion::stable(1)
+///     }
+/// );
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkipReason {
     /// It exports a contract this OTTY has no name for, or a later version
@@ -164,6 +253,18 @@ pub enum SkipReason {
     /// OTTY update runs it.
     Unsupported {
         /// The version of the contract this OTTY supports.
+        supported: ContractVersion,
+    },
+}
+
+/// Why a version was skipped, with the contract version it exports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Skip {
+    /// A later version than this OTTY supports, as written.
+    TooNew(String),
+    /// An earlier version than `supported`, as the catalog wrote it.
+    Earlier {
+        written: String,
         supported: ContractVersion,
     },
 }

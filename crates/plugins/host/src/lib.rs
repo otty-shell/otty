@@ -24,12 +24,13 @@
 //! The extension points of a domain are a module of that domain, such as
 //! [`agents`]: [`CallBatch::agent`] and [`CallBatch::provider`] call the
 //! functions of the `agents.agent` and `agents.provider` contracts with
-//! the types of their newest versions, [`agents::agent`] and
-//! [`agents::provider`]; each version the host keeps has its own
-//! bindings, such as [`agents::agent::v1`]. An agent part prices the
-//! tokens of its answers itself with the price of a model it asks the
-//! [`agents::prices::PriceList`] the app gives each read of spend. The
-//! host operations a plugin imports are [`operations`]. A plugin may also export the
+//! the types of v1, the one version the host supports (ADR 0002,
+//! point 4), [`agents::agent`] and [`agents::provider`], with the
+//! bindings of v1 in their own modules, such as [`agents::agent::v1`].
+//! An agent part prices the tokens of its answers itself with the price
+//! of a model it asks the [`agents::prices::PriceList`] the app gives
+//! each read of spend. The host operations a plugin imports are
+//! [`operations`]. A plugin may also export the
 //! [`language`] receiver, which belongs to no part and no domain:
 //! [`PluginEngine::set_language`] gives the
 //! plugins the language of OTTY's interface at each call, and

@@ -50,6 +50,18 @@ impl AccountUsage {
     /// When the reading was true, for one read from an older record such
     /// as a session file; `None` when the provider told it as it is now.
     /// The time OTTY read it is apart from this.
+    ///
+    /// ```
+    /// use std::time::{Duration, SystemTime};
+    ///
+    /// use otty_agents::{AccountUsage, Balance};
+    ///
+    /// let at = SystemTime::UNIX_EPOCH + Duration::from_secs(60);
+    /// let usage =
+    ///     AccountUsage::Balance(Balance::new(None, None).with_recorded_at(at));
+    ///
+    /// assert_eq!(usage.recorded_at(), Some(at));
+    /// ```
     pub fn recorded_at(&self) -> Option<SystemTime> {
         match self {
             AccountUsage::Balance(balance) => balance.recorded_at(),

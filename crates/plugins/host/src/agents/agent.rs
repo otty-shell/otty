@@ -1,9 +1,7 @@
-//! The agent contract: the bindings of each version the host keeps, the
-//! types of the newest version, and the calls into an agent part.
-//!
-//! A new version goes into its own module next to the old ones, such as
-//! `v1`; the types below then come from it, and the old version's arm
-//! of [`AgentCalls`] converts its types to them with `From`.
+//! The agent contract: the bindings of v1, the one version the host
+//! supports (ADR 0002, point 4), its types, and the calls into an agent
+//! part. A v2 would go into a module `v2` next to `v1`; whether v1 then
+//! stays is decided by the rule of ADR 0002.
 
 pub mod v1;
 
@@ -12,7 +10,7 @@ use std::sync::Arc;
 use wasmtime::Store;
 use wasmtime::component::{HasSelf, InstancePre, Linker};
 
-/// The newest agent contract's types, which the rest of OTTY uses.
+/// The types of v1 of the agent contract, which the rest of OTTY uses.
 pub use crate::agents::agent::v1::exports::otty::agents_agent::agent::{
     Answer, AnswerCost, Place, PlaceItem, PlaceKind, Profile, ProfilePlace,
     ProfileStatus, RecordCounts, Session, Spend, TokenCount,
@@ -20,8 +18,7 @@ pub use crate::agents::agent::v1::exports::otty::agents_agent::agent::{
 use crate::agents::agent::v1::exports::otty::agents_agent::agent::{
     Guest, GuestIndices,
 };
-/// The values of the `agents` domain both its contracts use, in the
-/// newest version.
+/// The values of the `agents` domain both its contracts use, in v1.
 pub use crate::agents::agent::v1::otty::agents_agent::types::ReadError;
 use crate::agents::prices::PriceList;
 /// Who served an answer, which prices it.

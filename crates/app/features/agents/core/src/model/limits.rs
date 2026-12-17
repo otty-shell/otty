@@ -537,14 +537,7 @@ mod tests {
     /// A row stale since `observed_at`, as the Moscow user reads it at
     /// [`now`].
     fn last_observed(observed_at: SystemTime) -> RowFreshness {
-        RowFreshness::Stale(i18n::filled(
-            Key::TplAgentsLastObserved,
-            &[("time", &i18n::time_ago_since(now(), observed_at))],
-        ))
-    }
-
-    fn percent_used(percent: u64) -> String {
-        i18n::with_count(Key::TplAgentsPercentUsed, percent)
+        RowFreshness::Stale(crate::testing::last_observed_text(observed_at))
     }
 
     #[test]
@@ -580,14 +573,14 @@ mod tests {
                     windows: vec![
                         UsageRowViewModel {
                             name: String::from("5 hours"),
-                            used: percent_used(42),
+                            used: crate::testing::percent_used_text(42),
                             percent: Some(42),
                             resets: resets_at(now() + HOUR_LATER),
                             freshness: RowFreshness::Current,
                         },
                         UsageRowViewModel {
                             name: String::from("7 days"),
-                            used: percent_used(100),
+                            used: crate::testing::percent_used_text(100),
                             percent: Some(100),
                             resets: None,
                             freshness: RowFreshness::Current,
@@ -886,6 +879,36 @@ mod tests {
         );
     }
 
+    /// The review of PR #147: credits with extra usage and no window show
+    /// the credits, as the left panel does, and the extra usage bar after
+    /// them.
+    #[test]
+    fn credits_with_extra_usage_and_no_window_show_both() {
+        let mut state = with_login(codex(), chatgpt_login());
+        let extra =
+            ExtraUsage::new(Some(4.2), Some(50.0), Some(String::from("USD")));
+        let limits = Limits::new(
+            Billing::Subscription(Subscription::new(
+                Vec::new(),
+                Some(Credits::new(Some(10.0), None, None, None)),
+                Some(extra.clone()),
+            )),
+            None,
+        );
+        let _ = reduce(
+            &mut state,
+            usage_loaded(&chatgpt_login(), Ok(limits_usage(limits)), now()),
+        );
+
+        let vm = limits_of(&state).expect("the credits show");
+
+        assert_eq!(
+            vm.credits().map(|credits| credits.value.clone()),
+            Some(i18n::filled(Key::TplAgentsCreditsLeft, &[("amount", "10")]))
+        );
+        assert_eq!(vm.windows(), [extra_usage_bar(&extra)]);
+    }
+
     #[test]
     fn a_credits_answer_has_credits_and_no_windows() {
         let mut state = with_login(codex(), chatgpt_login());
@@ -933,7 +956,7 @@ mod tests {
 
         let windows: Vec<&str> =
             vm.windows().iter().map(|row| row.used.as_str()).collect();
-        assert_eq!(windows, [percent_used(30)]);
+        assert_eq!(windows, [crate::testing::percent_used_text(30)]);
         assert_eq!(
             vm.credits().map(|credits| credits.value.clone()),
             Some(i18n::filled(Key::TplAgentsCreditsLeft, &[("amount", "10")]))
@@ -989,7 +1012,7 @@ mod tests {
         let vm = limits_of(&state).expect("the limits show");
 
         let row = &vm.windows()[0];
-        assert_eq!(row.used, percent_used(40));
+        assert_eq!(row.used, crate::testing::percent_used_text(40));
         assert_eq!(
             row.resets.as_deref(),
             Some(i18n::t(Key::AgentsNextResetUnknown))

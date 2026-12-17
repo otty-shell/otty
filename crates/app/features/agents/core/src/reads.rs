@@ -271,10 +271,7 @@ mod tests {
     /// The read of the [`claude_login`] while the mode was away, deferred
     /// at `read_at`: OTTY started no program for it.
     fn login_deferred(read_at: SystemTime) -> AgentsIntent {
-        let deferred =
-            SourceError::NotAvailable(Unavailable::ProgramsNotStartedAway);
-
-        usage_loaded(&claude_login(), Err(deferred), read_at)
+        usage_loaded(&claude_login(), crate::testing::deferred_usage(), read_at)
     }
 
     fn counted(profile: &otty_agents::Profile, at: SystemTime) -> AgentsIntent {

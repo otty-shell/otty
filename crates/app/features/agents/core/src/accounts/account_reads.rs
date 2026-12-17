@@ -409,8 +409,9 @@ mod tests {
     use super::*;
     use crate::accounts::usage_readings::Metric;
     use crate::testing::{
-        at, bill_of, chatgpt_login, five_hour_limits, limits_usage,
-        no_limits_usage, organization, subscription_reading,
+        at, bill_of, chatgpt_login, deferred_usage, five_hour_limits,
+        found_key, limits_usage, no_limits_usage, organization,
+        subscription_reading,
     };
 
     const FIVE_HOURS: UsagePart = UsagePart::Window { minutes: 300 };
@@ -418,7 +419,7 @@ mod tests {
 
     /// A made-up Tealcloud key found in the Claude Code folder.
     fn tealcloud() -> Account {
-        crate::testing::found_key("tealcloud")
+        found_key("tealcloud")
     }
 
     fn left(value: f64) -> AccountUsage {
@@ -436,14 +437,6 @@ mod tests {
             read_at,
             waits_for_screen: false,
         }
-    }
-
-    /// The deferral of a read while Agents mode was away: OTTY started no
-    /// program for it.
-    fn deferred() -> Result<AccountUsage, SourceError> {
-        Err(SourceError::NotAvailable(
-            Unavailable::ProgramsNotStartedAway,
-        ))
     }
 
     /// One row of the card as a test reads it: its value and whether it
@@ -704,7 +697,7 @@ mod tests {
         let before = reads.of(&chatgpt_login()).cloned();
 
         let _ = reads.start(vec![chatgpt_login()], Which::Every, false);
-        reads.apply(loaded(chatgpt_login(), deferred(), at(60)));
+        reads.apply(loaded(chatgpt_login(), deferred_usage(), at(60)));
 
         let after = reads.of(&chatgpt_login()).expect("the login was read");
         assert_eq!(
@@ -842,7 +835,7 @@ mod tests {
             || Err(SourceError::NotAvailable(Unavailable::ReadStopped));
 
         let _ = reads.start(wanted(), Which::Every, false);
-        reads.apply(loaded(chatgpt_login(), deferred(), now));
+        reads.apply(loaded(chatgpt_login(), deferred_usage(), now));
         let waits = reads.start(wanted(), Which::Stale(now), true);
         reads.apply(loaded(chatgpt_login(), stopped(), now));
         let _ = reads.start(wanted(), Which::Every, false);
@@ -902,8 +895,8 @@ mod tests {
         ));
         reads.apply(loaded(tealcloud(), Ok(left(110.0)), at(10)));
         let _ = reads.start(wanted(), Which::Every, false);
-        reads.apply(loaded(chatgpt_login(), deferred(), at(20)));
-        reads.apply(loaded(tealcloud(), deferred(), at(20)));
+        reads.apply(loaded(chatgpt_login(), deferred_usage(), at(20)));
+        reads.apply(loaded(tealcloud(), deferred_usage(), at(20)));
 
         let login = reads.of(&chatgpt_login()).expect("the login was read");
         assert_eq!(rows(&reads)[0], current("42%"));

@@ -1,6 +1,8 @@
-//! The language receiver: the bindings of each version the host keeps and
-//! the one call into it (issue 20). It belongs to no part of the plugin:
-//! OTTY calls it when the user changes the language of its interface.
+//! The language receiver: the bindings of v1, the one version the host
+//! supports (ADR 0002, point 4), and the one call into it (issue 20). It
+//! belongs to no part of the plugin: OTTY calls it when the user changes
+//! the language of its interface. A v2 would go into a module `v2` next
+//! to `v1`; whether v1 then stays is decided by the rule of ADR 0002.
 
 pub mod v1;
 

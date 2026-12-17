@@ -344,3 +344,18 @@ pub(crate) fn load_programs_plugin_with(
         .load(manifest, &fixture("programs"), &test_env())
         .expect("the test plugin loads")
 }
+
+/// Usage with nothing in it.
+pub(crate) fn empty_usage() -> AccountUsage {
+    AccountUsage {
+        windows: Vec::new(),
+        credits: None,
+        extra_usage: None,
+        left: None,
+        key_limit: None,
+        spent_this_month: None,
+        plan: None,
+        recorded_at_ms: None,
+        missing: Vec::new(),
+    }
+}

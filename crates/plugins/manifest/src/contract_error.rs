@@ -39,13 +39,16 @@ pub enum ContractError {
         /// The version this OTTY supports.
         supported: ContractVersion,
     },
-    /// A contract is exported in a version this OTTY does not know.
+    /// A contract is exported in a version after the one this OTTY
+    /// supports.
     #[error("Needs a newer OTTY ({contract} contract {version})")]
     NeedsNewerOtty {
         /// The contract.
         contract: Contract,
-        /// The exported version.
-        version: ContractVersion,
+        /// The exported version: its name, such as `v2`, or the id as the
+        /// export name writes it when it is no contract version, such as
+        /// `1.1.0`.
+        version: String,
     },
     /// A part's contract is not exported.
     #[error(
