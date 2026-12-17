@@ -462,21 +462,7 @@ mod tests {
 
     use super::*;
     use crate::frame::{read_frame, write_frame};
-
-    /// Usage with nothing in it.
-    fn nothing() -> AccountUsage {
-        AccountUsage {
-            windows: Vec::new(),
-            credits: None,
-            extra_usage: None,
-            left: None,
-            key_limit: None,
-            spent_this_month: None,
-            plan: None,
-            recorded_at_ms: None,
-            missing: Vec::new(),
-        }
-    }
+    use crate::testing::empty_usage;
 
     /// Decision 19 of spec 2026-11-16-agents-mode: every kind of reading
     /// crosses the channel as the part gave it: a partial one with a
@@ -498,16 +484,16 @@ mod tests {
                 UsagePart::ModelWindows(10080),
                 UsagePart::ResetTimes,
             ],
-            ..nothing()
+            ..empty_usage()
         };
         let missing_only = AccountUsage {
             missing: vec![UsagePart::MoneyLeft],
-            ..nothing()
+            ..empty_usage()
         };
         let readings = [
             UsageReading::new(Ok(partial), false),
             UsageReading::new(Ok(missing_only), true),
-            UsageReading::new(Ok(nothing()), false),
+            UsageReading::new(Ok(empty_usage()), false),
             UsageReading::new(Err(ReadError::Failed("refused".into())), false),
         ];
 

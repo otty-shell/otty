@@ -258,6 +258,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::testing::empty_usage;
 
     /// The limits of `usage` with its own plan.
     fn limits(usage: &PartUsage) -> Limits {
@@ -281,13 +282,8 @@ mod tests {
         PartUsage {
             windows,
             credits,
-            extra_usage: None,
-            left: None,
-            key_limit: None,
-            spent_this_month: None,
             plan: Some("Pro".to_string()),
-            recorded_at_ms: None,
-            missing: Vec::new(),
+            ..empty_usage()
         }
     }
 

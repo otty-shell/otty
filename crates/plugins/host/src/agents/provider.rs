@@ -256,8 +256,8 @@ mod tests {
     use crate::operations::v1::otty::host::types::{Command, NeedAction};
     use crate::system_keyring::MockKeyringRead;
     use crate::testing::{
-        TempDir, engine_with, example_env, load_example, load_programs_plugin,
-        no_prices, read_by_way, write_file,
+        TempDir, empty_usage, engine_with, example_env, load_example,
+        load_programs_plugin, no_prices, read_by_way, write_file,
     };
 
     const KEY: &str = "ex-made-up-key-0001";
@@ -689,21 +689,6 @@ mod tests {
         }
     }
 
-    /// Usage with nothing in it.
-    fn nothing() -> AccountUsage {
-        AccountUsage {
-            windows: Vec::new(),
-            credits: None,
-            extra_usage: None,
-            left: None,
-            key_limit: None,
-            spent_this_month: None,
-            plan: None,
-            recorded_at_ms: None,
-            missing: Vec::new(),
-        }
-    }
-
     /// Decision 19 of spec 2026-11-16-agents-mode: a partial reading
     /// crosses the boundary whole, with windows of five hours, a day and
     /// a week, two models of the same length next to the window of every
@@ -732,7 +717,7 @@ mod tests {
                     UsagePart::ResetTimes,
                     UsagePart::ExtraUsage,
                 ],
-                ..nothing()
+                ..empty_usage()
             })
         );
     }
@@ -746,7 +731,7 @@ mod tests {
             usage,
             Ok(AccountUsage {
                 missing: vec![UsagePart::MoneyLeft, UsagePart::SpentThisMonth],
-                ..nothing()
+                ..empty_usage()
             })
         );
     }
@@ -755,7 +740,7 @@ mod tests {
     /// no value and no missing part.
     #[test]
     fn an_empty_success_crosses_the_boundary() {
-        assert_eq!(reading_of("reading-empty"), Ok(nothing()));
+        assert_eq!(reading_of("reading-empty"), Ok(empty_usage()));
     }
 
     /// A failed read keeps its error, here the need of a new login.

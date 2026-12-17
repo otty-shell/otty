@@ -659,7 +659,10 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use crate::testing::write_program;
-    use crate::testing::{NOW, TemplateHome, at, edited, example_manifest};
+    use crate::testing::{
+        NOW, TemplateHome, at, edited, empty_usage, example_manifest,
+        part_credits, part_extra_usage, part_window, read_as,
+    };
 
     /// The made-up agent part `coder` of the plugin `plugin`.
     fn coder_of(plugin: &str) -> Box<dyn Agent> {
@@ -713,20 +716,6 @@ mod tests {
             AccountKind::Key,
             vec![FoundIn::profile(AgentId::new("coder"), "/home/dev/.coder")],
         )
-    }
-
-    fn nothing() -> PartUsage {
-        PartUsage {
-            windows: Vec::new(),
-            credits: None,
-            extra_usage: None,
-            left: None,
-            key_limit: None,
-            spent_this_month: None,
-            plan: None,
-            recorded_at_ms: None,
-            missing: Vec::new(),
-        }
     }
 
     fn usd(amount: f64) -> Money {
@@ -1046,7 +1035,7 @@ mod tests {
                             reset_text: None,
                         },
                     ],
-                    ..nothing()
+                    ..empty_usage()
                 })
             });
         let provider =
@@ -1089,7 +1078,7 @@ mod tests {
                     PartUsagePart::ResetTimes,
                     PartUsagePart::ModelWindows(10080),
                 ],
-                ..nothing()
+                ..empty_usage()
             })
         });
         let provider =
@@ -1122,7 +1111,7 @@ mod tests {
             Ok(PartUsage {
                 left: Some(usd(4.2)),
                 missing: vec![PartUsagePart::SpentThisMonth],
-                ..nothing()
+                ..empty_usage()
             })
         });
         let provider =
@@ -1134,57 +1123,6 @@ mod tests {
             usage.as_ref().map(AccountUsage::missing),
             Ok(&[UsagePart::SpentThisMonth][..])
         );
-    }
-
-    /// The usage `answer` of a part as OTTY takes it for `account`.
-    fn read_as(
-        account: &Account,
-        answer: PartUsage,
-    ) -> Result<AccountUsage, SourceError> {
-        let mut calls = MockProviderPartCalls::new();
-        calls
-            .expect_read_usage()
-            .returning(move |_, _, _, _| Ok(answer.clone()));
-        let provider =
-            PluginProvider::made_up("example-cloud", &["coder"], calls);
-
-        provider.read(account, &[], true, &prices())
-    }
-
-    /// A window of every model of `minutes`, used `percent_used`.
-    fn part_window(
-        minutes: u32,
-        percent_used: f64,
-    ) -> otty_plugin_host::agents::provider::LimitWindow {
-        otty_plugin_host::agents::provider::LimitWindow {
-            length_minutes: Some(minutes),
-            model: None,
-            percent_used,
-            resets_at_ms: None,
-            reset_text: None,
-        }
-    }
-
-    /// Credits of a subscription with `left` left.
-    fn part_credits(left: f64) -> otty_plugin_host::agents::provider::Credits {
-        otty_plugin_host::agents::provider::Credits {
-            left: Some(left),
-            used: None,
-            pool: None,
-            renews_at_ms: None,
-            is_unlimited: false,
-        }
-    }
-
-    /// Extra usage of a subscription with `used` spent.
-    fn part_extra_usage(
-        used: f64,
-    ) -> otty_plugin_host::agents::provider::ExtraUsage {
-        otty_plugin_host::agents::provider::ExtraUsage {
-            used: Some(used),
-            monthly_limit: Some(50.0),
-            currency: None,
-        }
     }
 
     /// The subscription of `usage`, the limits of a read that answered.
@@ -1223,7 +1161,7 @@ mod tests {
                 PartUsagePart::Credits,
                 PartUsagePart::Window(10080),
             ],
-            ..nothing()
+            ..empty_usage()
         };
 
         let usage = read_as(&subscription(), answer);
@@ -1246,7 +1184,7 @@ mod tests {
             credits: Some(part_credits(12.5)),
             plan: Some("Pro".to_string()),
             recorded_at_ms: Some(60_000),
-            ..nothing()
+            ..empty_usage()
         };
 
         let usage = read_as(&subscription(), answer);
@@ -1273,12 +1211,12 @@ mod tests {
         let window_read = PartUsage {
             windows: vec![part_window(300, 10.0)],
             missing: vec![PartUsagePart::Credits],
-            ..nothing()
+            ..empty_usage()
         };
         let credits_read = PartUsage {
             credits: Some(part_credits(12.5)),
             missing: vec![PartUsagePart::Window(300)],
-            ..nothing()
+            ..empty_usage()
         };
 
         let first = read_as(&subscription(), window_read);
@@ -1300,13 +1238,13 @@ mod tests {
     fn extra_usage_alone_and_all_three_together_survive() {
         let extra_only = PartUsage {
             extra_usage: Some(part_extra_usage(3.0)),
-            ..nothing()
+            ..empty_usage()
         };
         let all_three = PartUsage {
             windows: vec![part_window(300, 10.0)],
             credits: Some(part_credits(12.5)),
             extra_usage: Some(part_extra_usage(3.0)),
-            ..nothing()
+            ..empty_usage()
         };
 
         let alone = read_as(&subscription(), extra_only);
@@ -1336,7 +1274,7 @@ mod tests {
     fn a_reading_of_only_missing_parts_is_kept_with_its_parts() {
         let answer = PartUsage {
             missing: vec![PartUsagePart::Window(300)],
-            ..nothing()
+            ..empty_usage()
         };
 
         let usage = read_as(&subscription(), answer);
@@ -1352,8 +1290,8 @@ mod tests {
     /// genuine empty answer of an account with no usage to show.
     #[test]
     fn a_genuine_empty_success_is_nothing() {
-        let limits = read_as(&subscription(), nothing());
-        let balance = read_as(&key(), nothing());
+        let limits = read_as(&subscription(), empty_usage());
+        let balance = read_as(&key(), empty_usage());
 
         assert!(
             matches!(&limits, Ok(AccountUsage::Limits(limits))
@@ -1372,7 +1310,7 @@ mod tests {
     fn a_zero_balance_is_read() {
         let answer = PartUsage {
             left: Some(usd(0.0)),
-            ..nothing()
+            ..empty_usage()
         };
 
         let usage = read_as(&key(), answer);
@@ -1391,7 +1329,7 @@ mod tests {
         let answer = PartUsage {
             left: Some(usd(4.2)),
             recorded_at_ms: Some(60_000),
-            ..nothing()
+            ..empty_usage()
         };
 
         let usage = read_as(&key(), answer);
@@ -1411,7 +1349,7 @@ mod tests {
         calls.expect_read_usage().returning(|_, _, _, _| {
             Ok(PartUsage {
                 left: Some(usd(4.2)),
-                ..nothing()
+                ..empty_usage()
             })
         });
         let provider =
@@ -1459,7 +1397,7 @@ mod tests {
                     if slot == "admin" && key == "sk-made-up-admin-1")
             })
             .times(1)
-            .returning(|_, _, _, _| Ok(nothing()));
+            .returning(|_, _, _, _| Ok(empty_usage()));
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
         let given = [given_secret("admin", "sk-made-up-admin-1")];
@@ -1484,7 +1422,7 @@ mod tests {
                     renews_at_ms: None,
                     is_unlimited: false,
                 }),
-                ..nothing()
+                ..empty_usage()
             })
         });
         let provider =
@@ -1524,7 +1462,7 @@ mod tests {
                     }),
                     ..usd(0.000_073)
                 }),
-                ..nothing()
+                ..empty_usage()
             })
         });
         let provider =
@@ -1555,7 +1493,7 @@ mod tests {
             .expect_read_usage()
             .withf(|_, _, _, prices| prices.price_of("m", None).is_some())
             .times(1)
-            .returning(|_, _, _, _| Ok(nothing()));
+            .returning(|_, _, _, _| Ok(empty_usage()));
         let provider =
             PluginProvider::made_up("example-cloud", &["coder"], calls);
         let table = PriceTable::new(vec![ModelPrice::new(
@@ -1582,7 +1520,7 @@ mod tests {
                         currency: Some("USD".to_string()),
                     },
                 ),
-                ..nothing()
+                ..empty_usage()
             })
         });
         let provider =
@@ -1724,7 +1662,7 @@ mod tests {
 
     /// A provider part with no program of its own has nothing to find.
     #[test]
-    fn a_provider_part_with_no_program_finds_nothing() {
+    fn a_provider_part_with_no_program_finds_empty_usage() {
         let home = TemplateHome::new();
         let provider = PluginProvider::new(home.plugin(), "example-cloud")
             .expect("the provider part");
@@ -1747,10 +1685,10 @@ mod tests {
     /// gives usage with nothing in it, so the account waits for the next
     /// read on screen, which starts the terminal.
     #[test]
-    fn a_read_in_the_background_the_host_refused_gives_nothing() {
+    fn a_read_in_the_background_the_host_refused_gives_empty_usage() {
         let usage = usage_read_now(refused(), false);
 
-        assert_eq!(usage, Ok(nothing()));
+        assert_eq!(usage, Ok(empty_usage()));
     }
 
     /// A read on screen may start programs, so a refusal there stays the
