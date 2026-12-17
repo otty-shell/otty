@@ -4,7 +4,9 @@
 //! catalog lists the contracts of every version, so nothing is downloaded
 //! to choose. A version skipped for its contracts needs a newer OTTY, or
 //! was built for an earlier contract version, by the order of contract
-//! versions (ADR 0002, point 4).
+//! versions (ADR 0002, point 4). Of several contracts of one version that
+//! do not fit, an earlier one wins over a later one, whichever contract
+//! sorts first: a newer OTTY alone would not run that version.
 
 use otty_plugin_manifest::{Contract, ContractVersion, PluginVersion};
 use otty_plugin_registry::{RegistryPlugin, RegistryVersion};
