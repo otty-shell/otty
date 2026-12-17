@@ -113,14 +113,19 @@ pub(crate) fn limits_of(limits: &PartUsage, plan: Option<String>) -> Limits {
 /// Decision 19). Usage that names none is complete. A part whose value
 /// the usage holds is read, so it is left out even when the part named
 /// it; a group, the windows of single models, and the exact reset times
-/// name only what the usage does not hold, so they stay.
+/// name only what the usage does not hold, so they stay. A part named
+/// twice is missing once, where it was named first.
 pub(crate) fn missing_of(usage: &PartUsage) -> Vec<UsagePart> {
-    usage
-        .missing
-        .iter()
-        .filter(|part| !holds(usage, part))
-        .map(|part| usage_part_of(*part))
-        .collect()
+    let mut missing = Vec::new();
+
+    for part in usage.missing.iter().filter(|part| !holds(usage, part)) {
+        let part = usage_part_of(*part);
+        if !missing.contains(&part) {
+            missing.push(part);
+        }
+    }
+
+    missing
 }
 
 /// The credits a part read.
@@ -464,6 +469,31 @@ mod tests {
                 UsagePart::MoneyLeft,
                 UsagePart::KeyLimit,
                 UsagePart::SpentThisMonth
+            ]
+        );
+    }
+
+    /// The review of PR #147: a part named twice is missing once, in the
+    /// order the plugin named the parts first.
+    #[test]
+    fn a_part_named_twice_is_missing_once_in_the_plugin_s_order() {
+        let usage = PartUsage {
+            missing: vec![
+                PartUsagePart::ExtraUsage,
+                PartUsagePart::Window(300),
+                PartUsagePart::ExtraUsage,
+                PartUsagePart::ResetTimes,
+                PartUsagePart::Window(300),
+            ],
+            ..part_limits(Vec::new(), None)
+        };
+
+        assert_eq!(
+            missing_of(&usage),
+            [
+                UsagePart::ExtraUsage,
+                UsagePart::Window { minutes: 300 },
+                UsagePart::ResetTimes,
             ]
         );
     }
