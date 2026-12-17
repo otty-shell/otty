@@ -36,6 +36,18 @@ impl Limits {
     /// When the numbers were true, for numbers older than the read: the
     /// time of the record in a session file they came from. `None` when
     /// the source told them as they are now.
+    ///
+    /// ```
+    /// use std::time::{Duration, SystemTime};
+    ///
+    /// use otty_agents::{Billing, Limits, Subscription};
+    ///
+    /// let now = Limits::new(Billing::Subscription(Subscription::default()), None);
+    /// let at = SystemTime::UNIX_EPOCH + Duration::from_secs(60);
+    ///
+    /// assert_eq!(now.recorded_at(), None);
+    /// assert_eq!(now.with_recorded_at(at).recorded_at(), Some(at));
+    /// ```
     pub fn recorded_at(&self) -> Option<SystemTime> {
         self.recorded_at
     }
@@ -173,7 +185,18 @@ impl Subscription {
         &self.windows
     }
 
-    /// The credits of the account, when it is paid for by a pool of them.
+    /// The credits of the account, when it is paid for by a pool of them,
+    /// next to its windows or alone.
+    ///
+    /// ```
+    /// use otty_agents::{Credits, Subscription};
+    ///
+    /// let credits = Credits::new(Some(3760.0), None, None, None);
+    /// let subscription = Subscription::new(Vec::new(), Some(credits), None);
+    ///
+    /// assert_eq!(subscription.credits().and_then(Credits::left), Some(3760.0));
+    /// assert_eq!(Subscription::default().credits(), None);
+    /// ```
     pub fn credits(&self) -> Option<&Credits> {
         self.credits.as_deref()
     }

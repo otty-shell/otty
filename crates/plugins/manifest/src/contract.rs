@@ -66,6 +66,16 @@ impl Contract {
     /// The one version of the contract this OTTY supports: v1 of every
     /// contract (ADR 0002, point 4). A plugin built for any other version
     /// is refused, and `otty-plugin-host` has bindings for this one only.
+    ///
+    /// ```
+    /// use otty_plugin_manifest::{Contract, ContractVersion};
+    ///
+    /// assert_eq!(
+    ///     Contract::Agent.supported_version(),
+    ///     ContractVersion::stable(1)
+    /// );
+    /// assert_eq!(Contract::Provider.supported_version().to_string(), "v1");
+    /// ```
     pub fn supported_version(self) -> ContractVersion {
         ContractVersion::stable(1)
     }
@@ -135,6 +145,15 @@ impl ContractVersion {
     }
 
     /// The alpha `v<major>alpha<number>`.
+    ///
+    /// ```
+    /// use otty_plugin_manifest::ContractVersion;
+    ///
+    /// let alpha = ContractVersion::alpha(2, 1);
+    ///
+    /// assert_eq!(alpha.to_string(), "v2alpha1");
+    /// assert!(alpha < ContractVersion::stable(2));
+    /// ```
     pub fn alpha(major: u64, number: u64) -> Self {
         Self {
             major,
@@ -143,6 +162,16 @@ impl ContractVersion {
     }
 
     /// The beta `v<major>beta<number>`.
+    ///
+    /// ```
+    /// use otty_plugin_manifest::ContractVersion;
+    ///
+    /// let beta = ContractVersion::beta(1, 1);
+    ///
+    /// assert_eq!(beta.to_string(), "v1beta1");
+    /// assert!(ContractVersion::alpha(1, 1) < beta);
+    /// assert!(beta < ContractVersion::stable(1));
+    /// ```
     pub fn beta(major: u64, number: u64) -> Self {
         Self {
             major,
