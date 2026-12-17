@@ -114,8 +114,10 @@ pub(crate) fn limits_of(limits: &PartUsage, plan: Option<String>) -> Limits {
 /// are kept: its windows, the windows of its models, the exact reset
 /// times, the extra usage and the credits. A part whose value `limits`,
 /// as OTTY built them, holds is read, so it is left out even when the
-/// part named it; a group, the windows of single models, and the exact
-/// reset times name only what the limits do not hold, so they stay.
+/// part named it; a group, the windows of single models, names only what
+/// the limits do not hold, so it stays, even with no window. The exact
+/// reset times are those of the windows the limits hold, so they stay only
+/// next to a window.
 pub(crate) fn limits_missing(
     usage: &PartUsage,
     limits: &Limits,
@@ -128,7 +130,8 @@ pub(crate) fn limits_missing(
         UsagePart::Window { minutes } => {
             !holds_window(subscription.windows(), *minutes)
         },
-        UsagePart::ModelWindows { .. } | UsagePart::ResetTimes => true,
+        UsagePart::ModelWindows { .. } => true,
+        UsagePart::ResetTimes => !subscription.windows().is_empty(),
         UsagePart::ExtraUsage => subscription.extra_usage().is_none(),
         UsagePart::Credits => subscription.credits().is_none(),
         _ => false,
@@ -379,7 +382,7 @@ mod tests {
                 PartUsagePart::KeyLimit,
                 PartUsagePart::SpentThisMonth,
             ],
-            ..part_limits(Vec::new(), None)
+            ..part_limits(vec![window(None, None, None, None)], None)
         };
 
         assert_eq!(
@@ -403,6 +406,40 @@ mod tests {
                 UsagePart::SpentThisMonth,
             ]
         );
+    }
+
+    /// The review of PR #147: exact reset times are missing only of a
+    /// window the subscription holds, so with no window the marker tells
+    /// nothing.
+    #[test]
+    fn missing_reset_times_with_no_window_are_nothing() {
+        let usage = PartUsage {
+            missing: vec![PartUsagePart::ResetTimes],
+            ..part_limits(Vec::new(), None)
+        };
+
+        let read = limits(&usage).with_missing(subscription_missing(&usage));
+
+        assert!(read.missing().is_empty());
+        assert!(read.is_nothing());
+    }
+
+    /// The windows of the models are a group: with no window the marker
+    /// still tells that they apply and were not read.
+    #[test]
+    fn missing_model_windows_with_no_window_are_a_reading() {
+        let usage = PartUsage {
+            missing: vec![PartUsagePart::ModelWindows(10080)],
+            ..part_limits(Vec::new(), None)
+        };
+
+        let read = limits(&usage).with_missing(subscription_missing(&usage));
+
+        assert_eq!(
+            read.missing(),
+            [UsagePart::ModelWindows { minutes: 10080 }]
+        );
+        assert!(!read.is_nothing());
     }
 
     /// The review of PR #147: a subscription keeps no marker of a key's
@@ -598,7 +635,7 @@ mod tests {
                 PartUsagePart::ResetTimes,
                 PartUsagePart::Window(300),
             ],
-            ..part_limits(Vec::new(), None)
+            ..part_limits(vec![window(None, None, None, None)], None)
         };
 
         assert_eq!(

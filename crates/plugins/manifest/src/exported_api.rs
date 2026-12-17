@@ -188,12 +188,14 @@ impl fmt::Display for ExportedApi {
 /// Why the WIT id `version` of an export of `contract`, which has no
 /// contract version, is refused: after the supported version in the order
 /// of semver, such as `2.1.0` or `1.0.1`, it needs a newer OTTY, named as
-/// written; else, such as `0.1.0`, `1.0.0-rc.1` or an id that is not
-/// semver, it is not supported.
+/// written; else, such as `0.1.0`, `1.0.0-rc.1`, an id with build
+/// metadata such as `1.0.0+dev`, or an id that is not semver, it is not
+/// supported. Build metadata is never compared: semver gives it no order.
 fn unreadable_export(contract: Contract, version: &str) -> ContractError {
     let supported = contract.supported_version();
     let first = Version::new(supported.major(), 0, 0);
-    let is_later = Version::parse(version).is_ok_and(|parsed| parsed > first);
+    let is_later = Version::parse(version)
+        .is_ok_and(|parsed| parsed.build.is_empty() && parsed > first);
 
     match is_later {
         true => ContractError::NeedsNewerOtty {
@@ -391,7 +393,7 @@ mod tests {
     /// or beta, and the 0.x versions.
     #[test]
     fn an_export_before_v1_of_another_form_is_not_supported() {
-        for id in ["1.0.0-rc.1", "0.2.0"] {
+        for id in ["1.0.0-rc.1", "0.2.0", "1.0.0+dev", "2.0.0+dev"] {
             let name = format!("otty:agents-agent/agent@{id}");
 
             let exported = ExportedApi::of_exports([name.as_str()].into_iter());

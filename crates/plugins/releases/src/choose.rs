@@ -94,7 +94,7 @@ pub(crate) fn pick_version<'a>(
 /// first: a newer OTTY alone would not run the release, so it must not be
 /// told to need one. A version the catalog writes in a form this OTTY
 /// does not read is such an earlier one when it is the old form
-/// `<major>.<minor>` of a known contract, such as `agents.agent 0.1` of a
+/// `0.<minor>` of a known contract, such as `agents.agent 0.1` of a
 /// catalog written before v1, the rule the registry's index leaves a
 /// release out by; any other form, such as `v1.2`, and any version of a
 /// contract with no name here needs a newer OTTY. `None` when every
@@ -127,7 +127,7 @@ fn contract_mismatch(version: &RegistryVersion) -> Option<SkippedVersion> {
 }
 
 /// Why a version that exports the contract `key` at `written`, a text
-/// that is no version name, is skipped: the old form `<major>.<minor>` of
+/// that is no version name, is skipped: the old form `0.<minor>` of
 /// a known contract came before the supported version; any other text
 /// needs a newer OTTY.
 fn unreadable_reason(key: &str, written: &str) -> SkipReason {
@@ -557,6 +557,8 @@ mod tests {
         .to_string();
         for (versions, contract, written) in [
             (written_version("0.3.0", "v1.2"), "agents.agent", "v1.2"),
+            (written_version("0.3.0", "2.0"), "agents.agent", "2.0"),
+            (written_version("0.3.0", "10.20"), "agents.agent", "10.20"),
             (unknown, "terminal.block", "0.1"),
         ] {
             let plugin = plugin_of_catalog(&versions);

@@ -36,7 +36,7 @@ why and exits with 1.
 `SHA256SUMS`, `CONTRACTS` and `otty-plugin.toml`, which must be the
 manifest `SHA256SUMS` lists; a release folder with no manifest is refused.
 A release whose `CONTRACTS` names a version of the old form
-`<major>.<minor>`, such as `agents.agent 0.1` of a release made before
+`0.<minor>`, such as `agents.agent 0.1` of a release made before
 v1, is left out of the catalog with a warning, and the rest is built; any
 other line `index` does not read refuses the build. OTTY itself keeps a
 contract version of another form in `registry.json` as written and

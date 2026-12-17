@@ -5,7 +5,7 @@
 //! a file that is not there. The icon of each version is read from the
 //! manifest its release keeps, by the rule OTTY shows an installed plugin
 //! by: the icon of its first part. A release whose `CONTRACTS` names a
-//! version of the old form `<major>.<minor>`, such as `agents.agent 0.1`
+//! version of the old form `0.<minor>`, such as `agents.agent 0.1`
 //! of a release made before v1, is left out too, with why, and the rest
 //! of the catalog is built: OTTY could not install it. Any other line of
 //! `CONTRACTS` that is not read refuses the build.
@@ -82,7 +82,7 @@ impl BuiltIndex {
 }
 
 /// A release left out of the catalog: its `CONTRACTS` names a version of
-/// the old form `<major>.<minor>`, such as `agents.agent 0.1` of a release
+/// the old form `0.<minor>`, such as `agents.agent 0.1` of a release
 /// made before v1.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("the release {tag} is left out: {error}")]
@@ -184,7 +184,7 @@ pub enum IndexError {
 /// `download`. A version with no release folder is left out, and so is a
 /// plugin with no released version; a release folder with no manifest is
 /// refused. A release whose `CONTRACTS` names a version of the old form
-/// `<major>.<minor>` is left out and named in [`BuiltIndex::left_out`];
+/// `0.<minor>` is left out and named in [`BuiltIndex::left_out`];
 /// any other broken line refuses the build.
 pub fn build_index(
     plugins: &Path,
@@ -284,7 +284,7 @@ fn released_versions(
 }
 
 /// Whether `line` of `CONTRACTS` names a contract this tool knows at a
-/// version of the old form `<major>.<minor>`, such as `agents.agent 0.1`
+/// version of the old form `0.<minor>`, such as `agents.agent 0.1`
 /// of a release made before v1. Any other line that is not read is a
 /// mistake, which refuses the build.
 fn is_old_contract_line(line: &str) -> bool {
@@ -592,7 +592,12 @@ mod tests {
     /// with no such name, still refuses the build.
     #[test]
     fn a_broken_contracts_line_of_another_kind_is_refused() {
-        for line in ["agents.agent  v1", "agent v1", "agents.other 0.1"] {
+        for line in [
+            "agents.agent  v1",
+            "agent v1",
+            "agents.other 0.1",
+            "agents.agent 2.0",
+        ] {
             let folder = TempDir::new();
             registry(folder.path(), &[("0.1.0", COMMIT_A)], &["0.1.0"]);
             fs::write(

@@ -268,25 +268,24 @@ impl ContractVersion {
         Some(Self { major, stage })
     }
 
-    /// Whether `text` is a version written in the old form
-    /// `<major>.<minor>`, such as `0.1`, which the contracts were named by
-    /// before v1. Such a version came before v1; any other text that is
-    /// no version name is of a form after it.
+    /// Whether `text` is a version written in the old form `0.<minor>`,
+    /// such as `0.1`, which the contracts were named by before v1. Such a
+    /// version came before v1; any other text that is no version name,
+    /// such as `2.0` or `v1.2`, is of a form after it.
     ///
     /// ```
     /// use otty_plugin_manifest::ContractVersion;
     ///
     /// assert!(ContractVersion::is_old_form("0.1"));
-    /// assert!(!ContractVersion::is_old_form("v1"));
+    /// assert!(!ContractVersion::is_old_form("2.0"));
     /// assert!(!ContractVersion::is_old_form("v1.2"));
     /// ```
     pub fn is_old_form(text: &str) -> bool {
-        let is_number = |part: &str| {
-            !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())
+        let Some(minor) = text.strip_prefix("0.") else {
+            return false;
         };
 
-        text.split_once('.')
-            .is_some_and(|(major, minor)| is_number(major) && is_number(minor))
+        !minor.is_empty() && minor.bytes().all(|byte| byte.is_ascii_digit())
     }
 
     /// Whether this OTTY supports this version of `contract`: only the
@@ -396,15 +395,19 @@ mod tests {
         assert_eq!(ContractVersion::parse("v0"), None);
     }
 
-    /// The old form `<major>.<minor>` the contracts were named by before
-    /// v1, told from a new form OTTY does not read.
+    /// The old form `0.<minor>` the contracts were named by before v1,
+    /// told from a new form OTTY does not read. The review of PR #147:
+    /// only a major of `0` is the old form; `2.0` or `10.20` is not
+    /// earlier than v1.
     #[test]
     fn the_old_form_of_a_version_is_major_dot_minor() {
-        for text in ["0.1", "0.2", "1.0", "10.20"] {
+        for text in ["0.1", "0.2", "0.10"] {
             assert!(ContractVersion::is_old_form(text), "{text}");
         }
-        for text in ["v1", "v1.2", "1", "1.0.0", "0.1-beta", ".1", "1.", "a.b"]
-        {
+        for text in [
+            "1.0", "2.0", "10.20", "00.1", "v1", "v1.2", "1", "1.0.0",
+            "0.1-beta", ".1", "0.", "a.b",
+        ] {
             assert!(!ContractVersion::is_old_form(text), "{text}");
         }
     }
