@@ -28,7 +28,45 @@ use crate::release_files::{
     parse_sha256_sums, sha256_hex,
 };
 
-/// The catalog built, and the releases left out of it with why.
+/// The catalog built, and the releases left out of it with why. A plugin
+/// whose only release is left out is not in the catalog.
+///
+/// ```
+/// use std::fs;
+///
+/// use otty_plugin_registry::{ReleaseFilesError, build_index};
+///
+/// let folder = std::env::temp_dir()
+///     .join(format!("otty-left-out-example-{}", std::process::id()));
+/// let plugins = folder.join("plugins");
+/// let release = folder.join("releases").join("example-v0.1.0");
+/// fs::create_dir_all(&plugins).expect("a folder");
+/// fs::create_dir_all(&release).expect("a folder");
+/// fs::write(
+///     plugins.join("example.toml"),
+///     "name = \"Example\"\ndescription = \"A made-up plugin.\"\n\
+///      repository = \"https://github.com/someone/example\"\n\n\
+///      [[versions]]\nversion = \"0.1.0\"\n\
+///      commit = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n",
+/// )
+/// .expect("the author file");
+/// fs::write(release.join("SHA256SUMS"), "").expect("the sums");
+/// fs::write(release.join("CONTRACTS"), "agents.agent 0.1\n")
+///     .expect("the contracts");
+///
+/// let built =
+///     build_index(&plugins, &folder.join("releases"), "https://example.com")
+///         .expect("the catalog is built");
+///
+/// assert!(built.registry().plugins().is_empty());
+/// let left_out = &built.left_out()[0];
+/// assert_eq!(left_out.tag(), "example-v0.1.0");
+/// assert_eq!(
+///     left_out.error(),
+///     &ReleaseFilesError::BadContractLine("agents.agent 0.1".to_string())
+/// );
+/// # fs::remove_dir_all(&folder).expect("removed");
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuiltIndex {
     registry: Registry,
@@ -83,7 +121,51 @@ impl BuiltIndex {
 
 /// A release left out of the catalog: its `CONTRACTS` names a version of
 /// the old form `0.<minor>`, such as `agents.agent 0.1` of a release
-/// made before v1.
+/// made before v1. Its text is the warning the registry's tool prints.
+///
+/// ```
+/// use std::fs;
+///
+/// use otty_plugin_registry::{ReleaseFilesError, build_index};
+///
+/// let folder = std::env::temp_dir().join(format!(
+///     "otty-left-out-release-example-{}",
+///     std::process::id()
+/// ));
+/// let plugins = folder.join("plugins");
+/// let release = folder.join("releases").join("example-v0.1.0");
+/// fs::create_dir_all(&plugins).expect("a folder");
+/// fs::create_dir_all(&release).expect("a folder");
+/// fs::write(
+///     plugins.join("example.toml"),
+///     "name = \"Example\"\ndescription = \"A made-up plugin.\"\n\
+///      repository = \"https://github.com/someone/example\"\n\n\
+///      [[versions]]\nversion = \"0.1.0\"\n\
+///      commit = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n",
+/// )
+/// .expect("the author file");
+/// fs::write(release.join("SHA256SUMS"), "").expect("the sums");
+/// fs::write(release.join("CONTRACTS"), "agents.agent 0.1\n")
+///     .expect("the contracts");
+///
+/// let built =
+///     build_index(&plugins, &folder.join("releases"), "https://example.com")
+///         .expect("the catalog is built");
+///
+/// assert!(built.registry().plugins().is_empty());
+/// let left_out = &built.left_out()[0];
+/// assert_eq!(left_out.tag(), "example-v0.1.0");
+/// assert!(
+///     left_out
+///         .to_string()
+///         .starts_with("the release example-v0.1.0 is left out")
+/// );
+/// assert_eq!(
+///     left_out.error(),
+///     &ReleaseFilesError::BadContractLine("agents.agent 0.1".to_string())
+/// );
+/// # fs::remove_dir_all(&folder).expect("removed");
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("the release {tag} is left out: {error}")]
 pub struct LeftOutRelease {
