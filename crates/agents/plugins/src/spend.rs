@@ -655,8 +655,9 @@ mod tests {
                 other => panic!("a failed read: {other:?}"),
             })
             .collect();
-        let other_part =
-            provider.read(&cloud_account(), &[], true, &Arc::default());
+        let other_part = provider
+            .read(&cloud_account(), &[], true, &Arc::default())
+            .into_usage();
 
         assert_eq!(
             failures,
@@ -669,14 +670,10 @@ mod tests {
         );
         assert!(agent.health().is_paused());
         assert!(!provider.health().is_paused());
-        // Issue 29: the part found no login in the account's folders and
-        // answered nothing, which is no failure.
+        // The part found no login in the account's folders and answered
+        // its need, a login: it still runs, as the agent part is paused.
         assert!(
-            matches!(
-                &other_part,
-                Ok(otty_agents::AccountUsage::Balance(balance))
-                    if balance.left().is_none()
-            ),
+            matches!(&other_part, Err(SourceError::NeedsUser(_))),
             "the provider part read and found no key: {other_part:?}"
         );
     }

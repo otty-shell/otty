@@ -402,13 +402,24 @@ impl FakeVersion {
 
     /// The same version whose `.wasm` exports the `agents.agent` contract
     /// 0.2, which this OTTY does not know, as the catalog lists it.
-    pub(crate) fn needs_agent_0_2(mut self) -> Self {
+    pub(crate) fn needs_agent_v2(mut self) -> Self {
         let mut contracts = self.listed_contracts();
         contracts
-            .insert(String::from("agents.agent"), ContractVersion::new(0, 2));
+            .insert(String::from("agents.agent"), ContractVersion::stable(2));
         self.contracts = Some(contracts);
 
-        self.with_file("example.wasm", &wasm_with_agent_0_2())
+        self.with_file("example.wasm", &wasm_with_agent_v2())
+    }
+
+    /// The same version as the catalog lists it with the `agents.agent`
+    /// contract at `agent`, such as a beta of v1; nothing of a skipped
+    /// version is downloaded, so its `.wasm` stays as it is.
+    pub(crate) fn lists_agent_at(mut self, agent: ContractVersion) -> Self {
+        let mut contracts = self.listed_contracts();
+        contracts.insert(String::from("agents.agent"), agent);
+        self.contracts = Some(contracts);
+
+        self
     }
 
     /// The same version with the file `name` replaced.
@@ -501,12 +512,22 @@ impl FakeVersion {
     }
 }
 
-/// Why a plugin whose `.wasm` exports the `agents.agent` contract 0.2 is
+/// Why a plugin whose `.wasm` exports v2 of the `agents.agent` contract is
 /// refused.
-pub(crate) fn needs_agent_0_2_error() -> InstallError {
+pub(crate) fn needs_agent_v2_error() -> InstallError {
     InstallError::NeedsNewerOtty {
         contract: String::from("agents.agent"),
-        version: ContractVersion::new(0, 2),
+        version: "v2".to_string(),
+    }
+}
+
+/// Why a plugin whose catalog lists only a beta of v1 of the
+/// `agents.agent` contract is refused.
+pub(crate) fn agent_beta_error() -> InstallError {
+    InstallError::UnsupportedContractVersion {
+        contract: String::from("agents.agent"),
+        version: String::from("v1beta1"),
+        supported: ContractVersion::stable(1),
     }
 }
 
@@ -519,22 +540,33 @@ pub(crate) fn no_provider_contract_error() -> InstallError {
     InstallError::Compile(missing.to_string())
 }
 
-/// The example's `.wasm` with the agent contract 0.2 in place of 0.1: the
+/// The example's `.wasm` with the agent contract v2 in place of v1: the
 /// version is part of each name of the contract's interface, so every
 /// name is changed, in bytes of the same length.
-pub(crate) fn wasm_with_agent_0_2() -> Vec<u8> {
-    let old = b"otty:agents-agent/agent@0.1.0";
-    let new = b"otty:agents-agent/agent@0.2.0";
+pub(crate) fn wasm_with_agent_v2() -> Vec<u8> {
+    wasm_with_agent_at(b"otty:agents-agent/agent@2.0.0")
+}
+
+/// The example's `.wasm` with the agent contract `0.9.0` in place of v1,
+/// a version before the one this OTTY supports.
+pub(crate) fn wasm_with_agent_0_9() -> Vec<u8> {
+    wasm_with_agent_at(b"otty:agents-agent/agent@0.9.0")
+}
+
+/// The example's `.wasm` with every name of the agent contract's v1
+/// interface changed to `agent`, a name of the same length.
+fn wasm_with_agent_at(agent: &[u8]) -> Vec<u8> {
+    let agent_v1 = b"otty:agents-agent/agent@1.0.0";
     let mut bytes = example_wasm();
 
     let mut start = 0;
     while let Some(found) = bytes[start..]
-        .windows(old.len())
-        .position(|window| window == old)
+        .windows(agent_v1.len())
+        .position(|window| window == agent_v1)
     {
         let at = start + found;
-        bytes[at..at + new.len()].copy_from_slice(new);
-        start = at + new.len();
+        bytes[at..at + agent.len()].copy_from_slice(agent);
+        start = at + agent.len();
     }
 
     bytes

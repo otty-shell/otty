@@ -1203,6 +1203,15 @@ pub enum Key {
     /// answer OTTY does not expect: the agent probably changed. Placeholders:
     /// `{name}`, the profile; `{error}`, why each source failed.
     TplAgentsLimitsChanged,
+    /// Shown under the spinner of a card with numbers, such as the Limits
+    /// of an account, while its numbers are read and there is nothing to
+    /// show yet.
+    AgentsReadingNumbers,
+    /// Shown in a card with numbers when a read ended and found none.
+    AgentsNumbersNotFound,
+    /// Toast when a read on screen found no numbers of an account; a press
+    /// opens the account page. Placeholder: `{name}`, the account.
+    TplAgentsNumbersNotFound,
     /// Tooltip of the `+` of the Profiles section, which opens the
     /// dialog that adds a profile, and the title of that dialog.
     AgentsAddProfile,
@@ -1250,6 +1259,18 @@ pub enum Key {
     AgentsCreditsNoBalance,
     /// A limit window that starts again within the minute.
     AgentsResetsNow,
+    /// A usage window whose known reset already passed: the next one is not known yet.
+    AgentsNextResetUnknown,
+    /// A usage window whose exact reset time the provider part could not read this time.
+    AgentsResetNotRetrieved,
+    /// A number the account has that no read could give yet.
+    AgentsCouldNotRetrieve,
+    /// A number a later read could not read again, with when it was observed, such as "12 min ago". Placeholder: `{time}`.
+    TplAgentsLastObserved,
+    /// The usage windows of single models of one length, such as "7 days, each model". Placeholder: `{length}`.
+    TplAgentsModelWindows,
+    /// Why a read while Agents mode is away waits: OTTY started no program for it.
+    AgentsProgramsNotStartedAway,
     /// When limits read from a session file were recorded there, such as "30 min ago". Placeholder: `{time}`.
     TplAgentsLimitsRecorded,
     /// The limits were never read; the reasons follow. Placeholder: `{error}`.
@@ -1925,8 +1946,12 @@ pub enum Key {
     /// Error: {id}.
     TplPluginsErrorNotInCatalog,
     /// Error: {contract} and {version} name the contract and the version the
-    /// plugin exports, such as `agents.agent` and `0.2`.
+    /// plugin exports, such as `agents.agent` and `v2`.
     TplPluginsErrorNeedsNewerOtty,
+    /// Error: {contract} and {version} name the contract and the earlier
+    /// version the plugin exports, such as `agents.agent` and `v1beta1`;
+    /// {supported} the version this OTTY supports, such as `v1`.
+    TplPluginsErrorUnsupportedContract,
     /// Error: {error}.
     TplPluginsErrorManifest,
     /// Error: {expected}, {found}.
@@ -2114,7 +2139,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 965] = [
+    pub(super) const ALL: [Self; 975] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -2657,6 +2682,9 @@ impl Key {
         Self::TplAgentsProfilesReadFailed,
         Self::TplAgentsFolderUnreadable,
         Self::TplAgentsLimitsChanged,
+        Self::AgentsReadingNumbers,
+        Self::AgentsNumbersNotFound,
+        Self::TplAgentsNumbersNotFound,
         Self::AgentsAddProfile,
         Self::AgentsFieldAccount,
         Self::AgentsFieldPlan,
@@ -2680,6 +2708,12 @@ impl Key {
         Self::AgentsCreditsAvailable,
         Self::AgentsCreditsNoBalance,
         Self::AgentsResetsNow,
+        Self::AgentsNextResetUnknown,
+        Self::AgentsResetNotRetrieved,
+        Self::AgentsCouldNotRetrieve,
+        Self::TplAgentsLastObserved,
+        Self::TplAgentsModelWindows,
+        Self::AgentsProgramsNotStartedAway,
         Self::TplAgentsLimitsRecorded,
         Self::TplAgentsLimitsNotAvailable,
         Self::TplAgentsLimitsReadFailed,
@@ -3003,6 +3037,7 @@ impl Key {
         Self::PluginsErrorNoCatalog,
         Self::TplPluginsErrorNotInCatalog,
         Self::TplPluginsErrorNeedsNewerOtty,
+        Self::TplPluginsErrorUnsupportedContract,
         Self::TplPluginsErrorManifest,
         Self::TplPluginsErrorOtherVersion,
         Self::TplPluginsErrorMissingFile,

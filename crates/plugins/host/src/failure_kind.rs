@@ -8,7 +8,7 @@
 use otty_plugin_types::PluginFailureKind;
 
 use crate::calls::CallError;
-use crate::operations::v0_1::otty::host::types::HostError;
+use crate::operations::v1::otty::host::types::HostError;
 
 impl CallError {
     /// The kind of failure of this call.

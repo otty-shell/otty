@@ -3,7 +3,7 @@
 Runs OTTY plugins: WebAssembly components whose parts fill the extension
 points of a domain of OTTY, such as an agent or a provider of Agents mode.
 It holds the one wasmtime engine, the cache of compiled plugins, the
-bindings of every contract version OTTY keeps, and the host operations a
+bindings of the one version of each contract OTTY supports (v1), and the host operations a
 plugin calls. A plugin has full access, as ADR 0002 decides, but it reaches
 the system only through those operations, so OTTY still sees what it does:
 its log, the deadlines of its calls and its waits. The file and SQLite

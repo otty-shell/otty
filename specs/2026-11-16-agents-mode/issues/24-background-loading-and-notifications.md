@@ -24,10 +24,12 @@ Containers mode, and wants to be told when something is really broken.
    and never start `claude` (the hidden terminal of issue 10) at startup —
    only when Agents mode is on screen.
 3. Real failures show a notification (`NotificationsIntent::Push`): the
-   list in spec Decision 10. Expected states (not logged in, not available,
-   a plan without numbers) never do. One notification per problem: keep a
-   small set of the problems already told and drop a problem from it when
-   it goes away, so it is told again only if it comes back.
+   list in spec Decision 10. Expected states (not logged in, not available)
+   never do. A read on screen that finds no numbers of an account does
+   (changed by the owner on 2026-12-02, see the comment below). One
+   notification per problem: keep a small set of the problems already told
+   and drop a problem from it when it goes away, so it is told again only
+   if it comes back.
 
 ## Done when
 
@@ -120,3 +122,59 @@ age the search first, so they still see the search they test around.
 
 Checks: fmt, clippy, deny and one workspace test run (5548 passed) pass.
 Coverage was not measured, at the owner's request.
+
+### 2026-12-02
+
+The owner changed point 3: "a plan without numbers" is no longer an
+expected state that is never told. On the account page the card with the
+numbers disappeared while there were none, which looked odd. Now every card
+with numbers (the Limits, Credits or Money of an account, the Usage of a
+profile) stays on its page in one of three states: a spinner with "Reading
+the numbers…" while there is nothing to show yet, the numbers, or "Numbers
+not found" once a read on screen ended with none. A failed read with no
+numbers still shows why, as before. A read on screen (one that may start the
+agent's program) that finds no numbers of an account shows the notification
+"Numbers not found for {name}", once per problem, and a press on it opens
+the account page. A read while Agents mode is away tells nothing. Spec
+Decision 10 says the same now.
+
+The same change fixed a regression of PR #131: a read while Agents mode is
+away now gives empty usage when the agent's program may not start, and that
+empty answer replaced the last good numbers, so the card vanished until the
+next read on screen. An empty answer of such a read now keeps the last good
+numbers and only marks the account as waiting for the program.
+
+### 2026-12-14
+
+The review of PR #140 changed what a read away does (issue 44, spec
+Decision 10, "Each number on its own"). A read away that gives nothing is
+no longer guessed to be waiting for the program: the host tells OTTY when
+it refused to start a program in such a read, and only a read that failed
+that way, or answered no value and at most the parts it missed, is
+deferred. A deferral keeps every number as it is, current, and
+keeps the time of the latest read; the card keeps loading while it has
+nothing to show; one read on screen follows when the mode opens. A genuine
+empty answer, at the start or on screen, is the answer. A failed read
+keeps every number, stale. No notification is shown for a partial, stale,
+deferred or skipped answer; "Numbers not found" is checked again after the
+usage, the bill and the prices answer, so the order of the answers does
+not change what is told.
+
+One read of an account runs at a time. Refresh reads for real: a Refresh
+during the user's own read is that read, and during a read of the timer or
+of the start it is one read on screen after it. The five-minute timer, no
+timer while the mode is away, and the reads again after a login, a key or
+new prices are as before.
+
+### 2026-12-17
+
+The owner added a catch-up read. A read while Agents mode is away that
+gives some values although OTTY refused to start a program for it is taken
+as a reading, its values current and the rest stale or "Could not
+retrieve", and the account waits for the screen: opening the mode reads it
+once with the program, though the read is fresh; such a read that ends
+after the mode opened is followed by one at once. The plugin layer tells it
+apart (`UsageRead::waits_for_screen`) from the host's own record that it
+refused a start during the read. A partial read with no refused start is
+the answer and is not read again while fresh. A second entry after the
+catch-up reads nothing.

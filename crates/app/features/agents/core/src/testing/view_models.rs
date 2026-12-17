@@ -173,3 +173,25 @@ pub(crate) fn usage_block() -> UsageBlockViewModel {
         period_picker: PeriodPicker::Menu,
     }
 }
+
+/// "40 % used", as a usage row says a window used `percent`.
+pub(crate) fn percent_used_text(percent: u64) -> String {
+    i18n::with_count(Key::TplAgentsPercentUsed, percent)
+}
+
+/// "Stale, last observed 12 min ago" of a value observed at `observed_at`,
+/// as read at [`super::now`].
+pub(crate) fn last_observed_text(observed_at: std::time::SystemTime) -> String {
+    i18n::filled(
+        Key::TplAgentsLastObserved,
+        &[("time", &i18n::time_ago_since(super::now(), observed_at))],
+    )
+}
+
+/// "12.5 left", as the credits row says `left` credits are left.
+pub(crate) fn credits_left_text(left: f64) -> String {
+    i18n::filled(
+        Key::TplAgentsCreditsLeft,
+        &[("amount", &i18n::rounded_number(left))],
+    )
+}

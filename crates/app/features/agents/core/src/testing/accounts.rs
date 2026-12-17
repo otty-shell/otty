@@ -6,9 +6,9 @@ use std::time::{Duration, SystemTime};
 
 use otty_agents::{
     Account, AccountKind, AccountUsage, AgentCommand, AgentId, Billing,
-    FoundAccounts, FoundIn, GivenKey, KeyRef, LimitWindow, Limits, OwnLogin,
-    Profile, ProfileStatus, ProviderId, Registry, SourceError, UsageWindows,
-    WindowId,
+    ExtraUsage, FoundAccounts, FoundIn, GivenKey, KeyRef, LimitWindow, Limits,
+    OwnLogin, Profile, ProfileStatus, ProviderId, Registry, SourceError,
+    Subscription, UsagePart, WindowId,
 };
 
 use super::profiles::{claude, codex, connected, loaded_profiles};
@@ -115,8 +115,76 @@ pub(crate) fn five_hour_limits(percent: f64) -> Limits {
     let window = LimitWindow::new(WindowId::hours(5), percent, Some(resets_at));
 
     Limits::new(
-        Billing::UsageWindows(UsageWindows::new(vec![window], None)),
+        Billing::Subscription(Subscription::new(vec![window], None, None)),
         None,
+    )
+}
+
+/// A reading of a subscription, as in the review of PR #140: the
+/// five-hour window `five_hours` and the weekly one `weekly` used, in
+/// percent, the extra usage `extra` spent in dollars, and the parts named
+/// `missing`. A value left `None` is absent from the reading.
+pub(crate) fn subscription_reading(
+    five_hours: Option<f64>,
+    weekly: Option<f64>,
+    extra: Option<f64>,
+    missing: Vec<UsagePart>,
+) -> Result<AccountUsage, SourceError> {
+    let windows = [
+        (WindowId::hours(5), five_hours),
+        (WindowId::days(7), weekly),
+    ]
+    .into_iter()
+    .filter_map(|(id, percent)| Some(LimitWindow::new(id, percent?, None)))
+    .collect();
+    let extra = extra.map(|spent| {
+        ExtraUsage::new(Some(spent), None, Some(String::from("USD")))
+    });
+    let usage = Subscription::new(windows, None, extra);
+
+    Ok(limits_usage(
+        Limits::new(Billing::Subscription(usage), None).with_missing(missing),
+    ))
+}
+
+/// A subscription reading of the five-hour window `percent` used, the
+/// credits `credits` left and the extra usage `extra` spent in dollars, each
+/// on its own, with the parts named `missing`.
+pub(crate) fn five_hours_and_credits(
+    percent: Option<f64>,
+    credits: Option<f64>,
+    extra: Option<f64>,
+    missing: Vec<UsagePart>,
+) -> AccountUsage {
+    let windows = percent
+        .map(|percent| LimitWindow::new(WindowId::hours(5), percent, None))
+        .into_iter()
+        .collect();
+    let credits = credits
+        .map(|left| otty_agents::Credits::new(Some(left), None, None, None));
+    let extra = extra.map(|spent| {
+        ExtraUsage::new(Some(spent), None, Some(String::from("USD")))
+    });
+    let usage = Subscription::new(windows, credits, extra);
+
+    limits_usage(
+        Limits::new(Billing::Subscription(usage), None).with_missing(missing),
+    )
+}
+
+/// The answer of a read while Agents mode was away that OTTY deferred: it
+/// started no program for it.
+pub(crate) fn deferred_usage() -> Result<AccountUsage, SourceError> {
+    Err(SourceError::NotAvailable(
+        otty_agents::Unavailable::ProgramsNotStartedAway,
+    ))
+}
+
+/// Agents mode on screen with the [`chatgpt_login`] found in Codex.
+pub(crate) fn chatgpt_on_screen() -> AgentsState {
+    with_accounts(
+        &[(codex(), connected(), vec![chatgpt_login()])],
+        AgentsSetup::default(),
     )
 }
 
@@ -136,6 +204,23 @@ pub(crate) fn usage_loaded(
         account: account.clone(),
         usage,
         read_at,
+        waits_for_screen: false,
+    })
+}
+
+/// The answer of a read of `account` while Agents mode was away that ended
+/// at `read_at` with `usage`, although OTTY refused to start a program for
+/// it: one read on screen catches up the rest.
+pub(crate) fn usage_loaded_refused(
+    account: &Account,
+    usage: AccountUsage,
+    read_at: SystemTime,
+) -> AgentsIntent {
+    AgentsIntent::AccountUsageLoaded(crate::types::LoadedAccountUsage {
+        account: account.clone(),
+        usage: Ok(usage),
+        read_at,
+        waits_for_screen: true,
     })
 }
 
@@ -233,6 +318,7 @@ pub(crate) fn with_key_read(
             account: account.clone(),
             usage,
             read_at: at(10),
+            waits_for_screen: false,
         }),
     );
 
@@ -362,6 +448,31 @@ pub(crate) fn with_accounts_in(
     let _ = reduce(&mut state, profiles_with_accounts_loaded(profiles, saved));
 
     state
+}
+
+/// Agents mode away, as at the start of OTTY, with `profiles` read, each
+/// with the accounts found in it: the reads of their usage may not start
+/// the agent's program.
+pub(crate) fn with_accounts_in_background(
+    profiles: &[(Profile, ProfileStatus, Vec<Account>)],
+) -> AgentsState {
+    let mut state = AgentsState::new(agents(), registry(), env());
+    let _ = reduce(&mut state, AgentsIntent::LoadInBackground);
+    let _ = reduce(
+        &mut state,
+        profiles_with_accounts_loaded(profiles, AgentsSetup::default()),
+    );
+
+    state
+}
+
+/// Limits with nothing in them, as a read gives that could not read
+/// them: no window and no credits.
+pub(crate) fn no_limits_usage() -> AccountUsage {
+    limits_usage(Limits::new(
+        Billing::Subscription(Subscription::default()),
+        None,
+    ))
 }
 
 /// The answer of a profiles read that found `profiles`, each with the

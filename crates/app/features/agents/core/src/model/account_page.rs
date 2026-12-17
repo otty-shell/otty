@@ -16,6 +16,7 @@ use super::FactViewModel;
 use super::account_usage::AccountUsageViewModel;
 use super::entry_icon::{EntryIcon, account_icon};
 use super::needs::{NeedViewModel, needs_of_account};
+use super::numbers_card::{NumbersCard, account_card};
 use super::read_by::account_read_by;
 use super::source::source_text;
 use crate::accounts::naming::{provider_name, short_account_name};
@@ -35,8 +36,10 @@ pub(crate) struct AccountPageViewModel {
     /// What the account needs from the user; the block shows only when
     /// there is any.
     pub(crate) needs: Vec<NeedViewModel>,
-    /// The Limits, Credits or Money block, once anything is known.
-    pub(crate) usage: Option<AccountUsageViewModel>,
+    /// The Limits, Credits or Money card: a spinner, the numbers, or
+    /// "Numbers not found"; `None` for a hidden account, which is not
+    /// read.
+    pub(crate) usage: Option<NumbersCard<AccountUsageViewModel>>,
     /// Account info: Provider, Name, Kind, Plan, Source and Read by.
     pub(crate) info: Vec<FactViewModel>,
     /// For an account the user hid, the line under the title that says
@@ -77,7 +80,7 @@ impl AccountPageViewModel {
 
         Self {
             needs: needs_of_account(state, &page.account),
-            usage: AccountUsageViewModel::of(state, &page.account, now),
+            usage: Some(account_card(state, &page.account, now)),
             ..page
         }
     }
@@ -136,9 +139,8 @@ fn plan(state: &AgentsState, account: &Account) -> Option<String> {
         return Some(plan.to_string());
     }
 
-    let limits = state.accounts().limits(account, state.registry())?;
-    let (answer, _) = limits.last_good()?;
-    answer.plan().map(String::from)
+    let read = state.accounts().usage_of(account, state.registry())?;
+    read.readings().plan().map(String::from)
 }
 
 #[cfg(test)]
@@ -233,7 +235,10 @@ mod tests {
         assert_eq!(page.name, "you@example.com", "the logo says OpenAI");
         assert_eq!(page.icon, crate::testing::provider_icon("openai"));
         assert!(page.needs.is_empty());
-        assert!(matches!(page.usage, Some(AccountUsageViewModel::Limits(_))));
+        assert!(matches!(
+            page.usage,
+            Some(NumbersCard::Numbers(AccountUsageViewModel::Limits(_)))
+        ));
         assert_eq!(
             page.info,
             vec![
@@ -332,10 +337,12 @@ mod tests {
                 command: otty_agents::AgentCommand::new("codex"),
             }]
         );
-        let Some(AccountUsageViewModel::Limits(limits)) = page.usage else {
+        let Some(NumbersCard::Numbers(AccountUsageViewModel::Limits(limits))) =
+            page.usage
+        else {
             panic!("the limits block stays");
         };
-        assert!(limits.is_stale);
+        assert!(limits.windows()[0].freshness.is_greyed());
         assert_eq!(limits.windows().len(), 1, "the last numbers stay");
         assert!(limits.failure.is_some());
     }
@@ -363,5 +370,25 @@ mod tests {
                 .and_then(|fix| fix.action.as_ref()),
             Some(NeedAction::AskKey { .. })
         ));
+    }
+
+    /// Owner, 2026-12-02: while the first read is on its way, the numbers
+    /// card stays on the page with a spinner, titled by the kind of the
+    /// account.
+    #[test]
+    fn an_account_being_read_shows_its_card_loading() {
+        let state = with_accounts(
+            &[(codex(), connected(), vec![chatgpt_login()])],
+            AgentsSetup::default(),
+        );
+
+        let page = page_of(&state, chatgpt_login());
+
+        assert_eq!(
+            page.usage,
+            Some(NumbersCard::Loading {
+                title: i18n::t(Key::AgentsNumberLimits)
+            })
+        );
     }
 }

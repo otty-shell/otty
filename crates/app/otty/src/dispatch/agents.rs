@@ -76,7 +76,8 @@ impl std::fmt::Debug for AgentSession {
 /// The active mode reaches the feature as [`AgentsIntent::ModeChanged`]
 /// (see `dispatch/modes.rs`), and the start of OTTY as
 /// [`AgentsIntent::LoadInBackground`] (see `startup.rs`). A real failure the
-/// feature reports as [`AgentsOutcome::Failed`] becomes a notification.
+/// feature reports as [`AgentsOutcome::Failed`] or
+/// [`AgentsOutcome::FailedWithPlace`] becomes a notification.
 impl Delivery for AgentsIntent {
     type Component = Agents;
 
@@ -306,6 +307,11 @@ impl Delivery for AgentsIntent {
             },
             AgentsOutcome::Failed(text) => {
                 deliver(app, NotificationsIntent::Push(text))
+            },
+            // An account whose numbers were not found: the press opens
+            // its page.
+            AgentsOutcome::FailedWithPlace { text, place } => {
+                deliver(app, NotificationsIntent::PushWithPlace { text, place })
             },
             AgentsOutcome::FocusProjectSearch => {
                 operation::focus(otty_app_agents::PROJECT_SEARCH)
@@ -1004,6 +1010,31 @@ mod tests {
         assert_eq!(app.notifications.unseen_count(), 1);
         let mut ui = simulator(crate::view::view(&app));
         assert!(ui.find("Could not read the agent profiles").is_ok());
+    }
+
+    /// Owner, 2026-12-02: the toast of an account whose numbers were not
+    /// found opens Agents mode on its page when pressed.
+    #[test]
+    fn a_problem_with_a_place_shows_a_toast_that_opens_it() {
+        let mut app = app();
+        let text = "Numbers not found for you@example.com";
+
+        let _ = AgentsIntent::read(
+            &mut app,
+            AgentsOutcome::FailedWithPlace {
+                text: String::from(text),
+                place: otty_app_domain::place::AppPlace::AgentsAccount {
+                    plugin: String::from("openai"),
+                    account: String::from("chatgpt:made-up"),
+                },
+            },
+        );
+        let shown = simulator(crate::view::view(&app)).find(text).is_ok();
+        // The first notification of a run has the id 0.
+        let _ = deliver(&mut app, NotificationsIntent::Open(0));
+
+        assert!(shown);
+        assert_eq!(app.modes.active(), Mode::Agents);
     }
 
     /// The search field takes the keyboard when it opens, and a menu of the

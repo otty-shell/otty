@@ -9,6 +9,7 @@ mod main_area;
 mod menus;
 pub(crate) mod money;
 pub(crate) mod needs;
+mod numbers_card;
 mod overview;
 mod profile_page;
 pub(crate) mod project;
@@ -34,7 +35,8 @@ pub(crate) use left_panel::{
     LeftPanelViewModel, ProfileRowViewModel, ProfilesSectionViewModel,
 };
 pub(crate) use limits::{
-    CreditsViewModel, LimitsUsage, LimitsViewModel, UsageRowViewModel,
+    CreditsViewModel, LimitsUsage, LimitsViewModel, RowFreshness,
+    UsageRowViewModel,
 };
 pub(crate) use main_area::MainAreaViewModel;
 pub(crate) use menus::{
@@ -51,6 +53,7 @@ pub(crate) use money::{
 #[cfg(test)]
 pub(crate) use needs::{NeedFixViewModel, account_needs, profile_needs};
 pub(crate) use needs::{NeedViewModel, open_page_label};
+pub(crate) use numbers_card::{NumbersCard, account_card};
 pub(crate) use overview::{
     AccountTableRowViewModel, AllAccountsViewModel, AllProfilesViewModel,
     ProfileTableRowViewModel,

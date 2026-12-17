@@ -49,9 +49,10 @@ the list of agents.
 - **Source**: one way to get a piece of data, such as "ask the agent's
   server" or "read the agent's files". Sources of the same data are tried in
   order (Decision 5).
-- **Billing**: how the account of a profile is paid for: a subscription
-  with usage windows, a pool of credits, or an API key that is charged per
-  token (Decision 9).
+- **Billing**: how the account of a profile is paid for: a subscription,
+  or an API key that is charged per token. One reading of a subscription
+  may hold usage windows, a pool of credits and extra usage together, and
+  every value it gives is kept (Decision 9, changed by Decision 19).
 
 ## Decisions
 
@@ -361,6 +362,19 @@ number in the left panel follow it:
   Edit. It is saved in `agents.json`, only drawn as a bar, and never stops
   anything.
 
+**Changed on 2026-12-17 by Decision 19 ("A mixed reading").** The table
+above stays as it was agreed, but its first two rows are no longer two
+kinds of billing that exclude each other. There are two kinds now: a
+subscription and an API key. One reading of a subscription may report
+usage windows, credits and extra usage together, and each value is kept
+when the reading is converted: windows never drop the credits, and
+credits never drop the windows. For example, a reading with a weekly
+window at 40 % and 12.5 credits left keeps both values. Only the short
+number in the left panel still picks one of them: the most used window
+(`40 % used`), and the credits left only when there is no window. The
+billing block that shows every value is built in PR #140. The API key
+row is unchanged.
+
 ### 10. Changes after the owner used the first build (2026-11-16)
 
 These override Decision 6 and the canvas where they differ.
@@ -400,13 +414,76 @@ These override Decision 6 and the canvas where they differ.
   read again on a timer; opening the mode reads again what is older than
   the timer's period.
 - **Notifications for real failures.** A failure that is not one of the
-  expected states (not logged in, not available, a plan without numbers)
-  shows a notification: `agents.json` that can not be read or written, a
-  config or session folder that exists but can not be read, every limit
-  source failing with at least one "unexpected answer" (the agent's format
-  probably changed), a crash of the hidden terminal or of `app-server`. One
-  notification per problem: it is not repeated while the same problem
-  stays, and shows again only after it went away and came back.
+  expected states (not logged in, not available) shows a notification:
+  `agents.json` that can not be read or written, a config or session folder
+  that exists but can not be read, every limit source failing with at
+  least one "unexpected answer" (the agent's format probably changed), a
+  crash of the hidden terminal or of `app-server`. One notification per
+  problem: it is not repeated while the same problem stays, and shows again
+  only after it went away and came back.
+- **Numbers not found (owner, 2026-12-02).** This replaces the earlier
+  rule that a plan without numbers is an expected state that is never
+  told. A card with numbers (Limits, Credits or Money of an account, Usage
+  of a profile) never disappears from its page: it shows a spinner with
+  "Reading the numbers…" while there is nothing to show yet, the numbers
+  once a read gave them, why the read failed when it gave none, and
+  "Numbers not found" once a read on screen ended with none. A read on
+  screen, one that may start the agent's program, that finds no numbers of
+  an account shows a notification "Numbers not found for {name}"; a press
+  on it opens the account page. It follows the one-per-problem rule above:
+  nothing more while the numbers stay missing, once more only after they
+  came back and went missing again. A read while Agents mode is away, which
+  may not start the agent's program, tells nothing and keeps the last good
+  numbers.
+- **Each number on its own (review of PR #140, 2026-12-14).** This
+  completes the rule above with Decision 19. OTTY keeps, for each account,
+  every number on its own: each limit window by its length and model, the
+  group of model windows, the extra usage, the credits, the money left,
+  the key limit and the money spent this month with its parts. Each has
+  its value, when it was observed (the reading's `recorded-at` when it
+  tells one, else when OTTY read it) and whether it is stale.
+  - A value replaces the one before and is current, zero included.
+  - A number left out and named missing keeps the value before, stale,
+    with when it was observed; with none before, its row says "Could not
+    retrieve". A number left out and not named missing is gone: the
+    account no longer has it.
+  - A failed read keeps every value, stale, and the card says why. A
+    genuine empty answer (no value, nothing missing) removes every number:
+    on screen the card says "Numbers not found" and the user is told
+    once, by the rule above.
+  - A read while the mode is away that failed, or gave no value and at
+    most the parts it missed, only because OTTY refused to start a program
+    for it is deferred: nothing changes, not even the time of the
+    latest read, the card keeps loading while it has nothing to show, and
+    one read on screen follows when the mode opens. This is OTTY's own
+    restriction, never an answer of a plugin.
+  - **A catch-up read (owner, 2026-12-17).** A read while the mode is away
+    that gave some values although OTTY refused to start a program for it
+    is taken as a reading: its values are current, the other parts stale
+    or "Could not retrieve". The account also waits for the screen:
+    opening the mode reads it once with the program, though the read is
+    fresh, and a read like that ending after the mode opened is followed by
+    one at once. One read of an account at a time and the Refresh rules
+    still hold. A partial read during which no start was refused reads
+    nothing again.
+  - Each row shows its own state: a stale row is grey with "Stale, last
+    observed 12 min ago"; a fresh row is not greyed by a stale one next to
+    it. A reset time shows only while it is ahead, or as the provider's
+    text on a current row. A reset that passed, or the reset of a stale
+    row, is "Next reset unknown"; a missing reset time alone is "Reset time
+    could not be retrieved" and leaves the percent current.
+  - A partial, stale or deferred answer is never told by a notification.
+  - Refresh reads the usage for real: each read reaches the provider part,
+    and no earlier answer is given again with a new time. One read of an
+    account runs at a time: a Refresh during the user's own read is that
+    read; during a read of the timer or of the start it is one read on
+    screen after it, however often it is pressed. The five-minute timer,
+    no timer while the mode is away, the start's reads without the agent's
+    program and the reads again after a login, a key or new prices stay.
+  - A failed read of an organization's bill keeps the last bill, grey as
+    stale, with when it was read (owner, 2026-12-14).
+  - The messages of the plugin process changed for the deferral: the
+    protocol is `protocol-11`.
 - **Loading screen.** Until the first reading of the profiles is done, the
   main area of Agents mode shows a spinner with "Looking for agents…" (as
   Containers does while it looks for engines). When it is done and nothing
@@ -532,6 +609,100 @@ keyboard: the arrows move through it and Enter picks the row.
   works and searches the same way by one piece of code; no copy of it
   anywhere.
 
+### 19. A plugin names the usage parts it could not read (2026-12-08, changed 2026-12-14)
+
+The review of PR #140 (the numbers card of an account) asked that
+"complete" be part of the contract, not a guess such as "at least one
+number is there". Before this, neither the contract nor the manifest said
+which numbers a plugin reads. The review of PR #147 then changed the goal:
+OTTY shows useful numbers even when a provider has never answered every
+number in one call. The first version of this decision said OTTY keeps
+the last complete answer; that is gone. A number read is used at once, and
+a number that could not be read is told as such, each on its own. The
+owner decided:
+
+- **The list of usage parts is OTTY's and fixed.** It is the WIT variant
+  `usage-part` of the provider contract: `window(u32)`,
+  `model-windows(u32)`, `reset-times`, `extra-usage`, `credits`,
+  `money-left`, `key-limit` and `spent-this-month`. A plugin never adds a
+  kind of its own, and OTTY never adapts to data it does not know.
+- **Windows are named by their length.** `window(300)` is the five-hour
+  window of every model (no `model`), `window(10080)` the weekly one, and
+  `window(1440)` a daily one works with the same SDK and OTTY: a new
+  length needs no change of the contract. `model-windows(10080)` is the
+  group of the weekly windows of single models, as a source may know it
+  missed some without knowing their models; the weekly window of every
+  model stays apart. A returned window keeps its own length and model. A
+  window whose length the part does not know is returned with no
+  `length-minutes` and can not be named missing; a part never makes up a
+  length, nor uses zero for one.
+- **Reset times are a part.** Claude Code's `/usage` screen gives the
+  windows but only a text such as "Resets 5pm", not the exact time. Such
+  an answer lists `reset-times`. A window's percent, an exact time another
+  window has, and the provider's `reset-text` stay usable.
+- **Each number is taken on its own.** A successful `read-usage` is one
+  reading of the account, as it was when the part observed it:
+
+  | The answer | What it means |
+  |---|---|
+  | A value, zero included | The provider observed it. |
+  | No value, its part in `missing` | The account has it; the part could not read it this time. |
+  | No value, its part not in `missing` | The account does not have it. |
+  | No values, `missing` not empty | A reading of only the parts that could not be read; its markers stay. |
+  | No values, `missing` empty | The account has no usage to show: a genuine empty success. |
+  | The read failed, and the part can not tell which parts the account has | The `read-error` that says why, as it is. |
+
+- **Present and missing at once.** A part should not do it; when it does,
+  the value is read. A group marker names only the members the answer
+  does not hold: a weekly Opus window next to `model-windows(10080)`
+  keeps Opus current and says nothing of a Sonnet window that is not
+  there.
+- **A failed read is an error, never an empty success.** The rule "with
+  no way that works, answer usage with nothing in it" is gone. A refused
+  or expired login stays `needs-user` with its need, a failed host
+  operation `host`, a part that reads no usage `not-supported`. That the
+  host would not start a program in the background is OTTY's own
+  business (PR #140), not the contract's; nor are scheduling and the
+  states of the screen.
+- **A mixed reading.** One reading of a subscription may hold windows,
+  credits and extra usage together, such as a weekly window next to a
+  balance of credits, as a Codex usage answer has. Every value given is
+  kept: windows never hide the credits, and credits never hide the
+  windows. A marker of one metric stays next to the value of another:
+  a window with `missing` = `[credits]` keeps the window and says the
+  credits could not be read, and the other way round. In OTTY this is one
+  `otty_agents::Subscription` with its `windows()`, `credits()` and
+  `extra_usage()`, under `Billing::Subscription`; an API key is
+  `Billing::ApiKey`, and the money of a key is a `Balance`, as before.
+- **The time of a reading.** `recorded-at-ms` tells when a reading read
+  from an older record was true, for a subscription and for a key alike,
+  apart from the time OTTY read it.
+- **Examples.**
+  - A partial reading: the `/usage` screen gave the five-hour window with
+    "Resets 5pm" and no weekly windows: the window, with `missing` =
+    `[window(10080), model-windows(10080), reset-times, extra-usage]`.
+  - A reading of only missing parts: a key whose money the server would
+    not tell this time: no values, `missing` = `[money-left]`.
+  - A genuine empty success: an account with nothing to show: no values,
+    `missing` empty.
+  - A failed read: the provider refused the login: `needs-user` with the
+    need that logs the user in again.
+- **The organization bill is not a usage part.** It is read by its own
+  call, `read-bill`, which answers the whole bill or an error.
+- **It is part of v1.** Every plugin contract moved to `v1` (WIT id
+  `@1.0.0`, ADR 0002, point 4), and `usage-part` and `missing` are in v1
+  of the provider contract, `otty:agents-provider@1.0.0`, from the start.
+  No contract is announced yet, so nothing is kept for the plugins built
+  for the `0.1.0` contracts: OTTY refuses them, and the official plugins
+  are built again for v1. The messages of the plugin process changed with
+  it: its protocol is `protocol-10`.
+- In OTTY the list becomes `otty_agents::UsagePart` (`Window { minutes }`,
+  `ModelWindows { minutes }` and the others), and `AccountUsage::missing()`
+  and `AccountUsage::recorded_at()` (with those of `Limits` and `Balance`)
+  give it to the place that takes a read's answer. A reading of only
+  missing parts is not "nothing" there. What the screen does with each
+  part is the second stage of PR #140.
+
 ## Out of scope
 
 - Providers that only have an API key (DeepSeek, Kimi, Alibaba) and keeping
@@ -609,3 +780,4 @@ One file each under `issues/`. Done: 01–06. The order of the rest:
 41. The tag search follows the keys of the folder suggestions.
 42. "Where the numbers come from" as a table with plain names.
 43. Tab moves between fields; one input with suggestions everywhere.
+44. Numbers that are current, stale or missing (review of PR #140).

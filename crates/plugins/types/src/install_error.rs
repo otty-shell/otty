@@ -31,8 +31,26 @@ pub enum InstallError {
         /// The contract, such as `agents.agent`; a newer catalog may name
         /// one this OTTY has no name for.
         contract: String,
-        /// The version the `.wasm` exports, without its patch.
-        version: ContractVersion,
+        /// The version the `.wasm` exports, such as `v2`, or as the catalog
+        /// or the `.wasm` writes one that is no contract version, such as
+        /// `1.1.0`.
+        version: String,
+    },
+    /// The `.wasm` exports a version of a contract before the one this
+    /// OTTY supports, such as a beta of v1 on an OTTY of v1: a newer OTTY
+    /// does not help, the plugin must be built again (ADR 0002, point 4).
+    #[error(
+        "Built for the {contract} contract {version}, but this OTTY supports \
+         {contract} {supported} only"
+    )]
+    UnsupportedContractVersion {
+        /// The contract, such as `agents.agent`.
+        contract: String,
+        /// The version the `.wasm` exports, as the catalog names it, such
+        /// as `v1beta1`, or as the `.wasm` writes it, such as `0.1.0`.
+        version: String,
+        /// The version of the contract this OTTY supports.
+        supported: ContractVersion,
     },
     /// The manifest is refused.
     #[error("{0}")]

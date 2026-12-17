@@ -11,7 +11,9 @@ use crate::install_error::InstallError;
 use crate::install_plan::InstallPlan;
 use crate::installed_plugin::InstalledPlugin;
 use crate::source::Source;
-use crate::update_report::{SkippedVersion, UpdateOutcome, UpdateReport};
+use crate::update_report::{
+    SkipReason, SkippedVersion, UpdateOutcome, UpdateReport,
+};
 
 /// The manifest of the example test plugin of `otty-plugin-host`, a copy
 /// of the plugin template, at `version`: an agent part `example-agent` and
@@ -88,14 +90,19 @@ pub fn install_plan(manifest: &str, source: Source) -> InstallPlan {
 }
 
 /// What a check of `plugin_id` did, with the newest version skipped for
-/// needing a newer OTTY: one that exports the `agents.agent` contract 0.2.
+/// needing a newer OTTY: one that exports v2 of the `agents.agent` contract.
 pub fn report(
     plugin_id: &str,
     outcome: Result<UpdateOutcome, InstallError>,
     too_new: Option<&str>,
 ) -> UpdateReport {
     let too_new = too_new.map(|version| {
-        SkippedVersion::new(version, "agents.agent", ContractVersion::new(0, 2))
+        SkippedVersion::new(
+            version,
+            "agents.agent",
+            ContractVersion::stable(2),
+            SkipReason::NeedsNewerOtty,
+        )
     });
 
     UpdateReport::new(plugin_id, outcome, too_new)

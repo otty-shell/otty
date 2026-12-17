@@ -14,12 +14,17 @@
 // come from `otty:agents-agent/types`, and OTTY's price list, which it asks
 // while it reads usage, with the money it prices, from
 // `otty:agents-agent/prices`.
-package otty:agents-provider@0.1.0;
+//
+// This is v1 of the provider contract (ADR 0002, point 4). Its
+// `account-usage` names in `missing` the parts of the usage the part
+// could not read in one answer, from OTTY's fixed list `usage-part`
+// (spec 2026-11-16-agents-mode, Decision 19).
+package otty:agents-provider@1.0.0;
 
 interface provider {
-  use otty:host/types@0.1.0.{command, need};
-  use otty:agents-agent/types@0.1.0.{read-error};
-  use otty:agents-agent/prices@0.1.0.{priced-cost};
+  use otty:host/types@1.0.0.{command, need};
+  use otty:agents-agent/types@1.0.0.{read-error};
+  use otty:agents-agent/prices@1.0.0.{priced-cost};
 
   /// A key the user gave after a need of the part asked for it with
   /// `ask-key`, under the `slot` that need named. It is the part's for
@@ -140,9 +145,64 @@ interface provider {
     currency: option<string>,
   }
 
-  /// The usage of an account right now; each part is optional. A
-  /// subscription has windows, credits and extra usage; a key has the
-  /// money left, its own limit, the money spent this month and credits.
+  /// A part of an account's usage, from the fixed list OTTY shows. A
+  /// part names in `account-usage.missing` the ones it could not read in
+  /// that answer, so OTTY tells, metric by metric, a number the source
+  /// could not give this time from a number the account does not have.
+  /// The list is OTTY's: a part never adds a kind of its own. A window is
+  /// named by its length in minutes, the `length-minutes` of
+  /// `limit-window`, so a window of a new length needs no change of the
+  /// contract. A window whose length the part does not know can not be
+  /// named missing: the part returns such a window as it read it, with no
+  /// `length-minutes`, and never names a length it made up, nor zero.
+  variant usage-part {
+    /// The window of every model, with no `model`, that lasts this many
+    /// minutes: `window(300)` is the five-hour window, `window(1440)` a
+    /// daily one, `window(10080)` the weekly one.
+    window(u32),
+    /// The windows of single models, each with its `model`, that last
+    /// this many minutes, such as `model-windows(10080)` for the weekly
+    /// windows of Opus and Sonnet. It names the members the answer does
+    /// not hold, as a part may know it missed some without knowing their
+    /// models: a weekly Opus window in the answer next to
+    /// `model-windows(10080)` is read, and the marker says nothing of a
+    /// Sonnet window that is not there. The window of every model of the
+    /// same length is `window` and stays apart.
+    model-windows(u32),
+    /// Not every exact time a window starts again, `resets-at-ms`, could
+    /// be read. A window's `percent-used`, an exact time another window
+    /// has, and a `reset-text` the provider wrote stay usable.
+    reset-times,
+    /// `extra-usage`.
+    extra-usage,
+    /// `credits`.
+    credits,
+    /// `left`, the money left on the account.
+    money-left,
+    /// `key-limit`.
+    key-limit,
+    /// `spent-this-month`.
+    spent-this-month,
+  }
+
+  /// One reading of the usage of an account, as it was when the part
+  /// observed it; each part is optional. A subscription has windows,
+  /// credits and extra usage; a key has the money left, its own limit,
+  /// the money spent this month and credits. OTTY takes every part of it
+  /// on its own:
+  ///
+  /// | The answer                         | What it means                                          |
+  /// |------------------------------------|--------------------------------------------------------|
+  /// | A value, zero included             | The provider observed it.                              |
+  /// | No value, its part in `missing`    | The account has it; the part could not read it now.   |
+  /// | No value, its part not in `missing`| The account does not have it.                          |
+  /// | No values, `missing` not empty     | A reading of only the parts it could not read.        |
+  /// | No values, `missing` empty         | The account has no usage to show: an empty success.   |
+  /// | The read failed                    | Not this record: `read-usage` answers its `read-error`.|
+  ///
+  /// A part should not give a value and name it missing too; when it
+  /// does, the value is read. A group, `model-windows`, names only the
+  /// members the answer does not hold.
   record account-usage {
     windows: list<limit-window>,
     credits: option<credits>,
@@ -155,8 +215,15 @@ interface provider {
     spent-this-month: option<money>,
     plan: option<string>,
     /// When the usage was true, for usage read from an older record
-    /// such as a session file; none when it is true now.
+    /// such as a session file, for a subscription and for a key alike;
+    /// none when it is true now. OTTY keeps it apart from the time it
+    /// read the usage.
     recorded-at-ms: option<s64>,
+    /// The parts the part could not read in this answer, such as
+    /// `extra-usage` and `reset-times` when the agent's `/usage` screen
+    /// answered in place of the provider's server. Empty when the answer
+    /// is complete.
+    missing: list<usage-part>,
   }
 
   /// The days of a bill, both included, as `YYYY-MM-DD`.
@@ -183,11 +250,15 @@ interface provider {
   /// in the folders of its `found-in`: from the provider's server with
   /// the login there, or by asking the agent in one of them. `given`
   /// holds the keys the user gave for the account after a need of the
-  /// part asked for them, each under its slot. With no way that works
-  /// the part answers usage with nothing in it, not an error; a
-  /// refused or expired login is `needs-user` with the need that fixes
-  /// it. During this call `prices.price-of` answers, so the part may
-  /// price tokens, such as those of the agent's own sessions.
+  /// part asked for them, each under its slot. A reading that has some
+  /// parts names the others in `missing`. When no way works and the part
+  /// can not tell which parts the account has, the read fails with the
+  /// error that says why, as it is: a refused or expired login is
+  /// `needs-user` with the need that fixes it, a host operation that
+  /// failed is `host`, and a part that reads no usage is
+  /// `not-supported`. During this call `prices.price-of` answers, so the
+  /// part may price tokens, such as those of the agent's own
+  /// sessions.
   read-usage: func(provider: string, account: account, given: list<given-key>) -> result<account-usage, read-error>;
   /// The bill of the organization `account` over `days`, day by day. A
   /// part that needs a key it has not got answers `needs-user` with
@@ -205,15 +276,15 @@ interface provider {
 /// programs and hidden terminals are there for the ways of reading that
 /// ask the agent itself.
 world provider-part {
-  import otty:host/types@0.1.0;
-  import otty:host/files@0.1.0;
-  import otty:host/http@0.1.0;
-  import otty:host/programs@0.1.0;
-  import otty:host/terminal@0.1.0;
-  import otty:host/env@0.1.0;
-  import otty:host/clock@0.1.0;
-  import otty:host/log@0.1.0;
-  import otty:agents-agent/types@0.1.0;
-  import otty:agents-agent/prices@0.1.0;
+  import otty:host/types@1.0.0;
+  import otty:host/files@1.0.0;
+  import otty:host/http@1.0.0;
+  import otty:host/programs@1.0.0;
+  import otty:host/terminal@1.0.0;
+  import otty:host/env@1.0.0;
+  import otty:host/clock@1.0.0;
+  import otty:host/log@1.0.0;
+  import otty:agents-agent/types@1.0.0;
+  import otty:agents-agent/prices@1.0.0;
   export provider;
 }

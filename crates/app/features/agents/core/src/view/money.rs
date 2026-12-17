@@ -17,7 +17,7 @@ use otty_ui_kit::{spacing, typography};
 use super::blocks;
 use crate::event::AgentsIntent;
 use crate::model::{
-    MoneyKind, MoneyViewModel, OrganizationBillViewModel,
+    MoneyKind, MoneyViewModel, OrganizationBillViewModel, RowFreshness,
     SpentAtApiPricesViewModel, UNKNOWN,
 };
 
@@ -30,30 +30,31 @@ pub(crate) fn view<'a>(
     title: &'static str,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
-    let is_stale = vm.is_stale;
+    let freshness = vm.spent_freshness;
 
     let mut figures: Vec<Element<'a, AgentsIntent>> = vm
         .rows
         .into_iter()
-        .map(|row| blocks::usage_figure(row, is_stale, palette))
+        .map(|row| blocks::usage_figure(row, palette))
         .collect();
     if let Some(spent) = vm.spent {
+        let is_greyed = freshness.is_greyed();
         let name = i18n::t(Key::AgentsSpentThisMonth).to_string();
-        let value = blocks::figure_value(spent, is_stale, palette);
+        let value = blocks::figure_value(spent, is_greyed, palette);
         figures.push(blocks::figure(
             name,
-            Vec::new(),
+            blocks::freshness_lines(&freshness, None),
             value,
             None,
-            is_stale,
+            is_greyed,
             palette,
         ));
     }
     if let Some(spent) = vm.spent_at_api_prices {
-        figures.push(spent_at_api_prices(spent, is_stale, palette));
+        figures.push(spent_at_api_prices(spent, &freshness, palette));
     }
     if let Some(bill) = vm.organization_bill {
-        figures.push(organization_bill(bill, is_stale, palette));
+        figures.push(organization_bill(bill, &freshness, palette));
     }
 
     blocks::figures_card(title, vm.updated, figures, None, vm.failure, palette)
@@ -84,9 +85,10 @@ pub(crate) fn mark<'a>(
 /// next to the amount, and the amount with its kinds on hover.
 fn spent_at_api_prices<'a>(
     spent: SpentAtApiPricesViewModel,
-    is_stale: bool,
+    freshness: &RowFreshness,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
+    let is_stale = freshness.is_greyed();
     let tip = kinds_tooltip(&spent);
     let name = i18n::t(Key::AgentsYourSpendThisMonth).to_string();
     let mark = tag(spent.mark.label, typography::BODY.line_height(), palette);
@@ -99,27 +101,26 @@ fn spent_at_api_prices<'a>(
     .spacing(spacing::SPACE_3)
     .align_y(Alignment::Center);
 
-    blocks::figure(
-        name,
-        spent.source.into_iter().collect(),
-        value,
-        None,
-        is_stale,
-        palette,
-    )
+    let explain = spent
+        .source
+        .into_iter()
+        .chain(freshness.stale_line().map(String::from))
+        .collect();
+    blocks::figure(name, explain, value, None, is_stale, palette)
 }
 
 /// "Organization bill": the bill read with the admin key, or "—" with
 /// the line that it shows once OTTY has an admin key.
 fn organization_bill<'a>(
     bill: OrganizationBillViewModel,
-    is_stale: bool,
+    freshness: &RowFreshness,
     palette: &UiPalette,
 ) -> Element<'a, AgentsIntent> {
+    let is_stale = freshness.is_greyed();
     let name = i18n::t(Key::AgentsOrganizationBill).to_string();
     let (value, explain, is_muted) = match bill {
         OrganizationBillViewModel::Read(amount) => {
-            (amount, Vec::new(), is_stale)
+            (amount, blocks::freshness_lines(freshness, None), is_stale)
         },
         OrganizationBillViewModel::WaitsForAdminKey => {
             let waits = i18n::t(Key::AgentsOrganizationBillWaits).to_string();
@@ -156,6 +157,7 @@ mod tests {
             used: String::from(used),
             percent,
             resets: None,
+            freshness: RowFreshness::Current,
         }
     }
 
@@ -166,8 +168,8 @@ mod tests {
             spent: Some(String::from("$184.75")),
             spent_at_api_prices: None,
             organization_bill: None,
-            is_stale: false,
             failure: Some(String::from("Could not count: z")),
+            spent_freshness: RowFreshness::Current,
         }
     }
 
@@ -268,10 +270,10 @@ mod tests {
         };
         let limits = LimitsViewModel {
             updated: Some(String::from("Updated 2 min ago")),
-            usage: crate::model::LimitsUsage::Windows(vec![row(
-                "Today", "$12.40", None,
-            )]),
-            is_stale: false,
+            usage: crate::model::LimitsUsage {
+                windows: vec![row("Today", "$12.40", None)],
+                credits: None,
+            },
             recorded: None,
             failure: None,
         };

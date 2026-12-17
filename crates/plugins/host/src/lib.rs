@@ -24,12 +24,13 @@
 //! The extension points of a domain are a module of that domain, such as
 //! [`agents`]: [`CallBatch::agent`] and [`CallBatch::provider`] call the
 //! functions of the `agents.agent` and `agents.provider` contracts with
-//! the types of their newest versions, [`agents::agent`] and
-//! [`agents::provider`]; each version the host keeps has its own
-//! bindings, such as [`agents::agent::v0_1`]. An agent part prices the
-//! tokens of its answers itself with the price of a model it asks the
-//! [`agents::prices::PriceList`] the app gives each read of spend. The
-//! host operations a plugin imports are [`operations`]. A plugin may also export the
+//! the types of v1, the one version the host supports (ADR 0002,
+//! point 4), [`agents::agent`] and [`agents::provider`], with the
+//! bindings of v1 in their own modules, such as [`agents::agent::v1`].
+//! An agent part prices the tokens of its answers itself with the price
+//! of a model it asks the [`agents::prices::PriceList`] the app gives
+//! each read of spend. The host operations a plugin imports are
+//! [`operations`]. A plugin may also export the
 //! [`language`] receiver, which belongs to no part and no domain:
 //! [`PluginEngine::set_language`] gives the
 //! plugins the language of OTTY's interface at each call, and
@@ -44,8 +45,8 @@
 //! The host starts no program itself: the app gives the engine a
 //! [`StartProgram`] and a [`StartTerminal`], and the host keeps the time
 //! and output limits, and stops what a call started when it ends. A
-//! reading of usage that ran a program or a terminal is slow, and says so,
-//! so Agents mode paces it.
+//! reading of usage that the host refused a program or a terminal because
+//! OTTY starts none now says so, so Agents mode reads it again on screen.
 //!
 //! The host runs inside the plugin process of `otty-plugin-process`, so
 //! the values of the contracts and the errors of a call are `serde` types
@@ -109,7 +110,7 @@ pub use crate::engine::PluginEngine;
 pub use crate::engine_error::EngineError;
 pub use crate::load_error::LoadError;
 /// A file `files.list` found: its path, size and change time.
-pub use crate::operations::v0_1::otty::host::files::FileInfo;
+pub use crate::operations::v1::otty::host::files::FileInfo;
 pub use crate::plugin::LoadedPlugin;
 pub use crate::plugin_log::{LogListener, PluginLog};
 pub use crate::program_paths::ProgramPaths;

@@ -56,7 +56,12 @@ fn page_blocks<'a>(
         body = body.push(blocks::notes(vm.info, vm.failure, palette));
     }
     if let Some(usage) = vm.usage {
-        body = body.push(usage_block::card(usage, palette));
+        let card = blocks::numbers_card(
+            usage,
+            |usage| usage_block::card(usage, palette),
+            palette,
+        );
+        body = body.push(card);
     }
     let facts = blocks::facts(vm.facts, palette);
     body.push(Card::new(facts, palette).title(i18n::t(Key::AgentsProfileInfo)))
@@ -76,7 +81,8 @@ mod tests {
 
     use super::*;
     use crate::model::{
-        FactViewModel, NeedFixViewModel, NeedViewModel, UsageBlockViewModel,
+        FactViewModel, NeedFixViewModel, NeedViewModel, NumbersCard,
+        UsageBlockViewModel,
     };
     use crate::need::NeedAction;
     use crate::testing::{text_at, usage_block};
@@ -120,7 +126,7 @@ mod tests {
             }],
             info: Some(String::from("Codex has no sessions yet.")),
             failure: None,
-            usage: Some(usage_block()),
+            usage: Some(NumbersCard::Numbers(usage_block())),
             facts: vec![
                 FactViewModel::new(
                     i18n::t(Key::AgentsAgent),
@@ -294,11 +300,11 @@ mod tests {
         rows[0].key = String::from("/home/user/a/otty");
         rows[0].name = String::from("a/otty");
         let vm = ProfilePageViewModel {
-            usage: Some(UsageBlockViewModel {
+            usage: Some(NumbersCard::Numbers(UsageBlockViewModel {
                 tab: UsageTab::ByProject,
                 rows,
                 ..usage
-            }),
+            })),
             ..page()
         };
 
@@ -412,10 +418,10 @@ mod tests {
     #[test]
     fn an_empty_usage_table_keeps_the_room_under_it_as_one_with_rows() {
         let empty = ProfilePageViewModel {
-            usage: Some(UsageBlockViewModel {
+            usage: Some(NumbersCard::Numbers(UsageBlockViewModel {
                 rows: Vec::new(),
                 ..usage_block()
-            }),
+            })),
             ..page()
         };
 

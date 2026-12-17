@@ -98,6 +98,7 @@ pub fn load_account_usage(
             account: fallback,
             usage: Err(read_stopped()),
             read_at: SystemTime::now(),
+            waits_for_screen: false,
         },
         AgentsIntent::AccountUsageLoaded,
     )
@@ -106,7 +107,11 @@ pub fn load_account_usage(
 /// The usage of `account`, read with the keys the user gave for it
 /// (`given`), starting programs only when `starts_programs`, its tokens
 /// priced at `prices`; `env_var` gives the value of an environment
-/// variable.
+/// variable. Each call reaches the provider part, which gives no earlier
+/// answer again, so the time the read ended is the time OTTY read it; a
+/// reading from an older record carries its own time (review of PR #140,
+/// point 4). A reading away that OTTY refused a program start keeps its
+/// values and waits for one read on screen (owner, 2026-12-17).
 fn read_account_usage(
     providers: &[PluginProvider],
     account: Account,
@@ -115,7 +120,7 @@ fn read_account_usage(
     prices: &Arc<ApiPrices>,
     env_var: impl Fn(&str) -> Option<String>,
 ) -> LoadedAccountUsage {
-    let usage = otty_agents_plugins::read_account_usage(
+    let read = otty_agents_plugins::read_account_usage(
         providers,
         &account,
         given,
@@ -126,7 +131,8 @@ fn read_account_usage(
 
     LoadedAccountUsage {
         account,
-        usage,
+        waits_for_screen: read.waits_for_screen(),
+        usage: read.into_usage(),
         read_at: SystemTime::now(),
     }
 }
@@ -136,8 +142,7 @@ mod tests {
     use std::path::Path;
 
     use otty_agents::{
-        AccountKind, AccountUsage, AgentId, Balance, FoundIn, ProviderId,
-        SourceError, Unavailable,
+        AccountKind, AgentId, FoundIn, ProviderId, SourceError, Unavailable,
     };
     use otty_app_testing::task::task_outputs;
     use otty_app_testing::temp_dir::TempDir;
@@ -220,10 +225,11 @@ mod tests {
     }
 
     /// While Agents mode is away the provider part starts no hidden
-    /// terminal: the read gives nothing, and the next read on screen
-    /// starts it.
+    /// terminal: the read is deferred, OTTY's own restriction and no
+    /// answer of the part, and the next read on screen starts it (review
+    /// of PR #140, point 2).
     #[test]
-    fn a_read_in_the_background_starts_no_hidden_terminal() {
+    fn a_read_in_the_background_starts_no_hidden_terminal_and_waits() {
         let home = TempDir::new("agents-usage-background");
         let account = login_without_key(&home);
         let shell = counting_shell(&home);
@@ -242,7 +248,9 @@ mod tests {
         assert!(!started(&home), "the shell was started");
         assert_eq!(
             loaded.usage,
-            Ok(AccountUsage::Balance(Balance::new(None, None)))
+            Err(SourceError::NotAvailable(
+                Unavailable::ProgramsNotStartedAway
+            ))
         );
     }
 

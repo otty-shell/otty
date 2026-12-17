@@ -16,6 +16,46 @@ use otty_agents::{
 
 use crate::provider::PluginProvider;
 
+/// One read of the usage of an account: what the provider part answered,
+/// and whether one read on screen follows to catch up what OTTY did not let
+/// it read while Agents mode was away (owner, 2026-12-17).
+#[derive(Debug, Clone, PartialEq)]
+pub struct UsageRead {
+    usage: Result<AccountUsage, SourceError>,
+    waits_for_screen: bool,
+}
+
+impl UsageRead {
+    /// The usage, or why it could not be read.
+    pub fn usage(&self) -> &Result<AccountUsage, SourceError> {
+        &self.usage
+    }
+
+    /// Whether the read, while Agents mode was away, gave values although
+    /// OTTY refused to start a program for it: one read on screen, which
+    /// may start it, catches up the rest.
+    pub fn waits_for_screen(&self) -> bool {
+        self.waits_for_screen
+    }
+
+    /// The read that gave `usage`, which waits for a read on screen when
+    /// `waits_for_screen`.
+    pub fn new(
+        usage: Result<AccountUsage, SourceError>,
+        waits_for_screen: bool,
+    ) -> Self {
+        Self {
+            usage,
+            waits_for_screen,
+        }
+    }
+
+    /// The usage, or why it could not be read.
+    pub fn into_usage(self) -> Result<AccountUsage, SourceError> {
+        self.usage
+    }
+}
+
 /// The accounts each provider part of `providers` finds in the folders of
 /// `profiles`, the shown profiles: only in those of the agent parts of its own
 /// plugin it names in its `logins`, as `agents` tell; and in the folders in the
@@ -68,13 +108,17 @@ pub fn read_account_usage(
     starts_programs: bool,
     prices: &Arc<ApiPrices>,
     env_var: impl Fn(&str) -> Option<String>,
-) -> Result<AccountUsage, SourceError> {
-    let provider = providers
-        .iter()
-        .find(|part| part.reads(account))
-        .ok_or(SourceError::NotAvailable(Unavailable::NoAccountSource))?;
+) -> UsageRead {
+    let Some(provider) = providers.iter().find(|part| part.reads(account))
+    else {
+        let not_read = SourceError::NotAvailable(Unavailable::NoAccountSource);
+        return UsageRead::new(Err(not_read), false);
+    };
 
-    let given = read_given_keys(given, &env_var)?;
+    let given = match read_given_keys(given, &env_var) {
+        Ok(given) => given,
+        Err(error) => return UsageRead::new(Err(error), false),
+    };
 
     provider.read(account, &given, starts_programs, prices)
 }
@@ -113,6 +157,7 @@ mod tests {
             spent_this_month: None,
             plan: None,
             recorded_at_ms: None,
+            missing: Vec::new(),
         }
     }
 
@@ -243,7 +288,7 @@ mod tests {
                 account.id == "key:made-up" && !*starts_programs
             })
             .times(1)
-            .returning(|_, _, _, _| Ok(four_dollars_twenty()));
+            .returning(|_, _, _, _| Ok(four_dollars_twenty().into()));
 
         let usage = read_account_usage(
             &[example_cloud(calls)],
@@ -252,7 +297,8 @@ mod tests {
             false,
             &Arc::default(),
             no_variables,
-        );
+        )
+        .into_usage();
 
         assert!(matches!(usage, Ok(AccountUsage::Balance(_))), "{usage:?}");
     }
@@ -271,7 +317,8 @@ mod tests {
             true,
             &Arc::default(),
             |_| panic!("no key is read for an account no part reads"),
-        );
+        )
+        .into_usage();
 
         assert_eq!(
             usage,
@@ -292,7 +339,7 @@ mod tests {
                     if slot == "admin" && key == "sk-made-up-org")
             })
             .times(1)
-            .returning(|_, _, _, _| Ok(four_dollars_twenty()));
+            .returning(|_, _, _, _| Ok(four_dollars_twenty().into()));
         let given = [GivenKey::new(
             "admin",
             KeyRef::EnvVar(String::from("EXAMPLE_ORG_KEY")),
@@ -308,7 +355,8 @@ mod tests {
                 (name == "EXAMPLE_ORG_KEY")
                     .then(|| String::from("sk-made-up-org"))
             },
-        );
+        )
+        .into_usage();
 
         assert!(matches!(usage, Ok(AccountUsage::Balance(_))), "{usage:?}");
     }
@@ -331,7 +379,8 @@ mod tests {
             true,
             &Arc::default(),
             no_variables,
-        );
+        )
+        .into_usage();
 
         assert_eq!(
             usage,

@@ -18,10 +18,15 @@ pub(crate) enum Which {
     /// [`READ_PERIOD`] at this time or that never had one, and the limits
     /// that wait for the agent's program.
     Stale(SystemTime),
-    /// Only the limits read while Agents mode was away that a source
-    /// failed: the agent's program, as is or in a hidden terminal, which
-    /// did not start then, may answer now.
-    WaitingForPrograms,
+    /// Every profile that can have one, as the user pressed Refresh: an
+    /// account whose read on its way the user did not ask for is read
+    /// once more after it (review of PR #140, point 4).
+    Asked,
+    /// Only the usage that waits: a read while Agents mode was away that
+    /// was deferred, as the agent's program, as is or in a hidden
+    /// terminal, did not start then; or a read wanted after the one on its
+    /// way ended.
+    Waiting,
 }
 
 /// The bookkeeping of one kind of read of one profile, or of the prices:
@@ -82,15 +87,15 @@ fn is_fresh(read_at: SystemTime, now: SystemTime) -> bool {
 }
 
 /// Whether a kind whose latest read ended at `read_at` (`None`: it was
-/// never read) is wanted by `which`. Waiting for the agent's program is
-/// not about time: only the limits know it, so it wants nothing here.
+/// never read) is wanted by `which`. Waiting is not about time: only the
+/// usage of an account knows it, so it wants nothing here.
 fn is_wanted(read_at: Option<SystemTime>, which: Which) -> bool {
     match which {
-        Which::Every => true,
+        Which::Every | Which::Asked => true,
         Which::Stale(now) => {
             !read_at.is_some_and(|read_at| is_fresh(read_at, now))
         },
-        Which::WaitingForPrograms => false,
+        Which::Waiting => false,
     }
 }
 
@@ -141,7 +146,7 @@ mod tests {
         assert!(old);
         assert!(!reads.is_wanted(Which::Stale(now)));
         assert!(reads.is_wanted(Which::Every));
-        assert!(!reads.is_wanted(Which::WaitingForPrograms));
+        assert!(!reads.is_wanted(Which::Waiting));
     }
 
     #[test]
@@ -153,6 +158,6 @@ mod tests {
         assert!(is_wanted(Some(at(10)), stale));
         assert!(!is_wanted(Some(now), stale));
         assert!(is_wanted(Some(now), Which::Every));
-        assert!(!is_wanted(None, Which::WaitingForPrograms));
+        assert!(!is_wanted(None, Which::Waiting));
     }
 }

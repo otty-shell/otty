@@ -217,7 +217,7 @@ mod tests {
             Which::Stale(failed_at + READ_PERIOD),
             failed_at + READ_PERIOD
         ));
-        assert!(!prices.is_wanted(Which::WaitingForPrograms, failed_at));
+        assert!(!prices.is_wanted(Which::Waiting, failed_at));
     }
 
     #[test]

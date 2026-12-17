@@ -97,6 +97,11 @@ pub(crate) fn now() -> SystemTime {
     at(1_000_000)
 }
 
+/// The time `minutes` before [`now`].
+pub(crate) fn minutes_ago(minutes: u64) -> SystemTime {
+    now() - std::time::Duration::from_secs(minutes * 60)
+}
+
 /// The time `seconds` after 1970.
 pub(crate) fn at(seconds: u64) -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)

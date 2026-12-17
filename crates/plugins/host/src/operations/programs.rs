@@ -9,7 +9,7 @@ use wasmtime::component::Resource;
 
 use crate::call_programs::{RUN_TIME_CAP, TALK_TIME, TalkHandle};
 use crate::calls::CallState;
-use crate::operations::v0_1::otty::host::programs::{self, Output};
+use crate::operations::v1::otty::host::programs::{self, Output};
 use crate::operations::{OperationError, table_error};
 
 impl programs::Host for CallState {
@@ -193,10 +193,10 @@ mod tests {
         );
     }
 
-    /// A reading that ran a program is slow, which Agents mode paces;
-    /// each reading runs it, and one that ran no program is not slow.
+    /// Each reading runs its program anew: OTTY keeps no answer of an
+    /// earlier one. A reading the host gave a starter is refused nothing.
     #[test]
-    fn a_reading_that_ran_a_program_is_slow() {
+    fn each_reading_runs_its_program_and_is_refused_nothing() {
         let cache = TempDir::new();
         let mut starter = MockStartProgram::new();
         starter.expect_run().times(2).returning(|command, _, _| {
@@ -213,7 +213,10 @@ mod tests {
                 .expect("a listed part");
             let reading = reading_by_way(&mut batch, folder, way);
 
-            (reading.is_slow(), plan_of(reading.into_answer()).ok())
+            (
+                reading.was_start_refused(),
+                plan_of(reading.into_answer()).ok(),
+            )
         };
         let work = "/home/test-user/.test-agent-work";
         let quick = "/home/test-user/.test-agent-quick";
@@ -222,7 +225,7 @@ mod tests {
         let second = read(work, "run");
         let no_program = read(quick, "none");
 
-        assert_eq!(first, (true, Some(work.to_string())));
+        assert_eq!(first, (false, Some(work.to_string())));
         assert_eq!(second, first);
         assert_eq!(no_program, (false, Some("no program".to_string())));
     }

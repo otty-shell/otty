@@ -128,10 +128,11 @@ impl CallState {
         &mut self.terminals
     }
 
-    /// Whether the running call has run a program or started a talk or a
-    /// hidden terminal, which makes a limit source slow.
-    pub(crate) fn has_started_programs(&self) -> bool {
-        self.programs.has_started() || self.terminals.has_started()
+    /// Whether the host refused the running call a program or a hidden
+    /// terminal because OTTY starts none now, such as in a read while
+    /// Agents mode is away: the read on screen may start them.
+    pub(crate) fn was_start_refused(&self) -> bool {
+        self.programs.was_refused() || self.terminals.was_refused()
     }
 
     /// The zstd file `files.read-lines` read last, kept open for its next

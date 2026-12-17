@@ -5,7 +5,7 @@ use std::time::SystemTime;
 use jiff::tz::TimeZone;
 use otty_agents::{
     Account, AccountUsage, Agent, AgentCommand, AgentEnv, AgentId,
-    AgentSession, Answer, Bill, FetchedPrices, FoundAccounts, GivenKey, Limits,
+    AgentSession, Answer, Bill, FetchedPrices, FoundAccounts, GivenKey,
     OwnLogin, Profile, ProfileStatus, ProjectStats, Registry, SessionId,
     SessionStats, SourceError, SourceFailure, Spend,
 };
@@ -125,20 +125,6 @@ pub enum SessionsRead {
     NoWay,
 }
 
-/// What a read of the limits of one subscription gave, as its account
-/// keeps them.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum LimitsRead {
-    /// The limits with the part that answered: the provider part of the
-    /// account.
-    Answered(Limits),
-    /// The part failed, with why.
-    Failed(Vec<SourceFailure>),
-    /// Nothing reads the limits: no plugin reads the account, or its part
-    /// had no way to read them.
-    NoSources,
-}
-
 /// What a count of the tokens one profile spent gave.
 ///
 /// # Example
@@ -199,6 +185,10 @@ pub struct LoadedAccountUsage {
     pub usage: Result<AccountUsage, SourceError>,
     /// When the read ended.
     pub read_at: SystemTime,
+    /// Whether a read while Agents mode was away gave values although OTTY
+    /// refused to start a program for it: the values are taken, and one
+    /// read on screen follows to catch up the rest (owner, 2026-12-17).
+    pub waits_for_screen: bool,
 }
 
 /// The answer of [`AgentsOutcome::PrepareOwnLogin`](crate::AgentsOutcome):

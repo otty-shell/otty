@@ -5,26 +5,28 @@
 //! month, from the bill or the provider's count). An account's money is
 //! only what its provider tells: the tokens of the profiles do not count
 //! for it (spec 2026-11-23-accounts-apart-from-profiles, Decision 1).
-//! There is no budget: OTTY only shows. The last good numbers stay,
-//! greyed, when a later read fails.
+//! There is no budget: OTTY only shows. Each row comes from the account's
+//! numbers metric by metric: a value a later read could not read again
+//! stays, greyed, with when it was last observed (review of PR #140).
 
 use std::time::SystemTime;
 
 use otty_agents::{
-    Account, AccountKind, Amount, Balance, FoundIn, KeyLimit, MoneyByKind,
+    Account, AccountKind, Amount, Credits, FoundIn, KeyLimit, MoneyByKind,
     SourceError,
 };
 use otty_app_i18n::{self as i18n, Key};
 
 use super::limits::{
-    LimitsUsage, LimitsViewModel, UsageRowViewModel, credits_left, share_of,
-    updated_text,
+    LimitsUsage, LimitsViewModel, RowFreshness, UsageRowViewModel,
+    credits_left, share_of, updated_text,
 };
 use super::money::{
     MoneyViewModel, OrganizationBillViewModel, SpentAtApiPricesViewModel,
 };
 use crate::accounts::account_reads::AccountRead;
 use crate::accounts::spent_this_month::SpentThisMonth;
+use crate::accounts::usage_readings::Metric;
 use crate::failure_text::{named_failure, source_error_text};
 use crate::state::AgentsState;
 
@@ -46,6 +48,28 @@ impl AccountUsageViewModel {
             Self::Limits(_) => i18n::t(Key::AgentsNumberLimits),
             Self::Credits(_) => i18n::t(Key::AgentsFieldCredits),
             Self::Money(_) => i18n::t(Key::AgentsNumberMoney),
+        }
+    }
+
+    /// Whether the block shows a number a read gave, current or stale,
+    /// not only rows that could not be retrieved or why the reads failed.
+    pub(crate) fn has_numbers(&self) -> bool {
+        match self {
+            Self::Limits(limits) | Self::Credits(limits) => {
+                limits.has_numbers()
+            },
+            Self::Money(money) => {
+                let has_spent = money.spent.is_some()
+                    || money.spent_at_api_prices.is_some()
+                    || matches!(
+                        money.organization_bill,
+                        Some(OrganizationBillViewModel::Read(_))
+                    );
+
+                money.rows.iter().any(UsageRowViewModel::has_number)
+                    || (has_spent
+                        && money.spent_freshness != RowFreshness::NotRetrieved)
+            },
         }
     }
 
@@ -80,29 +104,29 @@ pub(crate) fn spent_amount_text(spent: &SpentThisMonth<'_>) -> String {
     }
 }
 
-/// The usage windows or the credits of a subscription, as the latest read
-/// through one of its profiles left them, or the read with its own login
-/// when no profile reads them. The login hint is left out: the need of the
-/// page says what to do.
+/// The usage windows and the credits of a subscription, as the reads of
+/// its provider part left them. The login hint is left out: the need of
+/// the page says what to do.
 fn limits(
     state: &AgentsState,
     account: &Account,
     now: SystemTime,
 ) -> Option<AccountUsageViewModel> {
-    let account_limits = state.accounts().limits(account, state.registry())?;
-    let limits =
-        LimitsViewModel::from_limits(account_limits, now, state.time_zone())?;
+    let read = state.accounts().usage_of(account, state.registry())?;
+    let limits = LimitsViewModel::of(read, now, state.time_zone())?;
 
-    if matches!(limits.usage, LimitsUsage::Credits(_)) {
+    // An account that told only its credits has the Credits card.
+    let LimitsUsage { windows, credits } = &limits.usage;
+    if windows.is_empty() && credits.is_some() {
         return Some(AccountUsageViewModel::Credits(limits));
     }
     Some(AccountUsageViewModel::Limits(limits))
 }
 
 /// The money of an account paid per token: what its own key told, the
-/// money left on it and the limit of the key, then what it spent this
-/// month. The usage its own key told stays, greyed, when a later read
-/// fails, with why.
+/// money left on it, the limit of the key and its credits, then what it
+/// spent this month, each row with its own freshness, and why the latest
+/// read failed when it did.
 fn money(
     state: &AgentsState,
     account: &Account,
@@ -114,8 +138,8 @@ fn money(
         return spent;
     };
 
-    let mut rows = balance_rows(own.balance().map(|(balance, _)| balance));
-    let own_read_at = own.balance().map(|(_, read_at)| read_at);
+    let readings = own.readings();
+    let mut rows = balance_rows(own, now);
     let failure = own
         .failure()
         .map(|error| own_failure_text(state, account, error));
@@ -126,41 +150,79 @@ fn money(
     let mut vm = spent.unwrap_or_default();
     rows.append(&mut vm.rows);
     vm.rows = rows;
-    if let Some(read_at) = own_read_at {
+    if let Some(read_at) = readings.read_at() {
         vm.updated = Some(updated_text(now, read_at));
     }
-    if let Some(failure) = failure {
-        vm.is_stale = vm.is_stale || own_read_at.is_some();
-        vm.failure = Some(failure);
+    if failure.is_some() {
+        vm.failure = failure;
     }
     Some(vm)
 }
 
-/// The rows of what the key of an account told: Left, the money left on
-/// the account, Key limit, what the key used of its limit, and Credits,
-/// what is left of the credits of the account.
-fn balance_rows(balance: Option<&Balance>) -> Vec<UsageRowViewModel> {
-    let Some(balance) = balance else {
-        return Vec::new();
-    };
+/// The rows of what the key of an account told at `now`: Left, the money
+/// left on the account, Key limit, what the key used of its limit, and
+/// Credits, what is left of the credits of the account.
+fn balance_rows(read: &AccountRead, now: SystemTime) -> Vec<UsageRowViewModel> {
+    let readings = read.readings();
 
-    let left = balance.left().map(|left| UsageRowViewModel {
-        name: i18n::t(Key::AgentsLeft).to_string(),
-        used: amount_text(left),
-        percent: None,
-        resets: None,
+    let left = readings.money_left().map(|left| {
+        metric_row(left, i18n::t(Key::AgentsLeft), now, |left| {
+            UsageRowViewModel {
+                used: amount_text(left),
+                ..UsageRowViewModel::default()
+            }
+        })
     });
-    let key_limit = balance.key_limit().map(key_limit_row);
-    let credits = balance.credits().and_then(credits_left).map(|left| {
-        UsageRowViewModel {
-            name: i18n::t(Key::AgentsFieldCredits).to_string(),
-            used: left,
-            percent: None,
-            resets: None,
-        }
+    let key_limit = readings.key_limit().map(|limit| {
+        metric_row(limit, i18n::t(Key::AgentsKeyLimit), now, key_limit_row)
     });
+    let credits = readings
+        .credits()
+        .and_then(|credits| credits_row(credits, now));
 
     left.into_iter().chain(key_limit).chain(credits).collect()
+}
+
+/// The row named `name` of `metric` at `now`: what `row` makes of its
+/// value, with its freshness, or that it could not be retrieved.
+fn metric_row<T>(
+    metric: &Metric<T>,
+    name: &str,
+    now: SystemTime,
+    row: impl Fn(&T) -> UsageRowViewModel,
+) -> UsageRowViewModel {
+    let Metric::Observed(observed) = metric else {
+        return UsageRowViewModel::not_retrieved(name.to_string());
+    };
+
+    UsageRowViewModel {
+        name: name.to_string(),
+        freshness: freshness_of(
+            observed.is_stale(),
+            observed.observed_at(),
+            now,
+        ),
+        ..row(observed.value())
+    }
+}
+
+/// The row of the credits of a key's account; none for credits that tell
+/// no number left.
+fn credits_row(
+    credits: &Metric<Credits>,
+    now: SystemTime,
+) -> Option<UsageRowViewModel> {
+    let name = i18n::t(Key::AgentsFieldCredits);
+    if let Metric::Observed(observed) = credits {
+        credits_left(observed.value())?;
+    }
+
+    Some(metric_row(credits, name, now, |credits| {
+        UsageRowViewModel {
+            used: credits_left(credits).unwrap_or_default(),
+            ..UsageRowViewModel::default()
+        }
+    }))
 }
 
 /// The row of the limit of a key: "$12.30 of $50.00" with a bar, or
@@ -188,7 +250,25 @@ fn key_limit_row(key_limit: &KeyLimit) -> UsageRowViewModel {
         used: text,
         percent,
         resets: None,
+        freshness: RowFreshness::Current,
     }
+}
+
+/// The freshness of a value observed at `observed_at`, stale when
+/// `is_stale`, at `now`.
+fn freshness_of(
+    is_stale: bool,
+    observed_at: SystemTime,
+    now: SystemTime,
+) -> RowFreshness {
+    if !is_stale {
+        return RowFreshness::Current;
+    }
+
+    RowFreshness::Stale(i18n::filled(
+        Key::TplAgentsLastObserved,
+        &[("time", &i18n::time_ago_since(now, observed_at))],
+    ))
 }
 
 /// Why the own read of `account` failed: the provider whose part read it
@@ -207,23 +287,40 @@ fn own_failure_text(
 }
 
 /// The money spent this month of `account`, from `own`, what was read of
-/// it, by the first source that tells it ([`SpentThisMonth`]); with none,
-/// only why the bill could not be read with the admin key, if it could
-/// not. The bill is the row "Organization bill", which waits for an
-/// admin key on an organization whose bill was not read (issue 24).
+/// it, by the first source that tells it ([`SpentThisMonth`]), stale when
+/// a later read could not read it again; "Could not retrieve" when the
+/// provider part could not read it yet; with none, only why the bill
+/// could not be read with the admin key, if it could not. The bill is the
+/// row "Organization bill", which waits for an admin key on an
+/// organization whose bill was not read (issue 24). A bill kept from an
+/// earlier read shows stale, with why the latest read failed (owner,
+/// 2026-12-14).
 fn spent_money(
     state: &AgentsState,
     account: &Account,
     own: Option<&AccountRead>,
     now: SystemTime,
 ) -> Option<MoneyViewModel> {
+    let own = own?;
     let mut vm = MoneyViewModel::default();
-    let Some(spent) = own.and_then(SpentThisMonth::of) else {
-        let error = own?.bill().failure()?;
-        vm.failure = Some(i18n::with_error(
+    let bill_failure = own.bill().failure().map(|error| {
+        i18n::with_error(
             Key::TplAgentsBillReadFailed,
             &source_error_text(error),
-        ));
+        )
+    });
+
+    let Some(spent) = SpentThisMonth::of(own) else {
+        if matches!(
+            own.readings().spent_this_month(),
+            Some(Metric::NotRetrieved)
+        ) {
+            vm.spent = Some(i18n::t(Key::AgentsCouldNotRetrieve).to_string());
+            vm.spent_freshness = RowFreshness::NotRetrieved;
+            vm.failure = bill_failure;
+            return Some(vm);
+        }
+        vm.failure = Some(bill_failure?);
         return Some(vm);
     };
 
@@ -246,7 +343,10 @@ fn spent_money(
         vm.organization_bill =
             Some(OrganizationBillViewModel::WaitsForAdminKey);
     }
-    vm.updated = Some(updated_text(now, spent.read_at()));
+    vm.spent_freshness =
+        freshness_of(spent.is_stale(), spent.observed_at(), now);
+    vm.updated = Some(updated_text(now, spent.observed_at()));
+    vm.failure = bill_failure;
     Some(vm)
 }
 
@@ -278,8 +378,8 @@ fn spent_at_api_prices(
 #[cfg(test)]
 mod tests {
     use otty_agents::{
-        Billing, Credits, DaySpend, Limits, ModelTokens, ProviderRef, Spend,
-        TokenCount,
+        Balance, Billing, Credits, DaySpend, Limits, ModelTokens, ProviderRef,
+        Spend, Subscription, TokenCount,
     };
 
     use super::*;
@@ -328,7 +428,7 @@ mod tests {
             i18n::with_count(Key::TplAgentsPercentUsed, 42)
         );
         assert_eq!(limits.updated, Some(updated_text(now(), at(10))));
-        assert!(!limits.is_stale);
+        assert_eq!(limits.windows()[0].freshness, RowFreshness::Current);
     }
 
     /// Spec 2026-11-19, Decision 9: the last good numbers stay, greyed,
@@ -350,17 +450,16 @@ mod tests {
         let Some(AccountUsageViewModel::Limits(limits)) = usage else {
             panic!("the last limits stay");
         };
-        assert!(limits.is_stale);
+        assert!(limits.windows()[0].freshness.is_greyed());
         assert_eq!(limits.windows().len(), 1);
     }
 
     #[test]
     fn credits_show_in_a_credits_block() {
         let state = chatgpt_with_limits(Limits::new(
-            Billing::Credits(Credits::new(
-                None,
-                Some(1240.0),
-                Some(5000.0),
+            Billing::Subscription(Subscription::new(
+                Vec::new(),
+                Some(Credits::new(None, Some(1240.0), Some(5000.0), None)),
                 None,
             )),
             None,
@@ -403,8 +502,8 @@ mod tests {
                 organization_bill: Some(OrganizationBillViewModel::Read(
                     String::from("$42.00")
                 )),
-                is_stale: false,
                 failure: None,
+                spent_freshness: RowFreshness::Current,
             }))
         );
     }
@@ -614,6 +713,7 @@ mod tests {
             used: String::from(used),
             percent,
             resets: None,
+            freshness: RowFreshness::Current,
         }
     }
 
@@ -636,8 +736,8 @@ mod tests {
                 spent: None,
                 spent_at_api_prices: None,
                 organization_bill: None,
-                is_stale: false,
                 failure: None,
+                spent_freshness: RowFreshness::Current,
             }))
         );
     }
@@ -680,7 +780,7 @@ mod tests {
             panic!("the failure: {usage:?}");
         };
         assert!(money.rows.is_empty());
-        assert!(!money.is_stale, "nothing to grey");
+
         assert!(
             money
                 .failure
@@ -729,5 +829,36 @@ mod tests {
         );
         assert_eq!(money.spent, exact("$4.20"));
         assert_eq!(money.updated, Some(updated_text(now(), at(10))));
+    }
+
+    /// Only numbers a read gave count as numbers: why a read failed,
+    /// with none before it, does not.
+    #[test]
+    fn only_numbers_read_count_as_numbers() {
+        let tealcloud = crate::testing::found_key("tealcloud");
+        let hopway = crate::testing::found_key("hopway");
+        let subscription = chatgpt_with_limits(five_hour_limits(42.0));
+        let key = crate::testing::with_key_read(
+            &tealcloud,
+            Ok(balance(Amount::new(110.0, "CNY"), None)),
+        );
+        let failed = crate::testing::with_key_read(
+            &hopway,
+            Err(crate::testing::refused_key_need()),
+        );
+        let limits_failed = crate::testing::with_key_read(
+            &chatgpt_login(),
+            Err(crate::testing::login_expired()),
+        );
+
+        let has_numbers = |state: &AgentsState, account: &Account| {
+            AccountUsageViewModel::of(state, account, now())
+                .map(|usage| usage.has_numbers())
+        };
+
+        assert_eq!(has_numbers(&subscription, &chatgpt_login()), Some(true));
+        assert_eq!(has_numbers(&key, &tealcloud), Some(true));
+        assert_eq!(has_numbers(&failed, &hopway), Some(false));
+        assert_eq!(has_numbers(&limits_failed, &chatgpt_login()), Some(false));
     }
 }

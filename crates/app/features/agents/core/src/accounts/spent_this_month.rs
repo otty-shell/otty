@@ -12,7 +12,8 @@ use otty_agents::{Amount, Bill, MoneyByKind};
 use crate::accounts::account_reads::AccountRead;
 
 /// What an account spent this month, by the first source that tells it,
-/// with when that source was read.
+/// with when that source observed it and whether a later read could not
+/// read it again.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum SpentThisMonth<'a> {
     /// The bill of the organization, read with its admin key.
@@ -20,14 +21,18 @@ pub(crate) enum SpentThisMonth<'a> {
         /// The bill read.
         bill: &'a Bill,
         /// When the bill was read.
-        read_at: SystemTime,
+        observed_at: SystemTime,
+        /// Whether a later read of the bill failed.
+        is_stale: bool,
     },
     /// What the provider counted for the account's key.
     Counted {
         /// The money the provider counted.
         amount: &'a Amount,
-        /// When the key was read.
-        read_at: SystemTime,
+        /// When the money was observed.
+        observed_at: SystemTime,
+        /// Whether a later read could not read it again.
+        is_stale: bool,
     },
     /// What the agent's sessions spent through the account at API prices,
     /// as its provider part counted them: an estimate.
@@ -36,18 +41,30 @@ pub(crate) enum SpentThisMonth<'a> {
         amount: &'a Amount,
         /// What the sum is made of, kind by kind.
         by_kind: &'a MoneyByKind,
-        /// When the key was read.
-        read_at: SystemTime,
+        /// When the money was observed.
+        observed_at: SystemTime,
+        /// Whether a later read could not read it again.
+        is_stale: bool,
     },
 }
 
 impl<'a> SpentThisMonth<'a> {
-    /// When the source of the money was read.
-    pub(crate) fn read_at(&self) -> SystemTime {
+    /// When the source observed the money.
+    pub(crate) fn observed_at(&self) -> SystemTime {
         match self {
-            Self::Bill { read_at, .. }
-            | Self::Counted { read_at, .. }
-            | Self::AtApiPrices { read_at, .. } => *read_at,
+            Self::Bill { observed_at, .. }
+            | Self::Counted { observed_at, .. }
+            | Self::AtApiPrices { observed_at, .. } => *observed_at,
+        }
+    }
+
+    /// Whether a later read could not read the money again: it is shown
+    /// stale.
+    pub(crate) fn is_stale(&self) -> bool {
+        match self {
+            Self::Bill { is_stale, .. }
+            | Self::Counted { is_stale, .. }
+            | Self::AtApiPrices { is_stale, .. } => *is_stale,
         }
     }
 
@@ -55,28 +72,40 @@ impl<'a> SpentThisMonth<'a> {
     /// source told it.
     pub(crate) fn of(read: &'a AccountRead) -> Option<Self> {
         let bill = read.bill();
-        if let Some((bill, read_at)) = bill.answer().zip(bill.reads().read_at())
+        if let Some((answer, observed_at)) =
+            bill.answer().zip(bill.answered_at())
         {
-            return Some(Self::Bill { bill, read_at });
+            return Some(Self::Bill {
+                bill: answer,
+                observed_at,
+                is_stale: bill.is_stale(),
+            });
         }
 
-        let (balance, read_at) = read.balance()?;
-        let amount = balance.spent_this_month()?;
+        let spent = read.readings().spent_this_month()?.observed()?;
+        let amount = spent.value().amount();
+        let observed_at = spent.observed_at();
+        let is_stale = spent.is_stale();
 
-        match balance.spent_by_kind() {
+        match spent.value().by_kind() {
             Some(by_kind) => Some(Self::AtApiPrices {
                 amount,
                 by_kind,
-                read_at,
+                observed_at,
+                is_stale,
             }),
-            None => Some(Self::Counted { amount, read_at }),
+            None => Some(Self::Counted {
+                amount,
+                observed_at,
+                is_stale,
+            }),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use otty_agents::{Account, AccountUsage, Balance};
+    use otty_agents::{Account, AccountUsage, Balance, SourceError};
 
     use super::*;
     use crate::agents_setup::AgentsSetup;
@@ -114,6 +143,7 @@ mod tests {
                 account: organization(),
                 usage: Ok(AccountUsage::Balance(balance)),
                 read_at: at(10),
+                waits_for_screen: false,
             }),
         );
         let _ = reduce(&mut state, bill_loaded(Ok(bill_of(40, 2))));
@@ -130,7 +160,8 @@ mod tests {
             spent_of(&state, &organization()),
             Some(SpentThisMonth::Bill {
                 bill: &bill,
-                read_at: now(),
+                observed_at: now(),
+                is_stale: false,
             })
         );
     }
@@ -146,7 +177,8 @@ mod tests {
             spent_of(&state, &account),
             Some(SpentThisMonth::Counted {
                 amount: &amount,
-                read_at: at(10),
+                observed_at: at(10),
+                is_stale: false,
             })
         );
     }
@@ -167,10 +199,11 @@ mod tests {
             Some(SpentThisMonth::AtApiPrices {
                 amount: &amount,
                 by_kind: &by_kind,
-                read_at: at(10),
+                observed_at: at(10),
+                is_stale: false,
             })
         );
-        assert_eq!(spent.map(|spent| spent.read_at()), Some(at(10)));
+        assert_eq!(spent.map(|spent| spent.observed_at()), Some(at(10)));
     }
 
     #[test]
@@ -187,5 +220,25 @@ mod tests {
 
         assert_eq!(spent_of(&state, &account), None);
         assert_eq!(spent_of(&unread, &account), None);
+    }
+
+    /// Owner, 2026-12-14: a failed read of the bill keeps the last bill,
+    /// stale, with when it was read; the price-based count does not take
+    /// its place.
+    #[test]
+    fn a_failed_bill_read_keeps_the_bill_stale() {
+        let mut state = organization_with_bill(counted(4.2));
+        let down = SourceError::Network(String::from("down"));
+        let _ = reduce(&mut state, bill_loaded(Err(down)));
+
+        let bill = bill_of(40, 2);
+        assert_eq!(
+            spent_of(&state, &organization()),
+            Some(SpentThisMonth::Bill {
+                bill: &bill,
+                observed_at: now(),
+                is_stale: true,
+            })
+        );
     }
 }

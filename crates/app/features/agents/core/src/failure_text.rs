@@ -97,6 +97,9 @@ pub(crate) fn unavailable_text(reason: &Unavailable) -> String {
             i18n::t(Key::AgentsNoSessionFiles).to_string()
         },
         Unavailable::ReadStopped => i18n::t(Key::AgentsReadStopped).to_string(),
+        Unavailable::ProgramsNotStartedAway => {
+            i18n::t(Key::AgentsProgramsNotStartedAway).to_string()
+        },
         Unavailable::NoLogIn => i18n::t(Key::AgentsNoLogIn).to_string(),
     }
 }

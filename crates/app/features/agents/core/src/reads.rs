@@ -68,17 +68,24 @@ pub(crate) fn on_open(
 }
 
 /// The profiles were read at `now` and their sessions asked for: every
-/// other kind is asked for now.
+/// other kind is asked for now, as the user's own reads when they pressed
+/// Refresh.
 pub(crate) fn after_profiles(
     state: &mut AgentsState,
     now: SystemTime,
 ) -> Vec<AgentsOutcome> {
-    load_every_kind(state, Which::Every, now)
+    let which = match state.take_refresh_pressed() {
+        true => Which::Asked,
+        false => Which::Every,
+    };
+
+    load_every_kind(state, which, now)
 }
 
-/// The usage of an account was read: on screen, usage that waits for
-/// the agent's program, read while the mode was away, are read again with
-/// it.
+/// The usage of an account was read: on screen, usage that waits are read
+/// again: a read while the mode was away that was deferred, as it could
+/// not start the agent's program, and a read wanted after the one that
+/// ended, such as for a Refresh pressed during it.
 pub(crate) fn after_account_usage(
     state: &mut AgentsState,
 ) -> Vec<AgentsOutcome> {
@@ -87,7 +94,7 @@ pub(crate) fn after_account_usage(
         return outcomes;
     }
 
-    outcomes.extend(load_account_usage(state, Which::WaitingForPrograms));
+    outcomes.extend(load_account_usage(state, Which::Waiting));
     outcomes
 }
 
@@ -259,6 +266,12 @@ mod tests {
         let down = SourceError::Network(String::from("down"));
 
         usage_loaded(&claude_login(), Err(down), read_at)
+    }
+
+    /// The read of the [`claude_login`] while the mode was away, deferred
+    /// at `read_at`: OTTY started no program for it.
+    fn login_deferred(read_at: SystemTime) -> AgentsIntent {
+        usage_loaded(&claude_login(), crate::testing::deferred_usage(), read_at)
     }
 
     fn counted(profile: &otty_agents::Profile, at: SystemTime) -> AgentsIntent {
@@ -462,8 +475,8 @@ mod tests {
     ) -> Option<SystemTime> {
         state
             .accounts()
-            .limits(account, state.registry())
-            .and_then(|limits| limits.last_good().map(|(_, read_at)| read_at))
+            .usage_of(account, state.registry())
+            .and_then(|read| read.readings().read_at())
     }
 
     /// Spec Decision 5, owner's machine: Codex and a second Codex folder
@@ -939,26 +952,27 @@ mod tests {
         );
     }
 
-    /// The hidden terminal did not start at the start, and the part gave
-    /// nothing: on screen the account is read again with it.
+    /// The hidden terminal did not start at the start, so the read was
+    /// deferred: on screen the account is read again with it.
     #[test]
-    fn an_account_that_failed_at_the_start_is_read_again_on_screen() {
-        let mut state = started(true, login_failed);
+    fn an_account_deferred_at_the_start_is_read_again_on_screen() {
+        let mut state = started(true, login_deferred);
 
         let opened = reduce(&mut state, AgentsIntent::Enter);
 
         assert_eq!(opened, vec![usage_read(claude_login(), true)]);
     }
 
-    /// Issue 29: at the start `claude /usage` did not start, so the
-    /// provider part of a login with no token read nothing: on screen the
-    /// account is read again with the program.
+    /// Decision 19 of spec 2026-11-16-agents-mode: under the v1 contract a
+    /// part that could not read fails, so a genuine empty answer at the
+    /// start is the answer. Opening the mode while it is fresh reads
+    /// nothing again; only a deferral waits for the read on screen.
     #[test]
-    fn an_account_read_as_nothing_at_the_start_is_read_again_on_screen() {
+    fn a_genuine_empty_answer_at_the_start_is_not_read_again_while_fresh() {
         let mut state = started(true, |read_at| {
             let nothing = otty_agents::Limits::new(
-                otty_agents::Billing::UsageWindows(
-                    otty_agents::UsageWindows::default(),
+                otty_agents::Billing::Subscription(
+                    otty_agents::Subscription::default(),
                 ),
                 None,
             );
@@ -967,11 +981,14 @@ mod tests {
 
         let opened = reduce(&mut state, AgentsIntent::Enter);
 
-        assert_eq!(opened, vec![usage_read(claude_login(), true)]);
+        assert!(opened.is_empty(), "{opened:?}");
     }
 
+    /// A read of the start, deferred, answers once the mode is on screen:
+    /// it is read again at once with the program. A failure on screen is
+    /// not: the terminal had its chance.
     #[test]
-    fn a_read_of_the_start_that_fails_on_screen_is_read_again_at_once() {
+    fn a_read_of_the_start_deferred_on_screen_is_read_again_at_once() {
         let mut state =
             AgentsState::new(agents(), crate::testing::registry(), env());
         for intent in [
@@ -986,13 +1003,13 @@ mod tests {
         }
         let opened = reduce(&mut state, AgentsIntent::Enter);
 
-        let failed =
-            reduce(&mut state, login_failed(crate::testing::real_now()));
+        let deferred =
+            reduce(&mut state, login_deferred(crate::testing::real_now()));
         let failed_on_screen =
             reduce(&mut state, login_failed(crate::testing::real_now()));
 
         assert!(opened.is_empty(), "the start's reads are on their way");
-        assert_eq!(failed, vec![usage_read(claude_login(), true)]);
+        assert_eq!(deferred, vec![usage_read(claude_login(), true)]);
         assert!(failed_on_screen.is_empty(), "the terminal had its chance");
     }
 
@@ -1148,14 +1165,15 @@ mod tests {
     }
 
     /// Issue 29, kept with the reads of the accounts: at the start the
-    /// agent's program did not start, so the read of a subscription gave
-    /// nothing; on screen it is read again with the program, and an
+    /// agent's program did not start, so the read of a subscription was
+    /// deferred; on screen it is read again with the program, and an
     /// account read well at the start is not.
     #[test]
     fn an_account_that_waits_for_its_program_is_read_again_on_screen() {
         let mut state =
             AgentsState::new(agents(), crate::testing::registry(), env());
-        let down = SourceError::Network(String::from("down"));
+        let down =
+            SourceError::NotAvailable(Unavailable::ProgramsNotStartedAway);
         for intent in [
             AgentsIntent::LoadInBackground,
             fresh_accounts_loaded(
@@ -1277,5 +1295,237 @@ mod tests {
             own_reads(loaded).iter().all(|account| *account != unserved),
             "an account no part serves is not read"
         );
+    }
+
+    // The scheduler of the usage reads (review of PR #140, point 4).
+
+    /// Agents mode on screen with the [`claude_login`] read through.
+    fn on_screen_and_read() -> AgentsState {
+        let mut state = crate::testing::with_accounts(
+            &[(claude(), connected(), vec![claude_login()])],
+            crate::AgentsSetup::default(),
+        );
+        let _ = reduce(&mut state, login_answered(crate::testing::real_now()));
+
+        state
+    }
+
+    /// The user presses Refresh and the profiles read it starts, if any,
+    /// answers: the usage reads that follow.
+    fn refresh(state: &mut AgentsState) -> Vec<otty_agents::Account> {
+        let mut outcomes = reduce(state, AgentsIntent::Refresh);
+        let profiles = fresh_accounts_loaded(
+            &[(claude(), connected(), vec![claude_login()])],
+            crate::AgentsSetup::default(),
+        );
+        if outcomes.contains(&AgentsOutcome::LoadProfiles) {
+            outcomes.extend(reduce(state, profiles));
+        }
+
+        own_reads(outcomes)
+    }
+
+    /// The time of the latest usage read of the [`claude_login`] that
+    /// ended.
+    fn login_read_at(state: &AgentsState) -> Option<SystemTime> {
+        let read = state.accounts().reads().of(&claude_login())?;
+
+        read.reads().read_at()
+    }
+
+    /// The usage was answered again from what an earlier read gave for
+    /// four and a half minutes. Now Refresh reaches the provider part each
+    /// time, also a minute after a read.
+    #[test]
+    fn a_refresh_soon_after_a_read_reads_again() {
+        let mut state = on_screen_and_read();
+
+        let first = refresh(&mut state);
+        let _ = reduce(&mut state, login_answered(crate::testing::real_now()));
+        let a_minute_later = refresh(&mut state);
+
+        assert_eq!(first, [claude_login()]);
+        assert_eq!(a_minute_later, [claude_login()]);
+    }
+
+    /// Refresh presses during the user's own read are that read: one read
+    /// for all of them, and none after it.
+    #[test]
+    fn refresh_presses_during_a_refresh_are_one_read() {
+        let mut state = on_screen_and_read();
+
+        let pressed = refresh(&mut state);
+        let again = refresh(&mut state);
+        let once_more = refresh(&mut state);
+        let after =
+            reduce(&mut state, login_answered(crate::testing::real_now()));
+
+        assert_eq!(pressed, [claude_login()]);
+        assert!(again.is_empty() && once_more.is_empty());
+        assert!(own_reads(after).is_empty(), "the presses were one read");
+    }
+
+    /// A Refresh during a read of the timer is one read on screen after
+    /// it, however many times it is pressed.
+    #[test]
+    fn a_refresh_during_a_read_of_the_timer_is_one_read_after_it() {
+        let mut state = on_screen_and_read();
+        let ticked = own_reads(reduce(&mut state, AgentsIntent::LimitsTick));
+
+        let pressed = refresh(&mut state);
+        let again = refresh(&mut state);
+        let after =
+            reduce(&mut state, login_answered(crate::testing::real_now()));
+        let after_that =
+            reduce(&mut state, login_answered(crate::testing::real_now()));
+
+        assert_eq!(ticked, [claude_login()]);
+        assert!(
+            pressed.is_empty() && again.is_empty(),
+            "a read is on its way"
+        );
+        assert_eq!(after, vec![usage_read(claude_login(), true)]);
+        assert!(own_reads(after_that).is_empty());
+    }
+
+    /// A Refresh during a read of the start, which may not start the
+    /// agent's program, is one read on screen after it, which may.
+    #[test]
+    fn a_refresh_during_a_read_away_is_one_read_on_screen_after_it() {
+        let mut state =
+            AgentsState::new(agents(), crate::testing::registry(), env());
+        for intent in [
+            AgentsIntent::LoadInBackground,
+            fresh_accounts_loaded(
+                &[(claude(), connected(), vec![claude_login()])],
+                crate::AgentsSetup::default(),
+            ),
+            AgentsIntent::Enter,
+        ] {
+            let _ = reduce(&mut state, intent);
+        }
+
+        let pressed = refresh(&mut state);
+        let after =
+            reduce(&mut state, login_answered(crate::testing::real_now()));
+
+        assert!(pressed.is_empty(), "the read of the start is on its way");
+        assert_eq!(after, vec![usage_read(claude_login(), true)]);
+    }
+
+    /// A read asked for but not started, as one on its way or still
+    /// fresh, moves no time: the numbers keep the time they were read.
+    #[test]
+    fn a_skipped_read_moves_no_time() {
+        let mut state = started(true, login_answered);
+        let read_at = login_read_at(&state);
+
+        let opened = own_reads(reduce(&mut state, AgentsIntent::Enter));
+        let fresh = login_read_at(&state);
+        let ticked = own_reads(reduce(&mut state, AgentsIntent::LimitsTick));
+        let skipped = own_reads(reduce(&mut state, AgentsIntent::LimitsTick));
+
+        assert!(opened.is_empty(), "the numbers are fresh");
+        assert_eq!(fresh, read_at);
+        assert_eq!(ticked, [claude_login()]);
+        assert!(skipped.is_empty(), "a read is on its way");
+        assert_eq!(login_read_at(&state), read_at);
+    }
+
+    // The catch-up read (owner, 2026-12-17).
+
+    /// A read away of the [`claude_login`] that gave its five-hour window
+    /// at `read_at` and named its weekly one missing, as the API gave the
+    /// one and the host refused the hidden terminal for the other.
+    fn login_partly_read(read_at: SystemTime) -> AgentsIntent {
+        let partial = five_hour_limits(10.0).with_missing(vec![
+            otty_agents::UsagePart::Window { minutes: 10_080 },
+        ]);
+
+        crate::testing::usage_loaded_refused(
+            &claude_login(),
+            limits_usage(partial),
+            read_at,
+        )
+    }
+
+    /// The same partial read, with no start refused.
+    fn login_partly_read_not_refused(read_at: SystemTime) -> AgentsIntent {
+        let partial = five_hour_limits(10.0).with_missing(vec![
+            otty_agents::UsagePart::Window { minutes: 10_080 },
+        ]);
+
+        usage_loaded(&claude_login(), Ok(limits_usage(partial)), read_at)
+    }
+
+    /// A partial read of the start with a refused start keeps its values,
+    /// and opening the mode reads once with the program, though the read
+    /// is fresh.
+    #[test]
+    fn a_partial_read_away_refused_a_start_reads_once_on_entry() {
+        let mut state = started(true, login_partly_read);
+        let percent = |state: &AgentsState| {
+            let read = state.accounts().reads().of(&claude_login())?;
+            let window = read.readings().windows().first()?;
+            window.metric().observed().map(|seen| !seen.is_stale())
+        };
+        let kept = percent(&state);
+
+        let opened = own_reads(reduce(&mut state, AgentsIntent::Enter));
+
+        assert_eq!(kept, Some(true), "the five-hour window is current");
+        assert_eq!(opened, [claude_login()]);
+    }
+
+    /// The same read landing after the mode opened reads once more at once,
+    /// with the program.
+    #[test]
+    fn a_partial_read_refused_a_start_landing_on_screen_reads_again_at_once() {
+        let mut state =
+            AgentsState::new(agents(), crate::testing::registry(), env());
+        for intent in [
+            AgentsIntent::LoadInBackground,
+            fresh_accounts_loaded(
+                &[(claude(), connected(), vec![claude_login()])],
+                crate::AgentsSetup::default(),
+            ),
+            sessions_loaded(&claude(), Vec::new()),
+            AgentsIntent::Enter,
+        ] {
+            let _ = reduce(&mut state, intent);
+        }
+
+        let landed =
+            reduce(&mut state, login_partly_read(crate::testing::real_now()));
+        let after_that =
+            reduce(&mut state, login_answered(crate::testing::real_now()));
+
+        assert_eq!(landed, vec![usage_read(claude_login(), true)]);
+        assert!(own_reads(after_that).is_empty(), "one catch-up only");
+    }
+
+    /// A partial read away with no start refused is the answer: opening the
+    /// mode while it is fresh reads nothing again.
+    #[test]
+    fn a_partial_read_away_with_no_refused_start_is_not_read_again() {
+        let mut state = started(true, login_partly_read_not_refused);
+
+        let opened = own_reads(reduce(&mut state, AgentsIntent::Enter));
+
+        assert!(opened.is_empty(), "{opened:?}");
+    }
+
+    /// Once the catch-up read ended, opening the mode again reads nothing.
+    #[test]
+    fn a_second_entry_after_the_catch_up_reads_nothing() {
+        let mut state = started(true, login_partly_read);
+        let first = own_reads(reduce(&mut state, AgentsIntent::Enter));
+        let _ = reduce(&mut state, login_answered(crate::testing::real_now()));
+        let _ = reduce(&mut state, AgentsIntent::Leave);
+
+        let second = own_reads(reduce(&mut state, AgentsIntent::Enter));
+
+        assert_eq!(first, [claude_login()]);
+        assert!(second.is_empty(), "{second:?}");
     }
 }

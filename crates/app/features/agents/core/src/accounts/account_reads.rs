@@ -1,63 +1,90 @@
 //! What was read of each account (spec
 //! 2026-11-23-accounts-apart-from-profiles, Decisions 1, 5 and 8): its
-//! usage, the limits of a subscription or the money of a key or an
-//! organization, and the bill of an organization. The provider part that
-//! found the account reads them, in the folders it found it in; no profile
-//! takes part. Each account is read once, and the last good numbers stay,
-//! with their time, when a later read fails. The limits of a subscription
-//! are kept as each read leaves them, not made again when they are
-//! shown.
+//! usage, metric by metric ([`UsageReadings`]), and the bill of an
+//! organization. The provider part that found the account reads them, in
+//! the folders it found it in; no profile takes part.
+//!
+//! One read of an account runs at a time (review of PR #140, point 4).
+//! Its answer is one of:
+//!
+//! - a reading, partial, of only missing parts or complete: each metric
+//!   is taken on its own;
+//! - a genuine empty answer, no value and nothing missing: the account has
+//!   no usage to show, and every number is gone;
+//! - a failure: every value stays with its time, marked stale, and the
+//!   card says why;
+//! - a deferral: a read while Agents mode was away that failed, or gave
+//!   no value, only because OTTY started no program for it. Nothing
+//!   changes, not even the time of the latest read, and the account waits
+//!   for a read on screen.
+//!
+//! A reading away that gave values although OTTY refused to start a
+//! program for it is taken as a reading, and the account also waits for
+//! one read on screen that catches up the rest (owner, 2026-12-17).
+//!
+//! A read asked for but not started, such as one asked while another is
+//! on its way or while the numbers are fresh, changes nothing either. A
+//! Refresh pressed while a read the user did not ask for is on its way
+//! gets one read on screen after it; more presses add none.
 
 use std::time::SystemTime;
 
 use otty_agents::{
-    Account, AccountKind, AccountUsage, Balance, SourceError, SourceFailure,
-    SourceId, Unavailable,
+    Account, AccountKind, AccountUsage, PartNeed, SourceError, Unavailable,
 };
 
 use crate::accounts::bill::AccountBill;
-use crate::accounts::limits::AccountLimits;
+use crate::accounts::usage_readings::UsageReadings;
 use crate::freshness::{ReadState, Which};
-use crate::last_good::LastGood;
-use crate::types::{LimitsRead, LoadedAccountUsage, LoadedBill};
+use crate::types::{LoadedAccountUsage, LoadedBill};
 
 /// What was read of one account.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct AccountRead {
     account: Account,
-    usage: LastGood<AccountUsage, SourceError>,
-    limits: Option<AccountLimits>,
+    readings: UsageReadings,
+    failure: Option<SourceError>,
+    has_reader: bool,
     reads: ReadState,
     may_start_programs: bool,
+    is_asked: bool,
     waits_for_programs: bool,
     /// Whether the list prices changed since the read on its way or the
     /// last one started: the provider part of an account paid per token
     /// prices what the agent's sessions spent at them (issue 22).
     waits_for_prices: bool,
+    /// Whether a read on screen follows the one on its way: the user
+    /// pressed Refresh during a read they did not ask for, or a key was
+    /// given during it.
+    wants_read_after: bool,
+    /// Whether the answer of the read on its way is dropped: what was read
+    /// was forgotten during it, such as when the user gave a key.
+    drops_answer: bool,
     bill: AccountBill,
 }
 
 impl AccountRead {
+    /// The numbers of the account, metric by metric.
+    pub(crate) fn readings(&self) -> &UsageReadings {
+        &self.readings
+    }
+
     /// Why the latest read of the usage failed, when it did.
     pub(crate) fn failure(&self) -> Option<&SourceError> {
-        self.usage.failure()
+        self.failure.as_ref()
     }
 
-    /// The last good money left or key limit and when it was read.
-    pub(crate) fn balance(&self) -> Option<(&Balance, SystemTime)> {
-        match self.usage.answer() {
-            Some((AccountUsage::Balance(balance), read_at)) => {
-                Some((balance, read_at))
-            },
-            _ => None,
-        }
+    /// What the provider part asks the user to do after the latest read,
+    /// such as log in again or give a key (spec 2026-11-19-agent-plugins,
+    /// issue 20).
+    pub(crate) fn need(&self) -> Option<&PartNeed> {
+        self.failure.as_ref()?.need()
     }
 
-    /// The limits of a subscription its provider part read; `None` before
-    /// any read that told of them. A part with no way to read the limits,
-    /// or no part that reads the account, is nothing to show.
-    pub(crate) fn limits(&self) -> Option<&AccountLimits> {
-        self.limits.as_ref()
+    /// Whether a provider part reads the usage. `false` once a read found
+    /// that none reads it: the mode then draws no numbers.
+    pub(crate) fn has_reader(&self) -> bool {
+        self.has_reader
     }
 
     /// What was read of the bill of the organization the account is.
@@ -65,82 +92,153 @@ impl AccountRead {
         &self.bill
     }
 
+    /// Whether a read of the usage is on its way.
+    pub(crate) fn is_reading(&self) -> bool {
+        self.reads.is_reading()
+    }
+
+    /// Whether the latest read started may start the agent's program: it
+    /// was asked while Agents mode was on screen.
+    pub(crate) fn may_start_programs(&self) -> bool {
+        self.may_start_programs
+    }
+
+    /// Whether the usage waits for the agent's program: a read while
+    /// Agents mode was away was deferred, or gave values although OTTY
+    /// refused to start a program for it, and the read on screen may start
+    /// it.
+    pub(crate) fn waits_for_programs(&self) -> bool {
+        self.waits_for_programs
+    }
+
     /// Nothing read yet of `account`.
     fn new(account: Account) -> Self {
         Self {
             account,
-            usage: LastGood::default(),
-            limits: None,
+            readings: UsageReadings::default(),
+            failure: None,
+            has_reader: true,
             reads: ReadState::default(),
             may_start_programs: true,
+            is_asked: false,
             waits_for_programs: false,
             waits_for_prices: false,
+            wants_read_after: false,
+            drops_answer: false,
             bill: AccountBill::default(),
         }
     }
 
     /// Whether the usage needs a read for `which`: unlike
     /// [`ReadState::is_wanted`], usage that waits for the agent's program
-    /// are stale whatever their time.
+    /// or for the end of the read before are stale whatever their time.
     fn is_wanted(&self, which: Which) -> bool {
+        let waits = self.waits_for_programs || self.wants_read_after;
+
         match which {
-            Which::WaitingForPrograms => self.waits_for_programs,
-            Which::Stale(_) => {
-                self.waits_for_programs || self.reads.is_wanted(which)
-            },
-            Which::Every => true,
+            Which::Waiting => waits,
+            Which::Stale(_) => waits || self.reads.is_wanted(which),
+            Which::Every | Which::Asked => true,
         }
     }
 
-    /// Start a read, which may start the agent's program when
-    /// `may_start_programs`; `false` when one is on its way.
-    fn start(&mut self, may_start_programs: bool) -> bool {
+    /// Start a read for `which`, which may start the agent's program when
+    /// `may_start_programs`; `false` when one is on its way. A Refresh,
+    /// [`Which::Asked`], during a read the user did not ask for gets one
+    /// read after it; during one they asked for it is the same read.
+    fn start(&mut self, which: Which, may_start_programs: bool) -> bool {
+        if self.reads.is_reading() {
+            if which == Which::Asked && !self.is_asked {
+                self.wants_read_after = true;
+            }
+            return false;
+        }
         if !self.reads.start() {
             return false;
         }
 
+        self.is_asked = which == Which::Asked
+            || (which == Which::Waiting && self.wants_read_after);
+        self.wants_read_after = false;
         self.may_start_programs = may_start_programs;
         true
     }
 
-    /// Take the answer of a read that ended at `read_at`: usage replaces
-    /// the last good ones, a failure keeps them and says why. A read that
-    /// could not start the agent's program and gave nothing waits for it:
-    /// the provider part may read by asking the agent, such as with
-    /// `claude /usage`, once the program may start (issue 29 of spec
-    /// 2026-11-19-agent-plugins).
+    /// Take the answer of a read that ended at `read_at`, by its kind:
+    /// a deferral changes nothing and waits for the agent's program; no
+    /// part that reads the account draws nothing; a failure keeps every
+    /// value stale and says why; a genuine empty answer clears the
+    /// numbers; a reading is taken metric by metric. A reading away during
+    /// which OTTY refused to start a program, `waits_for_screen`, also
+    /// waits for one read on screen to catch up the rest.
     fn apply(
         &mut self,
         usage: Result<AccountUsage, SourceError>,
         read_at: SystemTime,
+        waits_for_screen: bool,
     ) {
-        let gave_something = match &usage {
-            Ok(AccountUsage::Limits(answer)) => !answer.is_nothing(),
-            Ok(AccountUsage::Balance(balance)) => !balance.is_nothing(),
-            Err(_) => false,
-        };
-
-        self.reads.end_at(read_at);
-        self.waits_for_programs = !gave_something && !self.may_start_programs;
+        if self.drops_answer {
+            self.drops_answer = false;
+            self.reads.end();
+            return;
+        }
 
         match usage {
-            Ok(usage) => {
-                self.limits = answered_limits(&usage, read_at);
-                self.usage.answered(usage, read_at);
+            Err(SourceError::NotAvailable(
+                Unavailable::ProgramsNotStartedAway,
+            )) => {
+                self.reads.end();
+                self.waits_for_programs = true;
+                return;
+            },
+            Err(SourceError::NotAvailable(Unavailable::NoAccountSource)) => {
+                self.readings.clear();
+                self.failure = None;
+                self.has_reader = false;
             },
             Err(failure) => {
-                let limits = self.limits.get_or_insert_default();
-                limits.apply(failed_limits(&failure), read_at);
-                self.usage.failed(failure);
+                self.readings.mark_stale();
+                self.failure = Some(failure);
+                self.has_reader = true;
+            },
+            Ok(usage) if is_genuine_empty(&usage) => {
+                self.readings.clear();
+                self.failure = None;
+                self.has_reader = true;
+            },
+            Ok(usage) => {
+                self.readings.apply(&usage, read_at);
+                self.failure = None;
+                self.has_reader = true;
             },
         }
+
+        self.reads.end_at(read_at);
+        self.waits_for_programs = waits_for_screen;
+    }
+
+    /// Forget what was read, its bill too, so the account is read again
+    /// at once, such as after the user gave a key a part asked for. A read
+    /// of the usage on its way keeps going, its answer is dropped, and a
+    /// read follows it, so the usage is never read twice at once.
+    fn forget(&mut self) {
+        let is_reading = self.reads.is_reading();
+        let mut forgotten = Self::new(self.account.clone());
+        if is_reading {
+            let _ = forgotten.reads.start();
+            forgotten.may_start_programs = self.may_start_programs;
+            forgotten.drops_answer = true;
+            forgotten.wants_read_after = true;
+        }
+
+        *self = forgotten;
     }
 }
 
 #[cfg(test)]
 impl AccountRead {
     /// Whether a read is on its way and when the latest one ended.
-    fn reads(&self) -> &ReadState {
+    pub(crate) fn reads(&self) -> &ReadState {
         &self.reads
     }
 }
@@ -179,7 +277,7 @@ impl AccountReads {
         let mut started = Vec::new();
         for account in wanted {
             let read = self.read_mut(&account);
-            if read.is_wanted(which) && read.start(may_start_programs) {
+            if read.is_wanted(which) && read.start(which, may_start_programs) {
                 started.push(account);
             }
         }
@@ -227,7 +325,9 @@ impl AccountReads {
         let mut started = Vec::new();
 
         for read in &mut self.reads {
-            if read.waits_for_prices && read.start(may_start_programs) {
+            if read.waits_for_prices
+                && read.start(Which::Every, may_start_programs)
+            {
                 read.waits_for_prices = false;
                 started.push(read.account.clone());
             }
@@ -237,10 +337,12 @@ impl AccountReads {
     }
 
     /// Forget what was read of `account`, so it is read again at once,
-    /// such as after the user gave a key a part asked for.
+    /// such as after the user gave a key a part asked for. A read on its
+    /// way is followed by a new one instead.
     pub(crate) fn forget(&mut self, account: &Account) {
-        self.reads
-            .retain(|read| !read.account.is_same_account(account));
+        if let Some(read) = self.asked_mut(account) {
+            read.forget();
+        }
     }
 
     /// Take the answer of the read of the usage of one account; an
@@ -250,7 +352,7 @@ impl AccountReads {
             return;
         };
 
-        read.apply(loaded.usage, loaded.read_at);
+        read.apply(loaded.usage, loaded.read_at, loaded.waits_for_screen);
     }
 
     /// Take the answer of the read of the bill of one organization; an
@@ -289,54 +391,35 @@ impl AccountReads {
     }
 }
 
-/// The limits an answer of the usage read at `read_at` leaves: those of
-/// a subscription, with nothing to show when its part had no way to read
-/// them; `None` for the money of a key or an organization.
-fn answered_limits(
-    usage: &AccountUsage,
-    read_at: SystemTime,
-) -> Option<AccountLimits> {
-    let AccountUsage::Limits(answer) = usage else {
-        return None;
-    };
-
-    let read = match answer.is_nothing() {
-        true => LimitsRead::NoSources,
-        false => LimitsRead::Answered(answer.clone()),
-    };
-    let mut limits = AccountLimits::default();
-    limits.apply(read, read_at);
-    Some(limits)
-}
-
-/// What a failed read of the usage tells of the limits: nothing reads
-/// them when no source of the account is there, else the provider part
-/// failed with `failure`.
-fn failed_limits(failure: &SourceError) -> LimitsRead {
-    match failure {
-        SourceError::NotAvailable(Unavailable::NoAccountSource) => {
-            LimitsRead::NoSources
-        },
-        _ => LimitsRead::Failed(vec![SourceFailure::new(
-            SourceId::ProviderPart,
-            failure.clone(),
-        )]),
+/// Whether `usage` is the genuine empty answer of an account with no
+/// usage to show: no value and no part named missing (spec
+/// 2026-11-16-agents-mode, Decision 19). A reading of only missing parts
+/// is not.
+fn is_genuine_empty(usage: &AccountUsage) -> bool {
+    match usage {
+        AccountUsage::Limits(limits) => limits.is_nothing(),
+        AccountUsage::Balance(balance) => balance.is_nothing(),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use otty_agents::Amount;
+    use otty_agents::{Amount, Balance, UsagePart, WindowId};
 
     use super::*;
+    use crate::accounts::usage_readings::Metric;
     use crate::testing::{
-        at, bill_of, chatgpt_login, five_hour_limits, limits_usage,
-        organization,
+        at, bill_of, chatgpt_login, deferred_usage, five_hour_limits,
+        found_key, limits_usage, no_limits_usage, organization,
+        subscription_reading,
     };
+
+    const FIVE_HOURS: UsagePart = UsagePart::Window { minutes: 300 };
+    const WEEKLY: UsagePart = UsagePart::Window { minutes: 10_080 };
 
     /// A made-up Tealcloud key found in the Claude Code folder.
     fn tealcloud() -> Account {
-        crate::testing::found_key("tealcloud")
+        found_key("tealcloud")
     }
 
     fn left(value: f64) -> AccountUsage {
@@ -352,7 +435,283 @@ mod tests {
             account,
             usage,
             read_at,
+            waits_for_screen: false,
         }
+    }
+
+    /// One row of the card as a test reads it: its value and whether it
+    /// is stale with its time, or that it could not be retrieved.
+    #[derive(Debug, PartialEq)]
+    enum Row {
+        Current(String),
+        Stale(String, SystemTime),
+        NotRetrieved,
+    }
+
+    fn row_of<T>(metric: &Metric<T>, text: impl Fn(&T) -> String) -> Row {
+        match metric.observed() {
+            None => Row::NotRetrieved,
+            Some(observed) if observed.is_stale() => {
+                Row::Stale(text(observed.value()), observed.observed_at())
+            },
+            Some(observed) => Row::Current(text(observed.value())),
+        }
+    }
+
+    /// The five-hour row, the weekly row and the extra usage of the
+    /// login, as the readings left them; `None` for a row that is gone.
+    fn rows(reads: &AccountReads) -> [Option<Row>; 3] {
+        let readings = reads
+            .of(&chatgpt_login())
+            .map(AccountRead::readings)
+            .cloned()
+            .unwrap_or_default();
+        let window = |id: WindowId| {
+            let window = readings
+                .windows()
+                .iter()
+                .find(|window| *window.id() == id)?;
+            Some(row_of(window.metric(), |value| {
+                format!("{}%", value.window().percent_used().rounded())
+            }))
+        };
+        let extra = readings.extra_usage().map(|extra| {
+            row_of(extra, |extra| format!("${:?}", extra.spent()))
+        });
+
+        [window(WindowId::hours(5)), window(WindowId::days(7)), extra]
+    }
+
+    fn current(text: &str) -> Option<Row> {
+        Some(Row::Current(text.to_string()))
+    }
+
+    fn stale(text: &str, observed_at: SystemTime) -> Option<Row> {
+        Some(Row::Stale(text.to_string(), observed_at))
+    }
+
+    fn dollars(spent: f64) -> String {
+        format!("${:?}", Some(spent))
+    }
+
+    /// Read the login once on screen at `read_at` with `usage`.
+    fn read(
+        reads: &mut AccountReads,
+        usage: Result<AccountUsage, SourceError>,
+        read_at: SystemTime,
+    ) {
+        let _ = reads.start(vec![chatgpt_login()], Which::Every, true);
+        reads.apply(loaded(chatgpt_login(), usage, read_at));
+    }
+
+    /// The login read through steps 1 to 5 of the review of PR #140.
+    fn through_step_five() -> AccountReads {
+        let mut reads = AccountReads::default();
+        read(
+            &mut reads,
+            subscription_reading(Some(30.0), None, Some(10.0), vec![WEEKLY]),
+            at(10),
+        );
+        read(
+            &mut reads,
+            subscription_reading(
+                Some(40.0),
+                Some(60.0),
+                None,
+                vec![UsagePart::ExtraUsage],
+            ),
+            at(20),
+        );
+        read(
+            &mut reads,
+            subscription_reading(
+                None,
+                Some(65.0),
+                Some(15.0),
+                vec![FIVE_HOURS],
+            ),
+            at(30),
+        );
+        read(
+            &mut reads,
+            subscription_reading(
+                None,
+                None,
+                None,
+                vec![FIVE_HOURS, WEEKLY, UsagePart::ExtraUsage],
+            ),
+            at(40),
+        );
+        read(
+            &mut reads,
+            subscription_reading(
+                Some(55.0),
+                Some(70.0),
+                Some(18.0),
+                Vec::new(),
+            ),
+            at(50),
+        );
+        reads
+    }
+
+    /// Review of PR #140, point 5: one account through seven readings.
+    /// Each row is taken on its own; no reading held every number before
+    /// step 5. The notifications of step 6 are checked by
+    /// `real_failures::tests::the_review_sequence_tells_numbers_not_found_once`.
+    #[test]
+    fn the_review_sequence_of_one_account() {
+        let mut reads = AccountReads::default();
+        let mut steps = Vec::new();
+
+        read(
+            &mut reads,
+            subscription_reading(Some(30.0), None, Some(10.0), vec![WEEKLY]),
+            at(10),
+        );
+        steps.push(rows(&reads));
+        read(
+            &mut reads,
+            subscription_reading(
+                Some(40.0),
+                Some(60.0),
+                None,
+                vec![UsagePart::ExtraUsage],
+            ),
+            at(20),
+        );
+        steps.push(rows(&reads));
+        read(
+            &mut reads,
+            subscription_reading(
+                None,
+                Some(65.0),
+                Some(15.0),
+                vec![FIVE_HOURS],
+            ),
+            at(30),
+        );
+        steps.push(rows(&reads));
+        read(
+            &mut reads,
+            subscription_reading(
+                None,
+                None,
+                None,
+                vec![FIVE_HOURS, WEEKLY, UsagePart::ExtraUsage],
+            ),
+            at(40),
+        );
+        steps.push(rows(&reads));
+        read(
+            &mut reads,
+            subscription_reading(
+                Some(55.0),
+                Some(70.0),
+                Some(18.0),
+                Vec::new(),
+            ),
+            at(50),
+        );
+        steps.push(rows(&reads));
+        read(
+            &mut reads,
+            subscription_reading(None, None, None, Vec::new()),
+            at(60),
+        );
+        steps.push(rows(&reads));
+        let emptied = reads
+            .of(&chatgpt_login())
+            .map(|read| read.readings().is_empty());
+        read(
+            &mut reads,
+            subscription_reading(
+                Some(60.0),
+                Some(75.0),
+                Some(20.0),
+                Vec::new(),
+            ),
+            at(70),
+        );
+        steps.push(rows(&reads));
+
+        assert_eq!(
+            steps,
+            [
+                [
+                    current("30%"),
+                    Some(Row::NotRetrieved),
+                    current(&dollars(10.0))
+                ],
+                [
+                    current("40%"),
+                    current("60%"),
+                    stale(&dollars(10.0), at(10))
+                ],
+                [
+                    stale("40%", at(20)),
+                    current("65%"),
+                    current(&dollars(15.0))
+                ],
+                [
+                    stale("40%", at(20)),
+                    stale("65%", at(30)),
+                    stale(&dollars(15.0), at(30))
+                ],
+                [current("55%"), current("70%"), current(&dollars(18.0))],
+                [None, None, None],
+                [current("60%"), current("75%"), current(&dollars(20.0))],
+            ]
+        );
+        assert_eq!(emptied, Some(true));
+    }
+
+    /// Review of PR #140, point 5, a branch from step 5: a failed read
+    /// keeps the three values, stale, with the time of step 5, and says
+    /// why.
+    #[test]
+    fn a_failed_read_after_step_five_keeps_the_three_values_stale() {
+        let mut reads = through_step_five();
+
+        let down = SourceError::Network(String::from("down"));
+        read(&mut reads, Err(down.clone()), at(60));
+
+        assert_eq!(
+            rows(&reads),
+            [
+                stale("55%", at(50)),
+                stale("70%", at(50)),
+                stale(&dollars(18.0), at(50))
+            ]
+        );
+        let login = reads.of(&chatgpt_login());
+        assert_eq!(login.and_then(AccountRead::failure), Some(&down));
+    }
+
+    /// Review of PR #140, point 5, a branch from step 5: a read while
+    /// Agents mode was away that was deferred changes nothing, not even
+    /// the time of the latest read, and waits for the read on screen.
+    #[test]
+    fn a_deferred_read_after_step_five_changes_nothing() {
+        let mut reads = through_step_five();
+        let before = reads.of(&chatgpt_login()).cloned();
+
+        let _ = reads.start(vec![chatgpt_login()], Which::Every, false);
+        reads.apply(loaded(chatgpt_login(), deferred_usage(), at(60)));
+
+        let after = reads.of(&chatgpt_login()).expect("the login was read");
+        assert_eq!(
+            rows(&reads),
+            [current("55%"), current("70%"), current(&dollars(18.0))]
+        );
+        assert_eq!(
+            Some(after.readings()),
+            before.as_ref().map(AccountRead::readings)
+        );
+        assert_eq!(after.reads().read_at(), Some(at(50)));
+        assert!(after.waits_for_programs());
+        let waits = reads.start(vec![chatgpt_login()], Which::Waiting, true);
+        assert_eq!(waits, [chatgpt_login()]);
     }
 
     #[test]
@@ -385,12 +744,14 @@ mod tests {
         ));
 
         let read = reads.of(&tealcloud()).expect("the account was read");
+        let money_left = read
+            .readings()
+            .money_left()
+            .map(|left| row_of(left, |left| format!("{}", left.value())));
 
-        assert_eq!(
-            read.balance().map(|(balance, at)| (balance.clone(), at)),
-            Some((Balance::new(Amount::new(110.0, "CNY"), None), at(10)))
-        );
+        assert_eq!(money_left, Some(Row::Stale(String::from("110"), at(10))));
         assert_eq!(read.failure(), Some(&crate::testing::refused_key_need()));
+        assert!(read.need().is_some(), "the part asks for the key");
         assert_eq!(read.reads().read_at(), Some(at(20)));
     }
 
@@ -407,40 +768,42 @@ mod tests {
         assert_eq!(reads.of(&tealcloud()), None);
     }
 
+    /// Review of PR #140, point 1: the account read is replaced while its
+    /// read is on its way, such as by another login: the late answer of
+    /// the one before is dropped, and the new login inherits no number.
     #[test]
-    fn the_limits_of_a_login_stay_when_a_later_read_fails() {
+    fn an_account_switch_during_a_read_drops_its_late_answer() {
         let mut reads = AccountReads::default();
+        let other = crate::testing::claude_login();
         let _ = reads.start(vec![chatgpt_login()], Which::Every, true);
+
+        let started = reads.start(vec![other.clone()], Which::Every, true);
         reads.apply(loaded(
             chatgpt_login(),
             Ok(limits_usage(five_hour_limits(42.0))),
             at(10),
         ));
-        let answered = reads
-            .of(&chatgpt_login())
-            .and_then(AccountRead::limits)
-            .cloned();
-        reads.apply(loaded(
-            chatgpt_login(),
-            Err(crate::testing::login_expired()),
-            at(20),
-        ));
-        let expired = reads
-            .of(&chatgpt_login())
-            .and_then(AccountRead::limits)
-            .cloned();
 
-        assert!(
-            answered
-                .as_ref()
-                .is_some_and(|limits| limits.last_good().is_some())
-        );
-        let expired = expired.expect("the limits were read");
-        assert_eq!(expired.needs().len(), 1);
-        assert!(expired.last_good().is_some(), "the last good limits stay");
+        assert_eq!(started, std::slice::from_ref(&other));
+        assert_eq!(reads.of(&chatgpt_login()), None);
+        let new = reads.of(&other).expect("the new login is read");
+        assert!(new.readings().is_empty());
+        assert!(new.is_reading());
     }
 
-    /// No part that reads the account, or a key, has no limits to draw.
+    #[test]
+    fn the_limits_of_a_login_stay_stale_when_a_later_read_fails() {
+        let mut reads = AccountReads::default();
+        read(&mut reads, Ok(limits_usage(five_hour_limits(42.0))), at(10));
+        read(&mut reads, Err(crate::testing::login_expired()), at(20));
+
+        let login = reads.of(&chatgpt_login()).expect("the login was read");
+        assert!(login.need().is_some(), "the expired login asks the user");
+        assert_eq!(rows(&reads)[0], stale("42%", at(10)));
+    }
+
+    /// No part that reads the account has no numbers to draw, and a key
+    /// has no windows.
     #[test]
     fn an_account_no_part_reads_or_a_key_has_no_limits_to_draw() {
         let mut reads = AccountReads::default();
@@ -453,18 +816,18 @@ mod tests {
         ));
         reads.apply(loaded(tealcloud(), Ok(left(1.0)), at(10)));
 
-        let unread = reads.of(&chatgpt_login()).and_then(AccountRead::limits);
-        let key = reads.of(&tealcloud()).and_then(AccountRead::limits);
+        let unread = reads.of(&chatgpt_login()).expect("the login was read");
+        let key = reads.of(&tealcloud()).expect("the key was read");
 
-        assert!(unread.is_some_and(|limits| !limits.has_sources()));
-        assert_eq!(key, None);
+        assert!(!unread.has_reader());
+        assert!(unread.readings().is_empty());
+        assert!(key.readings().windows().is_empty());
     }
 
-    /// A read while Agents mode was away did not start the agent's
-    /// program; when it gave nothing, the program may answer on screen,
-    /// so the usage waits for it although the read is fresh.
+    /// Only a deferral waits for the agent's program: a read away that
+    /// failed for another reason, such as one that stopped, is a failure.
     #[test]
-    fn a_read_that_gave_nothing_without_programs_waits_for_them() {
+    fn only_a_deferred_read_without_programs_waits_for_them() {
         let mut reads = AccountReads::default();
         let now = at(10_000);
         let wanted = || vec![chatgpt_login()];
@@ -472,92 +835,145 @@ mod tests {
             || Err(SourceError::NotAvailable(Unavailable::ReadStopped));
 
         let _ = reads.start(wanted(), Which::Every, false);
-        reads.apply(loaded(chatgpt_login(), stopped(), now));
+        reads.apply(loaded(chatgpt_login(), deferred_usage(), now));
         let waits = reads.start(wanted(), Which::Stale(now), true);
         reads.apply(loaded(chatgpt_login(), stopped(), now));
-        let tried = reads.start(wanted(), Which::WaitingForPrograms, true);
+        let _ = reads.start(wanted(), Which::Every, false);
+        reads.apply(loaded(chatgpt_login(), stopped(), now));
+        let tried = reads.start(wanted(), Which::Waiting, true);
 
         assert_eq!(waits, [chatgpt_login()]);
-        assert!(tried.is_empty(), "on screen the programs had their chance");
+        assert!(tried.is_empty(), "a failure is no deferral");
     }
 
-    /// Issue 29: an answer with nothing in it, read without the
-    /// program, waits for it too; a real answer does not.
+    /// A genuine empty answer away is the answer, not a deferral: under
+    /// the v1 contract a part that could not read fails (Decision 19).
     #[test]
-    fn only_an_empty_answer_without_programs_waits_for_them() {
-        let mut reads = AccountReads::default();
-        let nothing = otty_agents::Limits::new(
-            otty_agents::Billing::UsageWindows(
-                otty_agents::UsageWindows::default(),
-            ),
-            None,
-        );
-
-        let _ = reads.start(vec![chatgpt_login()], Which::Every, false);
-        reads.apply(loaded(chatgpt_login(), Ok(limits_usage(nothing)), at(10)));
-        let waits =
-            reads.start(vec![chatgpt_login()], Which::WaitingForPrograms, true);
-        reads.apply(loaded(
-            chatgpt_login(),
-            Ok(limits_usage(five_hour_limits(10.0))),
-            at(20),
-        ));
-        let _ = reads.start(vec![chatgpt_login()], Which::Every, false);
-        reads.apply(loaded(
-            chatgpt_login(),
-            Ok(limits_usage(five_hour_limits(10.0))),
-            at(30),
-        ));
-        let answered =
-            reads.start(vec![chatgpt_login()], Which::WaitingForPrograms, true);
-
-        assert_eq!(waits, [chatgpt_login()]);
-        assert!(answered.is_empty(), "the part needed no program");
-    }
-
-    /// A balance with nothing in it, read without the program, waits for
-    /// it, as empty limits do: the part may read the key by asking the
-    /// agent once the program may start.
-    #[test]
-    fn an_empty_balance_without_programs_waits_for_them() {
+    fn a_genuine_empty_answer_without_programs_does_not_wait() {
         let mut reads = AccountReads::default();
         let nothing = AccountUsage::Balance(Balance::new(None, None));
 
         let _ = reads.start(vec![tealcloud()], Which::Every, false);
         reads.apply(loaded(tealcloud(), Ok(nothing), at(10)));
-        let waits =
-            reads.start(vec![tealcloud()], Which::WaitingForPrograms, true);
+        let tried = reads.start(vec![tealcloud()], Which::Waiting, true);
 
-        assert_eq!(waits, [tealcloud()]);
+        assert!(tried.is_empty());
     }
 
-    /// A real balance read without the program does not wait for it: the
-    /// part needed no program.
+    /// Decision 19 of spec 2026-11-16-agents-mode: a reading of only the
+    /// parts the part could not read is a reading, not the empty answer:
+    /// its rows could not be retrieved, and it waits for no program.
     #[test]
-    fn a_balance_without_programs_does_not_wait_for_them() {
+    fn a_reading_of_only_missing_parts_is_kept_with_its_parts() {
         let mut reads = AccountReads::default();
 
-        let _ = reads.start(vec![tealcloud()], Which::Every, false);
+        let _ = reads.start(vec![chatgpt_login()], Which::Every, false);
+        reads.apply(loaded(
+            chatgpt_login(),
+            subscription_reading(None, None, None, vec![FIVE_HOURS]),
+            at(10),
+        ));
+        let waits = reads.start(vec![chatgpt_login()], Which::Waiting, true);
+
+        assert!(waits.is_empty(), "the reading needed no program");
+        assert_eq!(rows(&reads), [Some(Row::NotRetrieved), None, None]);
+    }
+
+    /// The regression of PR #131: a read while Agents mode is away may
+    /// not start the agent's program. Its deferral keeps the numbers as
+    /// they are, current, and the account waits for the program.
+    #[test]
+    fn a_deferred_read_keeps_the_numbers_as_they_are() {
+        let mut reads = AccountReads::default();
+        let wanted = || vec![chatgpt_login(), tealcloud()];
+
+        let _ = reads.start(wanted(), Which::Every, true);
+        reads.apply(loaded(
+            chatgpt_login(),
+            Ok(limits_usage(five_hour_limits(42.0))),
+            at(10),
+        ));
         reads.apply(loaded(tealcloud(), Ok(left(110.0)), at(10)));
-        let answered =
-            reads.start(vec![tealcloud()], Which::WaitingForPrograms, true);
+        let _ = reads.start(wanted(), Which::Every, false);
+        reads.apply(loaded(chatgpt_login(), deferred_usage(), at(20)));
+        reads.apply(loaded(tealcloud(), deferred_usage(), at(20)));
 
-        assert!(answered.is_empty(), "the part needed no program");
+        let login = reads.of(&chatgpt_login()).expect("the login was read");
+        assert_eq!(rows(&reads)[0], current("42%"));
+        assert_eq!(login.readings().read_at(), Some(at(10)));
+        assert!(login.waits_for_programs());
+        let key = reads.of(&tealcloud()).expect("the key was read");
+        let money_left = key
+            .readings()
+            .money_left()
+            .map(|left| row_of(left, |left| format!("{}", left.value())));
+        assert_eq!(money_left, Some(Row::Current(String::from("110"))));
+        assert!(key.waits_for_programs());
     }
 
-    /// An empty balance read on screen does not wait: the programs had
-    /// their chance.
+    /// A genuine empty answer on screen is the answer: nothing waits, and
+    /// the numbers are gone.
     #[test]
-    fn an_empty_balance_on_screen_does_not_wait() {
+    fn a_genuine_empty_read_on_screen_is_the_answer() {
         let mut reads = AccountReads::default();
-        let nothing = AccountUsage::Balance(Balance::new(None, None));
+        read(&mut reads, Ok(limits_usage(five_hour_limits(42.0))), at(10));
 
+        let _ = reads.start(vec![chatgpt_login()], Which::Every, true);
+        let reading = reads.of(&chatgpt_login()).map(AccountRead::is_reading);
+        reads.apply(loaded(chatgpt_login(), Ok(no_limits_usage()), at(20)));
+
+        let read = reads.of(&chatgpt_login()).expect("the login was read");
+        assert_eq!(reading, Some(true));
+        assert!(!read.is_reading());
+        assert!(read.may_start_programs());
+        assert!(!read.waits_for_programs());
+        assert!(read.has_reader());
+        assert!(read.readings().is_empty());
+    }
+
+    /// Review of PR #140, point 4: a Refresh during an automatic read is
+    /// one read after it; more presses add none, and a Refresh during the
+    /// user's own read is that read.
+    #[test]
+    fn a_refresh_during_another_read_is_one_read_after_it() {
+        let mut reads = AccountReads::default();
+        let wanted = || vec![chatgpt_login()];
+        let answer = || Ok(limits_usage(five_hour_limits(10.0)));
+
+        let _ = reads.start(wanted(), Which::Every, true);
+        let pressed = reads.start(wanted(), Which::Asked, true);
+        let pressed_again = reads.start(wanted(), Which::Asked, true);
+        reads.apply(loaded(chatgpt_login(), answer(), at(10)));
+        let after = reads.start(wanted(), Which::Waiting, true);
+        let during_own = reads.start(wanted(), Which::Asked, true);
+        reads.apply(loaded(chatgpt_login(), answer(), at(20)));
+        let after_own = reads.start(wanted(), Which::Waiting, true);
+
+        assert!(pressed.is_empty() && pressed_again.is_empty());
+        assert_eq!(after, [chatgpt_login()]);
+        assert!(during_own.is_empty());
+        assert!(after_own.is_empty(), "the clicks were one read");
+    }
+
+    /// A key given during a read: the answer of that read, with the key
+    /// before, is dropped, and one read follows it; the account is never
+    /// read twice at once.
+    #[test]
+    fn what_is_forgotten_during_a_read_is_read_once_after_it() {
+        let mut reads = AccountReads::default();
         let _ = reads.start(vec![tealcloud()], Which::Every, true);
-        reads.apply(loaded(tealcloud(), Ok(nothing), at(10)));
-        let tried =
-            reads.start(vec![tealcloud()], Which::WaitingForPrograms, true);
 
-        assert!(tried.is_empty(), "on screen the programs had their chance");
+        reads.forget(&tealcloud());
+        let during = reads.start(vec![tealcloud()], Which::Every, true);
+        reads.apply(loaded(tealcloud(), Ok(left(1.0)), at(10)));
+        let dropped = reads
+            .of(&tealcloud())
+            .map(|read| read.readings().is_empty());
+        let after = reads.start(vec![tealcloud()], Which::Waiting, true);
+
+        assert!(during.is_empty(), "a read is on its way");
+        assert_eq!(dropped, Some(true));
+        assert_eq!(after, [tealcloud()]);
     }
 
     #[test]
@@ -578,5 +994,102 @@ mod tests {
         assert_eq!(first, [organization()]);
         assert!(again.is_empty(), "a read is on its way");
         assert_eq!(bill.and_then(AccountBill::answer), Some(&bill_of(1, 2)));
+    }
+
+    /// Review of PR #140, point 1, reworded in stage 2 to the rule of
+    /// each metric: a balance that read the money left but named the
+    /// money spent missing updates the money left and keeps the money
+    /// spent, stale, with its time.
+    #[test]
+    fn a_partial_balance_updates_what_it_read_and_keeps_the_rest_stale() {
+        let mut reads = AccountReads::default();
+        let complete = Balance::new(Amount::new(110.0, "CNY"), None)
+            .with_spent_this_month(Amount::new(6.0, "CNY"));
+        let partial = Balance::new(Amount::new(105.0, "CNY"), None)
+            .with_missing(vec![UsagePart::SpentThisMonth]);
+
+        let _ = reads.start(vec![tealcloud()], Which::Every, true);
+        reads.apply(loaded(
+            tealcloud(),
+            Ok(AccountUsage::Balance(complete)),
+            at(10),
+        ));
+        let _ = reads.start(vec![tealcloud()], Which::Every, true);
+        reads.apply(loaded(
+            tealcloud(),
+            Ok(AccountUsage::Balance(partial)),
+            at(20),
+        ));
+
+        let readings =
+            reads.of(&tealcloud()).expect("the key was read").readings();
+        let money_left = readings
+            .money_left()
+            .map(|left| row_of(left, |left| format!("{}", left.value())));
+        let spent = readings.spent_this_month().map(|spent| {
+            row_of(spent, |spent| format!("{}", spent.amount().value()))
+        });
+        assert_eq!(money_left, Some(Row::Current(String::from("105"))));
+        assert_eq!(spent, Some(Row::Stale(String::from("6"), at(10))));
+    }
+
+    /// Review of PR #140, point 1, reworded in stage 2 to the rule of
+    /// each metric: limits that name the weekly window missing update the
+    /// five-hour one and keep the weekly one, stale, with its time.
+    #[test]
+    fn limits_missing_a_window_update_the_others_and_keep_it_stale() {
+        let mut reads = AccountReads::default();
+        let _ = reads.start(vec![chatgpt_login()], Which::Every, false);
+        reads.apply(loaded(
+            chatgpt_login(),
+            subscription_reading(Some(42.0), Some(10.0), None, Vec::new()),
+            at(10),
+        ));
+        let _ = reads.start(vec![chatgpt_login()], Which::Every, false);
+        reads.apply(loaded(
+            chatgpt_login(),
+            subscription_reading(Some(50.0), None, None, vec![WEEKLY]),
+            at(20),
+        ));
+
+        assert_eq!(rows(&reads), [current("50%"), stale("10%", at(10)), None]);
+    }
+
+    /// Review of PR #140, point 2, reworded in stage 2: under the v1
+    /// contract a part that found no way that works fails instead of
+    /// answering nothing (Decision 19), so the last limits stay, stale
+    /// with their time, in place of "Numbers not found".
+    #[test]
+    fn a_failed_read_on_screen_keeps_the_last_limits_stale() {
+        let mut reads = AccountReads::default();
+        read(&mut reads, Ok(limits_usage(five_hour_limits(42.0))), at(10));
+        let down = SourceError::Network(String::from("no way that works"));
+        read(&mut reads, Err(down), at(20));
+
+        assert_eq!(rows(&reads)[0], stale("42%", at(10)));
+    }
+
+    /// Review of PR #140, points 1 and 4, and the owner's choice of
+    /// 2026-12-14: a bill read that fails keeps the last good bill, shown
+    /// stale, as every other kind does (spec Decision 5).
+    #[test]
+    fn a_failed_bill_read_keeps_the_last_good_bill() {
+        let mut reads = AccountReads::default();
+        let bill = |bill, read_at| LoadedBill {
+            organization: organization(),
+            given: Vec::new(),
+            bill,
+            read_at,
+        };
+
+        let _ = reads.start_bills(vec![organization()], Which::Every);
+        reads.apply_bill(bill(Ok(bill_of(1, 2)), at(10)));
+        let _ = reads.start_bills(vec![organization()], Which::Every);
+        let down = SourceError::Network(String::from("down"));
+        reads.apply_bill(bill(Err(down), at(20)));
+
+        let kept = reads.of(&organization()).map(AccountRead::bill);
+        assert_eq!(kept.and_then(AccountBill::answer), Some(&bill_of(1, 2)));
+        assert!(kept.is_some_and(AccountBill::is_stale));
     }
 }

@@ -8,7 +8,7 @@
 //! the tokens it spent today ("30.6M today", "no sessions"), or the state
 //! that needs the user.
 
-use otty_agents::{Account, AccountKind, Billing};
+use otty_agents::{Account, AccountKind};
 use otty_app_i18n::{self as i18n, Key};
 use otty_ui_kit::components::session_row::SessionTone;
 
@@ -110,52 +110,54 @@ pub(crate) fn hidden_word() -> String {
 }
 
 /// The most used window or the credits left of a subscription, as the
-/// latest good read through one of its profiles, or with its own login,
-/// says, or "needs you" in the error color while a plugin part asks the
-/// user to do something before it can read.
+/// reads of its provider part left them, or "needs you" in the error color
+/// while a plugin part asks the user to do something before it can read.
 fn limits_now(state: &AgentsState, account: &Account) -> Option<ShortNumber> {
-    let limits = state.accounts().limits(account, state.registry())?;
-    if !limits.needs().is_empty() {
+    let read = state.accounts().usage_of(account, state.registry())?;
+    if read.need().is_some() {
         let needs_you = i18n::t(Key::AgentsStateNeedsYou).to_string();
         return Some(ShortNumber::word(needs_you, SessionTone::Failed));
     }
 
-    let (answer, _) = limits.last_good()?;
-    match answer.billing() {
-        Billing::UsageWindows(usage) => {
-            let percent = usage.most_used()?.percent_used().rounded();
-            let tone = if percent >= NEARLY_USED {
-                SessionTone::Waiting
-            } else {
-                SessionTone::Muted
-            };
+    let readings = read.readings();
+    let most_used = readings
+        .windows()
+        .iter()
+        .filter_map(|window| window.metric().observed())
+        .map(|observed| observed.value().window().percent_used().rounded())
+        .max();
+    if let Some(percent) = most_used {
+        let tone = if percent >= NEARLY_USED {
+            SessionTone::Waiting
+        } else {
+            SessionTone::Muted
+        };
 
-            Some(ShortNumber::word(
-                i18n::with_count(Key::TplAgentsPercentUsed, u64::from(percent)),
-                tone,
-            ))
-        },
-        Billing::Credits(credits) => {
-            Some(ShortNumber::muted(credits_left(credits)?))
-        },
-        _ => None,
+        return Some(ShortNumber::word(
+            i18n::with_count(Key::TplAgentsPercentUsed, u64::from(percent)),
+            tone,
+        ));
     }
+
+    let credits = readings.credits()?.observed()?;
+    Some(ShortNumber::muted(credits_left(credits.value())?))
 }
 
 /// What the key of an account told at its last good read: the money left
 /// on it ("¥110.00 left"), else what a key with a limit used ("$12.30
 /// used").
 fn balance_now(state: &AgentsState, account: &Account) -> Option<ShortNumber> {
-    let (balance, _) = state.accounts().reads().of(account)?.balance()?;
+    let readings = state.accounts().reads().of(account)?.readings();
 
-    if let Some(left) = balance.left() {
-        let amount = amount_text(left);
+    if let Some(left) = readings.money_left().and_then(|left| left.observed()) {
+        let amount = amount_text(left.value());
         let text =
             i18n::filled(Key::TplAgentsCreditsLeft, &[("amount", &amount)]);
         return Some(ShortNumber::muted(text));
     }
 
-    let used = amount_text(balance.key_limit()?.used());
+    let key_limit = readings.key_limit()?.observed()?;
+    let used = amount_text(key_limit.value().used());
     let text = i18n::filled(Key::TplAgentsAmountUsed, &[("amount", &used)]);
     Some(ShortNumber::muted(text))
 }
@@ -189,7 +191,8 @@ mod tests {
     use otty_agents::fixtures::format_change;
     use otty_agents::{
         Credits, DaySpend, Dollars, Limits, ModelTokens, MoneyTotal,
-        ProfileStatus, ProviderRef, SourceError, Spend, TokenCount,
+        ProfileStatus, ProviderRef, SourceError, Spend, Subscription,
+        TokenCount,
     };
 
     use super::*;
@@ -205,7 +208,11 @@ mod tests {
 
     fn credits(left: f64) -> Limits {
         Limits::new(
-            Billing::Credits(Credits::new(Some(left), None, None, None)),
+            otty_agents::Billing::Subscription(Subscription::new(
+                Vec::new(),
+                Some(Credits::new(Some(left), None, None, None)),
+                None,
+            )),
             None,
         )
     }
@@ -284,7 +291,11 @@ mod tests {
     #[test]
     fn unlimited_credits_say_so() {
         let state = chatgpt_with_limits(Limits::new(
-            Billing::Credits(Credits::unlimited()),
+            otty_agents::Billing::Subscription(Subscription::new(
+                Vec::new(),
+                Some(Credits::unlimited()),
+                None,
+            )),
             None,
         ));
 
