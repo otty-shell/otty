@@ -8,7 +8,9 @@
 //! [`Contract`](otty_plugin_manifest::Contract): a newer registry may list
 //! a contract this OTTY does not know, and OTTY must still read the
 //! catalog and leave that version out. For the same reason a field this
-//! OTTY does not know is left out, not refused.
+//! OTTY does not know is left out, not refused, and a contract version
+//! written in a form OTTY does not read, such as `0.1` of a catalog
+//! written before v1, is kept as written: only that version is left out.
 
 use std::collections::BTreeMap;
 
@@ -150,7 +152,7 @@ impl RegistryPlugin {
 pub struct RegistryVersion {
     version: Version,
     #[serde(with = "contract_versions")]
-    contracts: BTreeMap<String, ContractVersion>,
+    contracts: Contracts,
     commit: String,
     files: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -167,9 +169,47 @@ impl RegistryVersion {
         &self.version
     }
 
-    /// The contracts the `.wasm` exports, by key such as `agents.agent`.
+    /// The contracts the `.wasm` exports, by key such as `agents.agent`,
+    /// whose version this OTTY reads.
     pub fn contracts(&self) -> &BTreeMap<String, ContractVersion> {
-        &self.contracts
+        &self.contracts.read
+    }
+
+    /// The contracts the `.wasm` exports whose version is written in a
+    /// form this OTTY does not read, by key, with the text as written,
+    /// such as `0.1` of a catalog written before v1. OTTY does not install
+    /// such a version.
+    ///
+    /// ```
+    /// use otty_plugin_registry::Registry;
+    ///
+    /// let registry = Registry::parse(
+    ///     r#"{
+    ///       "download": "https://example.com",
+    ///       "plugins": {
+    ///         "example": {
+    ///           "name": "Example",
+    ///           "description": "An example.",
+    ///           "repository": "https://github.com/someone/example",
+    ///           "official": false,
+    ///           "versions": [{
+    ///             "version": "0.1.0",
+    ///             "contracts": { "agents.agent": "0.1" },
+    ///             "commit": "c0ffee",
+    ///             "files": {}
+    ///           }]
+    ///         }
+    ///       }
+    ///     }"#,
+    /// )
+    /// .expect("the catalog is read");
+    ///
+    /// let version = &registry.plugins()["example"].versions()[0];
+    /// assert!(version.contracts().is_empty());
+    /// assert_eq!(version.unreadable_contracts()["agents.agent"], "0.1");
+    /// ```
+    pub fn unreadable_contracts(&self) -> &BTreeMap<String, String> {
+        &self.contracts.unreadable
     }
 
     /// The commit of the plugin's repository the version is built from.
@@ -212,7 +252,10 @@ impl RegistryVersion {
     ) -> Self {
         Self {
             version: version.clone(),
-            contracts,
+            contracts: Contracts {
+                read: contracts,
+                unreadable: BTreeMap::new(),
+            },
             commit: commit.to_string(),
             files,
             icon: None,
@@ -244,6 +287,14 @@ impl RegistryVersion {
     }
 }
 
+/// The contracts of a version: those whose version this OTTY reads, and
+/// those it keeps as written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Contracts {
+    read: BTreeMap<String, ContractVersion>,
+    unreadable: BTreeMap<String, String>,
+}
+
 /// Why `registry.json` can not be read or written.
 #[derive(Debug, thiserror::Error)]
 pub enum RegistryError {
@@ -261,46 +312,54 @@ pub fn release_tag(id: &str, version: &Version) -> String {
     format!("{id}-v{version}")
 }
 
-/// The contract versions of a version as JSON: `{ "agents.agent": "0.1" }`.
+/// The contract versions of a version as JSON: `{ "agents.agent": "v1" }`,
+/// one map of the versions OTTY reads and those it keeps as written.
 mod contract_versions {
     use std::collections::BTreeMap;
 
     use otty_plugin_manifest::ContractVersion;
-    use serde::de::Error;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-    use crate::release_files::parse_contract_version;
+    use super::Contracts;
 
     pub(super) fn serialize<S: Serializer>(
-        contracts: &BTreeMap<String, ContractVersion>,
+        contracts: &Contracts,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        let written: BTreeMap<&str, String> = contracts
+        let read = contracts
+            .read
             .iter()
-            .map(|(key, version)| (key.as_str(), version.to_string()))
-            .collect();
+            .map(|(key, version)| (key.as_str(), version.to_string()));
+        let unreadable = contracts
+            .unreadable
+            .iter()
+            .map(|(key, text)| (key.as_str(), text.clone()));
+        let written: BTreeMap<&str, String> = read.chain(unreadable).collect();
 
         written.serialize(serializer)
     }
 
     pub(super) fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
-    ) -> Result<BTreeMap<String, ContractVersion>, D::Error> {
+    ) -> Result<Contracts, D::Error> {
         let written = BTreeMap::<String, String>::deserialize(deserializer)?;
 
-        written
-            .into_iter()
-            .map(|(key, text)| {
-                let version =
-                    parse_contract_version(&text).ok_or_else(|| {
-                        D::Error::custom(format!(
-                            "the contract version `{text}` of `{key}` is not \
-                         <major>.<minor>"
-                        ))
-                    })?;
-                Ok((key, version))
-            })
-            .collect()
+        let mut contracts = Contracts {
+            read: BTreeMap::new(),
+            unreadable: BTreeMap::new(),
+        };
+        for (key, text) in written {
+            match ContractVersion::parse(&text) {
+                Some(version) => {
+                    contracts.read.insert(key, version);
+                },
+                None => {
+                    contracts.unreadable.insert(key, text);
+                },
+            }
+        }
+
+        Ok(contracts)
     }
 }
 
@@ -317,8 +376,8 @@ mod tests {
             &Version::new(0, 2, 1),
             COMMIT_A,
             BTreeMap::from([
-                ("agents.agent".to_string(), ContractVersion::new(0, 1)),
-                ("language".to_string(), ContractVersion::new(0, 1)),
+                ("agents.agent".to_string(), ContractVersion::stable(1)),
+                ("language".to_string(), ContractVersion::stable(1)),
             ]),
             BTreeMap::from([
                 ("anthropic.wasm".to_string(), "cd34".to_string()),
@@ -364,8 +423,8 @@ mod tests {
         {{
           "version": "0.2.1",
           "contracts": {{
-            "agents.agent": "0.1",
-            "language": "0.1"
+            "agents.agent": "v1",
+            "language": "v1"
           }},
           "commit": "{COMMIT_A}",
           "files": {{
@@ -465,6 +524,33 @@ mod tests {
         assert!(contracts.contains_key("terminal.block"));
     }
 
+    /// The review of PR #147: a contract version this OTTY does not read,
+    /// such as `0.1` of a catalog written before v1, is kept as written,
+    /// and the rest of the catalog is read.
+    #[test]
+    fn a_contract_version_of_another_form_is_kept_as_written() {
+        let text = anthropic()
+            .to_json()
+            .expect("written")
+            .replace("\"agents.agent\": \"v1\"", "\"agents.agent\": \"0.1\"");
+
+        let read = Registry::parse(&text).expect("read");
+
+        let version = &read.plugins()["anthropic"].versions()[0];
+        assert_eq!(
+            version.contracts(),
+            &BTreeMap::from([(
+                "language".to_string(),
+                ContractVersion::stable(1)
+            )])
+        );
+        assert_eq!(
+            version.unreadable_contracts(),
+            &BTreeMap::from([("agents.agent".to_string(), "0.1".to_string())])
+        );
+        assert_eq!(read.to_json().expect("written"), text);
+    }
+
     #[test]
     fn a_catalog_of_another_shape_is_refused() {
         let missing = anthropic()
@@ -475,12 +561,8 @@ mod tests {
             .to_json()
             .expect("written")
             .replace("\"0.2.1\"", "\"latest\"");
-        let bad_contract = anthropic().to_json().expect("written").replace(
-            "\"agents.agent\": \"0.1\"",
-            "\"agents.agent\": \"0.1.0\"",
-        );
 
-        for text in [missing, bad_version, bad_contract, "[]".to_string()] {
+        for text in [missing, bad_version, "[]".to_string()] {
             let read = Registry::parse(&text);
 
             assert!(matches!(read, Err(RegistryError::Read(_))), "{text}");

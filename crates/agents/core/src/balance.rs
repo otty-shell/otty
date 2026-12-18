@@ -5,8 +5,11 @@
 //! through the key at API prices, as the provider part counted it (issue
 //! 22 of spec 2026-11-23-accounts-apart-from-profiles).
 
+use std::time::SystemTime;
+
 use crate::limits::Credits;
 use crate::money_estimate::MoneyByKind;
+use crate::usage_part::UsagePart;
 
 /// An amount of money as a provider told it, in its currency, such as
 /// `110.0` Chinese yuan.
@@ -97,7 +100,11 @@ pub struct Balance {
     /// Boxed, as most balances have none and the answers of a read travel
     /// in the app's messages.
     spent_by_kind: Option<Box<MoneyByKind>>,
-    credits: Option<Credits>,
+    /// Boxed for the same reason, so the parts the provider part could
+    /// not read fit in the messages without making them larger.
+    credits: Option<Box<Credits>>,
+    recorded_at: Option<SystemTime>,
+    missing: Vec<UsagePart>,
 }
 
 impl Balance {
@@ -130,19 +137,63 @@ impl Balance {
 
     /// The credits of an account paid for by a pool of credits.
     pub fn credits(&self) -> Option<&Credits> {
-        self.credits.as_ref()
+        self.credits.as_deref()
+    }
+
+    /// When the money was true, for money read from an older record. `None`
+    /// when the provider told it as it is now.
+    ///
+    /// ```
+    /// use std::time::{Duration, SystemTime};
+    ///
+    /// use otty_agents::Balance;
+    ///
+    /// let at = SystemTime::UNIX_EPOCH + Duration::from_secs(60);
+    ///
+    /// assert_eq!(Balance::new(None, None).recorded_at(), None);
+    /// assert_eq!(
+    ///     Balance::new(None, None).with_recorded_at(at).recorded_at(),
+    ///     Some(at)
+    /// );
+    /// ```
+    pub fn recorded_at(&self) -> Option<SystemTime> {
+        self.recorded_at
+    }
+
+    /// The parts the provider part could not read this time, such as the
+    /// money spent this month when it had no price for a model (spec
+    /// 2026-11-16-agents-mode, Decision 19). Empty when the balance is
+    /// complete.
+    ///
+    /// ```
+    /// use otty_agents::{Amount, Balance, UsagePart};
+    ///
+    /// let balance = Balance::new(Amount::new(4.2, "USD"), None)
+    ///     .with_missing(vec![UsagePart::SpentThisMonth]);
+    ///
+    /// assert_eq!(balance.missing(), [UsagePart::SpentThisMonth]);
+    /// assert!(Balance::new(None, None).missing().is_empty());
+    /// ```
+    pub fn missing(&self) -> &[UsagePart] {
+        &self.missing
     }
 
     /// Whether the balance tells nothing: no money left, no key limit, no
-    /// money spent and no credits, what a provider part answers when it
-    /// has no way to read them now (spec 2026-11-19-agent-plugins, issue
-    /// 29).
+    /// money spent, no credits, and no part the provider part could not
+    /// read. That is the genuine empty answer of an account with no money
+    /// to show (spec 2026-11-16-agents-mode, Decision 19); a balance that
+    /// names only missing parts is a reading.
     ///
     /// ```
-    /// use otty_agents::{Amount, Balance};
+    /// use otty_agents::{Amount, Balance, UsagePart};
     ///
     /// assert!(Balance::new(None, None).is_nothing());
     /// assert!(!Balance::new(Amount::new(110.0, "CNY"), None).is_nothing());
+    /// assert!(
+    ///     !Balance::new(None, None)
+    ///         .with_missing(vec![UsagePart::MoneyLeft])
+    ///         .is_nothing()
+    /// );
     /// ```
     pub fn is_nothing(&self) -> bool {
         self.left.is_none()
@@ -150,6 +201,7 @@ impl Balance {
             && self.spent_this_month.is_none()
             && self.spent_by_kind.is_none()
             && self.credits.is_none()
+            && self.missing.is_empty()
     }
 
     /// A balance of the money left and the limit of the key.
@@ -160,6 +212,8 @@ impl Balance {
             spent_this_month: None,
             spent_by_kind: None,
             credits: None,
+            recorded_at: None,
+            missing: Vec::new(),
         }
     }
 
@@ -190,13 +244,49 @@ impl Balance {
 
     /// The same balance with the credits `credits` of the account.
     pub fn with_credits(mut self, credits: Option<Credits>) -> Self {
-        self.credits = credits;
+        self.credits = credits.map(Box::new);
+        self
+    }
+
+    /// The same balance, recorded at `time` rather than told now.
+    ///
+    /// ```
+    /// use std::time::SystemTime;
+    ///
+    /// use otty_agents::{Amount, Balance};
+    ///
+    /// let recorded_at = SystemTime::UNIX_EPOCH;
+    /// let balance = Balance::new(Amount::new(1.0, "USD"), None)
+    ///     .with_recorded_at(recorded_at);
+    ///
+    /// assert_eq!(balance.recorded_at(), Some(recorded_at));
+    /// ```
+    pub fn with_recorded_at(mut self, time: SystemTime) -> Self {
+        self.recorded_at = Some(time);
+        self
+    }
+
+    /// The same balance, with `missing` the parts the provider part could
+    /// not read this time.
+    ///
+    /// ```
+    /// use otty_agents::{Balance, UsagePart};
+    ///
+    /// let balance =
+    ///     Balance::new(None, None).with_missing(vec![UsagePart::SpentThisMonth]);
+    ///
+    /// assert_eq!(balance.missing(), [UsagePart::SpentThisMonth]);
+    /// ```
+    pub fn with_missing(mut self, missing: Vec<UsagePart>) -> Self {
+        self.missing = missing;
         self
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, SystemTime};
+
     use super::*;
 
     #[test]
@@ -235,5 +325,40 @@ mod tests {
         assert!(!left.is_nothing());
         assert!(!spent.is_nothing());
         assert!(!key_limit.is_nothing());
+    }
+
+    /// Decision 19 of spec 2026-11-16-agents-mode: a balance of zero is
+    /// a value the provider read, not nothing.
+    #[test]
+    fn a_zero_balance_is_a_value() {
+        let zero = Balance::new(Amount::new(0.0, "USD"), None);
+
+        assert!(!zero.is_nothing());
+        assert_eq!(zero.left().map(Amount::value), Some(0.0));
+    }
+
+    /// A reading that names only the parts the part could not read is a
+    /// reading, not the genuine empty answer of an account with no money
+    /// to show.
+    #[test]
+    fn a_balance_of_only_missing_parts_is_not_nothing() {
+        let missing_only =
+            Balance::new(None, None).with_missing(vec![UsagePart::MoneyLeft]);
+
+        assert!(!missing_only.is_nothing());
+        assert_eq!(missing_only.missing(), [UsagePart::MoneyLeft]);
+    }
+
+    /// The money of a key read from an older record keeps the time it was
+    /// true, apart from the time OTTY read it.
+    #[test]
+    fn a_balance_keeps_the_time_it_was_recorded_at() {
+        let recorded_at = SystemTime::UNIX_EPOCH + Duration::from_secs(60);
+
+        let now = Balance::new(Amount::new(1.0, "USD"), None);
+        let older = now.clone().with_recorded_at(recorded_at);
+
+        assert_eq!(now.recorded_at(), None);
+        assert_eq!(older.recorded_at(), Some(recorded_at));
     }
 }

@@ -21,7 +21,19 @@ pub(crate) fn error_text(error: &InstallError) -> String {
         },
         InstallError::NeedsNewerOtty { contract, version } => i18n::filled(
             Key::TplPluginsErrorNeedsNewerOtty,
-            &[("contract", contract), ("version", &version.to_string())],
+            &[("contract", contract), ("version", version)],
+        ),
+        InstallError::UnsupportedContractVersion {
+            contract,
+            version,
+            supported,
+        } => i18n::filled(
+            Key::TplPluginsErrorUnsupportedContract,
+            &[
+                ("contract", contract),
+                ("version", version),
+                ("supported", &supported.to_string()),
+            ],
         ),
         InstallError::Manifest(error) => i18n::filled(
             Key::TplPluginsErrorManifest,
@@ -153,14 +165,38 @@ mod tests {
     fn needs_a_newer_otty_names_the_contract_and_its_version() {
         let text = error_text(&InstallError::NeedsNewerOtty {
             contract: String::from("agents.agent"),
-            version: ContractVersion::new(0, 2),
+            version: "v2".to_string(),
         });
 
         assert_eq!(
             text,
             i18n::filled(
                 Key::TplPluginsErrorNeedsNewerOtty,
-                &[("contract", "agents.agent"), ("version", "0.2")]
+                &[("contract", "agents.agent"), ("version", "v2")]
+            )
+        );
+    }
+
+    /// The review of PR #147: a plugin built for an earlier contract
+    /// version names the version it needs and the one this OTTY supports,
+    /// and asks for no newer OTTY.
+    #[test]
+    fn an_unsupported_contract_names_the_version_and_the_supported_one() {
+        let text = error_text(&InstallError::UnsupportedContractVersion {
+            contract: String::from("agents.agent"),
+            version: String::from("v1beta1"),
+            supported: ContractVersion::stable(1),
+        });
+
+        assert_eq!(
+            text,
+            i18n::filled(
+                Key::TplPluginsErrorUnsupportedContract,
+                &[
+                    ("contract", "agents.agent"),
+                    ("version", "v1beta1"),
+                    ("supported", "v1"),
+                ]
             )
         );
     }

@@ -1,6 +1,6 @@
 //! The Limits or Credits card of a subscription account: each usage
-//! window with its bar, the extra usage, or the credits, with when they
-//! were read. An older answer is drawn greyed (spec Decisions 5 and 10).
+//! window with its bar, the extra usage, or the credits and the extra
+//! usage, with when they were read. An older answer is drawn greyed (spec Decisions 5 and 10).
 //! Each figure is its own row (issue 24 of spec
 //! 2026-11-23-accounts-apart-from-profiles).
 
@@ -27,8 +27,15 @@ pub(crate) fn view<'a>(
             .into_iter()
             .map(|window| blocks::usage_figure(window, is_stale, palette))
             .collect(),
-        LimitsUsage::Credits(credits) => {
-            vec![credits_figure(credits, is_stale, palette)]
+        LimitsUsage::Credits {
+            credits,
+            extra_usage,
+        } => {
+            let extra_usage = extra_usage
+                .map(|extra| blocks::usage_figure(extra, is_stale, palette));
+            let mut figures = vec![credits_figure(credits, is_stale, palette)];
+            figures.extend(extra_usage);
+            figures
         },
     };
 
@@ -142,15 +149,51 @@ mod tests {
         );
     }
 
+    /// The review of PR #147: the extra usage shows after the credits.
+    #[test]
+    fn credits_show_with_the_extra_usage_after_them() {
+        let vm = LimitsViewModel {
+            usage: LimitsUsage::Credits {
+                credits: CreditsViewModel {
+                    value: String::from("3 760 left"),
+                    percent: None,
+                    line: None,
+                    note: None,
+                },
+                extra_usage: Some(UsageRowViewModel {
+                    name: String::from("Extra usage"),
+                    used: String::from("$4.20 of $50.00"),
+                    percent: Some(8),
+                    resets: None,
+                }),
+            },
+            is_stale: false,
+            ..limits()
+        };
+        let themes = ThemeManager::new();
+        let mut ui = simulator(view(
+            vm,
+            i18n::t(Key::AgentsUsage),
+            themes.current().ui(),
+        ));
+
+        ui.find("3 760 left").expect("the credits should show");
+        ui.find("$4.20 of $50.00")
+            .expect("the extra usage should show");
+    }
+
     #[test]
     fn credits_with_only_a_balance_show_what_is_left() {
         let vm = LimitsViewModel {
-            usage: LimitsUsage::Credits(CreditsViewModel {
-                value: String::from("3 760 left"),
-                percent: None,
-                line: None,
-                note: None,
-            }),
+            usage: LimitsUsage::Credits {
+                credits: CreditsViewModel {
+                    value: String::from("3 760 left"),
+                    percent: None,
+                    line: None,
+                    note: None,
+                },
+                extra_usage: None,
+            },
             is_stale: false,
             ..limits()
         };
@@ -168,12 +211,15 @@ mod tests {
     #[test]
     fn credits_with_no_number_say_available_and_why() {
         let vm = LimitsViewModel {
-            usage: LimitsUsage::Credits(CreditsViewModel {
-                value: String::from("Available"),
-                percent: None,
-                line: None,
-                note: Some("This plan does not report a balance."),
-            }),
+            usage: LimitsUsage::Credits {
+                credits: CreditsViewModel {
+                    value: String::from("Available"),
+                    percent: None,
+                    line: None,
+                    note: Some("This plan does not report a balance."),
+                },
+                extra_usage: None,
+            },
             is_stale: false,
             recorded: None,
             failure: None,

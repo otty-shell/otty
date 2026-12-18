@@ -183,13 +183,16 @@ fn index_command(args: &[String]) -> Result<String, CommandError> {
     let options =
         Options::parse(args, &["plugins", "releases", "download", "out"])?;
 
-    write_index(
+    let left_out = write_index(
         Path::new(options.required("plugins")?),
         Path::new(options.required("releases")?),
         options.required("download")?,
         Path::new(options.required("out")?),
     )?;
 
+    for release in &left_out {
+        eprintln!("warning: {release}");
+    }
     Ok(String::new())
 }
 

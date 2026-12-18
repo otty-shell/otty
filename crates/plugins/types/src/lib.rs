@@ -62,5 +62,7 @@ pub use crate::plugin_records::PluginRecords;
 pub use crate::process_stop::ProcessStop;
 pub use crate::repository_url::{OFFICIAL_ORGANIZATION, RepositoryUrl};
 pub use crate::source::{Source, Trust};
-pub use crate::update_report::{SkippedVersion, UpdateOutcome, UpdateReport};
+pub use crate::update_report::{
+    SkipReason, SkippedVersion, UpdateOutcome, UpdateReport,
+};
 pub use crate::user_agent::USER_AGENT;

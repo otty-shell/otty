@@ -7,7 +7,7 @@
 
 use otty_plugin_sdk::agents::{
     Account, AccountKind, AccountUsage, Bill, DayCost, DayRange, Found,
-    LoginFolder, Money, MonthSpend, Provider, ReadError,
+    LoginFolder, Money, MonthSpend, Provider, ReadError, UsagePart,
 };
 use otty_plugin_sdk::http::{self, Request};
 use otty_plugin_sdk::keys::fingerprint;
@@ -130,27 +130,34 @@ impl Provider for Example {
 
     /// The money left on the key of the account, read with the key of
     /// the first of its folders that still holds one, and what the
-    /// sessions of its profile folders spent this month. With no key there
-    /// now, the agent is asked: see [`usage_from_the_agent`].
+    /// sessions of its profile folders spent this month. A spend with no
+    /// price for any of its answers is not known, and named missing. With
+    /// no key there now, the agent is asked: see [`usage_from_the_agent`].
     fn read_usage(
         _provider: &str,
         account: &Account,
         _given: &[GivenKey],
     ) -> Result<AccountUsage, ReadError> {
         let Some(login) = account_login(account) else {
-            return Ok(usage_from_the_agent(account));
+            return usage_from_the_agent(account);
         };
 
         let url = format!("{API}/balance");
         let balance: Balance = get_json(&url, &login.key, refused_key_need)?;
 
+        let spent_this_month = session_spend(account);
+        let missing = match spent_this_month {
+            Some(_) => Vec::new(),
+            None => vec![UsagePart::SpentThisMonth],
+        };
         Ok(AccountUsage {
             left: Some(Money {
                 amount: balance.balance,
                 currency: balance.currency,
                 by_kind: None,
             }),
-            spent_this_month: session_spend(account),
+            spent_this_month,
+            missing,
             ..no_usage()
         })
     }
@@ -243,26 +250,32 @@ fn session_spend(account: &Account) -> Option<Money> {
 /// The usage of an account none of whose folders holds a key: in the
 /// first folder whose `auth.json` names no key, such as a login the agent
 /// keeps elsewhere, `example-agent usage` runs in a hidden terminal
-/// pointed at that folder, and its screen is the plan. OTTY starts the
-/// terminal only for a read the user sees. With no such folder, or no
-/// terminal, the part answers nothing and sends nothing.
-fn usage_from_the_agent(account: &Account) -> AccountUsage {
-    let Some(folder) = account
-        .found_in
-        .iter()
-        .filter_map(agent_folder)
-        .find(|folder| is_keyless(folder))
-    else {
-        return no_usage();
+/// pointed at that folder, and its screen is the plan. The screen tells
+/// no money, so the money left is named missing. OTTY starts the
+/// terminal only for a read the user sees. With no terminal the read
+/// fails with the host's error; a folder with no login at all needs the
+/// user to log in there; an account in no folder of the agent can not be
+/// read. None of them is an empty reading, and none sends anything.
+fn usage_from_the_agent(account: &Account) -> Result<AccountUsage, ReadError> {
+    let mut folders = account.found_in.iter().filter_map(agent_folder);
+    let Some(first) = folders.clone().next() else {
+        return Err(ReadError::Failed(
+            "the account is in no folder of the example agent".to_string(),
+        ));
+    };
+    let Some(folder) = folders.find(|folder| is_keyless(folder)) else {
+        return Err(ReadError::NeedsUser(needs::not_logged_in(
+            agent::login_in(first),
+        )));
     };
 
-    match usage_screen(folder) {
-        Ok(screen) => AccountUsage {
-            plan: Some(screen.trim().to_string()),
-            ..no_usage()
-        },
-        Err(_) => no_usage(),
-    }
+    let screen = usage_screen(folder).map_err(ReadError::Host)?;
+
+    Ok(AccountUsage {
+        plan: Some(screen.trim().to_string()),
+        missing: vec![UsagePart::MoneyLeft],
+        ..no_usage()
+    })
 }
 
 /// Whether `auth.json` of `folder` is there and names no key.
@@ -335,8 +348,7 @@ fn is_bill_key(key: &str) -> bool {
     key.starts_with(ADMIN_PREFIX)
 }
 
-/// Usage with nothing in it: what the part answers when it has no way
-/// to read the account.
+/// Usage with nothing in it, which the answers of the part fill.
 fn no_usage() -> AccountUsage {
     AccountUsage {
         windows: Vec::new(),
@@ -347,6 +359,7 @@ fn no_usage() -> AccountUsage {
         spent_this_month: None,
         plan: None,
         recorded_at_ms: None,
+        missing: Vec::new(),
     }
 }
 

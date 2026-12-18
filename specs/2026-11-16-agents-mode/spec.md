@@ -49,9 +49,10 @@ the list of agents.
 - **Source**: one way to get a piece of data, such as "ask the agent's
   server" or "read the agent's files". Sources of the same data are tried in
   order (Decision 5).
-- **Billing**: how the account of a profile is paid for: a subscription
-  with usage windows, a pool of credits, or an API key that is charged per
-  token (Decision 9).
+- **Billing**: how the account of a profile is paid for: a subscription,
+  or an API key that is charged per token. One reading of a subscription
+  may hold usage windows, a pool of credits and extra usage together, and
+  every value it gives is kept (Decision 9, changed by Decision 19).
 
 ## Decisions
 
@@ -361,6 +362,19 @@ number in the left panel follow it:
   Edit. It is saved in `agents.json`, only drawn as a bar, and never stops
   anything.
 
+**Changed on 2026-12-17 by Decision 19 ("A mixed reading").** The table
+above stays as it was agreed, but its first two rows are no longer two
+kinds of billing that exclude each other. There are two kinds now: a
+subscription and an API key. One reading of a subscription may report
+usage windows, credits and extra usage together, and each value is kept
+when the reading is converted: windows never drop the credits, and
+credits never drop the windows. For example, a reading with a weekly
+window at 40 % and 12.5 credits left keeps both values. Only the short
+number in the left panel still picks one of them: the most used window
+(`40 % used`), and the credits left only when there is no window. The
+billing block that shows every value is built in PR #140. The API key
+row is unchanged.
+
 ### 10. Changes after the owner used the first build (2026-11-16)
 
 These override Decision 6 and the canvas where they differ.
@@ -531,6 +545,100 @@ keyboard: the arrows move through it and Enter picks the row.
 - **One input with suggestions**: every input that shows suggestions
   works and searches the same way by one piece of code; no copy of it
   anywhere.
+
+### 19. A plugin names the usage parts it could not read (2026-12-08, changed 2026-12-14)
+
+The review of PR #140 (the numbers card of an account) asked that
+"complete" be part of the contract, not a guess such as "at least one
+number is there". Before this, neither the contract nor the manifest said
+which numbers a plugin reads. The review of PR #147 then changed the goal:
+OTTY shows useful numbers even when a provider has never answered every
+number in one call. The first version of this decision said OTTY keeps
+the last complete answer; that is gone. A number read is used at once, and
+a number that could not be read is told as such, each on its own. The
+owner decided:
+
+- **The list of usage parts is OTTY's and fixed.** It is the WIT variant
+  `usage-part` of the provider contract: `window(u32)`,
+  `model-windows(u32)`, `reset-times`, `extra-usage`, `credits`,
+  `money-left`, `key-limit` and `spent-this-month`. A plugin never adds a
+  kind of its own, and OTTY never adapts to data it does not know.
+- **Windows are named by their length.** `window(300)` is the five-hour
+  window of every model (no `model`), `window(10080)` the weekly one, and
+  `window(1440)` a daily one works with the same SDK and OTTY: a new
+  length needs no change of the contract. `model-windows(10080)` is the
+  group of the weekly windows of single models, as a source may know it
+  missed some without knowing their models; the weekly window of every
+  model stays apart. A returned window keeps its own length and model. A
+  window whose length the part does not know is returned with no
+  `length-minutes` and can not be named missing; a part never makes up a
+  length, nor uses zero for one.
+- **Reset times are a part.** Claude Code's `/usage` screen gives the
+  windows but only a text such as "Resets 5pm", not the exact time. Such
+  an answer lists `reset-times`. A window's percent, an exact time another
+  window has, and the provider's `reset-text` stay usable.
+- **Each number is taken on its own.** A successful `read-usage` is one
+  reading of the account, as it was when the part observed it:
+
+  | The answer | What it means |
+  |---|---|
+  | A value, zero included | The provider observed it. |
+  | No value, its part in `missing` | The account has it; the part could not read it this time. |
+  | No value, its part not in `missing` | The account does not have it. |
+  | No values, `missing` not empty | A reading of only the parts that could not be read; its markers stay. |
+  | No values, `missing` empty | The account has no usage to show: a genuine empty success. |
+  | The read failed, and the part can not tell which parts the account has | The `read-error` that says why, as it is. |
+
+- **Present and missing at once.** A part should not do it; when it does,
+  the value is read. A group marker names only the members the answer
+  does not hold: a weekly Opus window next to `model-windows(10080)`
+  keeps Opus current and says nothing of a Sonnet window that is not
+  there.
+- **A failed read is an error, never an empty success.** The rule "with
+  no way that works, answer usage with nothing in it" is gone. A refused
+  or expired login stays `needs-user` with its need, a failed host
+  operation `host`, a part that reads no usage `not-supported`. That the
+  host would not start a program in the background is OTTY's own
+  business (PR #140), not the contract's; nor are scheduling and the
+  states of the screen.
+- **A mixed reading.** One reading of a subscription may hold windows,
+  credits and extra usage together, such as a weekly window next to a
+  balance of credits, as a Codex usage answer has. Every value given is
+  kept: windows never hide the credits, and credits never hide the
+  windows. A marker of one metric stays next to the value of another:
+  a window with `missing` = `[credits]` keeps the window and says the
+  credits could not be read, and the other way round. In OTTY this is one
+  `otty_agents::Subscription` with its `windows()`, `credits()` and
+  `extra_usage()`, under `Billing::Subscription`; an API key is
+  `Billing::ApiKey`, and the money of a key is a `Balance`, as before.
+- **The time of a reading.** `recorded-at-ms` tells when a reading read
+  from an older record was true, for a subscription and for a key alike,
+  apart from the time OTTY read it.
+- **Examples.**
+  - A partial reading: the `/usage` screen gave the five-hour window with
+    "Resets 5pm" and no weekly windows: the window, with `missing` =
+    `[window(10080), model-windows(10080), reset-times, extra-usage]`.
+  - A reading of only missing parts: a key whose money the server would
+    not tell this time: no values, `missing` = `[money-left]`.
+  - A genuine empty success: an account with nothing to show: no values,
+    `missing` empty.
+  - A failed read: the provider refused the login: `needs-user` with the
+    need that logs the user in again.
+- **The organization bill is not a usage part.** It is read by its own
+  call, `read-bill`, which answers the whole bill or an error.
+- **It is part of v1.** Every plugin contract moved to `v1` (WIT id
+  `@1.0.0`, ADR 0002, point 4), and `usage-part` and `missing` are in v1
+  of the provider contract, `otty:agents-provider@1.0.0`, from the start.
+  No contract is announced yet, so nothing is kept for the plugins built
+  for the `0.1.0` contracts: OTTY refuses them, and the official plugins
+  are built again for v1. The messages of the plugin process changed with
+  it: its protocol is `protocol-10`.
+- In OTTY the list becomes `otty_agents::UsagePart` (`Window { minutes }`,
+  `ModelWindows { minutes }` and the others), and `AccountUsage::missing()`
+  and `AccountUsage::recorded_at()` (with those of `Limits` and `Balance`)
+  give it to the place that takes a read's answer. A reading of only
+  missing parts is not "nothing" there. What the screen does with each
+  part is the second stage of PR #140.
 
 ## Out of scope
 

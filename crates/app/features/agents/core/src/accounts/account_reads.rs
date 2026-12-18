@@ -11,8 +11,8 @@
 use std::time::SystemTime;
 
 use otty_agents::{
-    Account, AccountKind, AccountUsage, Balance, SourceError, SourceFailure,
-    SourceId, Unavailable,
+    Account, AccountKind, AccountUsage, Balance, Billing, Limits, SourceError,
+    SourceFailure, SourceId, Unavailable,
 };
 
 use crate::accounts::bill::AccountBill;
@@ -105,7 +105,8 @@ impl AccountRead {
 
     /// Take the answer of a read that ended at `read_at`: usage replaces
     /// the last good ones, a failure keeps them and says why. A read that
-    /// could not start the agent's program and gave nothing waits for it:
+    /// could not start the agent's program and gave no value, only the
+    /// parts it could not read at most, waits for it:
     /// the provider part may read by asking the agent, such as with
     /// `claude /usage`, once the program may start (issue 29 of spec
     /// 2026-11-19-agent-plugins).
@@ -115,8 +116,10 @@ impl AccountRead {
         read_at: SystemTime,
     ) {
         let gave_something = match &usage {
-            Ok(AccountUsage::Limits(answer)) => !answer.is_nothing(),
-            Ok(AccountUsage::Balance(balance)) => !balance.is_nothing(),
+            Ok(AccountUsage::Limits(answer)) => limits_hold_a_value(answer),
+            Ok(AccountUsage::Balance(balance)) => {
+                balance_holds_a_value(balance)
+            },
             Err(_) => false,
         };
 
@@ -291,7 +294,9 @@ impl AccountReads {
 
 /// The limits an answer of the usage read at `read_at` leaves: those of
 /// a subscription, with nothing to show when its part had no way to read
-/// them; `None` for the money of a key or an organization.
+/// them or read no value, only the parts it could not read, which the
+/// screen does not show yet (PR #140); `None` for the money of a key or an
+/// organization.
 fn answered_limits(
     usage: &AccountUsage,
     read_at: SystemTime,
@@ -300,13 +305,36 @@ fn answered_limits(
         return None;
     };
 
-    let read = match answer.is_nothing() {
-        true => LimitsRead::NoSources,
-        false => LimitsRead::Answered(answer.clone()),
+    let read = match limits_hold_a_value(answer) {
+        true => LimitsRead::Answered(answer.clone()),
+        false => LimitsRead::NoSources,
     };
     let mut limits = AccountLimits::default();
     limits.apply(read, read_at);
     Some(limits)
+}
+
+/// Whether `limits` hold a value: a window, credits or extra usage of a
+/// subscription. The parts the part could not read are no value.
+fn limits_hold_a_value(limits: &Limits) -> bool {
+    match limits.billing() {
+        Billing::Subscription(subscription) => {
+            !subscription.windows().is_empty()
+                || subscription.credits().is_some()
+                || subscription.extra_usage().is_some()
+        },
+        _ => true,
+    }
+}
+
+/// Whether `balance` holds a value: the money left, the key's limit, the
+/// money spent this month or the credits. The parts the part could not
+/// read are no value.
+fn balance_holds_a_value(balance: &Balance) -> bool {
+    balance.left().is_some()
+        || balance.key_limit().is_some()
+        || balance.spent_this_month().is_some()
+        || balance.credits().is_some()
 }
 
 /// What a failed read of the usage tells of the limits: nothing reads
@@ -487,8 +515,8 @@ mod tests {
     fn only_an_empty_answer_without_programs_waits_for_them() {
         let mut reads = AccountReads::default();
         let nothing = otty_agents::Limits::new(
-            otty_agents::Billing::UsageWindows(
-                otty_agents::UsageWindows::default(),
+            otty_agents::Billing::Subscription(
+                otty_agents::Subscription::default(),
             ),
             None,
         );
@@ -513,6 +541,49 @@ mod tests {
 
         assert_eq!(waits, [chatgpt_login()]);
         assert!(answered.is_empty(), "the part needed no program");
+    }
+
+    /// The review of PR #147: a reading of only the parts the part could
+    /// not read holds no value. Read without the program, it waits for
+    /// it, as an empty answer does, and until the screen shows missing
+    /// parts (PR #140) its limits are drawn as not read.
+    #[test]
+    fn a_reading_of_only_missing_parts_waits_for_programs_and_shows_no_limits()
+    {
+        let mut reads = AccountReads::default();
+        let missing_only = otty_agents::Limits::new(
+            otty_agents::Billing::Subscription(
+                otty_agents::Subscription::default(),
+            ),
+            None,
+        )
+        .with_missing(vec![otty_agents::UsagePart::Window { minutes: 300 }]);
+        let key_missing_only = AccountUsage::Balance(
+            Balance::new(None, None)
+                .with_missing(vec![otty_agents::UsagePart::MoneyLeft]),
+        );
+
+        let _ = reads.start(
+            vec![chatgpt_login(), tealcloud()],
+            Which::Every,
+            false,
+        );
+        reads.apply(loaded(
+            chatgpt_login(),
+            Ok(limits_usage(missing_only)),
+            at(10),
+        ));
+        reads.apply(loaded(tealcloud(), Ok(key_missing_only), at(10)));
+        let waits = reads.start(
+            vec![chatgpt_login(), tealcloud()],
+            Which::WaitingForPrograms,
+            true,
+        );
+        let limits = reads.of(&chatgpt_login()).and_then(AccountRead::limits);
+
+        assert_eq!(waits, [chatgpt_login(), tealcloud()]);
+        assert!(limits.is_some_and(|limits| !limits.has_sources()));
+        assert!(limits.is_some_and(|limits| limits.last_good().is_none()));
     }
 
     /// A balance with nothing in it, read without the program, waits for

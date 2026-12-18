@@ -11,15 +11,21 @@ use std::time::{Duration, SystemTime};
 use jiff::tz::TimeZone;
 use mockall::mock;
 use otty_agents::{
-    Account, AccountKind, Agent, AgentCommand, AgentEntry, AgentId,
-    AgentSession, ApiPrices, ConfigFolder, Dollars, FoundIn, LaunchError,
-    LocalNow, Profile, ProfileStatus, ProjectStats, ProviderId, SessionId,
-    SessionStats, SourceError, Spend, TokenPrices,
+    Account, AccountKind, AccountUsage, Agent, AgentCommand, AgentEntry,
+    AgentId, AgentSession, ApiPrices, ConfigFolder, Dollars, FoundIn,
+    LaunchError, LocalNow, Profile, ProfileStatus, ProjectStats, ProviderId,
+    SessionId, SessionStats, SourceError, Spend, TokenPrices,
+};
+use otty_plugin_host::agents::provider::{
+    AccountUsage as PartUsage, Credits as PartCredits,
+    ExtraUsage as PartExtraUsage, LimitWindow as PartWindow,
 };
 use otty_plugin_manifest::{Environment, Manifest};
 use otty_plugin_process::RunningPlugin;
 use otty_plugin_process::fixtures::in_thread_process;
 use otty_plugin_types::PluginPart;
+
+use crate::provider::{MockProviderPartCalls, PluginProvider};
 
 /// The "now" of the tests: 2026-11-16T10:00:00Z, in seconds since 1970.
 pub(crate) const NOW: u64 = 1_794_823_200;
@@ -340,6 +346,66 @@ pub(crate) fn chatgpt_login(id: &str) -> Account {
             PathBuf::from("/home/user/.codex"),
         )],
     )
+}
+
+/// Usage a provider part answered with nothing in it.
+pub(crate) fn empty_usage() -> PartUsage {
+    PartUsage {
+        windows: Vec::new(),
+        credits: None,
+        extra_usage: None,
+        left: None,
+        key_limit: None,
+        spent_this_month: None,
+        plan: None,
+        recorded_at_ms: None,
+        missing: Vec::new(),
+    }
+}
+
+/// The usage `answer` of a part as OTTY takes it for `account`.
+pub(crate) fn read_as(
+    account: &Account,
+    answer: PartUsage,
+) -> Result<AccountUsage, SourceError> {
+    let mut calls = MockProviderPartCalls::new();
+    calls
+        .expect_read_usage()
+        .returning(move |_, _, _, _| Ok(answer.clone()));
+    let provider = PluginProvider::made_up("example-cloud", &["coder"], calls);
+
+    provider.read(account, &[], true, &no_prices())
+}
+
+/// A window of every model of `minutes`, used `percent_used`.
+pub(crate) fn part_window(minutes: u32, percent_used: f64) -> PartWindow {
+    PartWindow {
+        length_minutes: Some(minutes),
+        model: None,
+        percent_used,
+        resets_at_ms: None,
+        reset_text: None,
+    }
+}
+
+/// Credits of a subscription with `left` left.
+pub(crate) fn part_credits(left: f64) -> PartCredits {
+    PartCredits {
+        left: Some(left),
+        used: None,
+        pool: None,
+        renews_at_ms: None,
+        is_unlimited: false,
+    }
+}
+
+/// Extra usage of a subscription with `used` spent.
+pub(crate) fn part_extra_usage(used: f64) -> PartExtraUsage {
+    PartExtraUsage {
+        used: Some(used),
+        monthly_limit: Some(50.0),
+        currency: None,
+    }
 }
 
 /// The built example test plugin of `otty-plugin-host`, as an installed

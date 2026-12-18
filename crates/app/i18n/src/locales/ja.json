@@ -903,6 +903,7 @@
     "plugins_error_no_catalog": "プラグインカタログを利用できません",
     "tpl_plugins_error_not_in_catalog": "プラグイン `{id}` はカタログにありません",
     "tpl_plugins_error_needs_newer_otty": "新しい OTTY が必要です（{contract} コントラクト {version}）",
+    "tpl_plugins_error_unsupported_contract": "{contract} コントラクト {version} 向けです。この OTTY が対応するのは {contract} {supported} だけです",
     "tpl_plugins_error_manifest": "プラグインのマニフェストが拒否されました: {error}",
     "tpl_plugins_error_other_version": "マニフェストのプラグインのバージョンは {found} ですが、カタログには {expected} とあります",
     "tpl_plugins_error_missing_file": "プラグインにファイル `{name}` がありません",
