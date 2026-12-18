@@ -163,7 +163,9 @@ fn failed(target: &LogTarget, err: EngineError) -> InspectorIntent {
     }
 }
 
-#[cfg(test)]
+/// Some tests follow logs from a fake engine on a unix socket, so they
+/// run on Unix only.
+#[cfg(all(test, unix))]
 mod tests {
     use std::io::{Read, Write};
     use std::os::unix::net::{UnixListener, UnixStream};

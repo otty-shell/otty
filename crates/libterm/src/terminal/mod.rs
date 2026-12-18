@@ -634,8 +634,10 @@ mod tests {
     use super::*;
     use crate::surface::{SnapshotDamage, Surface, SurfaceConfig};
     use crate::terminal::channel::ChannelConfig;
+    #[cfg(unix)]
+    use crate::tests::EioSession;
     use crate::tests::{
-        ClosingSession, EioSession, FakeSession, PartialSession, StubParser,
+        ClosingSession, FakeSession, PartialSession, StubParser,
         assert_snapshot, collect_events, exit_ok,
     };
     use crate::{DefaultParser, Error};
