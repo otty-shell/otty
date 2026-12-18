@@ -11,19 +11,15 @@ use std::process::{Command, Stdio};
 use otty_app_domain::web_page::{PageOpenError, WebPage};
 
 /// Open `page` in the user's browser with the system's opener: `xdg-open`
-/// on Linux, `open` on macOS. The error is why the opener could not be
-/// started; it is logged too. An opener that starts but then fails is only
-/// logged, from a helper thread that waits for it so it does not stay a
-/// zombie.
+/// on Linux, `open` on macOS, `rundll32 url.dll,FileProtocolHandler` on
+/// Windows. The error is why the opener could not be started; it is logged
+/// too. An opener that starts but then fails is only logged, from a helper
+/// thread that waits for it so it does not stay a zombie.
 pub fn open(page: &WebPage) -> Result<(), PageOpenError> {
-    let program = if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
+    let (program, args) = opener_for(std::env::consts::OS, page.address());
 
     let spawned = Command::new(program)
-        .arg(page.address())
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -45,4 +41,32 @@ pub fn open(page: &WebPage) -> Result<(), PageOpenError> {
     });
 
     Ok(())
+}
+
+/// Choose the system opener program and arguments for `os` and `address`.
+/// On Windows `rundll32` passes the URL directly without `cmd.exe` parsing
+/// characters such as `&`.
+fn opener_for<'a>(os: &str, address: &'a str) -> (&'static str, Vec<&'a str>) {
+    match os {
+        "macos" => ("open", vec![address]),
+        "windows" => ("rundll32", vec!["url.dll,FileProtocolHandler", address]),
+        _ => ("xdg-open", vec![address]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picks_system_opener_for_each_supported_os() {
+        let url = "https://example.com/?a=1&b=2";
+
+        assert_eq!(opener_for("macos", url), ("open", vec![url]));
+        assert_eq!(opener_for("linux", url), ("xdg-open", vec![url]));
+        assert_eq!(
+            opener_for("windows", url),
+            ("rundll32", vec!["url.dll,FileProtocolHandler", url])
+        );
+    }
 }
