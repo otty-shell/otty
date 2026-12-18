@@ -6,7 +6,7 @@
 //! Podman (Podman's `podman-docker` wrapper, or a link to the `podman`
 //! binary) counts as Podman (spec Decision 8).
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -86,9 +86,74 @@ pub(crate) fn command_dirs(
 
 /// The first executable file called `name` in `dirs`.
 fn find_command(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+    let pathext = windows_pathext();
+
+    find_command_with_pathext(name, dirs, pathext.as_deref())
+}
+
+/// Like [`find_command`], with `pathext` passed explicitly so the Windows
+/// extension lookup order can be tested on every platform.
+fn find_command_with_pathext(
+    name: &str,
+    dirs: &[PathBuf],
+    pathext: Option<&OsStr>,
+) -> Option<PathBuf> {
     dirs.iter()
-        .map(|dir| dir.join(name))
+        .flat_map(|dir| program_candidates(dir, name, pathext))
         .find(|candidate| is_executable_file(candidate))
+}
+
+/// Candidate files for a bare program name `program` in `dir`. When
+/// `pathext` is given, those extensions are tried in order before the
+/// extensionless name unless `program` already ends with one of them.
+///
+/// A forced copy of `program_candidates` in `otty-app-login-shell`: this
+/// library outside the app depends on no app crate. Change them together.
+fn program_candidates(
+    dir: &Path,
+    program: &str,
+    pathext: Option<&OsStr>,
+) -> Vec<PathBuf> {
+    let Some(pathext) = pathext.and_then(OsStr::to_str) else {
+        return vec![dir.join(program)];
+    };
+
+    let extensions: Vec<&str> =
+        pathext.split(';').filter(|ext| !ext.is_empty()).collect();
+    let lower = program.to_ascii_lowercase();
+    let has_known_ext = extensions
+        .iter()
+        .any(|ext| lower.ends_with(&ext.to_ascii_lowercase()));
+
+    if has_known_ext {
+        return vec![dir.join(program)];
+    }
+
+    let mut candidates: Vec<PathBuf> = extensions
+        .into_iter()
+        .map(|ext| dir.join(format!("{program}{ext}")))
+        .collect();
+    candidates.push(dir.join(program));
+
+    candidates
+}
+
+/// Extensions consulted during `PATH` lookup: `PATHEXT` on Windows (falling
+/// back to the standard default list when unset), `None` elsewhere.
+fn windows_pathext() -> Option<OsString> {
+    #[cfg(windows)]
+    {
+        Some(
+            std::env::var_os("PATHEXT")
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| OsString::from(".COM;.EXE;.BAT;.CMD")),
+        )
+    }
+
+    #[cfg(not(windows))]
+    {
+        None
+    }
 }
 
 /// The `docker --version` answer names Podman. Podman's `podman-docker`
@@ -551,5 +616,68 @@ mod tests {
             presence.podman_path(),
             Some(dir.path().join("podman").as_path())
         );
+    }
+}
+
+#[cfg(test)]
+mod candidate_tests {
+    use super::*;
+    use crate::testing::TempDir;
+
+    fn write_runnable_file(dir: &Path, name: &str) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::write(&path, "").expect("write test file");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+
+            std::fs::set_permissions(
+                &path,
+                std::fs::Permissions::from_mode(0o755),
+            )
+            .expect("set test file mode");
+        }
+
+        path
+    }
+
+    #[test]
+    fn without_pathext_only_the_exact_name_is_tried() {
+        let dir = Path::new("bin");
+
+        assert_eq!(
+            program_candidates(dir, "docker", None),
+            vec![dir.join("docker")]
+        );
+    }
+
+    #[test]
+    fn with_pathext_extensions_are_tried_before_the_extensionless_name() {
+        let dir = Path::new("bin");
+        let pathext = OsStr::new(".EXE;.CMD");
+
+        assert_eq!(
+            program_candidates(dir, "docker", Some(pathext)),
+            vec![
+                dir.join("docker.EXE"),
+                dir.join("docker.CMD"),
+                dir.join("docker"),
+            ]
+        );
+    }
+
+    #[test]
+    fn pathext_lookup_prefers_windows_launcher_over_extensionless_script() {
+        let dir = TempDir::new();
+        let _script = write_runnable_file(dir.path(), "codex");
+        let launcher = write_runnable_file(dir.path(), "codex.cmd");
+
+        let found = find_command_with_pathext(
+            "codex",
+            &[dir.path().to_path_buf()],
+            Some(OsStr::new(".exe;.cmd")),
+        );
+
+        assert_eq!(found, Some(launcher));
     }
 }
