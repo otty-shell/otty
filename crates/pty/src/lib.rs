@@ -1,9 +1,10 @@
 //! Core traits and re-exports for interacting with pseudo-terminal sessions.
 //!
-//! This crate exposes two interchangeable backends:
-//! - [`unix`] launches local command line programs attached to a PTY.
+//! This crate exposes these backends:
+//! - `unix` launches local command line programs attached to a PTY.
+//! - `windows` has the same API, but cannot start local sessions yet.
 //! - [`ssh`] tunnels the interaction over an SSH connection.
-//!   Both implementations conform to the [`Session`] and [`Pollable`] traits,
+//!   All of them conform to the [`Session`] and [`Pollable`] traits,
 //!   so higher-level code can multiplex I/O and lifecycle events without
 //!   caring about the transport.
 
@@ -15,6 +16,8 @@ mod ssh_key;
 mod testing;
 #[cfg(unix)]
 mod unix;
+#[cfg(windows)]
+mod windows;
 
 use std::process::ExitStatus;
 
@@ -22,6 +25,8 @@ use mio::Token;
 pub use ssh::{SSHAuth, SSHSession, SSHSessionBuilder, ssh};
 #[cfg(unix)]
 pub use unix::{LocalSession, LocalSessionBuilder, local};
+#[cfg(windows)]
+pub use windows::{LocalSession, LocalSessionBuilder, local};
 
 pub use crate::errors::SessionError;
 pub use crate::size::PtySize;
