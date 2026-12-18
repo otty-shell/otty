@@ -151,20 +151,37 @@ async fn read_version(command: &Path, limit: Duration) -> Option<String> {
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// Whether `path` is a file its owner, group or anyone may run.
+/// Whether `path` is a file the user may run: on Unix a file with an
+/// execute bit set, elsewhere any file. A folder, a missing path or one
+/// that can not be read is not.
 ///
 /// A forced copy of `is_executable_file` of `otty-app-login-shell` (and of
 /// `is_program_file` of `otty-agents`): this library outside the app
 /// depends on no app crate. Change them together.
 fn is_executable_file(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
+    let Ok(metadata) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
 
-    std::fs::metadata(path).is_ok_and(|metadata| {
-        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
-    })
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        metadata.permissions().mode() & 0o111 != 0
+    }
+
+    #[cfg(not(unix))]
+    {
+        true
+    }
 }
 
-#[cfg(test)]
+/// The tests write shell scripts with Unix file modes and link files, so
+/// they run on Unix only.
+#[cfg(all(test, unix))]
 mod tests {
     use std::ffi::OsString;
     use std::os::unix::fs::PermissionsExt;
