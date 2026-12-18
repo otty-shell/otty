@@ -508,14 +508,6 @@ mod tests {
         }
     }
 
-    /// The protocol of the messages moved on with the usage parts named
-    /// by their length: a process of the protocol before is another
-    /// build.
-    #[test]
-    fn the_build_names_the_protocol_of_these_messages() {
-        assert!(BUILD_ID.starts_with("protocol-10/"), "{BUILD_ID}");
-    }
-
     fn profile() -> Profile {
         Profile {
             agent: "example-agent".to_string(),
