@@ -303,12 +303,24 @@ fn name_at_depth(
 /// go, as a path in the home folder is joined to it and joining an
 /// absolute path would drop the home folder.
 fn rest_after_home(text: &str) -> Option<&str> {
+    rest_after_home_for(text, cfg!(windows))
+}
+
+/// Platform-parameterized version of [`rest_after_home`]. Backslash is only
+/// treated as a separator on Windows, because it is a valid filename
+/// character on Unix.
+fn rest_after_home_for(text: &str, allow_backslash: bool) -> Option<&str> {
     let rest = text.strip_prefix('~')?;
-    if !rest.is_empty() && !rest.starts_with('/') {
+    if rest.is_empty() {
+        return Some(rest);
+    }
+
+    let is_sep = |ch: char| ch == '/' || (allow_backslash && ch == '\\');
+    if !rest.starts_with(is_sep) {
         return None;
     }
 
-    Some(rest.trim_start_matches('/'))
+    Some(rest.trim_start_matches(is_sep))
 }
 
 #[cfg(test)]
@@ -510,5 +522,14 @@ mod tests {
         assert_eq!(typed_path("/srv/data", home), PathBuf::from("/srv/data"));
         assert_eq!(typed_path("work", home), PathBuf::from("work"));
         assert_eq!(typed_path("~other/src", home), PathBuf::from("~other/src"));
+    }
+
+    #[test]
+    fn backslash_after_tilde_is_only_a_separator_on_windows() {
+        assert_eq!(rest_after_home_for(r"~\work", false), None);
+        assert_eq!(rest_after_home_for(r"~\work", true), Some("work"));
+        assert_eq!(rest_after_home_for(r"~\\work", true), Some("work"));
+        assert_eq!(rest_after_home_for("~", false), Some(""));
+        assert_eq!(rest_after_home_for("~", true), Some(""));
     }
 }
