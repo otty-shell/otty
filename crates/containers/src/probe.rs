@@ -3,7 +3,9 @@
 use std::io;
 use std::time::Duration;
 
-use tokio::net::{TcpStream, UnixStream};
+use tokio::net::TcpStream;
+#[cfg(unix)]
+use tokio::net::UnixStream;
 
 use crate::address::EngineAddress;
 use crate::connection::{BASELINE_API_VERSION, EngineError, open_client};
@@ -81,14 +83,22 @@ async fn ask_version(
 /// access was denied, which bollard's wrapped errors hide.
 async fn check_connect(address: &EngineAddress) -> io::Result<()> {
     match address {
+        #[cfg(unix)]
         EngineAddress::Unix(path) => UnixStream::connect(path).await.map(drop),
+        #[cfg(not(unix))]
+        EngineAddress::Unix(_) => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "unix sockets are not supported on this system",
+        )),
         EngineAddress::Tcp(host) => {
             TcpStream::connect(host.as_str()).await.map(drop)
         },
     }
 }
 
-#[cfg(test)]
+/// The tests talk to a fake engine on a unix socket, so they run on Unix
+/// only.
+#[cfg(all(test, unix))]
 mod tests {
     use std::io::{Read, Write};
     use std::os::unix::fs::PermissionsExt;

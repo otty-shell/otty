@@ -38,6 +38,10 @@ pub enum EngineError {
     /// bollard takes socket paths as text.
     #[error("socket path is not valid UTF-8: {0:?}")]
     PathNotUtf8(PathBuf),
+    /// This system has no unix sockets for bollard to connect through.
+    #[cfg(not(unix))]
+    #[error("unix sockets are not supported on this system: {0:?}")]
+    UnixSocketUnsupported(PathBuf),
     /// The engine could not be reached, answered with an error, or sent
     /// something OTTY cannot read; the text says which.
     #[error(transparent)]
@@ -201,11 +205,16 @@ pub(crate) fn open_client(
     version: &ClientVersion,
 ) -> Result<Docker, EngineError> {
     let client = match address {
+        #[cfg(unix)]
         EngineAddress::Unix(path) => {
             let text = path
                 .to_str()
                 .ok_or_else(|| EngineError::PathNotUtf8(path.clone()))?;
             Docker::connect_with_unix(text, timeout_secs, version)?
+        },
+        #[cfg(not(unix))]
+        EngineAddress::Unix(path) => {
+            return Err(EngineError::UnixSocketUnsupported(path.clone()));
         },
         EngineAddress::Tcp(host) => {
             Docker::connect_with_http(host, timeout_secs, version)?
@@ -247,7 +256,9 @@ fn all_containers() -> ListContainersOptions {
     }
 }
 
-#[cfg(test)]
+/// The tests talk to a fake engine on a unix socket, so they run on Unix
+/// only.
+#[cfg(all(test, unix))]
 mod tests {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;

@@ -1,15 +1,25 @@
 //! Test-only helpers shared by the file system, socket and mapping tests.
+//!
+//! The fake engine and the HTTP helpers serve a unix socket, so they exist
+//! on Unix only.
 
+#[cfg(unix)]
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+#[cfg(unix)]
 use std::thread::JoinHandle;
 
-use bollard::models::{ContainerSummary, SystemVersion};
+use bollard::models::ContainerSummary;
+#[cfg(unix)]
+use bollard::models::SystemVersion;
 
+#[cfg(unix)]
 use crate::address::EngineAddress;
 use crate::container::Container;
+#[cfg(unix)]
 use crate::engine::EngineInfo;
 
 static NEXT_DIR: AtomicUsize = AtomicUsize::new(0);
@@ -53,6 +63,7 @@ impl Drop for TempDir {
 
 /// One request the fake engine got: its request line, for example
 /// `POST /containers/abc/stop HTTP/1.1`, and its body.
+#[cfg(unix)]
 pub(crate) struct Request {
     pub(crate) line: String,
     pub(crate) body: String,
@@ -60,12 +71,14 @@ pub(crate) struct Request {
 
 /// A fake engine on a unix socket in a fresh temp dir. It answers each
 /// request with the next of its answers, in order, and records what it got.
+#[cfg(unix)]
 pub(crate) struct FakeEngine {
     _dir: TempDir,
     info: EngineInfo,
     server: JoinHandle<Vec<Request>>,
 }
 
+#[cfg(unix)]
 impl FakeEngine {
     /// The engine info that points at the fake socket.
     pub(crate) fn info(&self) -> &EngineInfo {
@@ -123,6 +136,7 @@ pub(crate) fn containers(json: &str) -> Vec<Container> {
 /// Read one HTTP request and return its request line, for example
 /// `GET /v1.44/volumes HTTP/1.1`. `None` when the peer closed the connection
 /// without a request (the connect check).
+#[cfg(unix)]
 pub(crate) fn read_request_line<S: Read>(stream: &mut S) -> Option<String> {
     let mut request = Vec::new();
     let mut buffer = [0u8; 1024];
@@ -139,6 +153,7 @@ pub(crate) fn read_request_line<S: Read>(stream: &mut S) -> Option<String> {
 
 /// Read one HTTP request with its body (by `Content-Length`). `None` when
 /// the peer closed the connection without a request.
+#[cfg(unix)]
 pub(crate) fn read_request<S: Read>(stream: &mut S) -> Option<Request> {
     let mut request = Vec::new();
     let mut buffer = [0u8; 1024];
@@ -176,6 +191,7 @@ pub(crate) fn read_request<S: Read>(stream: &mut S) -> Option<Request> {
 }
 
 /// Answer an HTTP request with a JSON body and close the connection.
+#[cfg(unix)]
 pub(crate) fn write_response<S: Write>(
     stream: &mut S,
     status: &str,
@@ -191,12 +207,14 @@ pub(crate) fn write_response<S: Write>(
 /// Start a streamed answer, as the engine does for `/events`: no length, the
 /// body runs until the connection closes. Send the lines with
 /// [`write_stream_line`].
+#[cfg(unix)]
 pub(crate) fn write_stream_head<S: Write>(stream: &mut S) {
     let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n";
     let _ = stream.write_all(head.as_bytes());
 }
 
 /// Send one JSON line of a streamed answer.
+#[cfg(unix)]
 pub(crate) fn write_stream_line<S: Write>(stream: &mut S, line: &str) {
     let _ = stream.write_all(format!("{line}\n").as_bytes());
     let _ = stream.flush();

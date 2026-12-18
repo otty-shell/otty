@@ -172,7 +172,9 @@ fn filter(name: &str, value: &str) -> HashMap<String, Vec<String>> {
     HashMap::from([(name.to_string(), vec![value.to_string()])])
 }
 
-#[cfg(test)]
+/// The tests talk to a fake engine on a unix socket, so they run on Unix
+/// only.
+#[cfg(all(test, unix))]
 mod tests {
     use bollard::models::SystemVersion;
 

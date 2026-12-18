@@ -200,7 +200,7 @@ impl LineReader {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 impl LineReader {
     /// What `read_line` shows first for one whole line.
     fn read(&mut self, line: &str) -> Option<LogLine> {
@@ -425,7 +425,9 @@ fn pieces_of(mut text: String) -> Vec<String> {
     pieces
 }
 
-#[cfg(test)]
+/// The tests talk to a fake engine on a unix socket, so they run on Unix
+/// only.
+#[cfg(all(test, unix))]
 mod tests {
     use std::io::Write;
     use std::os::unix::net::UnixListener;
