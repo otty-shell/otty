@@ -279,17 +279,16 @@ fn agent_install(install: &ProgramInstall) -> AgentInstall {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use otty_agents::PartNeedAction;
     use otty_agents::{
-        PartNeedAction, ProfileId, ProgramPlace, find_program, profile_status,
-        profiles,
+        ProfileId, ProgramPlace, find_program, profile_status, profiles,
     };
 
     use super::*;
+    use crate::testing::{NOW, TemplateHome, answer_line, meta_line};
     #[cfg(unix)]
-    use crate::testing::write_program;
-    use crate::testing::{
-        NOW, TemplateHome, answer_line, meta_line, write_file,
-    };
+    use crate::testing::{write_file, write_program};
 
     const AGENT: &str = "example-agent";
 

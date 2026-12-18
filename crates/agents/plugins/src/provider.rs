@@ -704,9 +704,9 @@ mod tests {
     use otty_plugin_host::agents::prices::PricedCost;
 
     use super::*;
+    use crate::testing::{NOW, TemplateHome, at};
     #[cfg(unix)]
-    use crate::testing::write_program;
-    use crate::testing::{NOW, TemplateHome, at, edited, example_manifest};
+    use crate::testing::{edited, example_manifest, write_program};
 
     /// The made-up agent part `coder` of the plugin `plugin`.
     fn coder_of(plugin: &str) -> Box<dyn Agent> {
