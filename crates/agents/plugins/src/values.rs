@@ -117,7 +117,7 @@ pub(crate) fn limits_of(limits: &PartUsage, plan: Option<String>) -> Limits {
 /// part named it; a group, the windows of single models, names only what
 /// the limits do not hold, so it stays, even with no window. The exact
 /// reset times are those of the windows the limits hold, so they stay only
-/// next to a window.
+/// next to a window with no exact reset.
 pub(crate) fn limits_missing(
     usage: &PartUsage,
     limits: &Limits,
@@ -131,7 +131,10 @@ pub(crate) fn limits_missing(
             !holds_window(subscription.windows(), *minutes)
         },
         UsagePart::ModelWindows { .. } => true,
-        UsagePart::ResetTimes => !subscription.windows().is_empty(),
+        UsagePart::ResetTimes => subscription
+            .windows()
+            .iter()
+            .any(|window| window.resets_at().is_none()),
         UsagePart::ExtraUsage => subscription.extra_usage().is_none(),
         UsagePart::Credits => subscription.credits().is_none(),
         _ => false,
@@ -418,6 +421,27 @@ mod tests {
 
         assert!(read.missing().is_empty());
         assert!(read.is_nothing());
+    }
+
+    /// The review of PR #147: exact reset times are missing only while a
+    /// window the subscription holds has none; when every window has its
+    /// exact reset, the marker tells nothing.
+    #[test]
+    fn missing_reset_times_stay_only_next_to_a_window_with_no_exact_reset() {
+        let exact = window(Some(300), None, Some(60_000), None);
+        let text_only = window(Some(10080), None, None, Some("Resets Monday"));
+        let missing = vec![PartUsagePart::ResetTimes];
+        let every_exact = PartUsage {
+            missing: missing.clone(),
+            ..part_limits(vec![exact.clone()], None)
+        };
+        let one_without = PartUsage {
+            missing,
+            ..part_limits(vec![exact, text_only], None)
+        };
+
+        assert!(subscription_missing(&every_exact).is_empty());
+        assert_eq!(subscription_missing(&one_without), [UsagePart::ResetTimes]);
     }
 
     /// The windows of the models are a group: with no window the marker
