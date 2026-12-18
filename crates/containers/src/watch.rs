@@ -222,7 +222,9 @@ fn watch_stream(
     .boxed()
 }
 
-#[cfg(test)]
+/// The tests talk to a fake engine on a unix socket, so they run on Unix
+/// only.
+#[cfg(all(test, unix))]
 mod tests {
     use std::os::unix::net::UnixListener;
     use std::path::Path;

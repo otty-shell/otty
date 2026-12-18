@@ -98,7 +98,9 @@ impl Engine {
     }
 }
 
-#[cfg(all(test, feature = "client"))]
+/// The tests talk to a fake engine on a unix socket, so they run on Unix
+/// only.
+#[cfg(all(test, unix, feature = "client"))]
 mod tests {
     use super::*;
     use crate::testing::FakeEngine;

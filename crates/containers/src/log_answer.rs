@@ -63,7 +63,7 @@ impl AnswerLine {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 impl AnswerLine {
     /// A whole line of stdout, as an engine sends it.
     pub(crate) fn whole(text: &str) -> Self {
