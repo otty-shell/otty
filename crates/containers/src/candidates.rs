@@ -323,13 +323,22 @@ fn non_empty_var(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
 }
 
-/// The user id, needed only for `/run/user/$UID` on Linux.
+/// The user id, needed only for `/run/user/$UID` on Linux. `None` outside
+/// Unix, which has no such id.
 fn current_uid() -> Option<u32> {
-    use std::os::unix::fs::MetadataExt;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
 
-    std::fs::metadata("/proc/self")
-        .map(|metadata| metadata.uid())
-        .ok()
+        std::fs::metadata("/proc/self")
+            .map(|metadata| metadata.uid())
+            .ok()
+    }
+
+    #[cfg(not(unix))]
+    {
+        None
+    }
 }
 
 #[cfg(test)]
