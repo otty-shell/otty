@@ -1,3 +1,5 @@
+#[cfg(test)]
+use std::ffi::OsStr;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,7 +13,7 @@ use otty_app_containers::{Containers, ContainersIntent};
 use otty_app_domain::mode::Mode;
 use otty_app_explorer::Explorer;
 use otty_app_i18n::{self as i18n, Key};
-use otty_app_login_shell::{LoginEnvironment, this_binary};
+use otty_app_login_shell::{LoginEnvironment, this_binary, user_home};
 use otty_app_modes::Modes;
 use otty_app_notifications::{Notifications, NotificationsIntent};
 use otty_app_palette::Palette;
@@ -124,20 +126,20 @@ pub(crate) struct App {
 }
 
 impl App {
-    /// Read the home folder from `HOME` and the system shell from `SHELL`,
-    /// find OTTY's folders, open the state database and read what the
-    /// frame needs from it (the settings, the launches and the pinned
-    /// modes), build the window state
-    /// and return the startup work: the shell integration files, the host
-    /// name and then the first tab.
+    /// Read the home folder and OTTY's folders from the process environment
+    /// and the system shell from `SHELL`, open the state database and read
+    /// what the frame needs from it (the settings, the launches and the
+    /// pinned modes), build the window state and return the startup work:
+    /// the shell integration files, the host name and then the first tab.
     pub(crate) fn new() -> (Self, Task<Message>) {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let env = FolderEnv::from_process();
+        let home = user_home();
         let default_shell = std::env::var("SHELL")
             .unwrap_or_else(|_| String::from(FALLBACK_SHELL));
         let files_home = home_or_temp(home.as_deref());
-        let config_dir = config_dir(&files_home);
-        let cache_dir = cache_dir(&files_home);
-        let data_dir = data_dir(&files_home, std::env::var_os("XDG_DATA_HOME"));
+        let config_dir = env.config_dir(&files_home);
+        let cache_dir = env.cache_dir(&files_home);
+        let data_dir = env.data_dir(&files_home);
 
         let (store, open_error) = open_store(&data_dir);
 
@@ -432,6 +434,108 @@ impl PluginIo {
     }
 }
 
+/// Environment variables used to resolve OTTY's config, cache, and data
+/// folders.
+struct FolderEnv {
+    is_windows: bool,
+    app_data: Option<OsString>,
+    local_app_data: Option<OsString>,
+    xdg_data_home: Option<OsString>,
+}
+
+impl FolderEnv {
+    /// Read the folder variables from the current process environment.
+    fn from_process() -> Self {
+        Self {
+            is_windows: cfg!(windows),
+            app_data: std::env::var_os("APPDATA"),
+            local_app_data: std::env::var_os("LOCALAPPDATA"),
+            xdg_data_home: std::env::var_os("XDG_DATA_HOME"),
+        }
+    }
+
+    /// Return OTTY's config folder: `%APPDATA%\otty` on Windows (or
+    /// `<home>\AppData\Roaming\otty`), `.config/otty` in `home` elsewhere.
+    fn config_dir(&self, home: &Path) -> PathBuf {
+        if self.is_windows {
+            let base = non_empty_path(&self.app_data)
+                .unwrap_or_else(|| home.join("AppData").join("Roaming"));
+            return base.join("otty");
+        }
+
+        home.join(".config").join("otty")
+    }
+
+    /// Return OTTY's cache folder: `%LOCALAPPDATA%\otty\cache` on Windows
+    /// (or `<home>\AppData\Local\otty\cache`), `.cache/otty` in `home`
+    /// elsewhere.
+    fn cache_dir(&self, home: &Path) -> PathBuf {
+        if self.is_windows {
+            return self.local_app_data_dir(home).join("otty").join("cache");
+        }
+
+        home.join(".cache").join("otty")
+    }
+
+    /// Return OTTY's data folder (state database, installed plugins, shell
+    /// integration): `%LOCALAPPDATA%\otty` (falling back to
+    /// `<home>\AppData\Local\otty` so a launch missing `LOCALAPPDATA` keeps
+    /// using the same database) on Windows; `otty` in `XDG_DATA_HOME` when
+    /// it is absolute, else `.local/share/otty` in `home` elsewhere.
+    fn data_dir(&self, home: &Path) -> PathBuf {
+        if self.is_windows {
+            return self.local_app_data_dir(home).join("otty");
+        }
+
+        let base = non_empty_path(&self.xdg_data_home)
+            .filter(|folder| folder.is_absolute())
+            .unwrap_or_else(|| home.join(".local").join("share"));
+
+        base.join("otty")
+    }
+
+    /// Return `%LOCALAPPDATA%` when set and non-empty, else
+    /// `<home>\AppData\Local`.
+    fn local_app_data_dir(&self, home: &Path) -> PathBuf {
+        non_empty_path(&self.local_app_data)
+            .unwrap_or_else(|| home.join("AppData").join("Local"))
+    }
+}
+
+#[cfg(test)]
+impl FolderEnv {
+    fn unix() -> Self {
+        Self {
+            is_windows: false,
+            app_data: None,
+            local_app_data: None,
+            xdg_data_home: None,
+        }
+    }
+
+    fn windows() -> Self {
+        Self {
+            is_windows: true,
+            ..Self::unix()
+        }
+    }
+
+    fn with_app_data(mut self, value: impl AsRef<OsStr>) -> Self {
+        self.app_data = Some(value.as_ref().to_os_string());
+        self
+    }
+
+    fn with_local_app_data(mut self, value: impl AsRef<OsStr>) -> Self {
+        self.local_app_data = Some(value.as_ref().to_os_string());
+        self
+    }
+
+    fn with_xdg_data_home(mut self, value: impl AsRef<OsStr>) -> Self {
+        self.xdg_data_home = Some(value.as_ref().to_os_string());
+        self
+    }
+}
+
 /// The ids of the agents and providers left out of the registry: in a
 /// debug build those `OTTY_HIDE_ENTRIES` lists, such as `example-cloud,coder`,
 /// so the owner can see an agent or a provider no plugin serves; none in
@@ -445,34 +549,15 @@ fn hidden_entries() -> Vec<String> {
     Vec::new()
 }
 
+/// Return `value` as a path when it is set and non-empty.
+fn non_empty_path(value: &Option<OsString>) -> Option<PathBuf> {
+    value.as_ref().filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
 /// Return the folder the app's own folders and the agents go by: the
 /// user's `home`, or the system temp folder without one.
 fn home_or_temp(home: Option<&Path>) -> PathBuf {
     home.map_or_else(std::env::temp_dir, Path::to_path_buf)
-}
-
-/// Return the folder an older OTTY kept its files in: `.config/otty` in
-/// `home`.
-fn config_dir(home: &Path) -> PathBuf {
-    home.join(".config").join("otty")
-}
-
-/// Return OTTY's cache folder: `.cache/otty` in `home`, next to the config
-/// folder.
-fn cache_dir(home: &Path) -> PathBuf {
-    home.join(".cache").join("otty")
-}
-
-/// Return the folder of the app's data, the installed plugins: `otty` in
-/// `XDG_DATA_HOME` when it is set to an absolute folder, else
-/// `.local/share/otty` in `home`.
-fn data_dir(home: &Path, xdg_data_home: Option<OsString>) -> PathBuf {
-    let base = xdg_data_home
-        .map(PathBuf::from)
-        .filter(|folder| folder.is_absolute())
-        .unwrap_or_else(|| home.join(".local").join("share"));
-
-    base.join("otty")
 }
 
 /// Return the folder of the OTTY shell integration: `shell-integration`
@@ -628,11 +713,12 @@ mod tests {
     #[test]
     fn a_test_app_keeps_its_files_under_the_temp_folder() {
         let app = app();
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let env = FolderEnv::from_process();
+        let home = user_home();
         let files_home = home_or_temp(home.as_deref());
 
         assert!(app.config_dir.starts_with(std::env::temp_dir()));
-        assert_ne!(app.config_dir, config_dir(&files_home));
+        assert_ne!(app.config_dir, env.config_dir(&files_home));
         assert!(app.plugins_folder.starts_with(std::env::temp_dir()));
         assert!(app.shell_integration_dir.starts_with(std::env::temp_dir()));
     }
@@ -682,16 +768,20 @@ mod tests {
 
     #[test]
     fn the_config_folder_is_otty_in_the_users_config_folder() {
+        let env = FolderEnv::unix();
+
         assert_eq!(
-            config_dir(Path::new("/home/user")),
+            env.config_dir(Path::new("/home/user")),
             PathBuf::from("/home/user/.config/otty")
         );
     }
 
     #[test]
     fn the_cache_folder_is_otty_in_the_users_cache_folder() {
+        let env = FolderEnv::unix();
+
         assert_eq!(
-            cache_dir(Path::new("/home/user")),
+            env.cache_dir(Path::new("/home/user")),
             PathBuf::from("/home/user/.cache/otty")
         );
     }
@@ -699,18 +789,71 @@ mod tests {
     #[test]
     fn the_data_folder_follows_xdg_data_home_when_it_is_absolute() {
         let home = Path::new("/home/user");
+        let data = std::env::current_dir()
+            .expect("current directory")
+            .join("data");
 
         assert_eq!(
-            data_dir(home, None),
+            FolderEnv::unix().data_dir(home),
             PathBuf::from("/home/user/.local/share/otty")
         );
         assert_eq!(
-            data_dir(home, Some(OsString::from("/data"))),
-            PathBuf::from("/data/otty")
+            FolderEnv::unix().with_xdg_data_home(&data).data_dir(home),
+            data.join("otty")
         );
         assert_eq!(
-            data_dir(home, Some(OsString::from("relative"))),
+            FolderEnv::unix()
+                .with_xdg_data_home("relative")
+                .data_dir(home),
             PathBuf::from("/home/user/.local/share/otty")
+        );
+    }
+
+    #[test]
+    fn windows_folders_use_appdata_and_localappdata_with_home_fallbacks() {
+        let home = Path::new(r"C:\Users\alice");
+        let env = FolderEnv::windows()
+            .with_app_data(r"C:\Users\alice\AppData\Roaming")
+            .with_local_app_data(r"C:\Users\alice\AppData\Local");
+
+        assert_eq!(
+            env.config_dir(home),
+            PathBuf::from(r"C:\Users\alice\AppData\Roaming").join("otty")
+        );
+        assert_eq!(
+            env.data_dir(home),
+            PathBuf::from(r"C:\Users\alice\AppData\Local").join("otty")
+        );
+        assert_eq!(
+            env.cache_dir(home),
+            PathBuf::from(r"C:\Users\alice\AppData\Local")
+                .join("otty")
+                .join("cache")
+        );
+
+        let roaming_only = FolderEnv::windows()
+            .with_app_data(r"C:\Users\alice\AppData\Roaming")
+            .with_local_app_data("");
+        assert_eq!(
+            roaming_only.data_dir(home),
+            home.join("AppData").join("Local").join("otty")
+        );
+
+        let fallback = FolderEnv::windows();
+        assert_eq!(
+            fallback.config_dir(home),
+            home.join("AppData").join("Roaming").join("otty")
+        );
+        assert_eq!(
+            fallback.data_dir(home),
+            home.join("AppData").join("Local").join("otty")
+        );
+        assert_eq!(
+            fallback.cache_dir(home),
+            home.join("AppData")
+                .join("Local")
+                .join("otty")
+                .join("cache")
         );
     }
 
