@@ -48,6 +48,14 @@ pub enum SessionError {
         duration: Duration,
     },
 
+    /// Local sessions can not start on this system yet: Windows has no
+    /// local backend. SSH sessions still work.
+    #[cfg(windows)]
+    #[error(
+        "cannot start {program}: local terminal sessions are not supported on Windows yet"
+    )]
+    LocalSessionUnsupported { program: String },
+
     #[error("internal error: {0}")]
     Internal(String),
 }
