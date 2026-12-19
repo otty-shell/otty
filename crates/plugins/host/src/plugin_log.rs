@@ -4,7 +4,10 @@
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{self, Read};
-use std::os::fd::OwnedFd;
+#[cfg(unix)]
+use std::os::fd::OwnedFd as OwnedPipe;
+#[cfg(windows)]
+use std::os::windows::io::OwnedHandle as OwnedPipe;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
@@ -90,7 +93,7 @@ impl PluginLog {
                 }
             })?;
 
-        Ok(OutputFile::new(File::from(OwnedFd::from(writer))))
+        Ok(OutputFile::new(File::from(OwnedPipe::from(writer))))
     }
 }
 
