@@ -6,16 +6,14 @@ use bollard::query_parameters::{
     ListContainersOptions, ListImagesOptions, ListVolumesOptions,
 };
 use bollard::{API_DEFAULT_VERSION, ClientVersion, Docker};
-#[cfg(test)]
-use bollard::{BollardRequest, errors::Error as BollardError};
 use futures_util::future::try_join4;
-#[cfg(test)]
-use hyper::{Response, body::Incoming};
 
 mod container_actions;
 mod container_run;
 mod image_pull;
 mod resource_actions;
+#[cfg(test)]
+mod testing;
 
 use crate::address::EngineAddress;
 use crate::container::Container;
@@ -195,32 +193,6 @@ impl Engine {
             .iter()
             .map(|network| Network::from_network(network, containers))
             .collect())
-    }
-}
-
-#[cfg(test)]
-impl Engine {
-    /// Like [`Self::connect`], but every request goes through `transport`
-    /// instead of the address in `info`.
-    pub(crate) fn connect_through<T, R>(info: &EngineInfo, transport: T) -> Self
-    where
-        T: Fn(BollardRequest) -> R + Send + Sync + 'static,
-        R: Future<Output = Result<Response<Incoming>, BollardError>>
-            + Send
-            + 'static,
-    {
-        let client = Docker::connect_with_custom_transport(
-            transport,
-            Some("http://fake-engine"),
-            REQUEST_TIMEOUT_SECS,
-            &request_api_version(info.api_version()),
-        )
-        .expect("a client without a connection");
-
-        Self {
-            info: info.clone(),
-            client,
-        }
     }
 }
 
