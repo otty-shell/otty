@@ -224,19 +224,10 @@ fn watch_stream(
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::net::UnixListener;
-    use std::path::Path;
-    use std::sync::mpsc;
-
-    use bollard::models::SystemVersion;
+    use hyper::body::Bytes;
 
     use super::*;
-    use crate::address::EngineAddress;
-    use crate::engine::EngineInfo;
-    use crate::testing::{
-        TempDir, read_request_line, write_response, write_stream_head,
-        write_stream_line,
-    };
+    use crate::testing::{Answer, FakeEngine};
     use crate::watch_event::ListKind;
 
     const CONTAINER_START: &str = r#"{"Type":"container","Action":"start","Actor":{"ID":"c1"},"scope":"local"}"#;
@@ -253,82 +244,32 @@ mod tests {
     /// How long a test waits for the watch at most.
     const TEST_LIMIT: Duration = Duration::from_secs(5);
 
-    fn engine(path: &Path) -> Engine {
-        let answer: SystemVersion =
-            serde_json::from_str(r#"{"ApiVersion":"1.44"}"#).expect("answer");
-        let info = EngineInfo::from_version(
-            &answer,
-            EngineAddress::Unix(path.to_path_buf()),
-        );
-
-        Engine::connect(&info).expect("engine")
+    /// An engine that refuses this many requests.
+    fn gone_engine(requests: usize) -> FakeEngine {
+        FakeEngine::start((0..requests).map(|_| Answer::Refused).collect())
     }
 
-    /// An engine whose socket file is still there but nothing listens on it
-    /// any more (bollard refuses to make a client for a missing file).
-    fn gone_engine(dir: &TempDir) -> Engine {
-        let path = dir.path().join("gone.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let engine = engine(&path);
-
-        drop(listener);
-        engine
+    /// The answer to `/events` with these event lines, then its end.
+    fn events_then_close(events: &'static [&'static str]) -> Answer {
+        Answer::stream("application/json", event_lines(events))
     }
 
-    /// One answer the fake engine gives, in the order the requests come.
-    enum Answer {
-        /// Stream these event lines, then close the connection.
-        EventsThenClose(&'static [&'static str]),
-        /// Stream these event lines and keep the connection open until the
-        /// test ends.
-        EventsThenWait(&'static [&'static str]),
-        /// Answer `/_ping`.
-        Pong,
+    /// The answer to `/events` with these event lines, then kept open.
+    fn events_then_wait(events: &'static [&'static str]) -> Answer {
+        let lines = event_lines(events).chain(stream::pending());
+
+        Answer::stream("application/json", lines)
     }
 
-    /// Serve `answers` one connection each and send back each request line.
-    /// The thread keeps waiting connections open until `hold` is dropped.
-    fn serve(
-        listener: UnixListener,
-        answers: Vec<Answer>,
-        hold: mpsc::Receiver<()>,
-    ) -> mpsc::Receiver<String> {
-        let (lines, received) = mpsc::channel();
+    fn event_lines(
+        events: &'static [&'static str],
+    ) -> impl Stream<Item = Bytes> {
+        stream::iter(events).map(|event| Bytes::from(format!("{event}\n")))
+    }
 
-        std::thread::spawn(move || {
-            let mut open = Vec::new();
-            let mut answers = answers.into_iter();
-            for mut stream in listener.incoming().flatten() {
-                let Some(line) = read_request_line(&mut stream) else {
-                    continue;
-                };
-                let _ = lines.send(line);
-                let Some(answer) = answers.next() else {
-                    break;
-                };
-                match answer {
-                    Answer::EventsThenClose(events) => {
-                        write_stream_head(&mut stream);
-                        for event in events {
-                            write_stream_line(&mut stream, event);
-                        }
-                    },
-                    Answer::EventsThenWait(events) => {
-                        write_stream_head(&mut stream);
-                        for event in events {
-                            write_stream_line(&mut stream, event);
-                        }
-                        open.push(stream);
-                    },
-                    Answer::Pong => {
-                        write_response(&mut stream, "200 OK", "OK");
-                    },
-                }
-            }
-            let _ = hold.recv();
-        });
-
-        received
+    /// The answer to `/_ping`.
+    fn pong() -> Answer {
+        Answer::from(("200 OK", String::from("OK")))
     }
 
     /// Take `count` events of the watch, with the time each one came.
@@ -361,28 +302,21 @@ mod tests {
 
     #[tokio::test]
     async fn changes_come_from_the_events_stream_and_end_with_it() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let (_hold, wait) = mpsc::channel();
-        let lines = serve(
-            listener,
-            vec![Answer::EventsThenClose(&[
-                CONTAINER_START,
-                CONTAINER_EXEC,
-                IMAGE_PULL,
-            ])],
-            wait,
-        );
+        let fake = FakeEngine::start(vec![events_then_close(&[
+            CONTAINER_START,
+            CONTAINER_EXEC,
+            IMAGE_PULL,
+        ])]);
 
-        let changes: Vec<ListKind> = engine(&path)
+        let changes: Vec<ListKind> = fake
+            .engine()
             .changes()
             .map(|change| change.expect("a change").list())
             .collect()
             .await;
 
         assert_eq!(changes, vec![ListKind::Containers, ListKind::Images]);
-        let line = lines.recv_timeout(TEST_LIMIT).expect("the request");
+        let line = &fake.requests()[0].line;
         assert!(line.starts_with("GET /events?"), "{line}");
         assert!(line.contains("filters="), "{line}");
         assert!(line.contains("network"), "{line}");
@@ -390,45 +324,33 @@ mod tests {
 
     #[tokio::test]
     async fn a_missing_engine_does_not_answer_the_ping() {
-        let dir = TempDir::new();
+        let fake = gone_engine(1);
 
-        let result = gone_engine(&dir).ping().await;
+        let result = fake.engine().ping().await;
 
         assert!(matches!(result, Err(EngineError::Request(_))), "{result:?}");
     }
 
     #[tokio::test]
     async fn a_running_engine_answers_the_ping() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let (_hold, wait) = mpsc::channel();
-        let lines = serve(listener, vec![Answer::Pong], wait);
+        let fake = FakeEngine::start(vec![pong()]);
 
-        let result = engine(&path).ping().await;
+        let result = fake.engine().ping().await;
 
         assert!(result.is_ok(), "{result:?}");
-        let line = lines.recv_timeout(TEST_LIMIT).expect("the request");
+        let line = &fake.requests()[0].line;
         assert!(line.starts_with("GET /_ping"), "{line}");
     }
 
     #[tokio::test]
     async fn changes_inside_the_gap_give_one_more_reload_after_it() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let (_hold, wait) = mpsc::channel();
-        let _lines = serve(
-            listener,
-            vec![Answer::EventsThenWait(&[
-                CONTAINER_START,
-                CONTAINER_DIE,
-                IMAGE_PULL,
-            ])],
-            wait,
-        );
+        let fake = FakeEngine::start(vec![events_then_wait(&[
+            CONTAINER_START,
+            CONTAINER_DIE,
+            IMAGE_PULL,
+        ])]);
 
-        let events = take_timed(watch_stream(engine(&path), FAST), 4).await;
+        let events = take_timed(watch_stream(fake.engine(), FAST), 4).await;
 
         let kinds: Vec<WatchEvent> =
             events.iter().map(|(event, _)| event.clone()).collect();
@@ -449,21 +371,13 @@ mod tests {
     /// the list reload waits, each start still comes at once.
     #[tokio::test]
     async fn every_container_start_comes_through_inside_the_gap() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let (_hold, wait) = mpsc::channel();
-        let _lines = serve(
-            listener,
-            vec![Answer::EventsThenWait(&[
-                CONTAINER_START,
-                CONTAINER_DIE,
-                CONTAINER_START,
-            ])],
-            wait,
-        );
+        let fake = FakeEngine::start(vec![events_then_wait(&[
+            CONTAINER_START,
+            CONTAINER_DIE,
+            CONTAINER_START,
+        ])]);
 
-        let events = take_timed(watch_stream(engine(&path), FAST), 4).await;
+        let events = take_timed(watch_stream(fake.engine(), FAST), 4).await;
 
         let kinds: Vec<WatchEvent> =
             events.iter().map(|(event, _)| event.clone()).collect();
@@ -482,21 +396,13 @@ mod tests {
 
     #[tokio::test]
     async fn a_broken_stream_is_opened_again_and_says_so() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let (_hold, wait) = mpsc::channel();
-        let lines = serve(
-            listener,
-            vec![
-                Answer::EventsThenClose(&[CONTAINER_START]),
-                Answer::Pong,
-                Answer::EventsThenWait(&[IMAGE_PULL]),
-            ],
-            wait,
-        );
+        let fake = FakeEngine::start(vec![
+            events_then_close(&[CONTAINER_START]),
+            pong(),
+            events_then_wait(&[IMAGE_PULL]),
+        ]);
 
-        let events = take_timed(watch_stream(engine(&path), FAST), 4).await;
+        let events = take_timed(watch_stream(fake.engine(), FAST), 4).await;
 
         let kinds: Vec<WatchEvent> =
             events.iter().map(|(event, _)| event.clone()).collect();
@@ -509,17 +415,18 @@ mod tests {
                 WatchEvent::Changed(ListKind::Images),
             ]
         );
-        let paths: Vec<String> = lines.try_iter().collect();
-        assert_eq!(paths.len(), 3, "{paths:?}");
-        assert!(paths[1].starts_with("GET /_ping"), "{paths:?}");
-        assert!(paths[2].starts_with("GET /events?"), "{paths:?}");
+        let requests = fake.requests();
+        assert_eq!(requests.len(), 3, "{requests:?}");
+        assert!(requests[1].line.starts_with("GET /_ping"), "{requests:?}");
+        assert!(requests[2].line.starts_with("GET /events?"), "{requests:?}");
     }
 
     #[tokio::test]
     async fn a_gone_engine_is_unreachable_and_tried_again_later() {
-        let dir = TempDir::new();
+        // The events, then two pings.
+        let fake = gone_engine(3);
 
-        let events = take_timed(watch_stream(gone_engine(&dir), FAST), 2).await;
+        let events = take_timed(watch_stream(fake.engine(), FAST), 2).await;
 
         assert_eq!(events[0].0, WatchEvent::Unreachable);
         assert_eq!(events[1].0, WatchEvent::Unreachable);

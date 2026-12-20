@@ -6,7 +6,11 @@ use bollard::query_parameters::{
     ListContainersOptions, ListImagesOptions, ListVolumesOptions,
 };
 use bollard::{API_DEFAULT_VERSION, ClientVersion, Docker};
+#[cfg(test)]
+use bollard::{BollardRequest, errors::Error as BollardError};
 use futures_util::future::try_join4;
+#[cfg(test)]
+use hyper::{Response, body::Incoming};
 
 mod container_actions;
 mod container_run;
@@ -194,6 +198,32 @@ impl Engine {
     }
 }
 
+#[cfg(test)]
+impl Engine {
+    /// Like [`Self::connect`], but every request goes through `transport`
+    /// instead of the address in `info`.
+    pub(crate) fn connect_through<T, R>(info: &EngineInfo, transport: T) -> Self
+    where
+        T: Fn(BollardRequest) -> R + Send + Sync + 'static,
+        R: Future<Output = Result<Response<Incoming>, BollardError>>
+            + Send
+            + 'static,
+    {
+        let client = Docker::connect_with_custom_transport(
+            transport,
+            Some("http://fake-engine"),
+            REQUEST_TIMEOUT_SECS,
+            &request_api_version(info.api_version()),
+        )
+        .expect("a client without a connection");
+
+        Self {
+            info: info.clone(),
+            client,
+        }
+    }
+}
+
 /// Make a bollard client for an address. bollard does not connect yet.
 pub(crate) fn open_client(
     address: &EngineAddress,
@@ -251,17 +281,12 @@ fn all_containers() -> ListContainersOptions {
 mod tests {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::net::UnixListener;
     use std::path::Path;
-    use std::thread::JoinHandle;
 
     use bollard::models::SystemVersion;
 
     use super::*;
-    use crate::testing::{
-        DOCKER_CONTAINERS, PODMAN_CONTAINERS, TempDir, read_request_line,
-        write_response,
-    };
+    use crate::testing::{DOCKER_CONTAINERS, FakeEngine, PODMAN_CONTAINERS};
 
     const DOCKER_IMAGES: &str =
         include_str!("../../tests/fixtures/docker-images.json");
@@ -316,33 +341,18 @@ mod tests {
         )
     }
 
-    /// Serve `requests` requests from the fixture answers by path and return
-    /// the request lines in the order they came.
-    fn serve(
-        listener: UnixListener,
-        requests: usize,
-        answers: Answers,
-    ) -> JoinHandle<Vec<String>> {
-        std::thread::spawn(move || {
-            let mut lines = Vec::new();
-            for mut stream in listener.incoming().take(requests).flatten() {
-                let Some(line) = read_request_line(&mut stream) else {
-                    continue;
-                };
-                let body = if line.contains("/containers/json") {
-                    answers.containers
-                } else if line.contains("/images/json") {
-                    answers.images
-                } else if line.contains("/volumes") {
-                    answers.volumes
-                } else {
-                    answers.networks
-                };
-                write_response(&mut stream, "200 OK", body);
-                lines.push(line);
-            }
-            lines
-        })
+    /// An engine that gives `answers`, in the order `resources` asks.
+    fn lists(answers: Answers) -> FakeEngine {
+        let bodies = [
+            answers.containers,
+            answers.images,
+            answers.volumes,
+            answers.networks,
+        ];
+
+        FakeEngine::start(
+            bodies.map(|body| ("200 OK", String::from(body))).into(),
+        )
     }
 
     /// The path of a request line without its query. bollard 0.21.1 sends
@@ -422,11 +432,8 @@ mod tests {
 
     #[tokio::test]
     async fn docker_resources_are_loaded_at_its_capped_version() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let server = serve(listener, 4, DOCKER);
-        let engine = Engine::connect(&info(&path, "1.56")).expect("engine");
+        let fake = lists(DOCKER);
+        let engine = fake.engine_with_version(r#"{"ApiVersion":"1.56"}"#);
 
         let resources = engine.resources().await.expect("resources");
 
@@ -441,11 +448,10 @@ mod tests {
             .expect("busybox");
         assert_eq!(busybox.containers(), 6);
         assert_eq!(engine.client.client_version(), version(1, 53));
-        let mut paths: Vec<String> = server
-            .join()
-            .expect("server thread")
+        let mut paths: Vec<String> = fake
+            .requests()
             .iter()
-            .map(|line| plain_path(line, "1.53"))
+            .map(|request| plain_path(&request.line, "1.53"))
             .collect();
         paths.sort();
         assert_eq!(
@@ -456,26 +462,23 @@ mod tests {
 
     #[tokio::test]
     async fn container_list_asks_for_stopped_containers_too() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let server = serve(listener, 1, DOCKER);
-        let engine = Engine::connect(&info(&path, "1.44")).expect("engine");
+        let fake = FakeEngine::start(vec![(
+            "200 OK",
+            String::from(DOCKER_CONTAINERS),
+        )]);
 
-        engine.containers().await.expect("containers");
+        fake.engine().containers().await.expect("containers");
 
-        let lines = server.join().expect("server thread");
-        assert_eq!(lines.len(), 1);
-        assert!(lines[0].contains("all=true"), "{}", lines[0]);
+        let requests = fake.requests();
+        assert_eq!(requests.len(), 1);
+        let line = &requests[0].line;
+        assert!(line.contains("all=true"), "{line}");
     }
 
     #[tokio::test]
     async fn podman_lists_are_loaded_one_by_one_at_its_version() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let server = serve(listener, 4, PODMAN);
-        let engine = Engine::connect(&info(&path, "1.44")).expect("engine");
+        let fake = lists(PODMAN);
+        let engine = fake.engine_with_version(r#"{"ApiVersion":"1.44"}"#);
 
         let containers = engine.containers().await.expect("containers");
         let images = engine.images(&containers).await.expect("images");
@@ -496,11 +499,10 @@ mod tests {
         );
         assert_eq!(networks.len(), 2);
         assert_eq!(engine.client.client_version(), version(1, 44));
-        let paths: Vec<String> = server
-            .join()
-            .expect("server thread")
+        let paths: Vec<String> = fake
+            .requests()
             .iter()
-            .map(|line| plain_path(line, "1.44"))
+            .map(|request| plain_path(&request.line, "1.44"))
             .collect();
         assert_eq!(
             paths,
@@ -510,28 +512,16 @@ mod tests {
 
     #[tokio::test]
     async fn engine_error_answer_is_a_request_error_with_its_message() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let server = std::thread::spawn(move || {
-            if let Some(mut stream) = listener.incoming().flatten().next()
-                && read_request_line(&mut stream).is_some()
-            {
-                write_response(
-                    &mut stream,
-                    "500 Internal Server Error",
-                    r#"{"message":"storage is broken"}"#,
-                );
-            }
-        });
-        let engine = Engine::connect(&info(&path, "1.44")).expect("engine");
+        let fake = FakeEngine::start(vec![(
+            "500 Internal Server Error",
+            String::from(r#"{"message":"storage is broken"}"#),
+        )]);
 
-        let result = engine.containers().await;
+        let result = fake.engine().containers().await;
 
         let Err(error @ EngineError::Request(_)) = result else {
             panic!("expected a request error, got {result:?}");
         };
         assert!(error.to_string().contains("storage is broken"), "{error}");
-        server.join().expect("server thread");
     }
 }

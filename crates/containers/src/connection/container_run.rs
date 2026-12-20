@@ -36,7 +36,7 @@ mod tests {
             ("201 Created", CREATED.to_string()),
             ("204 No Content", String::new()),
         ]);
-        let engine = Engine::connect(fake.info()).expect("engine");
+        let engine = fake.engine();
         let request = RunRequest::new("nginx:1.27")
             .with_name("otty-fx-web")
             .with_port(PublishedPort::new(Some(8081), 80, PortProtocol::Tcp));
@@ -76,7 +76,7 @@ mod tests {
                 r#"{"message":"Conflict. The container name \"/web\" is already in use"}"#,
             ),
         )]);
-        let engine = Engine::connect(fake.info()).expect("engine");
+        let engine = fake.engine();
 
         let result = engine
             .run_container(&RunRequest::new("nginx").with_name("web"))
@@ -104,7 +104,7 @@ mod tests {
                 ),
             ),
         ]);
-        let engine = Engine::connect(fake.info()).expect("engine");
+        let engine = fake.engine();
 
         let result = engine.run_container(&RunRequest::new("nginx")).await;
 

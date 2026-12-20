@@ -427,33 +427,18 @@ fn pieces_of(mut text: String) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
-    use std::os::unix::net::UnixListener;
-    use std::path::Path;
-    use std::thread::JoinHandle;
-
-    use bollard::models::SystemVersion;
+    use hyper::body::Bytes;
 
     use super::*;
-    use crate::address::EngineAddress;
-    use crate::engine::EngineInfo;
-    use crate::testing::{TempDir, read_request_line, write_response};
+    use crate::testing::{Answer, FakeEngine};
 
     /// Stream kinds of the engine's multiplexed log format.
     const STDOUT: u8 = 1;
     const STDERR: u8 = 2;
 
-    fn engine_at(path: &Path) -> Engine {
-        let answer: SystemVersion =
-            serde_json::from_str(r#"{"Version":"1.0","ApiVersion":"1.44"}"#)
-                .expect("version answer");
-        let info = EngineInfo::from_version(
-            &answer,
-            EngineAddress::Unix(path.to_path_buf()),
-        );
-
-        Engine::connect(&info).expect("engine")
-    }
+    /// Content types of a log answer: with stream kinds, and of a terminal.
+    const MULTIPLEXED: &str = "application/vnd.docker.multiplexed-stream";
+    const TERMINAL: &str = "application/vnd.docker.raw-stream";
 
     /// One frame of the multiplexed log format: kind, three zero bytes, the
     /// big-endian length, then the text.
@@ -470,59 +455,18 @@ mod tests {
         frame
     }
 
-    /// Answer one request with a log `body` and close the connection, as an
-    /// engine does when the container stops; return the request line.
-    fn serve_logs(
-        listener: UnixListener,
-        content_type: &'static str,
-        body: Vec<u8>,
-    ) -> JoinHandle<String> {
-        std::thread::spawn(move || {
-            for mut stream in listener.incoming().flatten() {
-                let Some(line) = read_request_line(&mut stream) else {
-                    continue;
-                };
-                let length = body.len();
-                let head = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
-                );
-                let _ = stream.write_all(head.as_bytes());
-                let _ = stream.write_all(&body);
-                return line;
-            }
-            String::new()
-        })
+    /// The answer to a logs request with this whole `body`, as from a
+    /// container that stopped.
+    fn logs(content_type: &'static str, body: Vec<u8>) -> Answer {
+        Answer::whole("200 OK", content_type, body)
     }
 
-    /// Answer the inspect request with `inspect`, then the logs request with
-    /// a log `body`, on one connection each; return both request lines.
-    fn serve_run(
-        listener: UnixListener,
-        inspect: &'static str,
-        body: Vec<u8>,
-    ) -> JoinHandle<Vec<String>> {
-        std::thread::spawn(move || {
-            let mut requests = Vec::new();
-            for mut stream in listener.incoming().flatten() {
-                let Some(line) = read_request_line(&mut stream) else {
-                    continue;
-                };
-                let is_logs = line.contains("/logs");
-                requests.push(line);
-                if !is_logs {
-                    write_response(&mut stream, "200 OK", inspect);
-                    continue;
-                }
-                let length = body.len();
-                let head = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.docker.multiplexed-stream\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
-                );
-                let _ = stream.write_all(head.as_bytes());
-                let _ = stream.write_all(&body);
-                break;
-            }
-            requests
-        })
+    /// The answers to an inspect request and then a logs request.
+    fn run_and_logs(inspect: &str, body: Vec<u8>) -> Vec<Answer> {
+        vec![
+            Answer::from(("200 OK", String::from(inspect))),
+            logs(MULTIPLEXED, body),
+        ]
     }
 
     /// The text the reader of a run shows for `line`.
@@ -1111,18 +1055,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_followed_container_tells_the_position_of_each_line() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
         let mut body = frame(STDOUT, &format!("{SHARED_TIME} a\n"));
         body.extend(frame(STDOUT, &format!("{SHARED_TIME} b\n")));
-        let server = serve_logs(
-            listener,
-            "application/vnd.docker.multiplexed-stream",
-            body,
-        );
+        let fake = FakeEngine::start(vec![logs(MULTIPLEXED, body)]);
 
-        let lines: Vec<LogLine> = engine_at(&path)
+        let lines: Vec<LogLine> = fake
+            .engine()
             .follow_logs("c178", 500)
             .try_collect()
             .await
@@ -1133,7 +1071,7 @@ mod tests {
             lines[1].position(),
             Some(LogPosition::new(SHARED_NANOS, 2))
         );
-        let line = server.join().expect("server thread");
+        let line = &fake.requests()[0].line;
         assert!(line.contains("timestamps=true"), "{line}");
     }
 
@@ -1142,20 +1080,14 @@ mod tests {
     /// back and are dropped, in one request and without an inspect.
     #[tokio::test]
     async fn going_on_asks_since_that_second_and_gives_only_the_rest() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
         let mut body = frame(STDOUT, &format!("{SHARED_TIME} a\n"));
         body.extend(frame(STDOUT, &format!("{SHARED_TIME} b\n")));
         body.extend(frame(STDERR, &format!("{SHARED_TIME} c\n")));
         body.extend(frame(STDOUT, "2026-11-04T00:05:09Z d\n"));
-        let server = serve_logs(
-            listener,
-            "application/vnd.docker.multiplexed-stream",
-            body,
-        );
+        let fake = FakeEngine::start(vec![logs(MULTIPLEXED, body)]);
 
-        let lines: Vec<LogLine> = engine_at(&path)
+        let lines: Vec<LogLine> = fake
+            .engine()
             .follow_logs_after("c178", LogPosition::new(SHARED_NANOS, 2), 5000)
             .try_collect()
             .await
@@ -1166,7 +1098,7 @@ mod tests {
             lines[0].position(),
             Some(LogPosition::new(SHARED_NANOS, 3))
         );
-        let line = server.join().expect("server thread");
+        let line = &fake.requests()[0].line;
         assert!(line.contains("/containers/c178/logs?"), "{line}");
         for query in [
             "follow=true",
@@ -1182,48 +1114,33 @@ mod tests {
 
     #[tokio::test]
     async fn the_run_of_a_container_comes_from_inspect() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let server = std::thread::spawn(move || {
-            let mut stream =
-                listener.incoming().flatten().next().expect("a client");
-            let line = read_request_line(&mut stream).expect("a request");
-            write_response(
-                &mut stream,
-                "200 OK",
+        let fake = FakeEngine::start(vec![(
+            "200 OK",
+            String::from(
                 r#"{"Id":"c178","State":{"Running":true,"StartedAt":"2026-11-04T00:05:06.5Z","FinishedAt":"0001-01-01T00:00:00Z"}}"#,
-            );
-            line
-        });
+            ),
+        )]);
 
-        let run = engine_at(&path)
-            .container_run("c178")
-            .await
-            .expect("the run");
+        let run = fake.engine().container_run("c178").await.expect("the run");
 
         assert!(run.is_running());
         assert_eq!(run.started_at, unix_nanos("2026-11-04T00:05:06.5Z"));
-        let line = server.join().expect("server thread");
+        let line = &fake.requests()[0].line;
         assert!(line.contains("/containers/c178/json"), "{line}");
     }
 
     #[tokio::test]
     async fn the_latest_run_gets_only_its_own_lines_without_their_times() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
         let mut body = frame(STDOUT, "2026-11-03T17:46:21.102Z tick 5\n");
         body.extend(frame(STDOUT, "2026-11-03T17:46:21.856Z bye\n"));
         body.extend(frame(STDERR, "2026-11-03T17:46:22.049Z hello\n"));
         body.extend(frame(STDOUT, "2026-11-03T17:46:22.050Z tick 0\n"));
-        let server = serve_run(
-            listener,
+        let fake = FakeEngine::start(run_and_logs(
             r#"{"Id":"c178","State":{"Status":"running","StartedAt":"2026-11-03T17:46:21.956057283Z","FinishedAt":"2026-11-03T17:46:21.857758301Z"}}"#,
             body,
-        );
+        ));
 
-        let engine = engine_at(&path);
+        let engine = fake.engine();
         let run = engine.container_run("c178").await.expect("the run");
         let lines: Vec<LogLine> = engine
             .follow_latest_run_logs("c178", &run, 500)
@@ -1232,13 +1149,13 @@ mod tests {
             .expect("log lines");
 
         assert_eq!(texts(&lines), ["hello", "tick 0"]);
-        let requests = server.join().expect("server thread");
+        let requests = fake.requests();
         assert_eq!(requests.len(), 2, "{requests:?}");
         assert!(
-            requests[0].contains("/containers/c178/json"),
+            requests[0].line.contains("/containers/c178/json"),
             "{requests:?}"
         );
-        let logs = &requests[1];
+        let logs = &requests[1].line;
         assert!(logs.contains("/containers/c178/logs?"), "{logs}");
         for query in [
             "follow=true",
@@ -1254,17 +1171,13 @@ mod tests {
 
     #[tokio::test]
     async fn the_first_run_of_a_container_gets_every_line() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
         let body = frame(STDOUT, "2026-11-03T17:46:19.718Z hello\n");
-        let server = serve_run(
-            listener,
+        let fake = FakeEngine::start(run_and_logs(
             r#"{"Id":"c178","State":{"StartedAt":"2026-11-03T17:46:21Z","FinishedAt":"0001-01-01T00:00:00Z"}}"#,
             body,
-        );
+        ));
 
-        let engine = engine_at(&path);
+        let engine = fake.engine();
         let run = engine.container_run("c178").await.expect("the run");
         let lines: Vec<LogLine> = engine
             .follow_latest_run_logs("c178", &run, 500)
@@ -1273,30 +1186,20 @@ mod tests {
             .expect("log lines");
 
         assert_eq!(texts(&lines), ["hello"]);
-        let requests = server.join().expect("server thread");
-        assert!(!requests[1].contains("since=1"), "{requests:?}");
+        let requests = fake.requests();
+        assert!(!requests[1].line.contains("since=1"), "{requests:?}");
     }
 
     #[tokio::test]
     async fn a_gone_container_has_no_run_to_read() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let server = std::thread::spawn(move || {
-            if let Some(mut stream) = listener.incoming().flatten().next()
-                && read_request_line(&mut stream).is_some()
-            {
-                write_response(
-                    &mut stream,
-                    "404 Not Found",
-                    r#"{"message":"No such container: gone"}"#,
-                );
-            }
-        });
+        let fake = FakeEngine::start(vec![(
+            "404 Not Found",
+            String::from(r#"{"message":"No such container: gone"}"#),
+        )]);
 
-        let result = engine_at(&path).container_run("gone").await;
+        let result = fake.engine().container_run("gone").await;
 
-        server.join().expect("server thread");
+        fake.requests();
         let Err(error) = result else {
             panic!("expected an error, got {result:?}");
         };
@@ -1305,19 +1208,13 @@ mod tests {
 
     #[tokio::test]
     async fn stdout_and_stderr_lines_come_in_the_engine_order() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
         let mut body = frame(STDOUT, "starting\nlistening on :80\n");
         body.extend(frame(STDERR, "warning: no config\n"));
         body.extend(frame(STDOUT, "ready\r\n"));
-        let server = serve_logs(
-            listener,
-            "application/vnd.docker.multiplexed-stream",
-            body,
-        );
+        let fake = FakeEngine::start(vec![logs(MULTIPLEXED, body)]);
 
-        let lines: Vec<LogLine> = engine_at(&path)
+        let lines: Vec<LogLine> = fake
+            .engine()
             .follow_logs("1f3a9c2e", 500)
             .try_collect()
             .await
@@ -1332,7 +1229,7 @@ mod tests {
                 "ready"
             ]
         );
-        let line = server.join().expect("server thread");
+        let line = &fake.requests()[0].line;
         assert!(line.contains("/containers/1f3a9c2e/logs?"), "{line}");
         for query in [
             "follow=true",
@@ -1347,14 +1244,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_terminal_container_sends_plain_lines() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
         let body = b"$ ls\r\nbin  etc\r\nlast line without a break".to_vec();
-        let server =
-            serve_logs(listener, "application/vnd.docker.raw-stream", body);
+        let fake = FakeEngine::start(vec![logs(TERMINAL, body)]);
 
-        let lines: Vec<LogLine> = engine_at(&path)
+        let lines: Vec<LogLine> = fake
+            .engine()
             .follow_logs("b93d6f0a", 10)
             .try_collect()
             .await
@@ -1364,7 +1258,7 @@ mod tests {
             texts(&lines),
             ["$ ls", "bin  etc", "last line without a break"]
         );
-        let line = server.join().expect("server thread");
+        let line = &fake.requests()[0].line;
         assert!(line.contains("tail=10"), "{line}");
     }
 
@@ -1373,23 +1267,17 @@ mod tests {
     /// still be the plain logs request.
     #[tokio::test]
     async fn the_engine_sees_a_plain_logs_request() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let server = serve_logs(
-            listener,
-            "application/vnd.docker.raw-stream",
-            Vec::new(),
-        );
+        let fake = FakeEngine::start(vec![logs(TERMINAL, Vec::new())]);
 
-        let lines: Vec<LogLine> = engine_at(&path)
+        let lines: Vec<LogLine> = fake
+            .engine()
             .follow_logs_after("c178", LogPosition::new(SHARED_NANOS, 2), 5000)
             .try_collect()
             .await
             .expect("log lines");
 
         assert!(lines.is_empty());
-        let line = server.join().expect("server thread");
+        let line = &fake.requests()[0].line;
         assert_eq!(
             line,
             "GET /containers/c178/logs?follow=true&stdout=true&stderr=true&timestamps=true&tail=5000&since=1793750708 HTTP/1.1"
@@ -1398,21 +1286,18 @@ mod tests {
 
     #[tokio::test]
     async fn a_terminal_stream_without_a_line_break_comes_in_bounded_lines() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
         let text = "語".repeat(100_000);
         let body = format!("{SHARED_TIME} {text}").into_bytes();
-        let server =
-            serve_logs(listener, "application/vnd.docker.raw-stream", body);
+        let fake = FakeEngine::start(vec![logs(TERMINAL, body)]);
 
-        let lines: Vec<LogLine> = engine_at(&path)
+        let lines: Vec<LogLine> = fake
+            .engine()
             .follow_logs("b93d6f0a", 10)
             .try_collect()
             .await
             .expect("log lines");
 
-        server.join().expect("server thread");
+        fake.requests();
         assert!(lines.len() > 4);
         assert!(
             lines
@@ -1426,34 +1311,20 @@ mod tests {
     /// no line break has come: nothing here waits for one.
     #[tokio::test]
     async fn a_terminal_stream_gives_lines_before_any_line_break_comes() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let (release, released) = std::sync::mpsc::channel::<()>();
-        let server = std::thread::spawn(move || {
-            let mut stream =
-                listener.incoming().flatten().next().expect("a client");
-            read_request_line(&mut stream).expect("a request");
-            let body = format!("{SHARED_TIME} {}", "x".repeat(200_000));
-            let head = "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.docker.raw-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
-            let size = body.len();
-            stream.write_all(head.as_bytes()).expect("the head");
-            stream
-                .write_all(format!("{size:x}\r\n{body}\r\n").as_bytes())
-                .expect("a chunk");
-            let _ = released.recv();
-            let _ = stream.write_all(b"0\r\n\r\n");
-        });
+        let body = format!("{SHARED_TIME} {}", "x".repeat(200_000));
+        let (release, released) = tokio::sync::oneshot::channel::<()>();
+        let held_open = stream::once(released).filter_map(|_| async { None });
+        let fake = FakeEngine::start(vec![Answer::stream(
+            TERMINAL,
+            stream::iter([Bytes::from(body)]).chain(held_open),
+        )]);
 
-        let mut lines = engine_at(&path).follow_logs("b93d6f0a", 10);
+        let mut lines = fake.engine().follow_logs("b93d6f0a", 10);
         let wait = std::time::Duration::from_secs(10);
         let first = tokio::time::timeout(wait, lines.next()).await;
 
-        release.send(()).expect("the server waits");
-        // The rest is read before the join: where the socket buffer is smaller
-        // than the body (8 KB on macOS), the server's write waits for it.
+        release.send(()).expect("the stream is still open");
         let _rest: Vec<_> = lines.collect().await;
-        server.join().expect("server thread");
 
         let line = first
             .expect("a line before the stream ended")
@@ -1467,58 +1338,40 @@ mod tests {
     /// piece of a long line, the next one goes on from that piece's position.
     #[tokio::test]
     async fn a_new_stream_goes_on_after_a_piece_of_a_long_line() {
-        let dir = TempDir::new();
         let text = "x".repeat(3 * MAX_LOG_LINE_BYTES);
         let body = long_answer(&text);
-        let kind = "application/vnd.docker.multiplexed-stream";
+        let fake = FakeEngine::start(vec![
+            logs(MULTIPLEXED, body.clone()),
+            logs(MULTIPLEXED, body),
+        ]);
+        let engine = fake.engine();
 
-        let first_path = dir.path().join("first.sock");
-        let listener = UnixListener::bind(&first_path).expect("bind");
-        let server = serve_logs(listener, kind, body.clone());
-        let lines: Vec<LogLine> = engine_at(&first_path)
+        let lines: Vec<LogLine> = engine
             .follow_logs("c178", 500)
             .try_collect()
             .await
             .expect("log lines");
-        server.join().expect("server thread");
         let position = lines[1].position().expect("a position");
-
-        let next_path = dir.path().join("next.sock");
-        let listener = UnixListener::bind(&next_path).expect("bind");
-        let server = serve_logs(listener, kind, body);
-        let rest: Vec<LogLine> = engine_at(&next_path)
+        let rest: Vec<LogLine> = engine
             .follow_logs_after("c178", position, 5000)
             .try_collect()
             .await
             .expect("log lines");
-        server.join().expect("server thread");
 
         assert_eq!(rest, lines[2..]);
     }
 
     #[tokio::test]
     async fn an_engine_error_ends_the_stream_with_its_message() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let server = std::thread::spawn(move || {
-            if let Some(mut stream) = listener.incoming().flatten().next()
-                && read_request_line(&mut stream).is_some()
-            {
-                write_response(
-                    &mut stream,
-                    "404 Not Found",
-                    r#"{"message":"No such container: gone"}"#,
-                );
-            }
-        });
+        let fake = FakeEngine::start(vec![(
+            "404 Not Found",
+            String::from(r#"{"message":"No such container: gone"}"#),
+        )]);
 
-        let result: Result<Vec<LogLine>, EngineError> = engine_at(&path)
-            .follow_logs("gone", 500)
-            .try_collect()
-            .await;
+        let result: Result<Vec<LogLine>, EngineError> =
+            fake.engine().follow_logs("gone", 500).try_collect().await;
 
-        server.join().expect("server thread");
+        fake.requests();
         let Err(error) = result else {
             panic!("expected an error, got {result:?}");
         };
