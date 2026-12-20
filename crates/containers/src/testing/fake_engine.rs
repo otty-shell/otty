@@ -8,9 +8,9 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use bollard::BollardRequest;
 use bollard::errors::Error as BollardError;
 use bollard::models::SystemVersion;
+use bollard::{BollardRequest, Docker};
 use futures_util::stream::{Stream, StreamExt};
 use http_body_util::combinators::UnsyncBoxBody;
 use http_body_util::{BodyExt, Full, StreamBody};
@@ -23,7 +23,7 @@ use tokio::io::DuplexStream;
 use tokio::task::JoinSet;
 
 use crate::address::EngineAddress;
-use crate::connection::Engine;
+use crate::connection::{Engine, REQUEST_TIMEOUT_SECS, request_api_version};
 use crate::engine::EngineInfo;
 
 /// How much of an answer waits in memory until the test reads it.
@@ -147,7 +147,7 @@ impl FakeEngine {
         let answers = Arc::clone(&self.answers);
         let requests = Arc::clone(&self.requests);
         let connections = Arc::clone(&self.connections);
-        Engine::connect_through(&info, move |request| {
+        let transport = move |request: BollardRequest| {
             let answer = answers.lock().expect("answers").pop();
             let Some(answer) = answer else {
                 let (method, uri) = (request.method(), request.uri());
@@ -160,7 +160,16 @@ impl FakeEngine {
                 Arc::clone(&requests),
                 Arc::clone(&connections),
             )
-        })
+        };
+        let client = Docker::connect_with_custom_transport(
+            transport,
+            Some("http://fake-engine"),
+            REQUEST_TIMEOUT_SECS,
+            &request_api_version(info.api_version()),
+        )
+        .expect("a client without a connection");
+
+        Engine::with_client(&info, client)
     }
 }
 

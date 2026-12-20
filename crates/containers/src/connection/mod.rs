@@ -12,8 +12,6 @@ mod container_actions;
 mod container_run;
 mod image_pull;
 mod resource_actions;
-#[cfg(test)]
-mod testing;
 
 use crate::address::EngineAddress;
 use crate::container::Container;
@@ -32,7 +30,7 @@ pub(crate) const BASELINE_API_VERSION: ClientVersion = ClientVersion {
     minor_version: 40,
 };
 /// bollard's limit for one request, in seconds.
-const REQUEST_TIMEOUT_SECS: u64 = 30;
+pub(crate) const REQUEST_TIMEOUT_SECS: u64 = 30;
 
 /// Why talking to an engine failed.
 #[derive(Debug, thiserror::Error)]
@@ -118,10 +116,15 @@ impl Engine {
         let client =
             open_client(info.address(), REQUEST_TIMEOUT_SECS, &version)?;
 
-        Ok(Self {
+        Ok(Self::with_client(info, client))
+    }
+
+    /// A connection that sends its requests through `client`.
+    pub(crate) fn with_client(info: &EngineInfo, client: Docker) -> Self {
+        Self {
             info: info.clone(),
             client,
-        })
+        }
     }
 
     /// Load all four lists at once (entering Containers mode, Refresh). The four
@@ -219,7 +222,7 @@ pub(crate) fn open_client(
 
 /// The API version for the client: what the engine reported, at most
 /// bollard's default; the baseline when the engine said nothing readable.
-fn request_api_version(reported: Option<&str>) -> ClientVersion {
+pub(crate) fn request_api_version(reported: Option<&str>) -> ClientVersion {
     let Some(reported) = reported.and_then(parse_api_version) else {
         return BASELINE_API_VERSION;
     };
