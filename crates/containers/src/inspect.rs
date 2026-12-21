@@ -67,45 +67,8 @@ fn pretty(
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::net::UnixListener;
-    use std::path::Path;
-    use std::thread::JoinHandle;
-
-    use bollard::models::SystemVersion;
-
     use super::*;
-    use crate::address::EngineAddress;
-    use crate::engine::EngineInfo;
-    use crate::testing::{TempDir, read_request_line, write_response};
-
-    fn engine_at(path: &Path) -> Engine {
-        let answer: SystemVersion =
-            serde_json::from_str(r#"{"Version":"1.0","ApiVersion":"1.44"}"#)
-                .expect("version answer");
-        let info = EngineInfo::from_version(
-            &answer,
-            EngineAddress::Unix(path.to_path_buf()),
-        );
-
-        Engine::connect(&info).expect("engine")
-    }
-
-    /// Answer one request with `status` and `body`; return its request line.
-    fn serve_one(
-        listener: UnixListener,
-        status: &'static str,
-        body: &'static str,
-    ) -> JoinHandle<String> {
-        std::thread::spawn(move || {
-            for mut stream in listener.incoming().flatten() {
-                if let Some(line) = read_request_line(&mut stream) {
-                    write_response(&mut stream, status, body);
-                    return line;
-                }
-            }
-            String::new()
-        })
-    }
+    use crate::testing::FakeEngine;
 
     /// The path of a request line, without its query.
     fn path_of(line: &str) -> &str {
@@ -116,45 +79,41 @@ mod tests {
 
     #[tokio::test]
     async fn a_container_is_inspected_as_pretty_json() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let server = serve_one(
-            listener,
+        let fake = FakeEngine::start(vec![(
             "200 OK",
-            r#"{"Id":"1f3a9c2e","Name":"/web","State":{"Status":"running"}}"#,
-        );
+            String::from(
+                r#"{"Id":"1f3a9c2e","Name":"/web","State":{"Status":"running"}}"#,
+            ),
+        )]);
 
-        let json = engine_at(&path)
+        let json = fake
+            .engine()
             .inspect_container("1f3a9c2e")
             .await
             .expect("inspect");
 
-        let line = server.join().expect("server thread");
+        let line = &fake.requests()[0].line;
         assert!(line.starts_with("GET "), "{line}");
-        assert_eq!(path_of(&line), "/containers/1f3a9c2e/json");
+        assert_eq!(path_of(line), "/containers/1f3a9c2e/json");
         assert!(json.contains("\n  \"Id\": \"1f3a9c2e\""), "{json}");
         assert!(json.contains("\n    \"Status\": \"running\""), "{json}");
     }
 
     #[tokio::test]
     async fn an_image_is_inspected_as_pretty_json() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let server = serve_one(
-            listener,
+        let fake = FakeEngine::start(vec![(
             "200 OK",
-            r#"{"Id":"sha256:3b25","RepoTags":["busybox:1.37"]}"#,
-        );
+            String::from(r#"{"Id":"sha256:3b25","RepoTags":["busybox:1.37"]}"#),
+        )]);
 
-        let json = engine_at(&path)
+        let json = fake
+            .engine()
             .inspect_image("sha256:3b25")
             .await
             .expect("inspect");
 
-        let line = server.join().expect("server thread");
-        assert_eq!(path_of(&line), "/images/sha256:3b25/json");
+        let line = &fake.requests()[0].line;
+        assert_eq!(path_of(line), "/images/sha256:3b25/json");
         assert!(
             json.contains("\n  \"RepoTags\": [\n    \"busybox:1.37\"\n  ]")
         );
@@ -162,60 +121,54 @@ mod tests {
 
     #[tokio::test]
     async fn a_volume_is_inspected_as_pretty_json() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let server = serve_one(
-            listener,
+        let fake = FakeEngine::start(vec![(
             "200 OK",
-            r#"{"Name":"otty-fx-data","Driver":"local","Mountpoint":"/var/lib/docker/volumes/otty-fx-data/_data","Labels":{},"Scope":"local","Options":{}}"#,
-        );
+            String::from(
+                r#"{"Name":"otty-fx-data","Driver":"local","Mountpoint":"/var/lib/docker/volumes/otty-fx-data/_data","Labels":{},"Scope":"local","Options":{}}"#,
+            ),
+        )]);
 
-        let json = engine_at(&path)
+        let json = fake
+            .engine()
             .inspect_volume("otty-fx-data")
             .await
             .expect("inspect");
 
-        let line = server.join().expect("server thread");
-        assert_eq!(path_of(&line), "/volumes/otty-fx-data");
+        let line = &fake.requests()[0].line;
+        assert_eq!(path_of(line), "/volumes/otty-fx-data");
         assert!(json.contains("\n  \"Driver\": \"local\""), "{json}");
     }
 
     #[tokio::test]
     async fn a_network_is_inspected_as_pretty_json() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let server = serve_one(
-            listener,
+        let fake = FakeEngine::start(vec![(
             "200 OK",
-            r#"{"Name":"otty-fx-net","Id":"9c1e","Driver":"bridge","Scope":"local"}"#,
-        );
+            String::from(
+                r#"{"Name":"otty-fx-net","Id":"9c1e","Driver":"bridge","Scope":"local"}"#,
+            ),
+        )]);
 
-        let json = engine_at(&path)
+        let json = fake
+            .engine()
             .inspect_network("9c1e")
             .await
             .expect("inspect");
 
-        let line = server.join().expect("server thread");
-        assert_eq!(path_of(&line), "/networks/9c1e");
+        let line = &fake.requests()[0].line;
+        assert_eq!(path_of(line), "/networks/9c1e");
         assert!(json.contains("\n  \"Name\": \"otty-fx-net\""), "{json}");
     }
 
     #[tokio::test]
     async fn a_missing_item_is_a_request_error_with_the_engine_message() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let server = serve_one(
-            listener,
+        let fake = FakeEngine::start(vec![(
             "404 Not Found",
-            r#"{"message":"No such container: gone"}"#,
-        );
+            String::from(r#"{"message":"No such container: gone"}"#),
+        )]);
 
-        let result = engine_at(&path).inspect_container("gone").await;
+        let result = fake.engine().inspect_container("gone").await;
 
-        server.join().expect("server thread");
+        fake.requests();
         let Err(error @ EngineError::Request(_)) = result else {
             panic!("expected a request error, got {result:?}");
         };

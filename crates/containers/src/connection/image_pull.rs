@@ -55,7 +55,7 @@ mod tests {
     #[tokio::test]
     async fn a_pull_asks_for_the_image_and_tag_and_reports_each_step() {
         let fake = FakeEngine::start(vec![("200 OK", FIXTURE.to_string())]);
-        let engine = Engine::connect(fake.info()).expect("engine");
+        let engine = fake.engine();
 
         let updates: Vec<Result<PullProgress, EngineError>> =
             engine.pull("nginx", "1.27-alpine").collect().await;
@@ -89,7 +89,7 @@ mod tests {
                 "\n"
             )),
         )]);
-        let engine = Engine::connect(fake.info()).expect("engine");
+        let engine = fake.engine();
 
         let updates: Vec<Result<PullProgress, EngineError>> =
             engine.pull("nope", "latest").collect().await;

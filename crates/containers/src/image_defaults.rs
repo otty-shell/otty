@@ -147,7 +147,7 @@ mod tests {
     #[tokio::test]
     async fn an_image_on_this_computer_is_inspected_by_its_reference() {
         let fake = FakeEngine::start(vec![("200 OK", NGINX.to_string())]);
-        let engine = Engine::connect(fake.info()).expect("engine");
+        let engine = fake.engine();
 
         let defaults = engine
             .image_defaults("nginx:1.27")
@@ -171,7 +171,7 @@ mod tests {
             "404 Not Found",
             String::from(r#"{"message":"No such image: nginx:9"}"#),
         )]);
-        let engine = Engine::connect(fake.info()).expect("engine");
+        let engine = fake.engine();
 
         let defaults = engine.image_defaults("nginx:9").await;
 
@@ -185,7 +185,7 @@ mod tests {
             "500 Internal Server Error",
             String::from(r#"{"message":"store is locked"}"#),
         )]);
-        let engine = Engine::connect(fake.info()).expect("engine");
+        let engine = fake.engine();
 
         let defaults = engine.image_defaults("nginx").await;
 

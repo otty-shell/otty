@@ -73,15 +73,11 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
-    use crate::connection::{Engine, EngineError};
+    use crate::connection::EngineError;
     use crate::testing::FakeEngine;
 
     const NO_CONTENT: &str = "204 No Content";
     const ID: &str = "4f1c2b";
-
-    fn engine(fake: &FakeEngine) -> Engine {
-        Engine::connect(fake.info()).expect("engine")
-    }
 
     fn no_content() -> Vec<(&'static str, String)> {
         vec![(NO_CONTENT, String::new())]
@@ -109,7 +105,7 @@ mod tests {
 
         for (action, id) in cases {
             let fake = FakeEngine::start(no_content());
-            let engine = engine(&fake);
+            let engine = fake.engine();
 
             let result = match action {
                 "start" => engine.start_container(id).await,
@@ -135,7 +131,7 @@ mod tests {
     async fn remove_deletes_the_container_and_forces_only_when_asked() {
         for force in [false, true] {
             let fake = FakeEngine::start(no_content());
-            let engine = engine(&fake);
+            let engine = fake.engine();
 
             engine
                 .remove_container(ID, force)
@@ -163,7 +159,7 @@ mod tests {
                 r#"{"ContainersDeleted":["a","b"],"SpaceReclaimed":12}"#,
             ),
         )]);
-        let engine = engine(&fake);
+        let engine = fake.engine();
 
         engine.prune_containers().await.expect("pruned");
 
@@ -187,7 +183,7 @@ mod tests {
                 r#"{"message":"cannot stop container: it is restarting"}"#,
             ),
         )]);
-        let engine = engine(&fake);
+        let engine = fake.engine();
 
         let result = engine.stop_container(ID).await;
 

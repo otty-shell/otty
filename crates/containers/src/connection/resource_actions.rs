@@ -174,17 +174,9 @@ fn filter(name: &str, value: &str) -> HashMap<String, Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use bollard::models::SystemVersion;
-
-    use super::*;
-    use crate::engine::EngineInfo;
     use crate::testing::FakeEngine;
 
     const NO_CONTENT: &str = "204 No Content";
-
-    fn engine(fake: &FakeEngine) -> Engine {
-        Engine::connect(fake.info()).expect("engine")
-    }
 
     fn answer(status: &'static str, body: &str) -> Vec<(&'static str, String)> {
         vec![(status, body.to_string())]
@@ -200,15 +192,6 @@ mod tests {
         (method, path)
     }
 
-    /// The info of an engine that answers `version`, reached at the same
-    /// address as `fake`.
-    fn info_at(fake: &EngineInfo, version: &str) -> EngineInfo {
-        let answer: SystemVersion =
-            serde_json::from_str(version).expect("version answer");
-
-        EngineInfo::from_version(&answer, fake.address().clone())
-    }
-
     #[tokio::test]
     async fn remove_image_deletes_it_and_forces_only_when_asked() {
         for force in [false, true] {
@@ -217,7 +200,7 @@ mod tests {
                 r#"[{"Deleted":"sha256:abc"}]"#,
             ));
 
-            engine(&fake)
+            fake.engine()
                 .remove_image("sha256:abc", force)
                 .await
                 .expect("image removed");
@@ -238,7 +221,7 @@ mod tests {
                 r#"[{"Untagged":"reference"}]"#,
             ));
 
-            engine(&fake)
+            fake.engine()
                 .remove_image(reference, false)
                 .await
                 .expect("tag removed");
@@ -258,7 +241,7 @@ mod tests {
             r#"{"ImagesDeleted":[],"SpaceReclaimed":0}"#,
         ));
 
-        engine(&fake).prune_images().await.expect("pruned");
+        fake.engine().prune_images().await.expect("pruned");
 
         let requests = fake.requests();
         let (method, path) = method_and_path(&requests[0].line);
@@ -278,7 +261,7 @@ mod tests {
             r#"{"Name":"otty-fx-new","Driver":"local","Mountpoint":"/var/lib/docker/volumes/otty-fx-new/_data","Labels":{},"Scope":"local","Options":{}}"#,
         ));
 
-        engine(&fake)
+        fake.engine()
             .create_volume("otty-fx-new", "local")
             .await
             .expect("volume created");
@@ -300,7 +283,7 @@ mod tests {
             r#"{"Name":"0123abcd","Driver":"local","Mountpoint":"/x","Labels":{},"Scope":"local","Options":{}}"#,
         ));
 
-        engine(&fake)
+        fake.engine()
             .create_volume("  ", "local")
             .await
             .expect("volume created");
@@ -315,7 +298,7 @@ mod tests {
     async fn remove_volume_deletes_it_by_name() {
         let fake = FakeEngine::start(answer(NO_CONTENT, ""));
 
-        engine(&fake)
+        fake.engine()
             .remove_volume("otty-fx-data")
             .await
             .expect("volume removed");
@@ -333,7 +316,7 @@ mod tests {
             r#"{"VolumesDeleted":[],"SpaceReclaimed":0}"#,
         ));
 
-        engine(&fake).prune_volumes(false).await.expect("pruned");
+        fake.engine().prune_volumes(false).await.expect("pruned");
 
         let requests = fake.requests();
         let (method, path) = method_and_path(&requests[0].line);
@@ -349,7 +332,7 @@ mod tests {
             r#"{"VolumesDeleted":[],"SpaceReclaimed":0}"#,
         ));
 
-        engine(&fake).prune_volumes(true).await.expect("pruned");
+        fake.engine().prune_volumes(true).await.expect("pruned");
 
         let requests = fake.requests();
         let (method, path) = method_and_path(&requests[0].line);
@@ -383,16 +366,9 @@ mod tests {
     #[tokio::test]
     async fn podman_prune_without_named_ones_removes_only_unused_anonymous() {
         let fake = FakeEngine::start(by_hand_answers(1));
-        let podman = info_at(
-            fake.info(),
-            r#"{"ApiVersion":"1.44","Components":[{"Name":"Podman Engine","Version":"5.8.8"}]}"#,
-        );
+        let podman = fake.engine_with_version(r#"{"ApiVersion":"1.44","Components":[{"Name":"Podman Engine","Version":"5.8.8"}]}"#);
 
-        Engine::connect(&podman)
-            .expect("engine")
-            .prune_volumes(false)
-            .await
-            .expect("pruned");
+        podman.prune_volumes(false).await.expect("pruned");
 
         let requests = fake.requests();
         let lines: Vec<&str> = requests
@@ -409,16 +385,11 @@ mod tests {
     #[tokio::test]
     async fn docker_before_api_1_42_prunes_by_hand_without_named_ones() {
         let fake = FakeEngine::start(by_hand_answers(1));
-        let old = info_at(
-            fake.info(),
+        let old = fake.engine_with_version(
             r#"{"Version":"20.10.0","ApiVersion":"1.41"}"#,
         );
 
-        Engine::connect(&old)
-            .expect("engine")
-            .prune_volumes(false)
-            .await
-            .expect("pruned");
+        old.prune_volumes(false).await.expect("pruned");
 
         let requests = fake.requests();
         let lines: Vec<&str> = requests
@@ -432,13 +403,9 @@ mod tests {
     #[tokio::test]
     async fn docker_with_unknown_api_version_also_prunes_by_hand() {
         let fake = FakeEngine::start(by_hand_answers(1));
-        let unknown = info_at(fake.info(), r#"{"Version":"29.0.0"}"#);
+        let unknown = fake.engine_with_version(r#"{"Version":"29.0.0"}"#);
 
-        Engine::connect(&unknown)
-            .expect("engine")
-            .prune_volumes(false)
-            .await
-            .expect("pruned");
+        unknown.prune_volumes(false).await.expect("pruned");
 
         let requests = fake.requests();
         assert_eq!(requests.len(), 3);
@@ -455,16 +422,9 @@ mod tests {
             "200 OK",
             r#"{"VolumesDeleted":[],"SpaceReclaimed":0}"#,
         ));
-        let podman = info_at(
-            fake.info(),
-            r#"{"ApiVersion":"1.44","Components":[{"Name":"Podman Engine","Version":"5.8.8"}]}"#,
-        );
+        let podman = fake.engine_with_version(r#"{"ApiVersion":"1.44","Components":[{"Name":"Podman Engine","Version":"5.8.8"}]}"#);
 
-        Engine::connect(&podman)
-            .expect("engine")
-            .prune_volumes(true)
-            .await
-            .expect("pruned");
+        podman.prune_volumes(true).await.expect("pruned");
 
         let requests = fake.requests();
         assert_eq!(requests.len(), 1);
@@ -480,16 +440,11 @@ mod tests {
             "200 OK",
             r#"{"VolumesDeleted":[],"SpaceReclaimed":0}"#,
         ));
-        let old = info_at(
-            fake.info(),
+        let old = fake.engine_with_version(
             r#"{"Version":"20.10.0","ApiVersion":"1.41"}"#,
         );
 
-        Engine::connect(&old)
-            .expect("engine")
-            .prune_volumes(true)
-            .await
-            .expect("pruned");
+        old.prune_volumes(true).await.expect("pruned");
 
         let requests = fake.requests();
         assert_eq!(requests.len(), 1);
@@ -503,7 +458,7 @@ mod tests {
             r#"{"Id":"9b5579d1a735","Warning":""}"#,
         ));
 
-        engine(&fake)
+        fake.engine()
             .create_network("otty-fx-net2", "bridge")
             .await
             .expect("network created");
@@ -522,7 +477,7 @@ mod tests {
     async fn remove_network_deletes_it_by_id() {
         let fake = FakeEngine::start(answer(NO_CONTENT, ""));
 
-        engine(&fake)
+        fake.engine()
             .remove_network("9b5579d1a735")
             .await
             .expect("network removed");
@@ -538,7 +493,7 @@ mod tests {
         let fake =
             FakeEngine::start(answer("200 OK", r#"{"NetworksDeleted":[]}"#));
 
-        engine(&fake).prune_networks().await.expect("pruned");
+        fake.engine().prune_networks().await.expect("pruned");
 
         let requests = fake.requests();
         let (method, path) = method_and_path(&requests[0].line);
@@ -553,7 +508,7 @@ mod tests {
             r#"{"message":"volume is in use - [4f1c2b]"}"#,
         ));
 
-        let result = engine(&fake).remove_volume("otty-fx-data").await;
+        let result = fake.engine().remove_volume("otty-fx-data").await;
 
         let Err(error) = result else {
             panic!("expected an error");

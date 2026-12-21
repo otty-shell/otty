@@ -50,5 +50,10 @@ client = [
 # read with bollard's models, so this feature turns on `client`.
 fixtures = ["client"]
 
+# The fake engine of the tests answers bollard over HTTP in memory. bollard
+# already depends on all of these.
 [dev-dependencies]
-tokio = { version = "1.47", features = ["macros", "rt", "sync"] }
+http-body-util = "0.1"
+hyper = { version = "1.3", features = ["client", "http1", "server"] }
+hyper-util = { version = "0.1.5", features = ["tokio"] }
+tokio = { version = "1.47", features = ["io-util", "macros", "rt", "sync"] }

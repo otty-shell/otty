@@ -30,7 +30,7 @@ pub(crate) const BASELINE_API_VERSION: ClientVersion = ClientVersion {
     minor_version: 40,
 };
 /// bollard's limit for one request, in seconds.
-const REQUEST_TIMEOUT_SECS: u64 = 30;
+pub(crate) const REQUEST_TIMEOUT_SECS: u64 = 30;
 
 /// Why talking to an engine failed.
 #[derive(Debug, thiserror::Error)]
@@ -116,10 +116,15 @@ impl Engine {
         let client =
             open_client(info.address(), REQUEST_TIMEOUT_SECS, &version)?;
 
-        Ok(Self {
+        Ok(Self::with_client(info, client))
+    }
+
+    /// A connection that sends its requests through `client`.
+    pub(crate) fn with_client(info: &EngineInfo, client: Docker) -> Self {
+        Self {
             info: info.clone(),
             client,
-        })
+        }
     }
 
     /// Load all four lists at once (entering Containers mode, Refresh). The four
@@ -217,7 +222,7 @@ pub(crate) fn open_client(
 
 /// The API version for the client: what the engine reported, at most
 /// bollard's default; the baseline when the engine said nothing readable.
-fn request_api_version(reported: Option<&str>) -> ClientVersion {
+pub(crate) fn request_api_version(reported: Option<&str>) -> ClientVersion {
     let Some(reported) = reported.and_then(parse_api_version) else {
         return BASELINE_API_VERSION;
     };
@@ -251,17 +256,12 @@ fn all_containers() -> ListContainersOptions {
 mod tests {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::net::UnixListener;
     use std::path::Path;
-    use std::thread::JoinHandle;
 
     use bollard::models::SystemVersion;
 
     use super::*;
-    use crate::testing::{
-        DOCKER_CONTAINERS, PODMAN_CONTAINERS, TempDir, read_request_line,
-        write_response,
-    };
+    use crate::testing::{DOCKER_CONTAINERS, FakeEngine, PODMAN_CONTAINERS};
 
     const DOCKER_IMAGES: &str =
         include_str!("../../tests/fixtures/docker-images.json");
@@ -316,33 +316,35 @@ mod tests {
         )
     }
 
-    /// Serve `requests` requests from the fixture answers by path and return
-    /// the request lines in the order they came.
-    fn serve(
-        listener: UnixListener,
-        requests: usize,
-        answers: Answers,
-    ) -> JoinHandle<Vec<String>> {
-        std::thread::spawn(move || {
-            let mut lines = Vec::new();
-            for mut stream in listener.incoming().take(requests).flatten() {
-                let Some(line) = read_request_line(&mut stream) else {
-                    continue;
-                };
-                let body = if line.contains("/containers/json") {
-                    answers.containers
-                } else if line.contains("/images/json") {
-                    answers.images
-                } else if line.contains("/volumes") {
-                    answers.volumes
-                } else {
-                    answers.networks
-                };
-                write_response(&mut stream, "200 OK", body);
-                lines.push(line);
-            }
-            lines
-        })
+    /// An engine found at a TCP address, which nothing listens on.
+    fn tcp_info(api_version: &str) -> EngineInfo {
+        let answer: SystemVersion = serde_json::from_str(&format!(
+            r#"{{"ApiVersion":"{api_version}"}}"#
+        ))
+        .expect("version answer");
+
+        EngineInfo::from_version(
+            &answer,
+            EngineAddress::Tcp(String::from("127.0.0.1:1")),
+        )
+    }
+
+    /// An engine that gives `answers`, each to the request for its list.
+    /// `resources` sends the four requests at once, so their order is not
+    /// known.
+    fn lists(answers: Answers) -> FakeEngine {
+        let paths = [
+            ("/containers/json", answers.containers),
+            ("/images/json", answers.images),
+            ("/volumes", answers.volumes),
+            ("/networks", answers.networks),
+        ];
+
+        FakeEngine::by_path(
+            paths
+                .map(|(path, body)| (path, ("200 OK", String::from(body))))
+                .into(),
+        )
     }
 
     /// The path of a request line without its query. bollard 0.21.1 sends
@@ -408,25 +410,26 @@ mod tests {
 
     #[test]
     fn tcp_engine_connects_without_talking_to_it() {
-        let answer: SystemVersion =
-            serde_json::from_str(r#"{"ApiVersion":"1.44"}"#).expect("answer");
-        let info = EngineInfo::from_version(
-            &answer,
-            EngineAddress::Tcp(String::from("127.0.0.1:1")),
-        );
+        let info = tcp_info("1.44");
 
         let engine = Engine::connect(&info).expect("tcp client");
 
         assert_eq!(engine.info(), &info);
     }
 
+    #[test]
+    fn connect_asks_at_the_version_the_engine_supports() {
+        let newer = Engine::connect(&tcp_info("1.56")).expect("tcp client");
+        let older = Engine::connect(&tcp_info("1.44")).expect("tcp client");
+
+        assert_eq!(newer.client.client_version(), version(1, 53));
+        assert_eq!(older.client.client_version(), version(1, 44));
+    }
+
     #[tokio::test]
     async fn docker_resources_are_loaded_at_its_capped_version() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let server = serve(listener, 4, DOCKER);
-        let engine = Engine::connect(&info(&path, "1.56")).expect("engine");
+        let fake = lists(DOCKER);
+        let engine = fake.engine_with_version(r#"{"ApiVersion":"1.56"}"#);
 
         let resources = engine.resources().await.expect("resources");
 
@@ -441,11 +444,10 @@ mod tests {
             .expect("busybox");
         assert_eq!(busybox.containers(), 6);
         assert_eq!(engine.client.client_version(), version(1, 53));
-        let mut paths: Vec<String> = server
-            .join()
-            .expect("server thread")
+        let mut paths: Vec<String> = fake
+            .requests()
             .iter()
-            .map(|line| plain_path(line, "1.53"))
+            .map(|request| plain_path(&request.line, "1.53"))
             .collect();
         paths.sort();
         assert_eq!(
@@ -456,26 +458,23 @@ mod tests {
 
     #[tokio::test]
     async fn container_list_asks_for_stopped_containers_too() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let server = serve(listener, 1, DOCKER);
-        let engine = Engine::connect(&info(&path, "1.44")).expect("engine");
+        let fake = FakeEngine::start(vec![(
+            "200 OK",
+            String::from(DOCKER_CONTAINERS),
+        )]);
 
-        engine.containers().await.expect("containers");
+        fake.engine().containers().await.expect("containers");
 
-        let lines = server.join().expect("server thread");
-        assert_eq!(lines.len(), 1);
-        assert!(lines[0].contains("all=true"), "{}", lines[0]);
+        let requests = fake.requests();
+        assert_eq!(requests.len(), 1);
+        let line = &requests[0].line;
+        assert!(line.contains("all=true"), "{line}");
     }
 
     #[tokio::test]
     async fn podman_lists_are_loaded_one_by_one_at_its_version() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let server = serve(listener, 4, PODMAN);
-        let engine = Engine::connect(&info(&path, "1.44")).expect("engine");
+        let fake = lists(PODMAN);
+        let engine = fake.engine_with_version(r#"{"ApiVersion":"1.44"}"#);
 
         let containers = engine.containers().await.expect("containers");
         let images = engine.images(&containers).await.expect("images");
@@ -496,11 +495,10 @@ mod tests {
         );
         assert_eq!(networks.len(), 2);
         assert_eq!(engine.client.client_version(), version(1, 44));
-        let paths: Vec<String> = server
-            .join()
-            .expect("server thread")
+        let paths: Vec<String> = fake
+            .requests()
             .iter()
-            .map(|line| plain_path(line, "1.44"))
+            .map(|request| plain_path(&request.line, "1.44"))
             .collect();
         assert_eq!(
             paths,
@@ -510,28 +508,16 @@ mod tests {
 
     #[tokio::test]
     async fn engine_error_answer_is_a_request_error_with_its_message() {
-        let dir = TempDir::new();
-        let path = dir.path().join("engine.sock");
-        let listener = UnixListener::bind(&path).expect("bind test socket");
-        let server = std::thread::spawn(move || {
-            if let Some(mut stream) = listener.incoming().flatten().next()
-                && read_request_line(&mut stream).is_some()
-            {
-                write_response(
-                    &mut stream,
-                    "500 Internal Server Error",
-                    r#"{"message":"storage is broken"}"#,
-                );
-            }
-        });
-        let engine = Engine::connect(&info(&path, "1.44")).expect("engine");
+        let fake = FakeEngine::start(vec![(
+            "500 Internal Server Error",
+            String::from(r#"{"message":"storage is broken"}"#),
+        )]);
 
-        let result = engine.containers().await;
+        let result = fake.engine().containers().await;
 
         let Err(error @ EngineError::Request(_)) = result else {
             panic!("expected a request error, got {result:?}");
         };
         assert!(error.to_string().contains("storage is broken"), "{error}");
-        server.join().expect("server thread");
     }
 }
