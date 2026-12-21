@@ -7,7 +7,9 @@
 //! memory, `read-files` reads a file with the standard library, so it
 //! imports `wasi:filesystem`, and `programs` also exports the provider
 //! contract, whose parts read the usage of an account by running,
-//! talking to or starting in a hidden terminal the program `stand-in`.
+//! talking to or starting in a hidden terminal the program `stand-in`, or
+//! answer one of the kinds of reading of the contract the account's name
+//! names, such as `reading-partial`.
 
 // A `ReadError` may hold a need, a record the contract can not box.
 #![allow(clippy::result_large_err)]
@@ -135,6 +137,10 @@ impl otty_plugin_sdk::agents::Provider for Plugin {
     ) -> Result<otty_plugin_sdk::agents::AccountUsage, ReadError> {
         use otty_plugin_sdk::agents::LoginFolder;
 
+        if let Some(reading) = reading(&account.name) {
+            return reading;
+        }
+
         let folder = account
             .found_in
             .first()
@@ -155,8 +161,75 @@ impl otty_plugin_sdk::agents::Provider for Plugin {
             spent_this_month: None,
             plan: Some(plan),
             recorded_at_ms: None,
+            missing: Vec::new(),
         })
     }
+}
+
+/// The kind of reading `way` names, as the provider contract has them
+/// (spec 2026-11-16-agents-mode, Decision 19): a partial reading, one of
+/// only missing parts, the genuine empty success, and a failed read.
+/// `None` for a way that reads with `stand-in`.
+#[cfg(feature = "programs")]
+fn reading(
+    way: &str,
+) -> Option<Result<otty_plugin_sdk::agents::AccountUsage, ReadError>> {
+    use otty_plugin_sdk::agents::{AccountUsage, LimitWindow, UsagePart};
+
+    let window = |minutes: u32, model: Option<&str>, percent_used: f64| {
+        LimitWindow {
+            length_minutes: Some(minutes),
+            model: model.map(String::from),
+            percent_used,
+            resets_at_ms: None,
+            reset_text: None,
+        }
+    };
+    let nothing = AccountUsage {
+        windows: Vec::new(),
+        credits: None,
+        extra_usage: None,
+        left: None,
+        key_limit: None,
+        spent_this_month: None,
+        plan: None,
+        recorded_at_ms: None,
+        missing: Vec::new(),
+    };
+
+    let reading = match way {
+        "reading-partial" => Ok(AccountUsage {
+            windows: vec![
+                LimitWindow {
+                    reset_text: Some("Resets 5pm".to_string()),
+                    ..window(300, None, 0.0)
+                },
+                window(1440, None, 20.0),
+                window(10080, None, 30.0),
+                window(10080, Some("Opus"), 40.0),
+                window(10080, Some("Sonnet"), 50.0),
+            ],
+            missing: vec![
+                UsagePart::ModelWindows(10080),
+                UsagePart::ResetTimes,
+                UsagePart::ExtraUsage,
+            ],
+            ..nothing
+        }),
+        "reading-missing-only" => Ok(AccountUsage {
+            missing: vec![UsagePart::MoneyLeft, UsagePart::SpentThisMonth],
+            ..nothing
+        }),
+        "reading-empty" => Ok(nothing),
+        "reading-failed" => Err(ReadError::NeedsUser(Need {
+            id: "log-in-again".to_string(),
+            title: "Log in again".to_string(),
+            text: "The provider refused the login.".to_string(),
+            action: NeedAction::Run(command()),
+        })),
+        _ => return None,
+    };
+    Some(reading)
 }
 
 /// What `stand-in` answered in the profile in `folder`: its output for the

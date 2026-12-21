@@ -34,7 +34,9 @@ pub use crate::change::{ChangeError, check_change};
 pub use crate::collect::{CollectError, collect};
 pub use crate::entry::{Entry, EntryError, EntryVersion, read_entries};
 pub use crate::files::FileError;
-pub use crate::index::{IndexError, build_index, write_index};
+pub use crate::index::{
+    BuiltIndex, IndexError, LeftOutRelease, build_index, write_index,
+};
 pub use crate::license::is_open_source_license;
 pub use crate::lock_diff::{
     LockChange, LockDiffError, lock_diff, lock_diff_markdown,

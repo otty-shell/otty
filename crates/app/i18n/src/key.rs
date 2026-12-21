@@ -1925,8 +1925,12 @@ pub enum Key {
     /// Error: {id}.
     TplPluginsErrorNotInCatalog,
     /// Error: {contract} and {version} name the contract and the version the
-    /// plugin exports, such as `agents.agent` and `0.2`.
+    /// plugin exports, such as `agents.agent` and `v2`.
     TplPluginsErrorNeedsNewerOtty,
+    /// Error: {contract} and {version} name the contract and the earlier
+    /// version the plugin exports, such as `agents.agent` and `v1beta1`;
+    /// {supported} the version this OTTY supports, such as `v1`.
+    TplPluginsErrorUnsupportedContract,
     /// Error: {error}.
     TplPluginsErrorManifest,
     /// Error: {expected}, {found}.
@@ -2114,7 +2118,7 @@ pub enum Key {
 impl Key {
     /// Every key in the catalogs, used by tests to verify full coverage.
     #[cfg(test)]
-    pub(super) const ALL: [Self; 965] = [
+    pub(super) const ALL: [Self; 966] = [
         Self::MenuNewTerminal,
         Self::MenuSplitCurrentPane,
         Self::MenuSplitCurrentPaneDown,
@@ -3003,6 +3007,7 @@ impl Key {
         Self::PluginsErrorNoCatalog,
         Self::TplPluginsErrorNotInCatalog,
         Self::TplPluginsErrorNeedsNewerOtty,
+        Self::TplPluginsErrorUnsupportedContract,
         Self::TplPluginsErrorManifest,
         Self::TplPluginsErrorOtherVersion,
         Self::TplPluginsErrorMissingFile,

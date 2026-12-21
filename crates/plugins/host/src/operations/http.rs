@@ -5,7 +5,7 @@ use ureq::http::Uri;
 use crate::calls::CallState;
 use crate::https::{HttpsRequest, SEND_TIMEOUT};
 use crate::operations::OperationError;
-use crate::operations::v0_1::otty::host::http::{Request, Response};
+use crate::operations::v1::otty::host::http::{Request, Response};
 
 /// Headers the host sets itself: a plugin may not send another host name
 /// or another `User-Agent` than OTTY's.
@@ -62,7 +62,7 @@ mod tests {
 
     use super::*;
     use crate::https::MockHttpsSend;
-    use crate::operations::v0_1::otty::host::http::Header;
+    use crate::operations::v1::otty::host::http::Header;
     use crate::system_keyring::MockKeyringRead;
     use crate::testing::{
         TempDir, engine_with, in_call, load_clouds_plugin, test_env,

@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 use otty_agents::{
     Account, AccountKind, AccountUsage, AgentCommand, AgentId, Billing,
     FoundAccounts, FoundIn, GivenKey, KeyRef, LimitWindow, Limits, OwnLogin,
-    Profile, ProfileStatus, ProviderId, Registry, SourceError, UsageWindows,
+    Profile, ProfileStatus, ProviderId, Registry, SourceError, Subscription,
     WindowId,
 };
 
@@ -115,7 +115,7 @@ pub(crate) fn five_hour_limits(percent: f64) -> Limits {
     let window = LimitWindow::new(WindowId::hours(5), percent, Some(resets_at));
 
     Limits::new(
-        Billing::UsageWindows(UsageWindows::new(vec![window], None)),
+        Billing::Subscription(Subscription::new(vec![window], None, None)),
         None,
     )
 }

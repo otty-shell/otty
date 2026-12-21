@@ -7,7 +7,7 @@
 //
 // Paths are absolute: a plugin builds them from `env.home` and the
 // variables it reads. Times are milliseconds since the Unix epoch.
-package otty:host@0.1.0;
+package otty:host@1.0.0;
 
 /// Values shared by the host operations and the contracts of every
 /// domain.

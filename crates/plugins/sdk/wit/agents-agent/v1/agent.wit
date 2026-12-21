@@ -8,11 +8,11 @@
 // plugin. The domain's shared values are in `types.wit` of this package,
 // and OTTY's price list, which the part asks to price tokens, in
 // `prices.wit`.
-package otty:agents-agent@0.1.0;
+package otty:agents-agent@1.0.0;
 
 interface agent {
-  use otty:host/types@0.1.0.{command, need};
-  use otty:host/files@0.1.0.{file-info};
+  use otty:host/types@1.0.0.{command, need};
+  use otty:host/files@1.0.0.{file-info};
   use types.{read-error};
   use prices.{provider-ref, priced-cost};
 
@@ -177,16 +177,16 @@ interface agent {
 
 /// What a component with agent parts imports and exports.
 world agent-part {
-  import otty:host/types@0.1.0;
-  import otty:host/files@0.1.0;
-  import otty:host/sqlite@0.1.0;
-  import otty:host/http@0.1.0;
-  import otty:host/programs@0.1.0;
-  import otty:host/terminal@0.1.0;
-  import otty:host/keyring@0.1.0;
-  import otty:host/env@0.1.0;
-  import otty:host/clock@0.1.0;
-  import otty:host/log@0.1.0;
+  import otty:host/types@1.0.0;
+  import otty:host/files@1.0.0;
+  import otty:host/sqlite@1.0.0;
+  import otty:host/http@1.0.0;
+  import otty:host/programs@1.0.0;
+  import otty:host/terminal@1.0.0;
+  import otty:host/keyring@1.0.0;
+  import otty:host/env@1.0.0;
+  import otty:host/clock@1.0.0;
+  import otty:host/log@1.0.0;
   import types;
   import prices;
   export agent;

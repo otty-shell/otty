@@ -1,4 +1,4 @@
-//! How the host serves the operations of `otty:host@0.1.0` to the part
+//! How the host serves the operations of `otty:host@1.0.0` to the part
 //! being called. A plugin has full access: no operation checks what the
 //! part may reach (ADR 0002).
 //!
@@ -18,12 +18,12 @@ use otty_plugin_operations::{
 use crate::calls::CallState;
 use crate::operations;
 use crate::operations::local_offset::local_offset_minutes;
-use crate::operations::v0_1::otty::host::files::{Batch, FileInfo};
-use crate::operations::v0_1::otty::host::http::{Request, Response};
-use crate::operations::v0_1::otty::host::log::Level;
-use crate::operations::v0_1::otty::host::sqlite::{Param, Value};
-use crate::operations::v0_1::otty::host::types::HostError;
-use crate::operations::v0_1::otty::host::{
+use crate::operations::v1::otty::host::files::{Batch, FileInfo};
+use crate::operations::v1::otty::host::http::{Request, Response};
+use crate::operations::v1::otty::host::log::Level;
+use crate::operations::v1::otty::host::sqlite::{Param, Value};
+use crate::operations::v1::otty::host::types::HostError;
+use crate::operations::v1::otty::host::{
     clock, env, files, http, keyring, log, sqlite, types,
 };
 use crate::operations::{OperationError, remove};

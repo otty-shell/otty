@@ -31,7 +31,7 @@ mod version;
 pub use crate::agent_program::{
     ProgramInstall, ProgramInstallError, ProgramPlace, ProgramPlaceError,
 };
-pub use crate::contract::{Contract, ContractVersion, known_versions};
+pub use crate::contract::{Contract, ContractVersion, Stage};
 pub use crate::contract_error::ContractError;
 pub use crate::environment::{Environment, is_variable_name};
 pub use crate::exported_api::ExportedApi;
