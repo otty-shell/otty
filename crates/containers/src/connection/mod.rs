@@ -38,6 +38,10 @@ pub enum EngineError {
     /// bollard takes socket paths as text.
     #[error("socket path is not valid UTF-8: {0:?}")]
     PathNotUtf8(PathBuf),
+    /// This system has no unix sockets for bollard to connect through.
+    #[cfg(not(unix))]
+    #[error("unix sockets are not supported on this system: {0:?}")]
+    UnixSocketUnsupported(PathBuf),
     /// The engine could not be reached, answered with an error, or sent
     /// something OTTY cannot read; the text says which.
     #[error(transparent)]
@@ -206,11 +210,16 @@ pub(crate) fn open_client(
     version: &ClientVersion,
 ) -> Result<Docker, EngineError> {
     let client = match address {
+        #[cfg(unix)]
         EngineAddress::Unix(path) => {
             let text = path
                 .to_str()
                 .ok_or_else(|| EngineError::PathNotUtf8(path.clone()))?;
             Docker::connect_with_unix(text, timeout_secs, version)?
+        },
+        #[cfg(not(unix))]
+        EngineAddress::Unix(path) => {
+            return Err(EngineError::UnixSocketUnsupported(path.clone()));
         },
         EngineAddress::Tcp(host) => {
             Docker::connect_with_http(host, timeout_secs, version)?
@@ -254,7 +263,9 @@ fn all_containers() -> ListContainersOptions {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use std::ffi::OsStr;
+    #[cfg(unix)]
     use std::os::unix::ffi::OsStrExt;
     use std::path::Path;
 
@@ -379,6 +390,7 @@ mod tests {
         assert_eq!(request_api_version(Some("one.two")), version(1, 40));
     }
 
+    #[cfg(unix)]
     #[test]
     fn socket_path_that_is_not_utf8_is_an_error() {
         let path = Path::new(OsStr::from_bytes(b"/tmp/\xff.sock"));
@@ -387,6 +399,19 @@ mod tests {
 
         assert!(
             matches!(result, Err(EngineError::PathNotUtf8(_))),
+            "{result:?}"
+        );
+    }
+
+    #[cfg(not(unix))]
+    #[test]
+    fn unix_socket_engine_is_unsupported_outside_unix() {
+        let path = Path::new("/var/run/docker.sock");
+
+        let result = Engine::connect(&info(path, "1.44"));
+
+        assert!(
+            matches!(result, Err(EngineError::UnixSocketUnsupported(_))),
             "{result:?}"
         );
     }

@@ -3,7 +3,9 @@
 use std::io;
 use std::time::Duration;
 
-use tokio::net::{TcpStream, UnixStream};
+use tokio::net::TcpStream;
+#[cfg(unix)]
+use tokio::net::UnixStream;
 
 use crate::address::EngineAddress;
 use crate::connection::{BASELINE_API_VERSION, EngineError, open_client};
@@ -40,6 +42,7 @@ async fn probe_outcome(
     address: &EngineAddress,
     timeout: Duration,
 ) -> ProbeOutcome {
+    #[cfg(unix)]
     if let EngineAddress::Unix(path) = address
         && std::fs::metadata(path).is_err()
     {
@@ -81,7 +84,13 @@ async fn ask_version(
 /// access was denied, which bollard's wrapped errors hide.
 async fn check_connect(address: &EngineAddress) -> io::Result<()> {
     match address {
+        #[cfg(unix)]
         EngineAddress::Unix(path) => UnixStream::connect(path).await.map(drop),
+        #[cfg(not(unix))]
+        EngineAddress::Unix(_) => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "unix sockets are not supported on this system",
+        )),
         EngineAddress::Tcp(host) => {
             TcpStream::connect(host.as_str()).await.map(drop)
         },
@@ -91,18 +100,26 @@ async fn check_connect(address: &EngineAddress) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use std::io::{Read, Write};
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
+    #[cfg(unix)]
     use std::os::unix::net::UnixListener;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
+    #[cfg(unix)]
+    use std::path::PathBuf;
+    #[cfg(unix)]
     use std::thread::JoinHandle;
 
     use super::*;
     use crate::engine::EngineKind;
     use crate::socket_candidate::CandidateSource;
-    use crate::testing::{TempDir, read_request_line, write_response};
+    #[cfg(unix)]
+    use crate::testing::TempDir;
+    use crate::testing::{read_request_line, write_response};
 
     const DOCKER_VERSION: &str =
         include_str!("../tests/fixtures/docker-version.json");
+    #[cfg(unix)]
     const PODMAN_VERSION: &str =
         include_str!("../tests/fixtures/podman-version.json");
     const TIMEOUT: Duration = Duration::from_secs(5);
@@ -114,6 +131,7 @@ mod tests {
         )
     }
 
+    #[cfg(unix)]
     fn socket_path(dir: &TempDir) -> PathBuf {
         dir.path().join("engine.sock")
     }
@@ -126,6 +144,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn serve_unix(
         listener: UnixListener,
         status: &'static str,
@@ -138,6 +157,7 @@ mod tests {
         })
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn docker_engine_on_a_unix_socket_is_reached() {
         let dir = TempDir::new();
@@ -157,6 +177,7 @@ mod tests {
         server.join().expect("server thread");
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn podman_engine_on_a_unix_socket_is_reached() {
         let dir = TempDir::new();
@@ -198,6 +219,20 @@ mod tests {
         server.join().expect("server thread");
     }
 
+    #[cfg(not(unix))]
+    #[tokio::test]
+    async fn unix_socket_candidate_is_not_answering_outside_unix() {
+        let probe =
+            probe(unix_candidate(Path::new("/var/run/docker.sock")), TIMEOUT)
+                .await;
+
+        let ProbeOutcome::NotAnswering(reason) = probe.outcome() else {
+            panic!("expected unsupported error, got {:?}", probe.outcome());
+        };
+        assert!(reason.contains("unix sockets"), "reason: {reason}");
+    }
+
+    #[cfg(unix)]
     #[tokio::test]
     async fn missing_socket_file_is_missing() {
         let dir = TempDir::new();
@@ -207,6 +242,7 @@ mod tests {
         assert_eq!(probe.outcome(), &ProbeOutcome::Missing);
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn socket_file_without_a_listener_is_not_answering() {
         let dir = TempDir::new();
@@ -222,6 +258,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn socket_without_access_is_permission_denied() {
         let dir = TempDir::new();
@@ -239,6 +276,7 @@ mod tests {
         assert_eq!(probe.outcome(), &ProbeOutcome::PermissionDenied);
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn silent_listener_times_out() {
         let dir = TempDir::new();
@@ -254,6 +292,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn engine_error_answer_is_not_answering_with_its_message() {
         let dir = TempDir::new();
