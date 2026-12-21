@@ -95,12 +95,19 @@ impl From<(&'static str, String)> for Answer {
     }
 }
 
+/// One answer a fake engine has, and the part of a request path it is for
+/// when the engine answers by path.
+struct PlannedAnswer {
+    path: Option<&'static str>,
+    answer: Answer,
+}
+
 /// A fake engine in memory. It answers each request with the next of its
-/// answers, in order, and records what it got. A request without an answer
-/// left fails the test at once.
+/// answers, in order, or by path for requests sent at once, and records what
+/// it got. A request without an answer left fails the test at once.
 pub(crate) struct FakeEngine {
-    /// The answers not asked for yet, the next one last.
-    answers: Arc<Mutex<Vec<Answer>>>,
+    /// The answers not asked for yet, in order.
+    answers: Arc<Mutex<Vec<PlannedAnswer>>>,
     requests: Arc<Mutex<Vec<Request>>>,
     /// Both ends of each connection. They stop when this engine and every
     /// `Engine` made from it are dropped; a stream alone does not keep them.
@@ -120,10 +127,37 @@ impl FakeEngine {
         requests
     }
 
-    /// Start a fake engine that sends `answers`.
+    /// Start a fake engine that sends `answers`, one per request, in order.
     pub(crate) fn start<A: Into<Answer>>(answers: Vec<A>) -> Self {
-        let answers = answers.into_iter().rev().map(Into::into).collect();
+        let answers = answers
+            .into_iter()
+            .map(|answer| PlannedAnswer {
+                path: None,
+                answer: answer.into(),
+            })
+            .collect();
 
+        Self::with_answers(answers)
+    }
+
+    /// Start a fake engine that gives each request the first answer left
+    /// whose path part, such as `/images/json`, is in the request path. For
+    /// requests sent at once, whose order is not known.
+    pub(crate) fn by_path<A: Into<Answer>>(
+        answers: Vec<(&'static str, A)>,
+    ) -> Self {
+        let answers = answers
+            .into_iter()
+            .map(|(path, answer)| PlannedAnswer {
+                path: Some(path),
+                answer: answer.into(),
+            })
+            .collect();
+
+        Self::with_answers(answers)
+    }
+
+    fn with_answers(answers: Vec<PlannedAnswer>) -> Self {
         Self {
             answers: Arc::new(Mutex::new(answers)),
             requests: Arc::default(),
@@ -148,7 +182,7 @@ impl FakeEngine {
         let requests = Arc::clone(&self.requests);
         let connections = Arc::clone(&self.connections);
         let transport = move |request: BollardRequest| {
-            let answer = answers.lock().expect("answers").pop();
+            let answer = take_answer(&answers, request.uri().path());
             let Some(answer) = answer else {
                 let (method, uri) = (request.method(), request.uri());
                 panic!("the fake engine has no answer for {method} {uri}");
@@ -171,6 +205,20 @@ impl FakeEngine {
 
         Engine::with_client(&info, client)
     }
+}
+
+/// Take the answer for a request to `path`: the first one left that is for
+/// any path or for a part of this one.
+fn take_answer(
+    answers: &Mutex<Vec<PlannedAnswer>>,
+    path: &str,
+) -> Option<Answer> {
+    let mut answers = answers.lock().expect("answers");
+    let index = answers.iter().position(|planned| {
+        planned.path.is_none_or(|part| path.contains(part))
+    })?;
+
+    Some(answers.remove(index).answer)
 }
 
 /// Send `request` over a new connection to a server that gives `answer`.
@@ -239,8 +287,13 @@ async fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::DOCKER_CONTAINERS;
 
     const NO_CONTENT: &str = "204 No Content";
+
+    fn pong() -> Answer {
+        Answer::whole("200 OK", "text/plain", "OK")
+    }
 
     #[tokio::test]
     #[should_panic(expected = "no answer for POST")]
@@ -248,6 +301,36 @@ mod tests {
         let fake = FakeEngine::start(Vec::<Answer>::new());
 
         let _ = fake.engine().start_container("abc").await;
+    }
+
+    #[tokio::test]
+    async fn answers_by_path_go_to_their_requests_in_any_order() {
+        let fake = FakeEngine::by_path(vec![
+            (
+                "/containers/json",
+                Answer::from(("200 OK", String::from(DOCKER_CONTAINERS))),
+            ),
+            ("/_ping", pong()),
+        ]);
+        let engine = fake.engine();
+
+        let pong = engine.client().ping().await.expect("pong");
+        let containers = engine.containers().await.expect("containers");
+
+        assert_eq!(pong, "OK");
+        assert_eq!(containers.len(), 6);
+        assert_eq!(fake.requests().len(), 2);
+    }
+
+    #[tokio::test]
+    #[should_panic(expected = "no answer for GET http://fake-engine/_ping")]
+    async fn a_request_with_an_unknown_path_fails_at_once() {
+        let fake = FakeEngine::by_path(vec![(
+            "/containers/json",
+            ("200 OK", String::from(DOCKER_CONTAINERS)),
+        )]);
+
+        let _ = fake.engine().client().ping().await;
     }
 
     #[tokio::test]

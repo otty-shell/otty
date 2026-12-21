@@ -316,17 +316,34 @@ mod tests {
         )
     }
 
-    /// An engine that gives `answers`, in the order `resources` asks.
+    /// An engine found at a TCP address, which nothing listens on.
+    fn tcp_info(api_version: &str) -> EngineInfo {
+        let answer: SystemVersion = serde_json::from_str(&format!(
+            r#"{{"ApiVersion":"{api_version}"}}"#
+        ))
+        .expect("version answer");
+
+        EngineInfo::from_version(
+            &answer,
+            EngineAddress::Tcp(String::from("127.0.0.1:1")),
+        )
+    }
+
+    /// An engine that gives `answers`, each to the request for its list.
+    /// `resources` sends the four requests at once, so their order is not
+    /// known.
     fn lists(answers: Answers) -> FakeEngine {
-        let bodies = [
-            answers.containers,
-            answers.images,
-            answers.volumes,
-            answers.networks,
+        let paths = [
+            ("/containers/json", answers.containers),
+            ("/images/json", answers.images),
+            ("/volumes", answers.volumes),
+            ("/networks", answers.networks),
         ];
 
-        FakeEngine::start(
-            bodies.map(|body| ("200 OK", String::from(body))).into(),
+        FakeEngine::by_path(
+            paths
+                .map(|(path, body)| (path, ("200 OK", String::from(body))))
+                .into(),
         )
     }
 
@@ -393,16 +410,20 @@ mod tests {
 
     #[test]
     fn tcp_engine_connects_without_talking_to_it() {
-        let answer: SystemVersion =
-            serde_json::from_str(r#"{"ApiVersion":"1.44"}"#).expect("answer");
-        let info = EngineInfo::from_version(
-            &answer,
-            EngineAddress::Tcp(String::from("127.0.0.1:1")),
-        );
+        let info = tcp_info("1.44");
 
         let engine = Engine::connect(&info).expect("tcp client");
 
         assert_eq!(engine.info(), &info);
+    }
+
+    #[test]
+    fn connect_asks_at_the_version_the_engine_supports() {
+        let newer = Engine::connect(&tcp_info("1.56")).expect("tcp client");
+        let older = Engine::connect(&tcp_info("1.44")).expect("tcp client");
+
+        assert_eq!(newer.client.client_version(), version(1, 53));
+        assert_eq!(older.client.client_version(), version(1, 44));
     }
 
     #[tokio::test]
