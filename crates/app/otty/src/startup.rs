@@ -72,7 +72,7 @@ fn read_host_name() -> Option<String> {
     #[cfg(unix)]
     {
         match nix::unistd::gethostname() {
-            Ok(name) => name.into_string().ok().filter(|name| !name.is_empty()),
+            Ok(name) => non_empty_host_name(name.into_string().ok()),
             Err(err) => {
                 log::warn!("host name read failed: {err}");
                 None
@@ -82,8 +82,13 @@ fn read_host_name() -> Option<String> {
 
     #[cfg(not(unix))]
     {
-        None
+        non_empty_host_name(std::env::var("COMPUTERNAME").ok())
     }
+}
+
+/// Keep `name` when it is non-empty.
+fn non_empty_host_name(name: Option<String>) -> Option<String> {
+    name.filter(|name| !name.is_empty())
 }
 
 #[cfg(test)]
@@ -128,5 +133,15 @@ mod tests {
             ] if session.name() == "otty-test-shell"
                 && *host_name == read_host_name()
         ));
+    }
+
+    #[test]
+    fn non_empty_host_name_drops_empty_and_missing_values() {
+        assert_eq!(
+            non_empty_host_name(Some(String::from("workstation"))),
+            Some(String::from("workstation"))
+        );
+        assert_eq!(non_empty_host_name(Some(String::new())), None);
+        assert_eq!(non_empty_host_name(None), None);
     }
 }
