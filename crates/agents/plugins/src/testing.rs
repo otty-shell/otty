@@ -213,6 +213,7 @@ pub(crate) fn example_manifest() -> String {
 }
 
 /// `text` with the first `from` replaced by `to`; `from` must be there.
+#[cfg(unix)]
 pub(crate) fn edited(text: &str, from: &str, to: &str) -> String {
     assert!(text.contains(from), "the text holds {from:?}");
 

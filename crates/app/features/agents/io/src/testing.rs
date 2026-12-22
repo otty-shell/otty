@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use iced::Task;
+#[cfg(unix)]
 use otty_app_agents::AgentList;
 use otty_app_domain::plugin_load::PartsToLoad;
 #[cfg(unix)]
@@ -48,6 +49,7 @@ pub(crate) fn example_copy() -> PathBuf {
 
 /// An empty price list: the agent parts price no answer whose cost the
 /// agent did not write.
+#[cfg(unix)]
 pub(crate) fn no_prices() -> std::sync::Arc<otty_agents::ApiPrices> {
     std::sync::Arc::new(otty_agents::ApiPrices::default())
 }
@@ -56,6 +58,7 @@ pub(crate) fn no_prices() -> std::sync::Arc<otty_agents::ApiPrices> {
 /// the app loads it: its agent part Example Agent. The plugin sees `home`
 /// as the home folder and no variable; nothing it starts runs, since the
 /// shell is not there.
+#[cfg(unix)]
 pub(crate) fn agents_with_example(home: &Path) -> AgentList {
     readers_of(home, &[PartRef::agent(EXAMPLE_AGENT)], "/no/such/shell")
         .readers

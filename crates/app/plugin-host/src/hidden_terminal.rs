@@ -22,8 +22,10 @@ use otty_libterm::{
     DefaultParser, TerminalEngine, TerminalEvent, TerminalEvents,
     TerminalHandle, TerminalOptions, TerminalRequest, TerminalSize, pty,
 };
+#[cfg(unix)]
+use otty_plugin_host::ScreenOutput;
 use otty_plugin_host::{
-    ProgramCommand, ProgramError, RunningTerminal, ScreenOutput, StartTerminal,
+    ProgramCommand, ProgramError, RunningTerminal, StartTerminal,
 };
 
 #[cfg(unix)]
@@ -46,6 +48,8 @@ const TERMINAL_VARIABLES: [(&str, &str); 2] =
 /// environment of the user's login shell taken in the home folder, in a
 /// working folder of OTTY's own.
 pub(crate) struct DirectTerminals {
+    /// Read only where a hidden terminal can start, on Unix.
+    #[cfg_attr(not(unix), allow(dead_code))]
     login_env: Arc<LoginEnvironment>,
     working_dir: PathBuf,
 }
