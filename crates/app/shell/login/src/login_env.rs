@@ -315,7 +315,7 @@ impl LoginEnvironment {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 impl LoginEnvironment {
     /// The same environment, asked again after `ask_again_after` instead of
     /// a minute.

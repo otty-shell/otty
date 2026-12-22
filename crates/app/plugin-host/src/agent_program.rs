@@ -149,7 +149,7 @@ impl DirectProgram {
     fn ask_to_stop(&self) {}
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 impl DirectProgram {
     /// Whether the program has ended.
     fn has_ended(&mut self) -> bool {

@@ -248,9 +248,13 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use otty_app_testing::temp_dir::TempDir;
-    use otty_ui_term::settings::{LocalSessionOptions, SessionKind};
+    use otty_ui_term::settings::LocalSessionOptions;
+    #[cfg(unix)]
+    use otty_ui_term::settings::SessionKind;
 
-    use super::{integrated_shell_session, integration_with};
+    #[cfg(unix)]
+    use super::integrated_shell_session;
+    use super::integration_with;
 
     /// OTTY's config folder, which tabs of an older OTTY gave as
     /// `ZDOTDIR`.

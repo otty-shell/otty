@@ -268,6 +268,7 @@ fn file_info(path: &Path) -> Option<FileInfo> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
 
     use super::*;
@@ -400,7 +401,9 @@ mod tests {
     }
 
     /// A symlink to a file is listed; one to a folder is not walked into,
-    /// so a loop of links ends.
+    /// so a loop of links ends. Unix only: making a symlink on Windows
+    /// needs a privilege the test cannot count on.
+    #[cfg(unix)]
     #[test]
     fn a_symlink_to_a_folder_is_not_walked_into() {
         let home = Home::new();

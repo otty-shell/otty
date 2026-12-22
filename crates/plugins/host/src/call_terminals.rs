@@ -197,7 +197,9 @@ mod tests {
 
     use super::*;
     use crate::terminal::{MockRunningTerminal, MockStartTerminal};
-    use crate::testing::{TempDir, assert_same, strings};
+    #[cfg(unix)]
+    use crate::testing::TempDir;
+    use crate::testing::{assert_same, strings};
 
     fn terminals(starter: MockStartTerminal) -> CallTerminals {
         CallTerminals::new(
