@@ -449,7 +449,7 @@ fn handle_vertical_position_absolute<A, F>(
     match params {
         [] => actor.handle(Action::GotoRow(0)),
         [Integer(line_num)] => {
-            actor.handle(Action::GotoRow((*line_num).max(1) as i32 - 1));
+            actor.handle(Action::GotoRow(cursor_index(*line_num).into()));
         },
         _ => fallback(),
     }
@@ -518,7 +518,7 @@ fn handle_cursor_horizontal_absolute<A, F>(
     match params {
         [] => actor.handle(Action::GotoColumn(0)),
         [Integer(column_num)] => {
-            actor.handle(Action::GotoColumn((*column_num).max(1) as usize - 1));
+            actor.handle(Action::GotoColumn(cursor_index(*column_num).into()));
         },
         _ => fallback(),
     }
@@ -537,7 +537,7 @@ fn handle_character_position_absolute<A, F>(
     match params {
         [] => actor.handle(Action::GotoColumn(0)),
         [Integer(column_num)] => {
-            actor.handle(Action::GotoColumn((*column_num).max(1) as usize - 1));
+            actor.handle(Action::GotoColumn(cursor_index(*column_num).into()));
         },
         _ => fallback(),
     }
@@ -581,8 +581,8 @@ fn handle_horizontal_and_vertical_position<A, F>(
     };
 
     actor.handle(Action::Goto(
-        row.max(1) as i32 - 1,
-        column.max(1) as usize - 1,
+        cursor_index(row).into(),
+        cursor_index(column).into(),
     ));
 }
 
@@ -1001,6 +1001,14 @@ fn handle_set_sgr_attribute<A, F>(
     }
 }
 
+/// Turn a 1-based cursor parameter into a 0-based index; 0 means 1.
+///
+/// Terminal sizes are `u16`, so larger values stop at `u16::MAX`. The surface
+/// then clamps the index to the real screen.
+fn cursor_index(value: i64) -> u16 {
+    (value.clamp(1, i64::from(u16::MAX)) - 1) as u16
+}
+
 fn parse_cursor_style(raw_shape: i64) -> Option<CursorStyle> {
     let shape = match raw_shape {
         0..=2 => Some(CursorShape::Block),
@@ -1261,6 +1269,27 @@ mod tests {
                 Action::Goto(0, 0),
                 Action::Goto(0, 0),
                 Action::Goto(6, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn csi_huge_cursor_positions_stop_at_the_largest_index() {
+        let actor = RecordingEscapeActor::parse(
+            "\x1b[2147483648H\x1b[2147483649H\x1b[1;4294967297H\x1b[2147483648f\x1b[2147483648d\x1b[2147483649d\x1b[4294967297G\x1b[4294967297`",
+        );
+
+        assert_eq!(
+            actor.actions,
+            vec![
+                Action::Goto(65534, 0),
+                Action::Goto(65534, 0),
+                Action::Goto(0, 65534),
+                Action::Goto(65534, 0),
+                Action::GotoRow(65534),
+                Action::GotoRow(65534),
+                Action::GotoColumn(65534),
+                Action::GotoColumn(65534),
             ]
         );
     }
