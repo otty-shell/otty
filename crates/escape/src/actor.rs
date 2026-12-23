@@ -45,6 +45,9 @@ pub enum Action {
     ReverseIndex,
     /// Reset terminal state to the parser defaults.
     ResetState,
+    /// Soft reset (DECSTR): return modes, margins, charsets and rendition to
+    /// their defaults, keeping the screen content and the cursor position.
+    SoftReset,
     /// Clear screen content according to the specified clear mode.
     ClearScreen(ClearMode),
     /// Clear part or all of the active line per the clear mode.

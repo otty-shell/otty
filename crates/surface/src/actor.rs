@@ -61,7 +61,8 @@ pub trait SurfaceActor {
     /// Move the cursor down one line, scrolling if necessary.
     fn line_feed(&mut self) {}
 
-    /// Combined line feed and optional carriage return depending on mode.
+    /// Move to the next line, keeping the column. Newline mode (LNM), which
+    /// would also return the carriage, is not supported.
     fn new_line(&mut self) {}
 
     /// Set a horizontal tabstop at the current cursor column.
@@ -73,6 +74,11 @@ pub trait SurfaceActor {
 
     /// Reset terminal state to its power‑on defaults.
     fn reset(&mut self) {}
+
+    /// Soft reset (DECSTR): return modes, margins, charsets, rendition and
+    /// the saved cursor to their defaults, keeping the screen content and
+    /// the cursor position.
+    fn soft_reset(&mut self) {}
 
     /// Clear the screen according to the provided clear mode.
     fn clear_screen(&mut self, _: ClearMode) {}

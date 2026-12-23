@@ -64,11 +64,11 @@ Only the ASCII and DEC line-drawing charsets are currently supported.
 
 | Sequence | Effect | Notes |
 | -------- | ------ | ----- |
-| `CSI Pm h` (`SM`) | Enable ANSI/VT modes. | Recognised public modes: `4` (IRM / insert mode), `20` (LNM / newline). Unrecognised codes are surfaced as `Unknown`. |
+| `CSI Pm h` (`SM`) | Enable ANSI/VT modes. | Recognised public modes: `4` (IRM / insert mode). Newline mode `20` (LNM) is not supported. Unrecognised codes are surfaced as `Unknown`. |
 | `CSI Pm l` (`RM`) | Disable ANSI/VT modes. | Same mode set as above. |
-| `CSI ? Pm h` (`DECSET`) | Enable DEC private modes. | Supported private modes: `1` (cursor keys), `3` (132-column), `6` (origin), `7` (autowrap), `12` (blinking cursor), `25` (show cursor), `1000/1002/1003` (mouse tracking variants), `1004` (focus events), `1005` (UTF-8 mouse), `1006` (SGR mouse), `1007` (alternate scroll), `1042` (urgency hints), `1049` (alt screen), `2004` (bracketed paste), `2026` (synchronized updates). Enabling `?2026` also calls `begin_sync`. Unknown codes are forwarded as `Unknown`. |
+| `CSI ? Pm h` (`DECSET`) | Enable DEC private modes. | Supported private modes: `1` (cursor keys), `3` (132-column), `6` (origin), `7` (autowrap), `12` (blinking cursor), `25` (show cursor), `47` (alt screen, kept when leaving), `1000/1002/1003` (mouse tracking variants), `1004` (focus events), `1005` (UTF-8 mouse), `1006` (SGR mouse), `1007` (alternate scroll), `1042` (urgency hints), `1047` (alt screen, cleared when leaving), `1048` (save / restore cursor), `1049` (alt screen with saved cursor), `2004` (bracketed paste), `2026` (synchronized updates). Enabling `?2026` also calls `begin_sync`. Unknown codes are forwarded as `Unknown`. |
 | `CSI ? Pm l` (`DECRST`) | Disable DEC private modes. | Disabling `?2026` triggers `end_sync`. |
-| `CSI ! p` (`DECSTR`) | Soft terminal reset. | Ends any active synchronized update batch. |
+| `CSI ! p` (`DECSTR`) | Soft terminal reset. | Ends any active synchronized update batch, then returns modes, margins, charsets, rendition and the saved cursor to their defaults. The screen content and the cursor position stay. |
 | `CSI $ p` | Report ANSI mode 0. | Emits `ReportMode(Mode::Unknown(0))`. |
 | `CSI Ps $ p` (`DECRQM`) | Report ANSI mode `Ps`. | `Ps` values `4` and `20` map to the known named modes. |
 | `CSI ? $ p` | Report DEC private mode 0. | Reports `PrivateMode::Unknown(0)`. |

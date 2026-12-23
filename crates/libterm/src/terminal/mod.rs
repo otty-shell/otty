@@ -632,7 +632,7 @@ fn is_session_closed_error(err: &std::io::Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::surface::{SnapshotDamage, Surface, SurfaceConfig};
+    use crate::surface::{SnapshotDamage, Surface, SurfaceConfig, SurfaceMode};
     use crate::terminal::channel::ChannelConfig;
     #[cfg(unix)]
     use crate::tests::EioSession;
@@ -1133,6 +1133,32 @@ mod tests {
         );
         assert_eq!(view.cells[0].cell.c, 'h');
         assert_eq!(view.cells[1].cell.c, 'i');
+
+        Ok(())
+    }
+
+    #[test]
+    fn soft_reset_applies_after_the_open_synchronized_update()
+    -> anyhow::Result<()> {
+        let session = FakeSession::with_reads(vec![
+            b"\x1b[?2026h\x1b[?25l\x1b[4hhi\x1b[!p".to_vec(),
+        ]);
+        let surface =
+            Surface::new(SurfaceConfig::default(), &TerminalSize::default());
+        let (mut engine, handle, _events) = TerminalEngine::new(
+            session,
+            DefaultParser::default(),
+            surface,
+            TerminalOptions::default(),
+        )?;
+
+        engine.on_readable()?;
+
+        let snapshot = handle.take_snapshot().expect("the announced snapshot");
+        let view = snapshot.view();
+        assert_eq!(view.cells[0].cell.c, 'h');
+        assert!(view.mode.contains(SurfaceMode::SHOW_CURSOR));
+        assert!(!view.mode.contains(SurfaceMode::INSERT));
 
         Ok(())
     }

@@ -131,8 +131,8 @@ pub struct Grid<T> {
     /// Current cursor for writing data.
     pub cursor: Cursor<T>,
 
-    /// Last saved cursor.
-    pub saved_cursor: Cursor<T>,
+    /// Last saved cursor, or `None` when no cursor has been saved.
+    pub saved_cursor: Option<Cursor<T>>,
 
     /// Lines in the grid. Each row holds a list of cells corresponding to the
     /// columns in that row.
@@ -166,7 +166,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
             raw: Storage::with_capacity(lines, columns),
             max_scroll_limit,
             display_offset: 0,
-            saved_cursor: Cursor::default(),
+            saved_cursor: None,
             cursor: Cursor::default(),
             lines,
             columns,
@@ -372,7 +372,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
     {
         self.clear_history();
 
-        self.saved_cursor = Cursor::default();
+        self.saved_cursor = None;
         self.cursor = Cursor::default();
         self.display_offset = 0;
 

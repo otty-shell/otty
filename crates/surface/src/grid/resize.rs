@@ -69,7 +69,9 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
         }
 
         // Move cursor down for every line pulled from history.
-        self.saved_cursor.point.line += from_history;
+        if let Some(saved_cursor) = &mut self.saved_cursor {
+            saved_cursor.point.line += from_history;
+        }
         self.cursor.point.line += from_history;
 
         self.display_offset = self.display_offset.saturating_sub(lines_added);
@@ -103,8 +105,10 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
         }
 
         // Clamp saved cursor, since only primary cursor is scrolled into viewport.
-        self.saved_cursor.point.line =
-            min(self.saved_cursor.point.line, Line(target as i32 - 1));
+        if let Some(saved_cursor) = &mut self.saved_cursor {
+            saved_cursor.point.line =
+                min(saved_cursor.point.line, Line(target as i32 - 1));
+        }
 
         self.raw.rotate((self.lines - target) as isize);
         self.raw.shrink_visible_lines(target);
@@ -435,7 +439,9 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
         }
 
         // Clamp the saved cursor to the grid.
-        self.saved_cursor.point.column =
-            min(self.saved_cursor.point.column, Column(columns - 1));
+        if let Some(saved_cursor) = &mut self.saved_cursor {
+            saved_cursor.point.column =
+                min(saved_cursor.point.column, Column(columns - 1));
+        }
     }
 }

@@ -21,7 +21,6 @@ bitflags! {
         const SGR_MOUSE               = 1 << 5;
         const MOUSE_MOTION            = 1 << 6;
         const LINE_WRAP               = 1 << 7;
-        const LINE_FEED_NEW_LINE      = 1 << 8;
         const ORIGIN                  = 1 << 9;
         const INSERT                  = 1 << 10;
         const FOCUS_IN_OUT            = 1 << 11;
