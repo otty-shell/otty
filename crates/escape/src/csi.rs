@@ -447,9 +447,9 @@ fn handle_vertical_position_absolute<A, F>(
     use CsiParam::*;
 
     match params {
-        [] => actor.handle(Action::GotoRow(1)),
+        [] => actor.handle(Action::GotoRow(0)),
         [Integer(line_num)] => {
-            actor.handle(Action::GotoRow(*line_num as i32 - 1));
+            actor.handle(Action::GotoRow((*line_num).max(1) as i32 - 1));
         },
         _ => fallback(),
     }
@@ -516,9 +516,9 @@ fn handle_cursor_horizontal_absolute<A, F>(
     use CsiParam::*;
 
     match params {
-        [] => actor.handle(Action::GotoColumn(1)),
+        [] => actor.handle(Action::GotoColumn(0)),
         [Integer(column_num)] => {
-            actor.handle(Action::GotoColumn(*column_num as usize - 1));
+            actor.handle(Action::GotoColumn((*column_num).max(1) as usize - 1));
         },
         _ => fallback(),
     }
@@ -535,9 +535,9 @@ fn handle_character_position_absolute<A, F>(
     use CsiParam::*;
 
     match params {
-        [] => actor.handle(Action::GotoColumn(1)),
+        [] => actor.handle(Action::GotoColumn(0)),
         [Integer(column_num)] => {
-            actor.handle(Action::GotoColumn(*column_num as usize - 1));
+            actor.handle(Action::GotoColumn((*column_num).max(1) as usize - 1));
         },
         _ => fallback(),
     }
@@ -571,13 +571,19 @@ fn handle_horizontal_and_vertical_position<A, F>(
 {
     use CsiParam::*;
 
-    match params {
-        [] => actor.handle(Action::Goto(0, 0)),
-        [Integer(y), P(b';'), Integer(x)] => {
-            actor.handle(Action::Goto(*y as i32 - 1, *x as usize - 1));
-        },
-        _ => fallback(),
-    }
+    // A row or column that is left out means 1, and so does 0.
+    let (row, column) = match params {
+        [] | [P(b';')] => (1, 1),
+        [Integer(row)] | [Integer(row), P(b';')] => (*row, 1),
+        [P(b';'), Integer(column)] => (1, *column),
+        [Integer(row), P(b';'), Integer(column)] => (*row, *column),
+        _ => return fallback(),
+    };
+
+    actor.handle(Action::Goto(
+        row.max(1) as i32 - 1,
+        column.max(1) as usize - 1,
+    ));
 }
 
 fn handle_cursor_horizontal_tabulation<A, F>(
@@ -1233,6 +1239,50 @@ mod tests {
                 Action::GotoColumn(5),
                 Action::Goto(4, 8),
                 Action::Goto(2, 3)
+            ]
+        );
+    }
+
+    /// A row or column that is left out, or is 0, means 1 (ECMA-48 8.3.21).
+    /// Claude Code sends the short `CSI 36 H` in every frame.
+    #[test]
+    fn csi_cursor_position_defaults_missing_row_and_column() {
+        let actor = RecordingEscapeActor::parse(
+            "\x1b[H\x1b[36H\x1b[36;H\x1b[;9H\x1b[;H\x1b[0;0H\x1b[7f",
+        );
+
+        assert_eq!(
+            actor.actions,
+            vec![
+                Action::Goto(0, 0),
+                Action::Goto(35, 0),
+                Action::Goto(35, 0),
+                Action::Goto(0, 8),
+                Action::Goto(0, 0),
+                Action::Goto(0, 0),
+                Action::Goto(6, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn csi_absolute_row_and_column_default_to_the_first() {
+        let actor = RecordingEscapeActor::parse(
+            "\x1b[d\x1b[0d\x1b[1d\x1b[G\x1b[0G\x1b[1G\x1b[`\x1b[0`\x1b[1`",
+        );
+
+        assert_eq!(
+            actor.actions,
+            vec![
+                Action::GotoRow(0),
+                Action::GotoRow(0),
+                Action::GotoRow(0),
+                Action::GotoColumn(0),
+                Action::GotoColumn(0),
+                Action::GotoColumn(0),
+                Action::GotoColumn(0),
+                Action::GotoColumn(0),
+                Action::GotoColumn(0),
             ]
         );
     }
