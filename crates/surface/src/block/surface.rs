@@ -1004,7 +1004,7 @@ impl SurfaceActor for BlockSurface {
     }
 
     /// Set the DEC scrolling region on the active surface.
-    fn set_scrolling_region(&mut self, top: usize, bottom: usize) {
+    fn set_scrolling_region(&mut self, top: usize, bottom: Option<usize>) {
         self.active_block_mut()
             .surface
             .set_scrolling_region(top, bottom);
