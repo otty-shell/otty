@@ -116,8 +116,9 @@ pub trait SurfaceActor {
     /// Reset a color register back to its default value.
     fn reset_color(&mut self, _index: usize) {}
 
-    /// Restrict scrolling to the given region.
-    fn set_scrolling_region(&mut self, _top: usize, _bottom: usize) {}
+    /// Restrict scrolling to the rows from `top` to `bottom`, counted from 1.
+    /// Without a `bottom` the region ends at the last row of the screen.
+    fn set_scrolling_region(&mut self, _top: usize, _bottom: Option<usize>) {}
 
     /// Scroll the content up within the current scroll region.
     fn scroll_up(&mut self, _count: usize) {}

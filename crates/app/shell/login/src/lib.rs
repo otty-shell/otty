@@ -12,16 +12,19 @@
 //! one of its own folders is stale: neither the asked shell nor a program
 //! started directly gets it. [`is_executable_file`] tells whether a
 //! file can be run as a program, [`find_on_path`] finds the file a program
-//! runs on a `PATH`, [`wait_with_limit`] waits for a program
-//! with a time limit and [`output_with_limit`] runs one once within one.
+//! runs on a `PATH`, [`wait_with_limit`] waits for a program with a time
+//! limit, [`output_with_limit`] runs one once within one and [`user_home`]
+//! resolves the user's home folder from the process environment.
 
 mod ask;
+mod home_dir;
 mod login_env;
 mod print_env;
 mod program_file;
 mod wait;
 mod zdotdir;
 
+pub use home_dir::user_home;
 pub use login_env::{DirectStart, LoginEnvironment, this_binary};
 pub use print_env::{PRINT_ENV_FLAG, marked_env, print_env};
 pub use program_file::{find_on_path, is_executable_file};

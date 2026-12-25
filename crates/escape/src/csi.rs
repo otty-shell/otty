@@ -40,6 +40,8 @@ pub(crate) fn perform<A: EscapeActor>(
         (b'm', [P(b'>'), Integer(4), _, mode, ..]) => {
             handle_set_xterm_modify_other_keys_state(actor, mode, fallback)
         },
+        // Private forms, such as a reset of modifyOtherKeys, are no style.
+        (b'm', [P(b'<' | b'=' | b'>' | b'?'), ..]) => fallback(),
         // SGR (CSI Pm m) Reset
         (b'm', []) => actor.handle(Action::SGR(CharacterAttribute::Reset)),
         // SGR (CSI Pm m) Set
@@ -60,9 +62,7 @@ pub(crate) fn perform<A: EscapeActor>(
         // DECST8C (CSI ? 5 W)
         (b'W', [P(b'?'), Integer(5)]) => actor.handle(Action::SetTabs(8)),
         // ICH (CSI Ps @)
-        (b'@', [Integer(count)]) => {
-            actor.handle(Action::InsertBlank(*count as usize));
-        },
+        (b'@', params) => handle_insert_blank(actor, params, fallback),
         // CUU (CSI Ps A)
         (b'A', params) => handle_cursor_up(actor, params, fallback),
         // CUD (CSI Ps B)
@@ -323,23 +323,42 @@ where
     }
 }
 
+/// Read the only parameter of a command that takes a count.
+///
+/// A count that is left out means 1, and so does 0. Terminal sizes are `u16`,
+/// so a larger count stops at `u16::MAX`.
+fn count_param(params: &[CsiParam]) -> Option<u16> {
+    match params {
+        [] => Some(1),
+        [CsiParam::Integer(count)] => {
+            Some((*count).clamp(1, i64::from(u16::MAX)) as u16)
+        },
+        _ => None,
+    }
+}
+
+fn handle_insert_blank<A, F>(actor: &mut A, params: &[CsiParam], fallback: F)
+where
+    A: EscapeActor,
+    F: Fn(),
+{
+    match count_param(params) {
+        Some(count) => actor.handle(Action::InsertBlank(count.into())),
+        None => fallback(),
+    }
+}
+
 fn handle_cursor_up<A, F>(actor: &mut A, params: &[CsiParam], fallback: F)
 where
     A: EscapeActor,
     F: Fn(),
 {
-    use CsiParam::*;
-
-    match params {
-        [] => actor.handle(Action::MoveUp {
-            rows: 1,
+    match count_param(params) {
+        Some(rows) => actor.handle(Action::MoveUp {
+            rows: rows.into(),
             carrage_return_needed: false,
         }),
-        [Integer(rows)] => actor.handle(Action::MoveUp {
-            rows: *rows as usize,
-            carrage_return_needed: false,
-        }),
-        _ => fallback(),
+        None => fallback(),
     }
 }
 
@@ -348,18 +367,12 @@ where
     A: EscapeActor,
     F: Fn(),
 {
-    use CsiParam::*;
-
-    match params {
-        [] => actor.handle(Action::MoveDown {
-            rows: 1,
+    match count_param(params) {
+        Some(rows) => actor.handle(Action::MoveDown {
+            rows: rows.into(),
             carrage_return_needed: false,
         }),
-        [Integer(rows)] => actor.handle(Action::MoveDown {
-            rows: *rows as usize,
-            carrage_return_needed: false,
-        }),
-        _ => fallback(),
+        None => fallback(),
     }
 }
 
@@ -372,18 +385,17 @@ fn handle_repeat_preceding_character<A, F>(
     A: EscapeActor,
     F: Fn(),
 {
-    use CsiParam::*;
+    let Some(count) = count_param(params) else {
+        return fallback();
+    };
 
-    if let [Integer(count)] = params {
-        if let Some(c) = state.last_preceding_char {
-            for _ in 0..*count {
-                actor.handle(Action::Print(c));
-            }
-        } else {
-            debug!("tried to repeat with no preceding char");
-        }
-    } else {
-        fallback()
+    let Some(c) = state.last_preceding_char else {
+        debug!("tried to repeat with no preceding char");
+        return;
+    };
+
+    for _ in 0..count {
+        actor.handle(Action::Print(c));
     }
 }
 
@@ -392,14 +404,9 @@ where
     A: EscapeActor,
     F: Fn(),
 {
-    use CsiParam::*;
-
-    match params {
-        [] => actor.handle(Action::MoveForward(1)),
-        [Integer(columns)] => {
-            actor.handle(Action::MoveForward(*columns as usize));
-        },
-        _ => fallback(),
+    match count_param(params) {
+        Some(count) => actor.handle(Action::MoveForward(count.into())),
+        None => fallback(),
     }
 }
 
@@ -428,14 +435,9 @@ where
     A: EscapeActor,
     F: Fn(),
 {
-    use CsiParam::*;
-
-    match params {
-        [] => actor.handle(Action::MoveBackward(1)),
-        [Integer(columns)] => {
-            actor.handle(Action::MoveBackward(*columns as usize));
-        },
-        _ => fallback(),
+    match count_param(params) {
+        Some(count) => actor.handle(Action::MoveBackward(count.into())),
+        None => fallback(),
     }
 }
 
@@ -450,9 +452,9 @@ fn handle_vertical_position_absolute<A, F>(
     use CsiParam::*;
 
     match params {
-        [] => actor.handle(Action::GotoRow(1)),
+        [] => actor.handle(Action::GotoRow(0)),
         [Integer(line_num)] => {
-            actor.handle(Action::GotoRow(*line_num as i32 - 1));
+            actor.handle(Action::GotoRow(cursor_index(*line_num).into()));
         },
         _ => fallback(),
     }
@@ -466,20 +468,12 @@ fn handle_cursor_next_line<A, F>(
     A: EscapeActor,
     F: Fn(),
 {
-    use CsiParam::*;
-
-    match params {
-        [] => actor.handle(Action::MoveDown {
-            rows: 1,
+    match count_param(params) {
+        Some(rows) => actor.handle(Action::MoveDown {
+            rows: rows.into(),
             carrage_return_needed: true,
         }),
-        [Integer(line_count)] => {
-            actor.handle(Action::MoveDown {
-                rows: *line_count as usize,
-                carrage_return_needed: true,
-            });
-        },
-        _ => fallback(),
+        None => fallback(),
     }
 }
 
@@ -491,20 +485,12 @@ fn handle_cursor_preceding_line<A, F>(
     A: EscapeActor,
     F: Fn(),
 {
-    use CsiParam::*;
-
-    match params {
-        [] => actor.handle(Action::MoveUp {
-            rows: 1,
+    match count_param(params) {
+        Some(rows) => actor.handle(Action::MoveUp {
+            rows: rows.into(),
             carrage_return_needed: true,
         }),
-        [Integer(line_count)] => {
-            actor.handle(Action::MoveUp {
-                rows: *line_count as usize,
-                carrage_return_needed: true,
-            });
-        },
-        _ => fallback(),
+        None => fallback(),
     }
 }
 
@@ -519,9 +505,9 @@ fn handle_cursor_horizontal_absolute<A, F>(
     use CsiParam::*;
 
     match params {
-        [] => actor.handle(Action::GotoColumn(1)),
+        [] => actor.handle(Action::GotoColumn(0)),
         [Integer(column_num)] => {
-            actor.handle(Action::GotoColumn(*column_num as usize - 1));
+            actor.handle(Action::GotoColumn(cursor_index(*column_num).into()));
         },
         _ => fallback(),
     }
@@ -538,9 +524,9 @@ fn handle_character_position_absolute<A, F>(
     use CsiParam::*;
 
     match params {
-        [] => actor.handle(Action::GotoColumn(1)),
+        [] => actor.handle(Action::GotoColumn(0)),
         [Integer(column_num)] => {
-            actor.handle(Action::GotoColumn(*column_num as usize - 1));
+            actor.handle(Action::GotoColumn(cursor_index(*column_num).into()));
         },
         _ => fallback(),
     }
@@ -574,13 +560,19 @@ fn handle_horizontal_and_vertical_position<A, F>(
 {
     use CsiParam::*;
 
-    match params {
-        [] => actor.handle(Action::Goto(0, 0)),
-        [Integer(y), P(b';'), Integer(x)] => {
-            actor.handle(Action::Goto(*y as i32 - 1, *x as usize - 1));
-        },
-        _ => fallback(),
-    }
+    // A row or column that is left out means 1, and so does 0.
+    let (row, column) = match params {
+        [] | [P(b';')] => (1, 1),
+        [Integer(row)] | [Integer(row), P(b';')] => (*row, 1),
+        [P(b';'), Integer(column)] => (1, *column),
+        [Integer(row), P(b';'), Integer(column)] => (*row, *column),
+        _ => return fallback(),
+    };
+
+    actor.handle(Action::Goto(
+        cursor_index(row).into(),
+        cursor_index(column).into(),
+    ));
 }
 
 fn handle_cursor_horizontal_tabulation<A, F>(
@@ -591,14 +583,9 @@ fn handle_cursor_horizontal_tabulation<A, F>(
     A: EscapeActor,
     F: Fn(),
 {
-    use CsiParam::*;
-
-    match params {
-        [] => actor.handle(Action::MoveForwardTabs(1)),
-        [Integer(count)] => {
-            actor.handle(Action::MoveForwardTabs(*count as u16));
-        },
-        _ => fallback(),
+    match count_param(params) {
+        Some(count) => actor.handle(Action::MoveForwardTabs(count)),
+        None => fallback(),
     }
 }
 
@@ -646,14 +633,9 @@ where
     A: EscapeActor,
     F: Fn(),
 {
-    use CsiParam::*;
-
-    match params {
-        [] => actor.handle(Action::InsertBlankLines(1)),
-        [Integer(count)] => {
-            actor.handle(Action::InsertBlankLines(*count as usize));
-        },
-        _ => fallback(),
+    match count_param(params) {
+        Some(count) => actor.handle(Action::InsertBlankLines(count.into())),
+        None => fallback(),
     }
 }
 
@@ -662,14 +644,9 @@ where
     A: EscapeActor,
     F: Fn(),
 {
-    use CsiParam::*;
-
-    match params {
-        [] => actor.handle(Action::DeleteLines(1)),
-        [Integer(count)] => {
-            actor.handle(Action::DeleteLines(*count as usize));
-        },
-        _ => fallback(),
+    match count_param(params) {
+        Some(count) => actor.handle(Action::DeleteLines(count.into())),
+        None => fallback(),
     }
 }
 
@@ -700,14 +677,9 @@ fn handle_delete_character<A, F>(
     A: EscapeActor,
     F: Fn(),
 {
-    use CsiParam::*;
-
-    match params {
-        [] => actor.handle(Action::DeleteChars(1)),
-        [Integer(count)] => {
-            actor.handle(Action::DeleteChars(*count as usize));
-        },
-        _ => fallback(),
+    match count_param(params) {
+        Some(count) => actor.handle(Action::DeleteChars(count.into())),
+        None => fallback(),
     }
 }
 
@@ -721,12 +693,19 @@ fn handle_set_scrolling_region<A, F>(
 {
     use CsiParam::*;
 
-    match params {
-        [Integer(top), P(b';'), Integer(bottom)] => actor.handle(
-            Action::SetScrollingRegion(*top as usize, *bottom as usize),
-        ),
-        _ => fallback(),
-    }
+    // An edge that is left out, or is 0, is the edge of the screen.
+    let (top, bottom) = match params {
+        [] | [P(b';')] => (1, 0),
+        [Integer(top)] | [Integer(top), P(b';')] => (*top, 0),
+        [P(b';'), Integer(bottom)] => (1, *bottom),
+        [Integer(top), P(b';'), Integer(bottom)] => (*top, *bottom),
+        _ => return fallback(),
+    };
+
+    actor.handle(Action::SetScrollingRegion(
+        top.max(1) as usize,
+        (bottom > 0).then_some(bottom as usize),
+    ));
 }
 
 fn handle_scroll_up<A, F>(actor: &mut A, params: &[CsiParam], fallback: F)
@@ -734,14 +713,9 @@ where
     A: EscapeActor,
     F: Fn(),
 {
-    use CsiParam::*;
-
-    match params {
-        [] => actor.handle(Action::ScrollUp(1)),
-        [Integer(count)] => {
-            actor.handle(Action::ScrollUp(*count as usize));
-        },
-        _ => fallback(),
+    match count_param(params) {
+        Some(count) => actor.handle(Action::ScrollUp(count.into())),
+        None => fallback(),
     }
 }
 
@@ -750,14 +724,9 @@ where
     A: EscapeActor,
     F: Fn(),
 {
-    use CsiParam::*;
-
-    match params {
-        [] => actor.handle(Action::ScrollDown(1)),
-        [Integer(count)] => {
-            actor.handle(Action::ScrollDown(*count as usize));
-        },
-        _ => fallback(),
+    match count_param(params) {
+        Some(count) => actor.handle(Action::ScrollDown(count.into())),
+        None => fallback(),
     }
 }
 
@@ -791,14 +760,9 @@ fn handle_erase_characters<A, F>(
     A: EscapeActor,
     F: Fn(),
 {
-    use CsiParam::*;
-
-    match params {
-        [] => actor.handle(Action::EraseChars(1)),
-        [Integer(count)] => {
-            actor.handle(Action::EraseChars(*count as usize));
-        },
-        _ => fallback(),
+    match count_param(params) {
+        Some(count) => actor.handle(Action::EraseChars(count.into())),
+        None => fallback(),
     }
 }
 
@@ -810,18 +774,12 @@ fn handle_cursor_backward_tabulation<A, F>(
     A: EscapeActor,
     F: Fn(),
 {
-    use CsiParam::*;
-
-    match params {
-        [] => actor.handle(Action::MoveBackwardTabs(1)),
-        [Integer(count)] => {
-            actor.handle(Action::MoveBackwardTabs(*count as u16));
-        },
-        _ => fallback(),
+    match count_param(params) {
+        Some(count) => actor.handle(Action::MoveBackwardTabs(count)),
+        None => fallback(),
     }
 }
 
-#[inline]
 fn handle_set_sgr_attribute<A, F>(
     actor: &mut A,
     params: &[CsiParam],
@@ -830,163 +788,35 @@ fn handle_set_sgr_attribute<A, F>(
     A: EscapeActor,
     F: Fn(),
 {
-    let mut iter = params.iter().peekable();
-
     use CsiParam::*;
 
-    while let Some(param) = iter.next() {
-        let attr = match param {
-            Integer(0) => Some(CharacterAttribute::Reset),
-            Integer(1) => Some(CharacterAttribute::Bold),
-            Integer(2) => Some(CharacterAttribute::Dim),
-            Integer(3) => Some(CharacterAttribute::Italic),
-            Integer(4) => match iter.peek().copied() {
-                Some(Integer(0)) => {
-                    iter.next();
-                    Some(CharacterAttribute::CancelUnderline)
-                },
-                Some(Integer(2)) => {
-                    iter.next();
-                    Some(CharacterAttribute::DoubleUnderline)
-                },
-                Some(Integer(3)) => {
-                    iter.next();
-                    Some(CharacterAttribute::Undercurl)
-                },
-                Some(Integer(4)) => {
-                    iter.next();
-                    Some(CharacterAttribute::DottedUnderline)
-                },
-                Some(Integer(5)) => {
-                    iter.next();
-                    Some(CharacterAttribute::DashedUnderline)
-                },
-                _ => Some(CharacterAttribute::Underline),
+    let mut fields = params.split(|param| *param == P(b';'));
+
+    while let Some(field) = fields.next() {
+        let attr = match field {
+            // An empty field means 0.
+            [] => Some(CharacterAttribute::Reset),
+            [Integer(code @ (38 | 48 | 58))] => {
+                let color = match fields.clone().next() {
+                    // xterm also accepts `38;5:196` and `38;2:255:0:0`.
+                    Some(field) if field.contains(&P(b':')) => {
+                        fields.next();
+                        parse_colon_color(field)
+                    },
+                    _ => {
+                        let mut values = fields.by_ref().map(field_value);
+                        parse_sgr_color(&mut values)
+                    },
+                };
+
+                color.and_then(|color| color_attribute(*code, color))
             },
-            Integer(5) => Some(CharacterAttribute::BlinkSlow),
-            Integer(6) => Some(CharacterAttribute::BlinkFast),
-            Integer(7) => Some(CharacterAttribute::Reverse),
-            Integer(8) => Some(CharacterAttribute::Hidden),
-            Integer(9) => Some(CharacterAttribute::Strike),
-            Integer(21) => Some(CharacterAttribute::CancelBold),
-            Integer(22) => Some(CharacterAttribute::CancelBoldDim),
-            Integer(23) => Some(CharacterAttribute::CancelItalic),
-            Integer(24) => Some(CharacterAttribute::CancelUnderline),
-            Integer(25) => Some(CharacterAttribute::CancelBlink),
-            Integer(27) => Some(CharacterAttribute::CancelReverse),
-            Integer(28) => Some(CharacterAttribute::CancelHidden),
-            Integer(29) => Some(CharacterAttribute::CancelStrike),
-            Integer(30) => Some(CharacterAttribute::Foreground(Color::Std(
-                StdColor::Black,
-            ))),
-            Integer(31) => {
-                Some(CharacterAttribute::Foreground(Color::Std(StdColor::Red)))
+            [Integer(code)] => simple_attribute(*code),
+            [Integer(4), P(b':'), Integer(style)] => underline_style(*style),
+            [Integer(code), P(b':'), subparams @ ..] => {
+                parse_colon_color(subparams)
+                    .and_then(|color| color_attribute(*code, color))
             },
-            Integer(32) => Some(CharacterAttribute::Foreground(Color::Std(
-                StdColor::Green,
-            ))),
-            Integer(33) => Some(CharacterAttribute::Foreground(Color::Std(
-                StdColor::Yellow,
-            ))),
-            Integer(34) => {
-                Some(CharacterAttribute::Foreground(Color::Std(StdColor::Blue)))
-            },
-            Integer(35) => Some(CharacterAttribute::Foreground(Color::Std(
-                StdColor::Magenta,
-            ))),
-            Integer(36) => {
-                Some(CharacterAttribute::Foreground(Color::Std(StdColor::Cyan)))
-            },
-            Integer(37) => Some(CharacterAttribute::Foreground(Color::Std(
-                StdColor::White,
-            ))),
-            Integer(38) => {
-                parse_sgr_color(&mut iter).map(CharacterAttribute::Foreground)
-            },
-            Integer(39) => Some(CharacterAttribute::Foreground(Color::Std(
-                StdColor::Foreground,
-            ))),
-            Integer(40) => Some(CharacterAttribute::Background(Color::Std(
-                StdColor::Black,
-            ))),
-            Integer(41) => {
-                Some(CharacterAttribute::Background(Color::Std(StdColor::Red)))
-            },
-            Integer(42) => Some(CharacterAttribute::Background(Color::Std(
-                StdColor::Green,
-            ))),
-            Integer(43) => Some(CharacterAttribute::Background(Color::Std(
-                StdColor::Yellow,
-            ))),
-            Integer(44) => {
-                Some(CharacterAttribute::Background(Color::Std(StdColor::Blue)))
-            },
-            Integer(45) => Some(CharacterAttribute::Background(Color::Std(
-                StdColor::Magenta,
-            ))),
-            Integer(46) => {
-                Some(CharacterAttribute::Background(Color::Std(StdColor::Cyan)))
-            },
-            Integer(47) => Some(CharacterAttribute::Background(Color::Std(
-                StdColor::White,
-            ))),
-            Integer(48) => {
-                parse_sgr_color(&mut iter).map(CharacterAttribute::Background)
-            },
-            Integer(49) => Some(CharacterAttribute::Background(Color::Std(
-                StdColor::Background,
-            ))),
-            Integer(58) => parse_sgr_color(&mut iter)
-                .map(|color| CharacterAttribute::UnderlineColor(Some(color))),
-            Integer(59) => Some(CharacterAttribute::UnderlineColor(None)),
-            Integer(90) => Some(CharacterAttribute::Foreground(Color::Std(
-                StdColor::BrightBlack,
-            ))),
-            Integer(91) => Some(CharacterAttribute::Foreground(Color::Std(
-                StdColor::BrightRed,
-            ))),
-            Integer(92) => Some(CharacterAttribute::Foreground(Color::Std(
-                StdColor::BrightGreen,
-            ))),
-            Integer(93) => Some(CharacterAttribute::Foreground(Color::Std(
-                StdColor::BrightYellow,
-            ))),
-            Integer(94) => Some(CharacterAttribute::Foreground(Color::Std(
-                StdColor::BrightBlue,
-            ))),
-            Integer(95) => Some(CharacterAttribute::Foreground(Color::Std(
-                StdColor::BrightMagenta,
-            ))),
-            Integer(96) => Some(CharacterAttribute::Foreground(Color::Std(
-                StdColor::BrightCyan,
-            ))),
-            Integer(97) => Some(CharacterAttribute::Foreground(Color::Std(
-                StdColor::BrightWhite,
-            ))),
-            Integer(100) => Some(CharacterAttribute::Background(Color::Std(
-                StdColor::BrightBlack,
-            ))),
-            Integer(101) => Some(CharacterAttribute::Background(Color::Std(
-                StdColor::BrightRed,
-            ))),
-            Integer(102) => Some(CharacterAttribute::Background(Color::Std(
-                StdColor::BrightGreen,
-            ))),
-            Integer(103) => Some(CharacterAttribute::Background(Color::Std(
-                StdColor::BrightYellow,
-            ))),
-            Integer(104) => Some(CharacterAttribute::Background(Color::Std(
-                StdColor::BrightBlue,
-            ))),
-            Integer(105) => Some(CharacterAttribute::Background(Color::Std(
-                StdColor::BrightMagenta,
-            ))),
-            Integer(106) => Some(CharacterAttribute::Background(Color::Std(
-                StdColor::BrightCyan,
-            ))),
-            Integer(107) => Some(CharacterAttribute::Background(Color::Std(
-                StdColor::BrightWhite,
-            ))),
             _ => None,
         };
 
@@ -996,6 +826,166 @@ fn handle_set_sgr_attribute<A, F>(
             fallback()
         }
     }
+}
+
+/// The number in a field between two separators. An empty field means 0, and
+/// a field that is no number has no value.
+fn field_value(field: &[CsiParam]) -> Option<i64> {
+    match field {
+        [] => Some(0),
+        [CsiParam::Integer(value)] => Some(*value),
+        _ => None,
+    }
+}
+
+/// Parse the colon-separated part of a color, such as `2::255:0:0` of
+/// `CSI 38:2::255:0:0 m` or of `CSI 38;2::255:0:0 m`.
+fn parse_colon_color(subparams: &[CsiParam]) -> Option<Color> {
+    let mut fields = subparams.split(|param| *param == CsiParam::P(b':'));
+
+    let kind = fields.next().and_then(field_value);
+    // With five fields the second one is a color space. OTTY has only one.
+    let has_color_space = kind == Some(2) && fields.clone().count() >= 4;
+    if has_color_space {
+        fields.next();
+    }
+
+    let mut values = std::iter::once(kind).chain(fields.map(field_value));
+    parse_sgr_color(&mut values)
+}
+
+fn color_attribute(code: i64, color: Color) -> Option<CharacterAttribute> {
+    match code {
+        38 => Some(CharacterAttribute::Foreground(color)),
+        48 => Some(CharacterAttribute::Background(color)),
+        58 => Some(CharacterAttribute::UnderlineColor(Some(color))),
+        _ => None,
+    }
+}
+
+/// The underline of `CSI 4 : style m`.
+fn underline_style(style: i64) -> Option<CharacterAttribute> {
+    match style {
+        0 => Some(CharacterAttribute::CancelUnderline),
+        1 => Some(CharacterAttribute::Underline),
+        2 => Some(CharacterAttribute::DoubleUnderline),
+        3 => Some(CharacterAttribute::Undercurl),
+        4 => Some(CharacterAttribute::DottedUnderline),
+        5 => Some(CharacterAttribute::DashedUnderline),
+        _ => None,
+    }
+}
+
+/// The attribute of an SGR code that takes no more values.
+fn simple_attribute(code: i64) -> Option<CharacterAttribute> {
+    match code {
+        0 => Some(CharacterAttribute::Reset),
+        1 => Some(CharacterAttribute::Bold),
+        2 => Some(CharacterAttribute::Dim),
+        3 => Some(CharacterAttribute::Italic),
+        4 => Some(CharacterAttribute::Underline),
+        5 => Some(CharacterAttribute::BlinkSlow),
+        6 => Some(CharacterAttribute::BlinkFast),
+        7 => Some(CharacterAttribute::Reverse),
+        8 => Some(CharacterAttribute::Hidden),
+        9 => Some(CharacterAttribute::Strike),
+        21 => Some(CharacterAttribute::CancelBold),
+        22 => Some(CharacterAttribute::CancelBoldDim),
+        23 => Some(CharacterAttribute::CancelItalic),
+        24 => Some(CharacterAttribute::CancelUnderline),
+        25 => Some(CharacterAttribute::CancelBlink),
+        27 => Some(CharacterAttribute::CancelReverse),
+        28 => Some(CharacterAttribute::CancelHidden),
+        29 => Some(CharacterAttribute::CancelStrike),
+        30 => Some(CharacterAttribute::Foreground(Color::Std(StdColor::Black))),
+        31 => Some(CharacterAttribute::Foreground(Color::Std(StdColor::Red))),
+        32 => Some(CharacterAttribute::Foreground(Color::Std(StdColor::Green))),
+        33 => {
+            Some(CharacterAttribute::Foreground(Color::Std(StdColor::Yellow)))
+        },
+        34 => Some(CharacterAttribute::Foreground(Color::Std(StdColor::Blue))),
+        35 => Some(CharacterAttribute::Foreground(Color::Std(
+            StdColor::Magenta,
+        ))),
+        36 => Some(CharacterAttribute::Foreground(Color::Std(StdColor::Cyan))),
+        37 => Some(CharacterAttribute::Foreground(Color::Std(StdColor::White))),
+        39 => Some(CharacterAttribute::Foreground(Color::Std(
+            StdColor::Foreground,
+        ))),
+        40 => Some(CharacterAttribute::Background(Color::Std(StdColor::Black))),
+        41 => Some(CharacterAttribute::Background(Color::Std(StdColor::Red))),
+        42 => Some(CharacterAttribute::Background(Color::Std(StdColor::Green))),
+        43 => {
+            Some(CharacterAttribute::Background(Color::Std(StdColor::Yellow)))
+        },
+        44 => Some(CharacterAttribute::Background(Color::Std(StdColor::Blue))),
+        45 => Some(CharacterAttribute::Background(Color::Std(
+            StdColor::Magenta,
+        ))),
+        46 => Some(CharacterAttribute::Background(Color::Std(StdColor::Cyan))),
+        47 => Some(CharacterAttribute::Background(Color::Std(StdColor::White))),
+        49 => Some(CharacterAttribute::Background(Color::Std(
+            StdColor::Background,
+        ))),
+        59 => Some(CharacterAttribute::UnderlineColor(None)),
+        90 => Some(CharacterAttribute::Foreground(Color::Std(
+            StdColor::BrightBlack,
+        ))),
+        91 => Some(CharacterAttribute::Foreground(Color::Std(
+            StdColor::BrightRed,
+        ))),
+        92 => Some(CharacterAttribute::Foreground(Color::Std(
+            StdColor::BrightGreen,
+        ))),
+        93 => Some(CharacterAttribute::Foreground(Color::Std(
+            StdColor::BrightYellow,
+        ))),
+        94 => Some(CharacterAttribute::Foreground(Color::Std(
+            StdColor::BrightBlue,
+        ))),
+        95 => Some(CharacterAttribute::Foreground(Color::Std(
+            StdColor::BrightMagenta,
+        ))),
+        96 => Some(CharacterAttribute::Foreground(Color::Std(
+            StdColor::BrightCyan,
+        ))),
+        97 => Some(CharacterAttribute::Foreground(Color::Std(
+            StdColor::BrightWhite,
+        ))),
+        100 => Some(CharacterAttribute::Background(Color::Std(
+            StdColor::BrightBlack,
+        ))),
+        101 => Some(CharacterAttribute::Background(Color::Std(
+            StdColor::BrightRed,
+        ))),
+        102 => Some(CharacterAttribute::Background(Color::Std(
+            StdColor::BrightGreen,
+        ))),
+        103 => Some(CharacterAttribute::Background(Color::Std(
+            StdColor::BrightYellow,
+        ))),
+        104 => Some(CharacterAttribute::Background(Color::Std(
+            StdColor::BrightBlue,
+        ))),
+        105 => Some(CharacterAttribute::Background(Color::Std(
+            StdColor::BrightMagenta,
+        ))),
+        106 => Some(CharacterAttribute::Background(Color::Std(
+            StdColor::BrightCyan,
+        ))),
+        107 => Some(CharacterAttribute::Background(Color::Std(
+            StdColor::BrightWhite,
+        ))),
+        _ => None,
+    }
+}
+
+/// Turn a 1-based cursor parameter into a 0-based index; 0 means 1.
+///
+/// Terminal sizes are `u16`, so larger values stop at `u16::MAX`. The surface
+/// then clamps the index to the real screen.
+fn cursor_index(value: i64) -> u16 {
+    (value.clamp(1, i64::from(u16::MAX)) - 1) as u16
 }
 
 fn parse_cursor_style(raw_shape: i64) -> Option<CursorStyle> {
@@ -1267,6 +1257,71 @@ mod tests {
         );
     }
 
+    /// A row or column that is left out, or is 0, means 1 (ECMA-48 8.3.21).
+    /// Claude Code sends the short `CSI 36 H` in every frame.
+    #[test]
+    fn csi_cursor_position_defaults_missing_row_and_column() {
+        let actor = RecordingEscapeActor::parse(
+            "\x1b[H\x1b[36H\x1b[36;H\x1b[;9H\x1b[;H\x1b[0;0H\x1b[7f",
+        );
+
+        assert_eq!(
+            actor.actions,
+            vec![
+                Action::Goto(0, 0),
+                Action::Goto(35, 0),
+                Action::Goto(35, 0),
+                Action::Goto(0, 8),
+                Action::Goto(0, 0),
+                Action::Goto(0, 0),
+                Action::Goto(6, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn csi_huge_cursor_positions_stop_at_the_largest_index() {
+        let actor = RecordingEscapeActor::parse(
+            "\x1b[2147483648H\x1b[2147483649H\x1b[1;4294967297H\x1b[2147483648f\x1b[2147483648d\x1b[2147483649d\x1b[4294967297G\x1b[4294967297`",
+        );
+
+        assert_eq!(
+            actor.actions,
+            vec![
+                Action::Goto(65534, 0),
+                Action::Goto(65534, 0),
+                Action::Goto(0, 65534),
+                Action::Goto(65534, 0),
+                Action::GotoRow(65534),
+                Action::GotoRow(65534),
+                Action::GotoColumn(65534),
+                Action::GotoColumn(65534),
+            ]
+        );
+    }
+
+    #[test]
+    fn csi_absolute_row_and_column_default_to_the_first() {
+        let actor = RecordingEscapeActor::parse(
+            "\x1b[d\x1b[0d\x1b[1d\x1b[G\x1b[0G\x1b[1G\x1b[`\x1b[0`\x1b[1`",
+        );
+
+        assert_eq!(
+            actor.actions,
+            vec![
+                Action::GotoRow(0),
+                Action::GotoRow(0),
+                Action::GotoRow(0),
+                Action::GotoColumn(0),
+                Action::GotoColumn(0),
+                Action::GotoColumn(0),
+                Action::GotoColumn(0),
+                Action::GotoColumn(0),
+                Action::GotoColumn(0),
+            ]
+        );
+    }
+
     #[test]
     fn csi_tab_scrolling_and_region_sequences() {
         let actor = RecordingEscapeActor::parse(
@@ -1285,7 +1340,7 @@ mod tests {
                 Action::MoveForwardTabs(4),
                 Action::MoveBackwardTabs(1),
                 Action::MoveBackwardTabs(3),
-                Action::SetScrollingRegion(1, 24),
+                Action::SetScrollingRegion(1, Some(24)),
                 Action::ScrollUp(1),
                 Action::ScrollUp(2),
                 Action::ScrollDown(1),
@@ -1470,5 +1525,202 @@ mod tests {
                 Action::ClearLine(LineClearMode::Right)
             ]
         );
+    }
+
+    /// A count that is left out, or is 0, means 1.
+    #[test]
+    fn csi_counts_default_to_one() {
+        let up = |rows, carrage_return_needed| Action::MoveUp {
+            rows,
+            carrage_return_needed,
+        };
+        let down = |rows, carrage_return_needed| Action::MoveDown {
+            rows,
+            carrage_return_needed,
+        };
+        let cases = [
+            ('@', Action::InsertBlank(1)),
+            ('A', up(1, false)),
+            ('B', down(1, false)),
+            ('e', down(1, false)),
+            ('C', Action::MoveForward(1)),
+            ('a', Action::MoveForward(1)),
+            ('D', Action::MoveBackward(1)),
+            ('E', down(1, true)),
+            ('F', up(1, true)),
+            ('I', Action::MoveForwardTabs(1)),
+            ('Z', Action::MoveBackwardTabs(1)),
+            ('L', Action::InsertBlankLines(1)),
+            ('M', Action::DeleteLines(1)),
+            ('P', Action::DeleteChars(1)),
+            ('S', Action::ScrollUp(1)),
+            ('T', Action::ScrollDown(1)),
+            ('X', Action::EraseChars(1)),
+        ];
+
+        for (command, expected) in cases {
+            for count in ["", "0", "1"] {
+                let input = format!("\x1b[{count}{command}");
+                let actor = RecordingEscapeActor::parse(&input);
+
+                assert_eq!(
+                    actor.actions,
+                    std::slice::from_ref(&expected),
+                    "CSI {count}{command}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn csi_repeat_count_defaults_to_one() {
+        for input in ["A\x1b[b", "A\x1b[0b", "A\x1b[1b"] {
+            let actor = RecordingEscapeActor::parse(input);
+
+            assert_eq!(
+                actor.actions,
+                vec![Action::Print('A'), Action::Print('A')]
+            );
+        }
+    }
+
+    /// A program sends `CSI r` to give the whole screen back.
+    #[test]
+    fn csi_scrolling_region_defaults_to_the_screen_edges() {
+        let actor = RecordingEscapeActor::parse(
+            "\x1b[r\x1b[5r\x1b[;10r\x1b[0;0r\x1b[5;10r",
+        );
+
+        assert_eq!(
+            actor.actions,
+            vec![
+                Action::SetScrollingRegion(1, None),
+                Action::SetScrollingRegion(5, None),
+                Action::SetScrollingRegion(1, Some(10)),
+                Action::SetScrollingRegion(1, None),
+                Action::SetScrollingRegion(5, Some(10)),
+            ]
+        );
+    }
+
+    #[test]
+    fn sgr_underline_styles_after_a_colon() {
+        let cases = [
+            ("\x1b[4:0m", CharacterAttribute::CancelUnderline),
+            ("\x1b[4:1m", CharacterAttribute::Underline),
+            ("\x1b[4:2m", CharacterAttribute::DoubleUnderline),
+            ("\x1b[4:3m", CharacterAttribute::Undercurl),
+            ("\x1b[4:4m", CharacterAttribute::DottedUnderline),
+            ("\x1b[4:5m", CharacterAttribute::DashedUnderline),
+        ];
+
+        for (input, expected) in cases {
+            let actor = RecordingEscapeActor::parse(input);
+
+            assert_eq!(actor.actions, vec![Action::SGR(expected)]);
+        }
+    }
+
+    #[test]
+    fn sgr_underline_and_italic_stay_apart_after_a_semicolon() {
+        let actor = RecordingEscapeActor::parse("\x1b[4;3m");
+
+        assert_eq!(
+            actor.actions,
+            vec![
+                Action::SGR(CharacterAttribute::Underline),
+                Action::SGR(CharacterAttribute::Italic),
+            ]
+        );
+    }
+
+    #[test]
+    fn sgr_empty_parameter_is_a_reset() {
+        let actor = RecordingEscapeActor::parse("\x1b[1;;7m\x1b[;1m\x1b[1;m");
+
+        assert_eq!(
+            actor.actions,
+            vec![
+                Action::SGR(CharacterAttribute::Bold),
+                Action::SGR(CharacterAttribute::Reset),
+                Action::SGR(CharacterAttribute::Reverse),
+                Action::SGR(CharacterAttribute::Reset),
+                Action::SGR(CharacterAttribute::Bold),
+                Action::SGR(CharacterAttribute::Bold),
+                Action::SGR(CharacterAttribute::Reset),
+            ]
+        );
+    }
+
+    #[test]
+    fn sgr_colors_with_colons_and_semicolons() {
+        let red = || Color::TrueColor(Rgb { r: 255, g: 0, b: 1 });
+        let cases = [
+            ("\x1b[38;2;255;0;1;1m", red()),
+            ("\x1b[38;2;255;;1;1m", red()),
+            ("\x1b[38:2:255:0:1;1m", red()),
+            ("\x1b[38:2::255:0:1;1m", red()),
+            ("\x1b[38:2:0:255:0:1;1m", red()),
+            ("\x1b[38;5;200;1m", Color::Indexed(200)),
+            ("\x1b[38:5:200;1m", Color::Indexed(200)),
+            ("\x1b[38;5:200;1m", Color::Indexed(200)),
+            ("\x1b[38;2:255:0:1;1m", red()),
+            ("\x1b[38;2::255:0:1;1m", red()),
+        ];
+
+        for (input, color) in cases {
+            let actor = RecordingEscapeActor::parse(input);
+
+            assert_eq!(
+                actor.actions,
+                vec![
+                    Action::SGR(CharacterAttribute::Foreground(color)),
+                    Action::SGR(CharacterAttribute::Bold),
+                ],
+                "{input:?}"
+            );
+        }
+    }
+
+    /// `CSI > 4 ; m` gives the keyboard mode back: it is no style.
+    #[test]
+    fn sgr_ignores_private_sequences() {
+        for input in [
+            "\x1b[>4m",
+            "\x1b[>4;m",
+            "\x1b[>1;3m",
+            "\x1b[?1m",
+            "\x1b[?1;2m",
+        ] {
+            let actor = RecordingEscapeActor::parse(input);
+
+            assert_eq!(actor.actions, vec![], "{input:?}");
+        }
+    }
+
+    /// Terminal sizes are `u16`, so a larger count only costs time.
+    #[test]
+    fn csi_huge_counts_are_limited() {
+        let rows = usize::from(u16::MAX);
+        let actor =
+            RecordingEscapeActor::parse("\x1b[4294967295B\x1b[4294967296I");
+
+        assert_eq!(
+            actor.actions,
+            vec![
+                Action::MoveDown {
+                    rows,
+                    carrage_return_needed: false,
+                },
+                Action::MoveForwardTabs(u16::MAX),
+            ]
+        );
+    }
+
+    #[test]
+    fn csi_huge_repeat_count_is_limited() {
+        let actor = RecordingEscapeActor::parse("A\x1b[70000b");
+
+        assert_eq!(actor.actions.len(), 1 + usize::from(u16::MAX));
     }
 }

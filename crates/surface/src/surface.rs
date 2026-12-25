@@ -1415,13 +1415,9 @@ impl SurfaceActor for Surface {
         self.colors[index] = None;
     }
 
-    fn set_scrolling_region(&mut self, top: usize, bottom: usize) {
-        // let top = top.saturating_sub(1);
-        // let bottom = bottom.saturating_sub(1);
-        // self.set_scrolling_region(top, bottom);
-
-        // Fallback to the last line as default.
-        // let bottom = bottom.unwrap_or_else(|| self.screen_lines());
+    fn set_scrolling_region(&mut self, top: usize, bottom: Option<usize>) {
+        let screen_lines = self.screen_lines();
+        let bottom = bottom.unwrap_or(screen_lines).min(screen_lines);
 
         if top >= bottom {
             debug!("Invalid scrolling region: ({top};{bottom})");
@@ -1437,9 +1433,7 @@ impl SurfaceActor for Surface {
 
         trace!("Setting scrolling region: ({start};{end})");
 
-        let screen_lines = Line(self.screen_lines() as i32);
-        self.scroll_region.start = cmp::min(start, screen_lines);
-        self.scroll_region.end = cmp::min(end, screen_lines);
+        self.scroll_region = start..end;
         self.goto(0, 0);
     }
 
@@ -1775,7 +1769,7 @@ impl SurfaceActor for Surface {
     fn deccolm(&mut self) {
         // Setting 132 column font makes no sense, but run the other side effects.
         // Clear scrolling region.
-        self.set_scrolling_region(1, self.screen_lines());
+        self.set_scrolling_region(1, None);
 
         // Clear grid.
         self.grid.reset_region(..);
@@ -2804,7 +2798,7 @@ mod tests {
     #[test]
     fn vertical_moves_stay_in_the_scroll_region_in_origin_mode() {
         let mut surface = surface_with_size(80, 24);
-        surface.set_scrolling_region(12, 13);
+        surface.set_scrolling_region(12, Some(13));
         surface.set_private_mode(NamedPrivateMode::Origin.into());
 
         surface.goto(1, 4);
@@ -2821,7 +2815,7 @@ mod tests {
     #[test]
     fn vertical_moves_stop_at_the_margin_only_from_inside_it() {
         let mut surface = surface_with_size(10, 24);
-        surface.set_scrolling_region(5, 10);
+        surface.set_scrolling_region(5, Some(10));
 
         // (start line, line after moving up, line after moving down)
         let cases = [
@@ -2870,7 +2864,7 @@ mod tests {
     #[test]
     fn goto_column_keeps_the_line_in_origin_mode() {
         let mut surface = surface_with_size(80, 24);
-        surface.set_scrolling_region(5, 15);
+        surface.set_scrolling_region(5, Some(15));
         surface.set_private_mode(NamedPrivateMode::Origin.into());
         surface.goto(2, 0);
 
@@ -2882,7 +2876,7 @@ mod tests {
     #[test]
     fn cursor_position_report_follows_origin_mode() {
         let mut surface = surface_with_size(80, 24);
-        surface.set_scrolling_region(5, 15);
+        surface.set_scrolling_region(5, Some(15));
         surface.goto(6, 3);
         assert_eq!(cursor_position_report(&mut surface), "\x1b[7;4R");
 
@@ -3086,7 +3080,7 @@ mod tests {
         surface.set_private_mode(NamedPrivateMode::BracketedPaste.into());
         surface.set_mode(NamedMode::Insert.into());
         surface.set_keypad_application_mode(true);
-        surface.set_scrolling_region(2, 4);
+        surface.set_scrolling_region(2, Some(4));
         surface.set_private_mode(NamedPrivateMode::Origin.into());
         surface.configure_charset(Charset::DecLineDrawing, CharsetIndex::G1);
         surface.set_active_charset_index(CharsetIndex::G1);
@@ -3627,6 +3621,32 @@ mod tests {
         let size = SurfaceSize::new(10, 10);
         surface.resize(size);
         assert!(surface.damage.full);
+    }
+
+    #[test]
+    fn scrolling_region_without_a_bottom_ends_at_the_last_line() {
+        let size = SurfaceSize::new(5, 10);
+        let mut surface = Surface::new(SurfaceConfig::default(), &size);
+
+        surface.set_scrolling_region(3, Some(6));
+        assert_eq!(surface.scroll_region, Line(2)..Line(6));
+
+        surface.set_scrolling_region(4, None);
+        assert_eq!(surface.scroll_region, Line(3)..Line(10));
+
+        surface.set_scrolling_region(1, None);
+        assert_eq!(surface.scroll_region, Line(0)..Line(10));
+    }
+
+    #[test]
+    fn scrolling_region_below_the_screen_is_ignored() {
+        let size = SurfaceSize::new(5, 10);
+        let mut surface = Surface::new(SurfaceConfig::default(), &size);
+        surface.set_scrolling_region(3, Some(6));
+
+        surface.set_scrolling_region(50, Some(60));
+
+        assert_eq!(surface.scroll_region, Line(2)..Line(6));
     }
 
     #[test]

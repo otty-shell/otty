@@ -70,7 +70,7 @@ Only the ASCII and DEC line-drawing charsets are currently supported.
 | `CSI ? Pm l` (`DECRST`) | Disable DEC private modes. | Disabling `?2026` triggers `end_sync`. |
 | `CSI ! p` (`DECSTR`) | Soft terminal reset. | Ends any active synchronized update batch, then returns modes, margins, charsets, rendition and the saved cursor to their defaults. The screen content and the cursor position stay. |
 | `CSI $ p` | Report ANSI mode 0. | Emits `ReportMode(Mode::Unknown(0))`. |
-| `CSI Ps $ p` (`DECRQM`) | Report ANSI mode `Ps`. | `Ps` values `4` and `20` map to the known named modes. |
+| `CSI Ps $ p` (`DECRQM`) | Report ANSI mode `Ps`. | `Ps` value `4` maps to the known named mode; other values, such as `20`, are reported as `Unknown`. |
 | `CSI ? $ p` | Report DEC private mode 0. | Reports `PrivateMode::Unknown(0)`. |
 | `CSI ? Ps $ p` | Report DEC private mode `Ps`. | Named modes follow the list above. |
 
