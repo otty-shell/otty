@@ -164,6 +164,11 @@ pub trait SurfaceActor {
     /// Move the cursor to the given row/column in the current origin mode.
     fn goto(&mut self, _row: i32, _col: usize) {}
 
+    /// Move the cursor to the row that many rows below (VPR). Unlike
+    /// [`Self::move_down`], it obeys the scrolling region only in origin mode,
+    /// as [`Self::goto`] does.
+    fn move_rows_forward(&mut self, _rows: usize) {}
+
     /// Move the cursor vertically to an absolute row.
     fn goto_row(&mut self, _row: i32) {}
 

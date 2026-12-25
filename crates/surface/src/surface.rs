@@ -76,6 +76,10 @@ pub struct Surface {
     /// screen buffer.
     inactive_grid: Grid<Cell>,
 
+    /// Whether the alternate screen was entered with mode 1049, which saves
+    /// the cursor of the main screen. Modes 47 and 1047 do not save it.
+    cursor_saved_on_entry: bool,
+
     /// Index into `charsets`, pointing to what ASCII is currently being mapped to.
     active_charset: CharsetIndex,
 
@@ -139,6 +143,7 @@ impl Surface {
 
         Surface {
             inactive_grid,
+            cursor_saved_on_entry: false,
             scroll_region,
             damage,
             config,
@@ -770,6 +775,16 @@ impl Surface {
         self.grid.cursor.input_needs_wrap = false;
     }
 
+    /// The lines that absolute cursor positions are counted from and limited
+    /// to: the scrolling region in origin mode, the whole screen otherwise.
+    fn addressable_lines(&self) -> Range<Line> {
+        if self.mode.contains(SurfaceMode::ORIGIN) {
+            self.scroll_region.clone()
+        } else {
+            Line(0)..Line(self.screen_lines() as i32)
+        }
+    }
+
     /// The current cursor with the modes that are saved together with it.
     fn cursor_to_save(&self) -> SavedCursor<Cell> {
         SavedCursor {
@@ -779,32 +794,52 @@ impl Surface {
         }
     }
 
-    /// Switch between the main and the alternate screen as mode 1049 does:
-    /// the alternate screen starts empty, and each screen keeps its cursor.
-    /// The main screen also gets back its origin mode and character set.
-    fn swap_altscreen(&mut self) {
-        if !self.mode.contains(SurfaceMode::ALT_SCREEN) {
-            // Set alt screen cursor to the current primary screen cursor.
-            self.inactive_grid.cursor = self.grid.cursor.clone();
+    /// Put a saved cursor back together with its modes. In origin mode the
+    /// region may have shrunk since the save, so its bottom margin still
+    /// stops the cursor.
+    fn apply_saved_cursor(&mut self, saved: SavedCursor<Cell>) {
+        self.mode.set(SurfaceMode::ORIGIN, saved.origin_mode);
+        self.active_charset = saved.active_charset;
 
-            // Drop information about the primary screens saved cursor.
-            self.grid.saved_cursor = Some(self.cursor_to_save());
+        let last_line = self.addressable_lines().end - 1;
+        self.damage_cursor();
+        self.grid.cursor = saved.cursor;
+        self.grid.cursor.point.line =
+            cmp::min(self.grid.cursor.point.line, last_line);
+        self.damage_cursor();
+    }
 
-            // Reset alternate screen contents.
-            self.inactive_grid.reset_region(..);
-        } else {
-            let saved =
-                self.inactive_grid.saved_cursor.clone().unwrap_or_default();
-            self.mode.set(SurfaceMode::ORIGIN, saved.origin_mode);
-            self.active_charset = saved.active_charset;
-        }
+    /// Enter the alternate screen as mode 1049 does: save the cursor of the
+    /// main screen and start with an empty alternate screen.
+    fn enter_altscreen_saving_cursor(&mut self) {
+        self.grid.saved_cursor = Some(self.cursor_to_save());
+        self.cursor_saved_on_entry = true;
+
+        self.inactive_grid.cursor = self.grid.cursor.clone();
+        self.inactive_grid.reset_region(..);
 
         self.swap_grids();
+    }
+
+    /// Leave the alternate screen as mode 1049 does: restore the cursor of the
+    /// main screen.
+    fn leave_altscreen_restoring_cursor(&mut self) {
+        self.swap_grids();
+
+        let mut saved = self.grid.saved_cursor.clone().unwrap_or_default();
+        if self.cursor_saved_on_entry {
+            // The cursor left on the main screen is the saved one, but it has
+            // also followed its text through every resize since then.
+            saved.cursor = self.grid.cursor.clone();
+        }
+
+        self.apply_saved_cursor(saved);
     }
 
     /// Switch between the main and the alternate screen as modes 47 and 1047
     /// do: the cursor carries over, the saved cursors stay as they are.
     fn swap_altscreen_with_cursor(&mut self) {
+        self.cursor_saved_on_entry = false;
         self.inactive_grid.cursor = self.grid.cursor.clone();
 
         self.swap_grids();
@@ -1573,12 +1608,7 @@ impl SurfaceActor for Surface {
         trace!("Restoring cursor position");
 
         let saved = self.grid.saved_cursor.clone().unwrap_or_default();
-        self.mode.set(SurfaceMode::ORIGIN, saved.origin_mode);
-        self.active_charset = saved.active_charset;
-
-        self.damage_cursor();
-        self.grid.cursor = saved.cursor;
-        self.damage_cursor();
+        self.apply_saved_cursor(saved);
     }
 
     fn move_up(&mut self, rows: usize, carriage_return: bool) {
@@ -1651,14 +1681,21 @@ impl SurfaceActor for Surface {
         let col = Column(col);
 
         trace!("Going to: line={line}, col={col}");
-        let (y_offset, max_y) = if self.mode.contains(SurfaceMode::ORIGIN) {
-            (self.scroll_region.start, self.scroll_region.end - 1)
-        } else {
-            (Line(0), self.bottommost_line())
-        };
+        let lines = self.addressable_lines();
 
-        let line = cmp::max(cmp::min(line + y_offset, max_y), Line(0));
+        let line =
+            cmp::max(cmp::min(line + lines.start, lines.end - 1), Line(0));
         self.move_cursor_to(line, col);
+    }
+
+    fn move_rows_forward(&mut self, rows: usize) {
+        trace!("Moving to the row {rows} below");
+        let Point { line, column } = self.grid.cursor.point;
+
+        let last_line = self.addressable_lines().end - 1;
+        let rows = i32::try_from(rows).unwrap_or(i32::MAX);
+        let line = cmp::min(Line(line.0.saturating_add(rows)), last_line);
+        self.move_cursor_to(line, column);
     }
 
     fn goto_row(&mut self, row: i32) {
@@ -1815,7 +1852,7 @@ impl SurfaceActor for Surface {
             },
             NamedPrivateMode::SwapScreenAndSetRestoreCursor => {
                 if !self.mode.contains(SurfaceMode::ALT_SCREEN) {
-                    self.swap_altscreen();
+                    self.enter_altscreen_saving_cursor();
                 }
             },
             NamedPrivateMode::SwapScreen
@@ -1897,7 +1934,7 @@ impl SurfaceActor for Surface {
             },
             NamedPrivateMode::SwapScreenAndSetRestoreCursor => {
                 if self.mode.contains(SurfaceMode::ALT_SCREEN) {
-                    self.swap_altscreen();
+                    self.leave_altscreen_restoring_cursor();
                 }
             },
             NamedPrivateMode::SwapScreen => {
@@ -1945,7 +1982,10 @@ impl SurfaceActor for Surface {
             NamedPrivateMode::LineWrap => {
                 self.mode.remove(SurfaceMode::LINE_WRAP)
             },
-            NamedPrivateMode::Origin => self.mode.remove(SurfaceMode::ORIGIN),
+            NamedPrivateMode::Origin => {
+                self.mode.remove(SurfaceMode::ORIGIN);
+                self.goto(0, 0);
+            },
             NamedPrivateMode::ColumnMode => self.deccolm(),
             NamedPrivateMode::BlinkingCursor => {
                 let style = self
@@ -2117,11 +2157,7 @@ impl SurfaceActor for Surface {
             },
             6 => {
                 let pos = self.grid.cursor.point;
-                let top = if self.mode.contains(SurfaceMode::ORIGIN) {
-                    self.scroll_region.start
-                } else {
-                    Line(0)
-                };
+                let top = self.addressable_lines().start;
 
                 // A restored cursor can be above the region.
                 let line = cmp::max(pos.line - top, Line(0));
@@ -2872,6 +2908,45 @@ mod tests {
     }
 
     #[test]
+    fn relative_row_moves_ignore_the_margins_outside_origin_mode() {
+        let mut surface = surface_with_size(10, 24);
+        surface.set_scrolling_region(5, Some(10));
+
+        surface.goto(7, 3);
+        surface.move_rows_forward(10);
+        assert_eq!(surface.grid.cursor.point, Point::new(Line(17), Column(3)));
+
+        surface.move_rows_forward(100);
+        assert_eq!(surface.grid.cursor.point, Point::new(Line(23), Column(3)));
+    }
+
+    #[test]
+    fn relative_row_moves_stay_in_the_region_in_origin_mode() {
+        let mut surface = surface_with_size(10, 24);
+        surface.set_scrolling_region(5, Some(10));
+        surface.set_private_mode(NamedPrivateMode::Origin.into());
+        surface.goto(1, 3);
+
+        surface.move_rows_forward(2);
+        assert_eq!(surface.grid.cursor.point, Point::new(Line(7), Column(3)));
+
+        surface.move_rows_forward(100);
+        assert_eq!(surface.grid.cursor.point, Point::new(Line(9), Column(3)));
+    }
+
+    #[test]
+    fn leaving_origin_mode_moves_the_cursor_home() {
+        let mut surface = surface_with_size(10, 24);
+        surface.set_scrolling_region(5, Some(10));
+        surface.set_private_mode(NamedPrivateMode::Origin.into());
+        surface.goto(2, 3);
+
+        surface.unset_private_mode(NamedPrivateMode::Origin.into());
+
+        assert_eq!(surface.grid.cursor.point, Point::new(Line(0), Column(0)));
+    }
+
+    #[test]
     fn vertical_moves_cancel_the_pending_wrap() {
         let mut surface = surface_with_size(2, 4);
         surface.print('a');
@@ -3080,6 +3155,35 @@ mod tests {
     }
 
     #[test]
+    fn restored_cursor_stays_above_the_bottom_margin_in_origin_mode() {
+        let mut surface = surface_with_size(20, 24);
+        surface.set_scrolling_region(5, Some(10));
+        surface.set_private_mode(NamedPrivateMode::Origin.into());
+        surface.goto(5, 2);
+        surface.save_cursor();
+        surface.set_scrolling_region(1, Some(3));
+
+        surface.restore_cursor();
+
+        assert_eq!(surface.grid.cursor.point, Point::new(Line(2), Column(2)));
+        assert_eq!(cursor_position_report(&mut surface), "\x1b[3;3R");
+    }
+
+    #[test]
+    fn restored_cursor_above_the_region_is_reported_on_its_first_line() {
+        let mut surface = surface_with_size(20, 24);
+        surface.set_private_mode(NamedPrivateMode::Origin.into());
+        surface.goto(1, 2);
+        surface.save_cursor();
+        surface.set_scrolling_region(5, Some(10));
+
+        surface.restore_cursor();
+
+        assert_eq!(surface.grid.cursor.point, Point::new(Line(1), Column(2)));
+        assert_eq!(cursor_position_report(&mut surface), "\x1b[1;3R");
+    }
+
+    #[test]
     fn restored_cursor_brings_back_the_active_charset() {
         let mut surface = surface_with_size(10, 5);
         surface.configure_charset(Charset::DecLineDrawing, CharsetIndex::G1);
@@ -3130,6 +3234,41 @@ mod tests {
         assert!(!surface.mode.contains(SurfaceMode::ORIGIN));
         assert_eq!(surface.active_charset, CharsetIndex::G0);
         assert_eq!(surface.grid.cursor.point, Point::new(Line(1), Column(2)));
+    }
+
+    #[test]
+    fn leaving_mode_47_with_mode_1049_restores_the_saved_cursor() {
+        let mut surface = surface_with_size(10, 5);
+        surface.goto(1, 2);
+        surface.save_cursor();
+        surface.goto(3, 4);
+        surface.set_private_mode(NamedPrivateMode::SwapScreen.into());
+
+        surface.unset_private_mode(
+            NamedPrivateMode::SwapScreenAndSetRestoreCursor.into(),
+        );
+
+        assert!(!surface.mode.contains(SurfaceMode::ALT_SCREEN));
+        assert_eq!(surface.grid.cursor.point, Point::new(Line(1), Column(2)));
+    }
+
+    /// A full-screen program often sees the window resized. The shell cursor
+    /// then has to stay with its text, which may be wrapped anew.
+    #[test]
+    fn leaving_mode_1049_after_a_resize_keeps_the_cursor_at_its_text() {
+        let mode = NamedPrivateMode::SwapScreenAndSetRestoreCursor;
+        let mut surface = surface_with_size(10, 5);
+        for c in "12345678".chars() {
+            surface.print(c);
+        }
+
+        surface.set_private_mode(mode.into());
+        surface.resize(SurfaceSize::new(5, 5));
+        surface.unset_private_mode(mode.into());
+
+        let Point { line, column } = surface.grid.cursor.point;
+        assert_eq!(column, Column(3));
+        assert_eq!(surface.grid[line][column - 1].c, '8');
     }
 
     /// Growing the screen pulls lines out of the history. A saved cursor moves
@@ -3243,7 +3382,7 @@ mod tests {
     #[test]
     fn soft_reset_stays_on_the_alternate_screen() {
         let mut surface = surface_with_size(10, 5);
-        surface.swap_altscreen();
+        surface.enter_altscreen_saving_cursor();
         surface.print('x');
 
         surface.soft_reset();
@@ -3270,7 +3409,7 @@ mod tests {
     #[test]
     fn reset_on_the_alternate_screen_returns_to_the_main_one() {
         let mut surface = surface_with_size(10, 5);
-        surface.swap_altscreen();
+        surface.enter_altscreen_saving_cursor();
         surface.print('x');
 
         surface.reset();
@@ -3740,7 +3879,7 @@ mod tests {
         surface.reset_damage();
 
         // Keep this as a last check, so we don't have to deal with restoring from alt-screen.
-        surface.swap_altscreen();
+        surface.enter_altscreen_saving_cursor();
         assert!(surface.damage.full);
         surface.reset_damage();
 

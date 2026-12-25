@@ -1107,6 +1107,11 @@ impl SurfaceActor for BlockSurface {
         self.active_block_mut().surface.goto(row, col);
     }
 
+    /// Move the cursor to the row that many rows below.
+    fn move_rows_forward(&mut self, rows: usize) {
+        self.active_block_mut().surface.move_rows_forward(rows);
+    }
+
     /// Jump the cursor to an absolute row.
     fn goto_row(&mut self, row: i32) {
         self.active_block_mut().surface.goto_row(row);

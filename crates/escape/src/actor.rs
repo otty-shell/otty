@@ -105,6 +105,9 @@ pub enum Action {
         rows: usize,
         carrage_return_needed: bool,
     },
+    /// Cursor: move to the row that many rows below (VPR). Unlike `MoveDown`,
+    /// it obeys the scrolling region only in origin mode, as `Goto` does.
+    MoveRowsForward(usize),
     /// Cursor: move forward (right) by the given number of columns.
     MoveForward(usize),
     /// Cursor: move backward (left) by the given number of columns.

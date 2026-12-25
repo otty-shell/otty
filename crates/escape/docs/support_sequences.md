@@ -68,7 +68,7 @@ Only the ASCII and DEC line-drawing charsets are currently supported.
 | `CSI Pm l` (`RM`) | Disable ANSI/VT modes. | Same mode set as above. |
 | `CSI ? Pm h` (`DECSET`) | Enable DEC private modes. | Supported private modes: `1` (cursor keys), `3` (132-column), `6` (origin), `7` (autowrap), `12` (blinking cursor), `25` (show cursor), `47` (alt screen, kept when leaving), `1000/1002/1003` (mouse tracking variants), `1004` (focus events), `1005` (UTF-8 mouse), `1006` (SGR mouse), `1007` (alternate scroll), `1042` (urgency hints), `1047` (alt screen, cleared when leaving), `1048` (save / restore cursor), `1049` (alt screen with saved cursor), `2004` (bracketed paste), `2026` (synchronized updates). Enabling `?2026` also calls `begin_sync`. Unknown codes are forwarded as `Unknown`. |
 | `CSI ? Pm l` (`DECRST`) | Disable DEC private modes. | Disabling `?2026` triggers `end_sync`. |
-| `CSI ! p` (`DECSTR`) | Soft terminal reset. | Ends any active synchronized update batch, then returns modes, margins, charsets, rendition, cursor style and the saved cursor to their defaults. The screen content and the cursor position stay. |
+| `CSI ! p` (`DECSTR`) | Soft terminal reset. | Ends any active synchronized update batch, then returns insert, origin, autowrap, cursor key, keypad and cursor visibility modes, margins, charsets, rendition, cursor style and the saved cursor to their defaults. The screen content, the cursor position and other modes, such as mouse reporting and bracketed paste, stay. |
 | `CSI $ p` | Report ANSI mode 0. | Emits `ReportMode(Mode::Unknown(0))`. |
 | `CSI Ps $ p` (`DECRQM`) | Report ANSI mode `Ps`. | `Ps` value `4` maps to the known named mode; other values, such as `20`, are reported as `Unknown`. |
 | `CSI ? $ p` | Report DEC private mode 0. | Reports `PrivateMode::Unknown(0)`. |
@@ -99,7 +99,7 @@ Only the ASCII and DEC line-drawing charsets are currently supported.
 | -------- | ------ | ----- |
 | `CSI Ps A` (`CUU`) | Move cursor up `Ps` rows. | Default `Ps = 1`; no carriage return. |
 | `CSI Ps B` (`CUD`) | Move cursor down `Ps` rows. | Default `Ps = 1`. |
-| `CSI Ps e` (`VPR`) | Vertical position relative (down). | Alias of `CUD`. |
+| `CSI Ps e` (`VPR`) | Vertical position relative (down). | Unlike `CUD`, passes the margins of the scrolling region, except in origin mode. |
 | `CSI Ps C` (`CUF`) | Move cursor right `Ps` columns. | Default `Ps = 1`. |
 | `CSI Ps a` (`HPR`) | Horizontal position relative. | Alias of `CUF`. |
 | `CSI Ps D` (`CUB`) | Move cursor left `Ps` columns. | Default `Ps = 1`. |

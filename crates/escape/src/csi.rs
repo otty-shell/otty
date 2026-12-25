@@ -67,8 +67,10 @@ pub(crate) fn perform<A: EscapeActor>(
         (b'A', params) => handle_cursor_up(actor, params, fallback),
         // CUD (CSI Ps B)
         (b'B', params) => handle_cursor_down(actor, params, fallback),
-        // VPR (CSI Ps e) which is an alias for CUD.
-        (b'e', params) => handle_cursor_down(actor, params, fallback),
+        // VPR (CSI Ps e)
+        (b'e', params) => {
+            handle_vertical_position_relative(actor, params, fallback)
+        },
         // REP (CSI Ps b)
         (b'b', params) => {
             handle_repeat_preceding_character(actor, state, params, fallback)
@@ -372,6 +374,20 @@ where
             rows: rows.into(),
             carrage_return_needed: false,
         }),
+        None => fallback(),
+    }
+}
+
+fn handle_vertical_position_relative<A, F>(
+    actor: &mut A,
+    params: &[CsiParam],
+    fallback: F,
+) where
+    A: EscapeActor,
+    F: Fn(),
+{
+    match count_param(params) {
+        Some(rows) => actor.handle(Action::MoveRowsForward(rows.into())),
         None => fallback(),
     }
 }
@@ -1233,10 +1249,7 @@ mod tests {
                     rows: 1,
                     carrage_return_needed: false,
                 },
-                Action::MoveDown {
-                    rows: 2,
-                    carrage_return_needed: false,
-                },
+                Action::MoveRowsForward(2),
                 Action::MoveForward(3),
                 Action::MoveForward(4),
                 Action::MoveBackward(2),
@@ -1542,7 +1555,7 @@ mod tests {
             ('@', Action::InsertBlank(1)),
             ('A', up(1, false)),
             ('B', down(1, false)),
-            ('e', down(1, false)),
+            ('e', Action::MoveRowsForward(1)),
             ('C', Action::MoveForward(1)),
             ('a', Action::MoveForward(1)),
             ('D', Action::MoveBackward(1)),

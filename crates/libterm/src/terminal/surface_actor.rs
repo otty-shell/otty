@@ -102,6 +102,7 @@ impl<'a, S: SurfaceActor> TerminalSurfaceActor<'a, S> {
             MoveForward(cols) => self.surface.move_forward(cols),
             MoveBackward(cols) => self.surface.move_backward(cols),
             Goto(row, col) => self.surface.goto(row, col),
+            MoveRowsForward(rows) => self.surface.move_rows_forward(rows),
             GotoRow(row) => self.surface.goto_row(row),
             GotoColumn(col) => self.surface.goto_column(col),
             IdentifyTerminal(response) => {
