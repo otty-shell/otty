@@ -788,9 +788,19 @@ fn handle_set_sgr_attribute<A, F>(
             // An empty field means 0.
             [] => Some(CharacterAttribute::Reset),
             [Integer(code @ (38 | 48 | 58))] => {
-                let mut values = fields.by_ref().map(field_value);
-                parse_sgr_color(&mut values)
-                    .and_then(|color| color_attribute(*code, color))
+                let color = match fields.clone().next() {
+                    // xterm also accepts `38;5:196` and `38;2:255:0:0`.
+                    Some(field) if field.contains(&P(b':')) => {
+                        fields.next();
+                        parse_colon_color(field)
+                    },
+                    _ => {
+                        let mut values = fields.by_ref().map(field_value);
+                        parse_sgr_color(&mut values)
+                    },
+                };
+
+                color.and_then(|color| color_attribute(*code, color))
             },
             [Integer(code)] => simple_attribute(*code),
             [Integer(4), P(b':'), Integer(style)] => underline_style(*style),
@@ -819,8 +829,8 @@ fn field_value(field: &[CsiParam]) -> Option<i64> {
     }
 }
 
-/// Parse the part of a color after the first colon, such as `2::255:0:0` of
-/// `CSI 38:2::255:0:0 m`.
+/// Parse the colon-separated part of a color, such as `2::255:0:0` of
+/// `CSI 38:2::255:0:0 m` or of `CSI 38;2::255:0:0 m`.
 fn parse_colon_color(subparams: &[CsiParam]) -> Option<Color> {
     let mut fields = subparams.split(|param| *param == CsiParam::P(b':'));
 
@@ -1544,6 +1554,9 @@ mod tests {
             ("\x1b[38:2:0:255:0:1;1m", red()),
             ("\x1b[38;5;200;1m", Color::Indexed(200)),
             ("\x1b[38:5:200;1m", Color::Indexed(200)),
+            ("\x1b[38;5:200;1m", Color::Indexed(200)),
+            ("\x1b[38;2:255:0:1;1m", red()),
+            ("\x1b[38;2::255:0:1;1m", red()),
         ];
 
         for (input, color) in cases {
