@@ -1,7 +1,7 @@
 //! Whether a file can be run as a program, and where a program is on a
 //! `PATH`.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 /// Return whether `path` is a file the user may run: on Unix a file with
@@ -51,7 +51,7 @@ pub fn is_executable_file(path: &Path) -> bool {
 /// # Example
 ///
 /// ```
-/// use std::ffi::OsStr;
+/// use std::ffi::{OsStr, OsString};
 /// use std::path::Path;
 ///
 /// use otty_app_login_shell::find_on_path;
@@ -65,6 +65,19 @@ pub fn find_on_path(
     folder: &Path,
     program: &str,
 ) -> Option<PathBuf> {
+    let pathext = windows_pathext();
+
+    find_on_path_with_pathext(path, folder, program, pathext.as_deref())
+}
+
+/// Like [`find_on_path`], with `pathext` passed explicitly so the Windows
+/// extension lookup order can be tested on every platform.
+fn find_on_path_with_pathext(
+    path: Option<&OsStr>,
+    folder: &Path,
+    program: &str,
+    pathext: Option<&OsStr>,
+) -> Option<PathBuf> {
     if program.is_empty() {
         return None;
     }
@@ -75,8 +88,66 @@ pub fn find_on_path(
     }
 
     std::env::split_paths(path?)
-        .map(|place| folder.join(place).join(program))
+        .flat_map(|place| {
+            program_candidates(&folder.join(place), program, pathext)
+        })
         .find(|file| is_executable_file(file))
+}
+
+/// Candidate files for a bare program name `program` in `dir`. When
+/// `pathext` is given (a `;`-separated list such as Windows `PATHEXT`),
+/// those extensions are tried in order before the extensionless name unless
+/// `program` already ends with one of them (ASCII case-insensitive). That
+/// way a directory holding both a Unix script (`codex`) and a Windows
+/// launcher (`codex.cmd`) resolves to `codex.cmd` on Windows.
+///
+/// A forced copy of `program_candidates` in `otty-containers`: that
+/// library outside the app depends on no app crate. Change them together.
+fn program_candidates(
+    dir: &Path,
+    program: &str,
+    pathext: Option<&OsStr>,
+) -> Vec<PathBuf> {
+    let Some(pathext) = pathext.and_then(OsStr::to_str) else {
+        return vec![dir.join(program)];
+    };
+
+    let extensions: Vec<&str> =
+        pathext.split(';').filter(|ext| !ext.is_empty()).collect();
+    let lower = program.to_ascii_lowercase();
+    let has_known_ext = extensions
+        .iter()
+        .any(|ext| lower.ends_with(&ext.to_ascii_lowercase()));
+
+    if has_known_ext {
+        return vec![dir.join(program)];
+    }
+
+    let mut candidates: Vec<PathBuf> = extensions
+        .into_iter()
+        .map(|ext| dir.join(format!("{program}{ext}")))
+        .collect();
+    candidates.push(dir.join(program));
+
+    candidates
+}
+
+/// Extensions consulted during `PATH` lookup: `PATHEXT` on Windows (falling
+/// back to the standard default list when unset), `None` elsewhere.
+fn windows_pathext() -> Option<OsString> {
+    #[cfg(windows)]
+    {
+        Some(
+            std::env::var_os("PATHEXT")
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| OsString::from(".COM;.EXE;.BAT;.CMD")),
+        )
+    }
+
+    #[cfg(not(windows))]
+    {
+        None
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -157,5 +228,83 @@ mod tests {
         assert_eq!(by_path, Some(program));
         assert_eq!(from_folder, Some(folder.path().join("./coder")));
         assert_eq!(missing, None);
+    }
+}
+
+#[cfg(test)]
+mod candidate_tests {
+    use otty_app_testing::temp_dir::TempDir;
+
+    use super::*;
+
+    fn write_runnable_file(dir: &Path, name: &str) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::write(&path, "").expect("the file is written");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+
+            std::fs::set_permissions(
+                &path,
+                std::fs::Permissions::from_mode(0o755),
+            )
+            .expect("the mode is set");
+        }
+
+        path
+    }
+
+    #[test]
+    fn without_pathext_only_the_exact_name_is_tried() {
+        let dir = Path::new("bin");
+
+        assert_eq!(
+            program_candidates(dir, "coder", None),
+            vec![dir.join("coder")]
+        );
+    }
+
+    #[test]
+    fn with_pathext_extensions_are_tried_before_the_extensionless_name() {
+        let dir = Path::new("bin");
+        let pathext = OsStr::new(".COM;.EXE;;.CMD");
+
+        assert_eq!(
+            program_candidates(dir, "pwsh", Some(pathext)),
+            vec![
+                dir.join("pwsh.COM"),
+                dir.join("pwsh.EXE"),
+                dir.join("pwsh.CMD"),
+                dir.join("pwsh"),
+            ]
+        );
+    }
+
+    #[test]
+    fn with_known_extension_only_the_exact_name_is_tried() {
+        let dir = Path::new("bin");
+        let pathext = OsStr::new(".EXE;.CMD");
+
+        assert_eq!(
+            program_candidates(dir, "cmd.exe", Some(pathext)),
+            vec![dir.join("cmd.exe")]
+        );
+    }
+
+    #[test]
+    fn pathext_lookup_prefers_windows_launcher_over_extensionless_script() {
+        let dir = TempDir::new("shell-pathext-order");
+        let _script = write_runnable_file(dir.path(), "codex");
+        let launcher = write_runnable_file(dir.path(), "codex.cmd");
+        let path = std::env::join_paths([dir.path()]).expect("join test PATH");
+
+        let found = find_on_path_with_pathext(
+            Some(path.as_os_str()),
+            dir.path(),
+            "codex",
+            Some(OsStr::new(".exe;.cmd")),
+        );
+
+        assert_eq!(found, Some(launcher));
     }
 }

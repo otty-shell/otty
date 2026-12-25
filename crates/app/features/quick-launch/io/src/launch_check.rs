@@ -14,7 +14,7 @@ use otty_app_domain::folder_path::expand_home;
 use otty_app_domain::quick_launch::{
     CommandSpec, CustomCommand, NodePath, QuickLaunch, SshCommand,
 };
-use otty_app_login_shell::{find_on_path, is_executable_file};
+use otty_app_login_shell::{find_on_path, is_executable_file, user_home};
 use otty_app_quick_launch::{
     LaunchError, LaunchRequest, QuickLaunchIntent, QuickLaunchSetupOutcome,
     SshSecretKind, SshSecretRequest,
@@ -442,27 +442,48 @@ fn validate_program_path(
 /// Replace a leading `~`, `$HOME` or `${HOME}` with the user's home
 /// directory, the way a shell would before running the command.
 fn expand_home_dir(path: &str) -> String {
-    let home = std::env::var("HOME").ok();
+    let home = user_home();
     expand_home_prefix(path, home.as_deref())
 }
 
-/// Replace a leading `~`, `$HOME` or `${HOME}` in `path` with `home`. The
-/// two variables stand for the home folder as `~` does, so they are read
-/// as `~` first.
-fn expand_home_prefix(path: &str, home: Option<&str>) -> String {
+/// Replace a leading `~`, `$HOME` or `${HOME}` in `path` with `home`, after
+/// stripping a single matching pair of outer quotes (such as from Windows
+/// "Copy as path"). The two variables stand for the home folder as `~` does,
+/// so they are read as `~` first.
+fn expand_home_prefix(path: &str, home: Option<&Path>) -> String {
+    let unquoted = strip_matching_quotes(path);
     let Some(home) = home else {
-        return path.to_string();
+        return unquoted.to_string();
     };
 
     let variable_as_tilde = ["$HOME", "${HOME}"].iter().find_map(|variable| {
-        let rest = path.strip_prefix(variable)?;
-        (rest.is_empty() || rest.starts_with('/')).then(|| format!("~{rest}"))
+        let rest = unquoted.strip_prefix(variable)?;
+        (rest.is_empty() || rest.starts_with(std::path::is_separator))
+            .then(|| format!("~{rest}"))
     });
-    let path_from_tilde = variable_as_tilde.as_deref().unwrap_or(path);
+    let path_from_tilde = variable_as_tilde.as_deref().unwrap_or(unquoted);
 
-    match expand_home(path_from_tilde, Path::new(home)) {
+    match expand_home(path_from_tilde, home) {
         Some(expanded) => expanded.to_string_lossy().into_owned(),
-        None => path.to_string(),
+        None => unquoted.to_string(),
+    }
+}
+
+/// Trim surrounding whitespace and remove one matching pair of outer `"` or
+/// `'` quotes if present.
+fn strip_matching_quotes(text: &str) -> &str {
+    let trimmed = text.trim();
+    let bytes = trimmed.as_bytes();
+
+    match (bytes.first(), bytes.last()) {
+        (Some(first), Some(last))
+            if trimmed.len() >= 2
+                && first == last
+                && (*first == b'"' || *first == b'\'') =>
+        {
+            &trimmed[1..trimmed.len() - 1]
+        },
+        _ => trimmed,
     }
 }
 
@@ -648,7 +669,7 @@ mod tests {
 
     #[test]
     fn given_home_prefix_when_expanding_then_home_directory_is_substituted() {
-        let home = Some("/home/user");
+        let home = Some(Path::new("/home/user"));
 
         assert_eq!(expand_home_prefix("~", home), "/home/user");
         assert_eq!(expand_home_prefix("~/src", home), "/home/user/src");
@@ -660,7 +681,7 @@ mod tests {
 
     #[test]
     fn given_path_without_home_prefix_when_expanding_then_path_is_unchanged() {
-        let home = Some("/home/user");
+        let home = Some(Path::new("/home/user"));
 
         assert_eq!(expand_home_prefix("/opt/~/bin", home), "/opt/~/bin");
         assert_eq!(expand_home_prefix("~other/src", home), "~other/src");
@@ -1038,5 +1059,57 @@ mod tests {
             outcome,
             QuickLaunchSetupOutcome::Failed { error, .. } if error == expected
         ));
+    }
+
+    #[test]
+    fn matching_outer_quotes_are_stripped_before_home_expansion() {
+        assert_eq!(
+            expand_home_prefix(
+                r#""~/.ssh/id_ed25519""#,
+                Some(Path::new("/home/user"))
+            ),
+            "/home/user/.ssh/id_ed25519"
+        );
+        assert_eq!(expand_home_prefix("'  /srv/app  '", None), "  /srv/app  ");
+        assert_eq!(
+            expand_home_prefix(r#""/unmatched"#, None),
+            r#""/unmatched"#
+        );
+        assert_eq!(expand_home_prefix(r#""/mixed'"#, None), r#""/mixed'"#);
+        assert_eq!(expand_home_prefix("'/tmp/it\\'s'", None), "/tmp/it\\'s");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_home_variables_accept_backslash_separator() {
+        let home = Some(Path::new(r"C:\Users\alice"));
+
+        assert_eq!(
+            expand_home_prefix(r"$HOME\projects", home),
+            r"C:\Users\alice\projects"
+        );
+        assert_eq!(
+            expand_home_prefix(r"${HOME}\projects", home),
+            r"C:\Users\alice\projects"
+        );
+        assert_eq!(
+            expand_home_prefix(r"$HOMEDIR\projects", home),
+            r"$HOMEDIR\projects"
+        );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn unix_home_variables_keep_backslash_literal() {
+        let home = Some(Path::new("/home/alice"));
+
+        assert_eq!(
+            expand_home_prefix(r"$HOME\projects", home),
+            r"$HOME\projects"
+        );
+        assert_eq!(
+            expand_home_prefix(r"${HOME}\projects", home),
+            r"${HOME}\projects"
+        );
     }
 }
