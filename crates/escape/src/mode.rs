@@ -11,7 +11,6 @@ impl Mode {
     pub(crate) fn from_raw(mode: u16) -> Self {
         match mode {
             4 => Self::Named(NamedMode::Insert),
-            20 => Self::Named(NamedMode::LineFeedNewLine),
             _ => Self::Unknown(mode),
         }
     }
@@ -37,7 +36,6 @@ impl From<NamedMode> for Mode {
 pub enum NamedMode {
     /// IRM Insert Mode.
     Insert = 4,
-    LineFeedNewLine = 20,
 }
 
 /// Wrapper for the private DEC modes.
@@ -58,6 +56,7 @@ impl PrivateMode {
             7 => Self::Named(NamedPrivateMode::LineWrap),
             12 => Self::Named(NamedPrivateMode::BlinkingCursor),
             25 => Self::Named(NamedPrivateMode::ShowCursor),
+            47 => Self::Named(NamedPrivateMode::SwapScreen),
             1000 => Self::Named(NamedPrivateMode::ReportMouseClicks),
             1002 => Self::Named(NamedPrivateMode::ReportCellMouseMotion),
             1003 => Self::Named(NamedPrivateMode::ReportAllMouseMotion),
@@ -66,6 +65,8 @@ impl PrivateMode {
             1006 => Self::Named(NamedPrivateMode::SgrMouse),
             1007 => Self::Named(NamedPrivateMode::AlternateScroll),
             1042 => Self::Named(NamedPrivateMode::UrgencyHints),
+            1047 => Self::Named(NamedPrivateMode::SwapScreenAndClear),
+            1048 => Self::Named(NamedPrivateMode::SaveRestoreCursor),
             1049 => {
                 Self::Named(NamedPrivateMode::SwapScreenAndSetRestoreCursor)
             },
@@ -103,6 +104,8 @@ pub enum NamedPrivateMode {
     LineWrap = 7,
     BlinkingCursor = 12,
     ShowCursor = 25,
+    /// Switch to the alternate screen and back without clearing it.
+    SwapScreen = 47,
     ReportMouseClicks = 1000,
     ReportCellMouseMotion = 1002,
     ReportAllMouseMotion = 1003,
@@ -111,6 +114,10 @@ pub enum NamedPrivateMode {
     SgrMouse = 1006,
     AlternateScroll = 1007,
     UrgencyHints = 1042,
+    /// Switch to the alternate screen and back, clearing it when leaving.
+    SwapScreenAndClear = 1047,
+    /// Save the cursor when set, restore it when unset (as DECSC / DECRC).
+    SaveRestoreCursor = 1048,
     SwapScreenAndSetRestoreCursor = 1049,
     BracketedPaste = 2004,
     SyncUpdate = 2026,

@@ -61,7 +61,8 @@ pub trait SurfaceActor {
     /// Move the cursor down one line, scrolling if necessary.
     fn line_feed(&mut self) {}
 
-    /// Combined line feed and optional carriage return depending on mode.
+    /// Move to the next line, keeping the column. Newline mode (LNM), which
+    /// would also return the carriage, is not supported.
     fn new_line(&mut self) {}
 
     /// Set a horizontal tabstop at the current cursor column.
@@ -73,6 +74,11 @@ pub trait SurfaceActor {
 
     /// Reset terminal state to its power‑on defaults.
     fn reset(&mut self) {}
+
+    /// Soft reset (DECSTR): return modes, margins, charsets, rendition, cursor
+    /// style and the saved cursor to their defaults, keeping the content and
+    /// the cursor position.
+    fn soft_reset(&mut self) {}
 
     /// Clear the screen according to the provided clear mode.
     fn clear_screen(&mut self, _: ClearMode) {}
@@ -157,6 +163,11 @@ pub trait SurfaceActor {
 
     /// Move the cursor to the given row/column in the current origin mode.
     fn goto(&mut self, _row: i32, _col: usize) {}
+
+    /// Move the cursor to the row that many rows below (VPR). Unlike
+    /// [`Self::move_down`], it obeys the scrolling region only in origin mode,
+    /// as [`Self::goto`] does.
+    fn move_rows_forward(&mut self, _rows: usize) {}
 
     /// Move the cursor vertically to an absolute row.
     fn goto_row(&mut self, _row: i32) {}

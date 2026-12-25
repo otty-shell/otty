@@ -24,7 +24,7 @@ xterm with full color.
 | Bold, dim, italic, inverse              | <Badge text="yes" variant="success" />         |                                                                                         |
 | Underline styles, strikethrough, hidden | <Badge text="partial" variant="caution" />     | Accepted and kept, not drawn yet. Hidden text is still shown.                            |
 | Blinking text                           | <Badge text="no" variant="danger" />           | Ignored.                                                                                 |
-| Alternate screen (`?1049`)              | <Badge text="yes" variant="success" />         | `?47`, `?1047` and `?1048` are not.                                                      |
+| Alternate screen (`?1049`)              | <Badge text="yes" variant="success" />         | The older `?47`, `?1047` and `?1048` work too.                                           |
 | Mouse reporting                         | <Badge text="yes" variant="success" />         | Clicks, drags, all motion; SGR and UTF-8 encodings; wheel as arrows on the alternate screen. |
 | Bracketed paste                         | <Badge text="yes" variant="success" />         |                                                                                         |
 | Synchronized output (`?2026`)           | <Badge text="yes" variant="success" />         | Programs can draw a whole frame at once without flicker.                                 |
@@ -93,7 +93,8 @@ Other character sets, such as the UK set, are not supported.
 | Sequence           | Name      | What it does                                   | Status |
 | ------------------ | --------- | ---------------------------------------------- | ------ |
 | `CSI Ps A`         | CUU       | Up `Ps` lines.                                 | ✓ |
-| `CSI Ps B`, `CSI Ps e` | CUD, VPR | Down `Ps` lines.                          | ✓ |
+| `CSI Ps B`         | CUD       | Down `Ps` lines.                               | ✓ |
+| `CSI Ps e`         | VPR       | Down `Ps` lines, past the scrolling region.    | ✓ |
 | `CSI Ps C`, `CSI Ps a` | CUF, HPR | Right `Ps` columns.                       | ✓ |
 | `CSI Ps D`         | CUB       | Left `Ps` columns.                             | ✓ |
 | `CSI Ps E`         | CNL       | Down `Ps` lines, to the first column.          | ✓ |
@@ -182,13 +183,14 @@ private modes.
 | Mode     | Name                     | What it does                                                         | Status |
 | -------- | ------------------------ | -------------------------------------------------------------------- | ------ |
 | `4`      | IRM                      | Insert mode: typed characters push the rest of the line.             | ✓ |
-| `20`     | LNM                      | A line feed also returns to the first column.                        | ✓ |
+| `20`     | LNM                      | A line feed also returns to the first column.                        | no |
 | `?1`     | DECCKM                   | Arrow keys send application codes.                                   | ✓ |
 | `?3`     | DECCOLM                  | 132 columns. OTTY clears the screen and the scrolling region but keeps the window size. | partly |
 | `?6`     | DECOM                    | Cursor positions count from the scrolling region.                    | ✓ |
 | `?7`     | DECAWM                   | Wrap at the end of the line.                                         | ✓ |
 | `?12`    | —                        | Blinking cursor.                                                     | ✓ |
 | `?25`    | DECTCEM                  | Show or hide the cursor.                                             | ✓ |
+| `?47`    | —                        | Alternate screen; its text is kept when leaving.                     | ✓ |
 | `?1000`  | —                        | Report mouse clicks.                                                 | ✓ |
 | `?1002`  | —                        | Report clicks and drags.                                             | ✓ |
 | `?1003`  | —                        | Report all mouse motion.                                             | ✓ |
@@ -197,11 +199,15 @@ private modes.
 | `?1006`  | —                        | SGR mouse encoding.                                                  | ✓ |
 | `?1007`  | —                        | Mouse wheel sends arrow keys on the alternate screen.                | ✓ |
 | `?1042`  | —                        | Urgency hint on bell. Accepted; no effect yet.                       | partly |
+| `?1047`  | —                        | Alternate screen; its text is cleared when leaving.                  | ✓ |
+| `?1048`  | —                        | Save and restore the cursor.                                         | ✓ |
 | `?1049`  | —                        | Alternate screen, saving the cursor.                                 | ✓ |
 | `?2004`  | —                        | Bracketed paste.                                                     | ✓ |
 | `?2026`  | —                        | Synchronized output: OTTY holds the drawing until the frame is done. | ✓ |
 
-`CSI ! p` (DECSTR, soft reset) ends synchronized output and resets nothing else.
+`CSI ! p` (DECSTR, soft reset) ends synchronized output and resets the scrolling region, character
+sets, text style, cursor style, the saved cursor and modes `4`, `?1`, `?6`, `?7`, `?25` and the
+keypad mode. The text, the cursor position and other modes, such as mouse reporting, stay.
 
 ## Text attributes and colors (SGR)
 

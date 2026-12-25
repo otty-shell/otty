@@ -45,6 +45,7 @@ impl<'a, S: SurfaceActor> TerminalSurfaceActor<'a, S> {
             SetHorizontalTab => self.surface.set_horizontal_tab(),
             ReverseIndex => self.surface.reverse_index(),
             ResetState => self.surface.reset(),
+            SoftReset => self.surface.soft_reset(),
             ClearScreen(mode) => self.surface.clear_screen(mode),
             ClearLine(mode) => self.surface.clear_line(mode),
             InsertTabs(count) => self.surface.insert_tabs(count as usize),
@@ -101,6 +102,7 @@ impl<'a, S: SurfaceActor> TerminalSurfaceActor<'a, S> {
             MoveForward(cols) => self.surface.move_forward(cols),
             MoveBackward(cols) => self.surface.move_backward(cols),
             Goto(row, col) => self.surface.goto(row, col),
+            MoveRowsForward(rows) => self.surface.move_rows_forward(rows),
             GotoRow(row) => self.surface.goto_row(row),
             GotoColumn(col) => self.surface.goto_column(col),
             IdentifyTerminal(response) => {

@@ -62,6 +62,19 @@ pub struct Cursor<T> {
     pub input_needs_wrap: bool,
 }
 
+/// The state kept by a cursor save (DECSC) until the matching restore (DECRC).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct SavedCursor<T> {
+    /// The cursor itself.
+    pub(crate) cursor: Cursor<T>,
+
+    /// Whether origin mode was on.
+    pub(crate) origin_mode: bool,
+
+    /// The character set that was in use.
+    pub(crate) active_charset: CharsetIndex,
+}
+
 /// Mapping of character set indices (G0–G3) to actual charsets.
 #[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
 pub struct Charsets([Charset; 4]);
@@ -131,8 +144,9 @@ pub struct Grid<T> {
     /// Current cursor for writing data.
     pub cursor: Cursor<T>,
 
-    /// Last saved cursor.
-    pub saved_cursor: Cursor<T>,
+    /// Last saved cursor. With `None` a restore goes to the home position,
+    /// which, unlike a saved cursor, does not move when the grid is resized.
+    pub(crate) saved_cursor: Option<SavedCursor<T>>,
 
     /// Lines in the grid. Each row holds a list of cells corresponding to the
     /// columns in that row.
@@ -166,7 +180,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
             raw: Storage::with_capacity(lines, columns),
             max_scroll_limit,
             display_offset: 0,
-            saved_cursor: Cursor::default(),
+            saved_cursor: None,
             cursor: Cursor::default(),
             lines,
             columns,
@@ -372,7 +386,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
     {
         self.clear_history();
 
-        self.saved_cursor = Cursor::default();
+        self.saved_cursor = None;
         self.cursor = Cursor::default();
         self.display_offset = 0;
 

@@ -915,7 +915,7 @@ impl SurfaceActor for BlockSurface {
         self.active_block_mut().surface.line_feed();
     }
 
-    /// Insert a newline sequence, combining carriage return and line feed.
+    /// Move to the next line of the active block, keeping the column.
     fn new_line(&mut self) {
         self.active_block_mut().surface.new_line();
     }
@@ -933,6 +933,11 @@ impl SurfaceActor for BlockSurface {
     /// Reset the active block to its initial state.
     fn reset(&mut self) {
         self.active_block_mut().surface.reset();
+    }
+
+    /// Soft-reset the active block, keeping its content.
+    fn soft_reset(&mut self) {
+        self.active_block_mut().surface.soft_reset();
     }
 
     /// Clear the active block screen according to the requested mode.
@@ -1100,6 +1105,11 @@ impl SurfaceActor for BlockSurface {
     /// Jump the cursor to an absolute row/column in the active block.
     fn goto(&mut self, row: i32, col: usize) {
         self.active_block_mut().surface.goto(row, col);
+    }
+
+    /// Move the cursor to the row that many rows below.
+    fn move_rows_forward(&mut self, rows: usize) {
+        self.active_block_mut().surface.move_rows_forward(rows);
     }
 
     /// Jump the cursor to an absolute row.
@@ -1592,6 +1602,7 @@ impl SurfaceModel for BlockSurface {
 mod tests {
     use super::*;
     use crate::block::testing::*;
+    use crate::escape::NamedMode;
     use crate::snapshot::SurfaceModel;
     use crate::{Line, SurfaceConfig};
 
@@ -1617,6 +1628,18 @@ mod tests {
         assert_eq!(view.size.columns, 4);
         assert_eq!(view.size.screen_lines, 2);
         assert!(view.cells.iter().any(|cell| cell.cell.c == 'X'));
+    }
+
+    #[test]
+    fn block_surface_soft_resets_the_active_block() {
+        let dims = TestDimensions::new(4, 2);
+        let mut surface = BlockSurface::new(SurfaceConfig::default(), &dims);
+        surface.set_mode(NamedMode::Insert.into());
+
+        surface.soft_reset();
+
+        let mode = surface.active_block_mut().surface.mode();
+        assert!(!mode.contains(SurfaceMode::INSERT));
     }
 
     #[test]

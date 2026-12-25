@@ -47,7 +47,10 @@ pub(crate) fn perform<A: EscapeActor>(
         // SGR (CSI Pm m) Set
         (b'm', params) => handle_set_sgr_attribute(actor, params, fallback),
         // DECSTR (CSI ! p)
-        (b'p', [P(b'!')]) => actor.end_sync(),
+        (b'p', [P(b'!')]) => {
+            actor.end_sync();
+            actor.handle(Action::SoftReset);
+        },
         (b'p', params) => handle_report_mode(actor, params, fallback),
         // DECRQM (CSI [ ? ] Ps $ p): [https://vt100.net/docs/vt510-rm/DECRQM.html]
         // DECSCUSR (CSI Ps SP q)
@@ -64,8 +67,10 @@ pub(crate) fn perform<A: EscapeActor>(
         (b'A', params) => handle_cursor_up(actor, params, fallback),
         // CUD (CSI Ps B)
         (b'B', params) => handle_cursor_down(actor, params, fallback),
-        // VPR (CSI Ps e) which is an alias for CUD.
-        (b'e', params) => handle_cursor_down(actor, params, fallback),
+        // VPR (CSI Ps e)
+        (b'e', params) => {
+            handle_vertical_position_relative(actor, params, fallback)
+        },
         // REP (CSI Ps b)
         (b'b', params) => {
             handle_repeat_preceding_character(actor, state, params, fallback)
@@ -369,6 +374,20 @@ where
             rows: rows.into(),
             carrage_return_needed: false,
         }),
+        None => fallback(),
+    }
+}
+
+fn handle_vertical_position_relative<A, F>(
+    actor: &mut A,
+    params: &[CsiParam],
+    fallback: F,
+) where
+    A: EscapeActor,
+    F: Fn(),
+{
+    match count_param(params) {
+        Some(rows) => actor.handle(Action::MoveRowsForward(rows.into())),
         None => fallback(),
     }
 }
@@ -1079,7 +1098,7 @@ mod tests {
 
         assert_eq!(actor.begin_sync_calls, 1);
         assert_eq!(actor.end_sync_calls, 2);
-        assert_eq!(actor.actions.len(), 11);
+        assert_eq!(actor.actions.len(), 12);
 
         assert_eq!(
             actor.actions,
@@ -1104,13 +1123,40 @@ mod tests {
                 Action::UnsetPrivateMode(PrivateMode::Named(
                     NamedPrivateMode::CursorKeys
                 )),
-                Action::ReportMode(Mode::Named(NamedMode::LineFeedNewLine)),
+                Action::SoftReset,
+                Action::ReportMode(Mode::Unknown(20)),
                 Action::ReportPrivateMode(PrivateMode::Named(
                     NamedPrivateMode::ShowCursor
                 )),
                 Action::ReportMode(Mode::Unknown(0))
             ]
         );
+    }
+
+    #[test]
+    fn csi_alternate_screen_and_cursor_modes() {
+        let cases = [
+            (47, NamedPrivateMode::SwapScreen),
+            (1047, NamedPrivateMode::SwapScreenAndClear),
+            (1048, NamedPrivateMode::SaveRestoreCursor),
+            (1049, NamedPrivateMode::SwapScreenAndSetRestoreCursor),
+        ];
+
+        for (code, mode) in cases {
+            let actor = RecordingEscapeActor::parse(&format!(
+                "\x1b[?{code}h\x1b[?{code}l\x1b[?{code}$p"
+            ));
+
+            assert_eq!(
+                actor.actions,
+                vec![
+                    Action::SetPrivateMode(PrivateMode::Named(mode)),
+                    Action::UnsetPrivateMode(PrivateMode::Named(mode)),
+                    Action::ReportPrivateMode(PrivateMode::Named(mode)),
+                ]
+            );
+            assert_eq!(PrivateMode::Named(mode).raw(), code);
+        }
     }
 
     #[test]
@@ -1203,10 +1249,7 @@ mod tests {
                     rows: 1,
                     carrage_return_needed: false,
                 },
-                Action::MoveDown {
-                    rows: 2,
-                    carrage_return_needed: false,
-                },
+                Action::MoveRowsForward(2),
                 Action::MoveForward(3),
                 Action::MoveForward(4),
                 Action::MoveBackward(2),
@@ -1512,7 +1555,7 @@ mod tests {
             ('@', Action::InsertBlank(1)),
             ('A', up(1, false)),
             ('B', down(1, false)),
-            ('e', down(1, false)),
+            ('e', Action::MoveRowsForward(1)),
             ('C', Action::MoveForward(1)),
             ('a', Action::MoveForward(1)),
             ('D', Action::MoveBackward(1)),

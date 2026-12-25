@@ -45,6 +45,9 @@ pub enum Action {
     ReverseIndex,
     /// Reset terminal state to the parser defaults.
     ResetState,
+    /// Soft reset (DECSTR): return modes, margins, charsets, rendition and
+    /// cursor style to their defaults, keeping the content and the position.
+    SoftReset,
     /// Clear screen content according to the specified clear mode.
     ClearScreen(ClearMode),
     /// Clear part or all of the active line per the clear mode.
@@ -102,6 +105,9 @@ pub enum Action {
         rows: usize,
         carrage_return_needed: bool,
     },
+    /// Cursor: move to the row that many rows below (VPR). Unlike `MoveDown`,
+    /// it obeys the scrolling region only in origin mode, as `Goto` does.
+    MoveRowsForward(usize),
     /// Cursor: move forward (right) by the given number of columns.
     MoveForward(usize),
     /// Cursor: move backward (left) by the given number of columns.
