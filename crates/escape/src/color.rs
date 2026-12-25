@@ -1,8 +1,6 @@
 use std::fmt::{self, Display, Formatter};
 use std::str::FromStr;
 
-use otty_vte::CsiParam;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Color {
     Std(StdColor),
@@ -139,30 +137,21 @@ pub(crate) fn xparse_color(color: &[u8]) -> Option<Rgb> {
     }
 }
 
-pub(crate) fn parse_sgr_color<'a, I>(iter: &mut I) -> Option<Color>
-where
-    I: Iterator<Item = &'a CsiParam>,
-{
-    let mut iter = iter.filter(|&el| el.as_integer().is_some());
-
-    match iter.next() {
-        Some(CsiParam::Integer(5)) => {
-            let index = iter.next()?.as_integer()?;
-            (index <= u8::MAX as i64).then_some(Color::Indexed(index as u8))
+pub(crate) fn parse_sgr_color(
+    values: &mut impl Iterator<Item = Option<i64>>,
+) -> Option<Color> {
+    match values.next()?? {
+        5 => {
+            let index = values.next()??;
+            u8::try_from(index).ok().map(Color::Indexed)
         },
-        Some(CsiParam::Integer(2)) => {
-            let r = iter.next()?.as_integer()?;
-            let g = iter.next()?.as_integer()?;
-            let b = iter.next()?.as_integer()?;
-
-            if r > u8::MAX as i64 || g > u8::MAX as i64 || b > u8::MAX as i64 {
-                return None;
-            }
+        2 => {
+            let (r, g, b) = (values.next()??, values.next()??, values.next()??);
 
             Some(Color::TrueColor(Rgb {
-                r: r as u8,
-                g: g as u8,
-                b: b as u8,
+                r: u8::try_from(r).ok()?,
+                g: u8::try_from(g).ok()?,
+                b: u8::try_from(b).ok()?,
             }))
         },
         _ => None,

@@ -71,8 +71,9 @@ pub enum Action {
     QueryColor(usize),
     /// Reset an indexed color back to its default value.
     ResetColor(usize),
-    /// Define the inclusive top and bottom rows for scroll operations.
-    SetScrollingRegion(usize, usize),
+    /// Define the inclusive top and bottom rows for scroll operations. No
+    /// bottom row means the last row of the screen.
+    SetScrollingRegion(usize, Option<usize>),
     /// Scroll the active region up by the specified amount.
     ScrollUp(usize),
     /// Scroll the active region down by the specified amount.
