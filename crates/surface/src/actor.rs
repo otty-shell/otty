@@ -75,8 +75,8 @@ pub trait SurfaceActor {
     /// Reset terminal state to its power‑on defaults.
     fn reset(&mut self) {}
 
-    /// Soft reset (DECSTR): return modes, margins, charsets, rendition and
-    /// the saved cursor to their defaults, keeping the screen content and
+    /// Soft reset (DECSTR): return modes, margins, charsets, rendition, cursor
+    /// style and the saved cursor to their defaults, keeping the content and
     /// the cursor position.
     fn soft_reset(&mut self) {}
 
