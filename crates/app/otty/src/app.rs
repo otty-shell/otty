@@ -13,7 +13,9 @@ use otty_app_containers::{Containers, ContainersIntent};
 use otty_app_domain::mode::Mode;
 use otty_app_explorer::Explorer;
 use otty_app_i18n::{self as i18n, Key};
-use otty_app_login_shell::{LoginEnvironment, this_binary, user_home};
+use otty_app_login_shell::{
+    LoginEnvironment, find_on_path, this_binary, user_home,
+};
 use otty_app_modes::Modes;
 use otty_app_notifications::{Notifications, NotificationsIntent};
 use otty_app_palette::Palette;
@@ -37,8 +39,13 @@ use crate::{dispatch, language, layout, startup, subscription, update, view};
 
 pub(crate) const MIN_WINDOW_WIDTH: f32 = 800.0;
 pub(crate) const MIN_WINDOW_HEIGHT: f32 = 600.0;
-/// The shell new terminals start by default when `SHELL` is not set.
+/// The shell new terminals start by default on Unix when `SHELL` is unset.
 const FALLBACK_SHELL: &str = "/bin/bash";
+/// Shells probed on `PATH` on Windows when `SHELL` is unset.
+const WINDOWS_SHELL_CANDIDATES: &[&str] = &["pwsh.exe", "powershell.exe"];
+/// The last-resort shell on Windows when `SHELL`, PowerShell, and `COMSPEC`
+/// are all unavailable.
+const WINDOWS_FALLBACK_SHELL: &str = "cmd.exe";
 
 /// Root state of the window: the frame widgets and what the frame read at
 /// start. A feature gets its field here when its issue moves it in.
@@ -134,9 +141,14 @@ impl App {
     pub(crate) fn new() -> (Self, Task<Message>) {
         let env = FolderEnv::from_process();
         let home = user_home();
-        let default_shell = std::env::var("SHELL")
-            .unwrap_or_else(|_| String::from(FALLBACK_SHELL));
         let files_home = home_or_temp(home.as_deref());
+        let path_env = std::env::var_os("PATH");
+        let default_shell = resolve_default_shell(
+            cfg!(windows),
+            std::env::var("SHELL").ok().as_deref(),
+            std::env::var("COMSPEC").ok().as_deref(),
+            |program| find_on_path(path_env.as_deref(), &files_home, program),
+        );
         let config_dir = env.config_dir(&files_home);
         let cache_dir = env.cache_dir(&files_home);
         let data_dir = env.data_dir(&files_home);
@@ -549,6 +561,38 @@ fn hidden_entries() -> Vec<String> {
     Vec::new()
 }
 
+/// Return the default shell for new terminals: `SHELL` when set and
+/// non-empty; on Windows, `pwsh.exe` or `powershell.exe` on `PATH`, then
+/// `COMSPEC`, then `cmd.exe`; elsewhere `/bin/bash`.
+fn resolve_default_shell(
+    is_windows: bool,
+    shell_env: Option<&str>,
+    comspec_env: Option<&str>,
+    find_program: impl Fn(&str) -> Option<PathBuf>,
+) -> String {
+    if let Some(shell) = shell_env.filter(|value| !value.is_empty()) {
+        return String::from(shell);
+    }
+
+    if !is_windows {
+        return String::from(FALLBACK_SHELL);
+    }
+
+    for candidate in WINDOWS_SHELL_CANDIDATES {
+        if let Some(path) = find_program(candidate)
+            .and_then(|path| path.into_os_string().into_string().ok())
+        {
+            return path;
+        }
+    }
+
+    if let Some(comspec) = comspec_env.filter(|value| !value.is_empty()) {
+        return String::from(comspec);
+    }
+
+    String::from(WINDOWS_FALLBACK_SHELL)
+}
+
 /// Return `value` as a path when it is set and non-empty.
 fn non_empty_path(value: &Option<OsString>) -> Option<PathBuf> {
     value.as_ref().filter(|v| !v.is_empty()).map(PathBuf::from)
@@ -890,5 +934,86 @@ mod tests {
 
         assert_eq!(app.notifications.unseen_count(), 0);
         assert_eq!(app.notifications.subscription().units(), 0);
+    }
+
+    #[test]
+    fn unix_default_shell_uses_shell_env_or_bash_fallback() {
+        let never_found = |_: &str| -> Option<PathBuf> {
+            panic!("unix should not probe windows shells")
+        };
+
+        assert_eq!(
+            resolve_default_shell(
+                false,
+                Some("/bin/zsh"),
+                Some(r"C:\Windows\System32\cmd.exe"),
+                never_found,
+            ),
+            "/bin/zsh"
+        );
+        assert_eq!(
+            resolve_default_shell(false, Some(""), None, never_found),
+            "/bin/bash"
+        );
+        assert_eq!(
+            resolve_default_shell(false, None, None, never_found),
+            "/bin/bash"
+        );
+    }
+
+    #[test]
+    fn windows_default_shell_prefers_shell_then_powershell_then_comspec_then_cmd()
+     {
+        let pwsh = PathBuf::from(r"C:\Program Files\PowerShell\7\pwsh.exe");
+        let powershell = PathBuf::from(
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+        );
+
+        assert_eq!(
+            resolve_default_shell(
+                true,
+                Some(r"C:\Program Files\Git\bin\bash.exe"),
+                Some(r"C:\Windows\System32\cmd.exe"),
+                |_| Some(pwsh.clone()),
+            ),
+            r"C:\Program Files\Git\bin\bash.exe"
+        );
+        assert_eq!(
+            resolve_default_shell(
+                true,
+                Some(""),
+                Some(r"C:\Windows\System32\cmd.exe"),
+                |program| (program == "pwsh.exe").then(|| pwsh.clone()),
+            ),
+            r"C:\Program Files\PowerShell\7\pwsh.exe"
+        );
+        assert_eq!(
+            resolve_default_shell(
+                true,
+                None,
+                Some(r"C:\Windows\System32\cmd.exe"),
+                |program| {
+                    (program == "powershell.exe").then(|| powershell.clone())
+                },
+            ),
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+        );
+        assert_eq!(
+            resolve_default_shell(
+                true,
+                None,
+                Some(r"C:\Windows\System32\cmd.exe"),
+                |_| None,
+            ),
+            r"C:\Windows\System32\cmd.exe"
+        );
+        assert_eq!(
+            resolve_default_shell(true, None, Some(""), |_| None),
+            "cmd.exe"
+        );
+        assert_eq!(
+            resolve_default_shell(true, None, None, |_| None),
+            "cmd.exe"
+        );
     }
 }
