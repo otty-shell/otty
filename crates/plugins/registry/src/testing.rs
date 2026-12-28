@@ -90,7 +90,8 @@ pub(crate) fn source_with(folder: &Path, from: &str, to: &str) -> PathBuf {
 
     let manifest =
         std::fs::read_to_string(example_folder().join("otty-plugin.toml"))
-            .expect("the example manifest");
+            .expect("the example manifest")
+            .replace("\r\n", "\n");
     assert!(manifest.contains(from), "the manifest holds {from:?}");
     std::fs::write(
         source.join("otty-plugin.toml"),

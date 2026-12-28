@@ -61,8 +61,10 @@ enum Level {
     Everything,
 }
 
-/// One listing: the glob and what was found.
+/// One listing: the root prefix stripped before matching, the relative glob
+/// matcher, and what was found.
 struct Listing {
+    root: PathBuf,
     glob: GlobMatcher,
     found: Vec<FileInfo>,
 }
@@ -125,7 +127,13 @@ impl Listing {
 
     /// Adds the file `path` when it matches the glob.
     fn add(&mut self, path: &Path) {
-        if self.is_full() || !self.glob.is_match(path) {
+        if self.is_full() {
+            return;
+        }
+        let Ok(relative) = path.strip_prefix(&self.root) else {
+            return;
+        };
+        if !matches_relative(&self.glob, relative) {
             return;
         }
 
@@ -150,17 +158,20 @@ pub fn list(glob: &str) -> Result<Vec<FileInfo>, OperationError> {
             "`{glob}` is not an absolute glob with no `..`"
         ))
     };
-    let Some(relative) = glob.strip_prefix('/') else {
+    let windows_paths = cfg!(windows);
+    let Some((root, relative)) = parse_absolute_glob(glob, windows_paths)
+    else {
         return Err(not_plain());
     };
-    if relative.split('/').any(|level| level == "..") {
+    let Some(parts) = split_relative_parts(relative, windows_paths) else {
         return Err(not_plain());
-    }
+    };
 
-    let matcher = path_glob(glob)?;
-    let (start, levels) = split_levels(relative)?;
+    let matcher = path_glob(&parts.join("/"), windows_paths)?;
+    let (start, levels) = split_levels(&root, &parts, windows_paths)?;
 
     let mut listing = Listing {
+        root,
         glob: matcher,
         found: Vec::new(),
     };
@@ -173,47 +184,145 @@ pub fn list(glob: &str) -> Result<Vec<FileInfo>, OperationError> {
     Ok(listing.found)
 }
 
+/// Split an absolute glob into its OS root prefix and the remaining path.
+fn parse_absolute_glob(
+    glob: &str,
+    windows_paths: bool,
+) -> Option<(PathBuf, &str)> {
+    if !windows_paths {
+        return glob
+            .strip_prefix('/')
+            .map(|rest| (PathBuf::from("/"), rest));
+    }
+
+    if let Some(after_verbatim) = glob.strip_prefix(r"\\?\") {
+        let (drive, rest) = parse_drive_prefix(after_verbatim)?;
+        return Some((PathBuf::from(format!(r"\\?\{drive}:\")), rest));
+    }
+
+    if let Some((drive, rest)) = parse_drive_prefix(glob) {
+        return Some((PathBuf::from(format!(r"{drive}:\")), rest));
+    }
+
+    if let Some(after_unc) = glob.strip_prefix(r"\\") {
+        let (server, after_server) = split_windows_component(after_unc)?;
+        if server.is_empty() || server == "." || server == "?" {
+            return None;
+        }
+        let (share, rest) = split_windows_component(after_server)?;
+        if share.is_empty() {
+            return None;
+        }
+        return Some((PathBuf::from(format!(r"\\{server}\{share}\")), rest));
+    }
+
+    None
+}
+
+/// Parse a Windows drive prefix (`C:\` or `C:/`) into its drive letter and
+/// remaining slice.
+fn parse_drive_prefix(path: &str) -> Option<(char, &str)> {
+    let mut chars = path.chars();
+    let drive = chars.next()?;
+    if !drive.is_ascii_alphabetic() {
+        return None;
+    }
+    if chars.next()? != ':' {
+        return None;
+    }
+    let sep = chars.next()?;
+    if sep != '\\' && sep != '/' {
+        return None;
+    }
+
+    Some((drive, chars.as_str()))
+}
+
+/// Split the next Windows path component up to `\` or `/`.
+fn split_windows_component(path: &str) -> Option<(&str, &str)> {
+    let index = path.find(['\\', '/'])?;
+
+    Some((&path[..index], &path[index + 1..]))
+}
+
+/// Split the relative part of a glob into non-empty path segments, refusing
+/// any `..` segment.
+fn split_relative_parts(
+    relative: &str,
+    windows_paths: bool,
+) -> Option<Vec<&str>> {
+    let mut parts = Vec::new();
+
+    for part in relative.split(|ch| ch == '/' || (windows_paths && ch == '\\'))
+    {
+        if part == ".." {
+            return None;
+        }
+        if !part.is_empty() {
+            parts.push(part);
+        }
+    }
+
+    Some(parts)
+}
+
+/// Whether `relative` (already stripped of the root prefix) matches `glob`.
+fn matches_relative(glob: &GlobMatcher, relative: &Path) -> bool {
+    if cfg!(windows) {
+        let normalized = relative.to_string_lossy().replace('\\', "/");
+        return glob.is_match(normalized.as_str());
+    }
+
+    glob.is_match(relative)
+}
+
 /// The folder a glob's walk starts in, its plain names up to the first
 /// pattern, and the levels after it. A glob of plain names only starts in
 /// the file it names, with no levels.
 fn split_levels(
-    relative: &str,
+    root: &Path,
+    parts: &[&str],
+    windows_paths: bool,
 ) -> Result<(PathBuf, Vec<Level>), OperationError> {
-    let mut start = PathBuf::from("/");
+    let mut start = root.to_path_buf();
     let mut levels = Vec::new();
-    let mut parts = relative.split('/').filter(|part| !part.is_empty());
+    let mut iter = parts.iter().copied();
 
-    for part in parts.by_ref() {
-        if is_pattern(part) {
-            levels.push(level_of(part)?);
+    for part in iter.by_ref() {
+        if is_pattern(part, windows_paths) {
+            levels.push(level_of(part, windows_paths)?);
             break;
         }
         start.push(part);
     }
-    for part in parts {
+    for part in iter {
         if matches!(levels.last(), Some(Level::Everything)) {
             break;
         }
-        levels.push(level_of(part)?);
+        levels.push(level_of(part, windows_paths)?);
     }
 
     Ok((start, levels))
 }
 
-/// The level of one part of a glob between two `/`.
-fn level_of(part: &str) -> Result<Level, OperationError> {
+/// The level of one part of a glob between two path separators.
+fn level_of(part: &str, windows_paths: bool) -> Result<Level, OperationError> {
     if part == "**" || part.contains("**") || !has_balanced_braces(part) {
         return Ok(Level::Everything);
     }
-    if !is_pattern(part) {
+    if !is_pattern(part, windows_paths) {
         return Ok(Level::Name(part.to_string()));
     }
 
-    Ok(Level::Pattern(path_glob(part)?))
+    Ok(Level::Pattern(path_glob(part, windows_paths)?))
 }
 
-fn is_pattern(part: &str) -> bool {
-    part.contains(['*', '?', '[', '{', '\\'])
+fn is_pattern(part: &str, windows_paths: bool) -> bool {
+    if windows_paths {
+        part.contains(['*', '?', '[', '{'])
+    } else {
+        part.contains(['*', '?', '[', '{', '\\'])
+    }
 }
 
 /// Whether every `{` of `part` closes in it; a choice such as `{a/b,c}`
@@ -223,9 +332,13 @@ fn has_balanced_braces(part: &str) -> bool {
 }
 
 /// A glob over paths: `*` and `?` stay inside one folder.
-fn path_glob(pattern: &str) -> Result<GlobMatcher, OperationError> {
+fn path_glob(
+    pattern: &str,
+    windows_paths: bool,
+) -> Result<GlobMatcher, OperationError> {
     GlobBuilder::new(pattern)
         .literal_separator(true)
+        .backslash_escape(!windows_paths)
         .build()
         .map(|glob| glob.compile_matcher())
         .map_err(|error| {
@@ -297,13 +410,18 @@ mod tests {
         /// paths from the home folder, sorted.
         fn list(&self, glob: &str) -> Result<Vec<String>, String> {
             let glob = format!("{}/{glob}", self.dir.path().display());
-            let home = format!("{}/", self.dir.path().display());
 
             let found = debug_err(list(&glob))?;
 
             let mut paths: Vec<String> = found
                 .iter()
-                .map(|info| info.path.trim_start_matches(&home).to_string())
+                .map(|info| {
+                    Path::new(&info.path)
+                        .strip_prefix(self.dir.path())
+                        .expect("listed path is inside home")
+                        .to_string_lossy()
+                        .replace('\\', "/")
+                })
                 .collect();
             paths.sort();
 
@@ -424,5 +542,38 @@ mod tests {
         let home = Home::new();
 
         assert_eq!(home.list(".alpha/sessions/*.jsonl"), names(&[]));
+    }
+
+    #[test]
+    fn windows_absolute_globs_split_drive_verbatim_and_unc_roots() {
+        assert_eq!(
+            parse_absolute_glob(r"C:\Users\ann/.alpha/*.jsonl", true),
+            Some((PathBuf::from(r"C:\"), r"Users\ann/.alpha/*.jsonl"))
+        );
+        assert_eq!(
+            parse_absolute_glob("C:/Users/ann/*.jsonl", true),
+            Some((PathBuf::from(r"C:\"), "Users/ann/*.jsonl"))
+        );
+        assert_eq!(
+            parse_absolute_glob(r"\\?\C:\Users\ann\sessions/*.jsonl", true),
+            Some((PathBuf::from(r"\\?\C:\"), r"Users\ann\sessions/*.jsonl"))
+        );
+        assert_eq!(
+            parse_absolute_glob(r"\\server\share\logs/*.jsonl", true),
+            Some((PathBuf::from(r"\\server\share\"), "logs/*.jsonl"))
+        );
+        assert_eq!(parse_absolute_glob(r"C:relative\*.jsonl", true), None);
+        assert_eq!(parse_absolute_glob(".alpha/*.jsonl", true), None);
+        assert_eq!(parse_absolute_glob("/unix/path/*.jsonl", true), None);
+    }
+
+    #[test]
+    fn windows_relative_segments_reject_dot_dot_and_split_both_slashes() {
+        assert_eq!(
+            split_relative_parts(r"Users\ann/.alpha/*.jsonl", true),
+            Some(vec!["Users", "ann", ".alpha", "*.jsonl"])
+        );
+        assert_eq!(split_relative_parts(r"Users\ann\..\.ssh\*", true), None);
+        assert_eq!(split_relative_parts("Users/ann/../.ssh/*", true), None);
     }
 }
