@@ -170,6 +170,11 @@ fn is_podman_socket(candidate: &SocketCandidate) -> bool {
             EngineAddress::Unix(path) => path
                 .file_name()
                 .is_some_and(|name| name.to_string_lossy().contains("podman")),
+            EngineAddress::NamedPipe(pipe) => {
+                pipe.rsplit(['\\', '/']).next().is_some_and(|name| {
+                    name.to_ascii_lowercase().contains("podman")
+                })
+            },
             EngineAddress::Tcp(_) => false,
         },
     }
@@ -624,5 +629,20 @@ mod tests {
         let diagnosis = diagnose(&probes, CliPresence::new(false, false));
 
         assert_eq!(diagnosis, Diagnosis::NotInstalled);
+    }
+
+    #[test]
+    fn podman_named_pipe_in_docker_host_is_recognized_as_podman() {
+        let host = SocketCandidate::new(
+            EngineAddress::NamedPipe(String::from(
+                r"\\.\pipe\podman-machine-default",
+            )),
+            CandidateSource::DockerHost,
+        );
+        let probes = vec![probe(host.clone(), ProbeOutcome::PermissionDenied)];
+
+        let diagnosis = diagnose(&probes, CliPresence::new(false, true));
+
+        assert_eq!(diagnosis, Diagnosis::PodmanNoPermission(host));
     }
 }

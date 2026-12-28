@@ -6,6 +6,8 @@ use std::time::Duration;
 use tokio::net::TcpStream;
 #[cfg(unix)]
 use tokio::net::UnixStream;
+#[cfg(windows)]
+use tokio::net::windows::named_pipe::ClientOptions;
 
 use crate::address::EngineAddress;
 use crate::connection::{BASELINE_API_VERSION, EngineError, open_client};
@@ -16,6 +18,10 @@ use crate::socket_candidate::SocketCandidate;
 /// bollard's own request limit in whole seconds; the probe's shorter limit
 /// is applied around the whole exchange.
 const CLIENT_TIMEOUT_SECS: u64 = 5;
+/// Win32 `ERROR_PIPE_BUSY`: the named pipe exists, though all server
+/// instances are momentarily busy.
+#[cfg(windows)]
+const ERROR_PIPE_BUSY: i32 = 231;
 
 /// Why a candidate did not give an engine answer.
 #[derive(Debug, thiserror::Error)]
@@ -54,6 +60,11 @@ async fn probe_outcome(
     match answer {
         Ok(Ok(info)) => ProbeOutcome::Reached(info),
         Ok(Err(ProbeError::Connect(err)))
+            if err.kind() == io::ErrorKind::NotFound =>
+        {
+            ProbeOutcome::Missing
+        },
+        Ok(Err(ProbeError::Connect(err)))
             if err.kind() == io::ErrorKind::PermissionDenied =>
         {
             ProbeOutcome::PermissionDenied
@@ -90,6 +101,18 @@ async fn check_connect(address: &EngineAddress) -> io::Result<()> {
         EngineAddress::Unix(_) => Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "unix sockets are not supported on this system",
+        )),
+        #[cfg(windows)]
+        EngineAddress::NamedPipe(pipe) => match ClientOptions::new().open(pipe)
+        {
+            Ok(_) => Ok(()),
+            Err(err) if err.raw_os_error() == Some(ERROR_PIPE_BUSY) => Ok(()),
+            Err(err) => Err(err),
+        },
+        #[cfg(not(windows))]
+        EngineAddress::NamedPipe(_) => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "named pipes are not supported on this system",
         )),
         EngineAddress::Tcp(host) => {
             TcpStream::connect(host.as_str()).await.map(drop)
@@ -230,6 +253,37 @@ mod tests {
             panic!("expected unsupported error, got {:?}", probe.outcome());
         };
         assert!(reason.contains("unix sockets"), "reason: {reason}");
+    }
+
+    #[cfg(not(windows))]
+    #[tokio::test]
+    async fn named_pipe_candidate_is_not_answering_outside_windows() {
+        let candidate = SocketCandidate::new(
+            EngineAddress::NamedPipe(String::from(r"\\.\pipe\docker_engine")),
+            CandidateSource::Docker,
+        );
+
+        let probe = probe(candidate, TIMEOUT).await;
+
+        let ProbeOutcome::NotAnswering(reason) = probe.outcome() else {
+            panic!("expected unsupported error, got {:?}", probe.outcome());
+        };
+        assert!(reason.contains("named pipes"), "reason: {reason}");
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn missing_named_pipe_is_missing() {
+        let candidate = SocketCandidate::new(
+            EngineAddress::NamedPipe(String::from(
+                r"\\.\pipe\otty-nonexistent-test-pipe",
+            )),
+            CandidateSource::Docker,
+        );
+
+        let probe = probe(candidate, TIMEOUT).await;
+
+        assert_eq!(probe.outcome(), &ProbeOutcome::Missing);
     }
 
     #[cfg(unix)]
