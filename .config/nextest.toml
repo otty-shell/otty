@@ -24,3 +24,11 @@ test-group = "new-programs"
 [profile.ci]
 # Run every test to the end, so one run reports all the failures.
 fail-fast = false
+
+# Software-rendered iced_test loops in otty-ui-kit (such as tree_row's 182
+# width checks) take ~2 minutes on debug Windows runners; give them headroom
+# without raising the timeout elsewhere.
+[[profile.ci.overrides]]
+platform = "cfg(windows)"
+filter = "package(otty-ui-kit)"
+slow-timeout = { period = "60s", terminate-after = 4 }
