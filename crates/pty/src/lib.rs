@@ -2,7 +2,7 @@
 //!
 //! This crate exposes these backends:
 //! - `unix` launches local command line programs attached to a PTY.
-//! - `windows` has the same API, but cannot start local sessions yet.
+//! - `windows` launches local command line programs attached to a ConPTY.
 //! - [`ssh`] tunnels the interaction over an SSH connection.
 //!   All of them conform to the [`Session`] and [`Pollable`] traits,
 //!   so higher-level code can multiplex I/O and lifecycle events without
@@ -24,6 +24,8 @@ mod testing;
 mod unix;
 #[cfg(windows)]
 mod windows;
+#[cfg(any(windows, test))]
+mod windows_command;
 
 use std::process::ExitStatus;
 
