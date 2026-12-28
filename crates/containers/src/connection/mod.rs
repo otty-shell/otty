@@ -42,6 +42,10 @@ pub enum EngineError {
     #[cfg(not(unix))]
     #[error("unix sockets are not supported on this system: {0:?}")]
     UnixSocketUnsupported(PathBuf),
+    /// This system has no Windows named pipes for bollard to connect through.
+    #[cfg(not(windows))]
+    #[error("named pipes are not supported on this system: {0}")]
+    NamedPipeUnsupported(String),
     /// The engine could not be reached, answered with an error, or sent
     /// something OTTY cannot read; the text says which.
     #[error(transparent)]
@@ -220,6 +224,14 @@ pub(crate) fn open_client(
         #[cfg(not(unix))]
         EngineAddress::Unix(path) => {
             return Err(EngineError::UnixSocketUnsupported(path.clone()));
+        },
+        #[cfg(windows)]
+        EngineAddress::NamedPipe(pipe) => {
+            Docker::connect_with_named_pipe(pipe, timeout_secs, version)?
+        },
+        #[cfg(not(windows))]
+        EngineAddress::NamedPipe(pipe) => {
+            return Err(EngineError::NamedPipeUnsupported(pipe.clone()));
         },
         EngineAddress::Tcp(host) => {
             Docker::connect_with_http(host, timeout_secs, version)?
@@ -412,6 +424,24 @@ mod tests {
 
         assert!(
             matches!(result, Err(EngineError::UnixSocketUnsupported(_))),
+            "{result:?}"
+        );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn named_pipe_engine_is_unsupported_outside_windows() {
+        let answer: SystemVersion =
+            serde_json::from_str(r#"{"ApiVersion":"1.44"}"#).expect("answer");
+        let info = EngineInfo::from_version(
+            &answer,
+            EngineAddress::NamedPipe(String::from(r"\\.\pipe\docker_engine")),
+        );
+
+        let result = Engine::connect(&info);
+
+        assert!(
+            matches!(result, Err(EngineError::NamedPipeUnsupported(_))),
             "{result:?}"
         );
     }

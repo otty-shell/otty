@@ -10,6 +10,10 @@ use crate::socket_candidate::{CandidateSource, SocketCandidate};
 
 /// Docker's default socket on Linux and macOS.
 const DOCKER_SOCKET: &str = "/var/run/docker.sock";
+/// Docker Desktop's default named pipe on Windows.
+const DOCKER_WINDOWS_PIPE: &str = r"\\.\pipe\docker_engine";
+/// Podman Machine's default named pipe on Windows.
+const PODMAN_WINDOWS_PIPE: &str = r"\\.\pipe\podman-machine-default";
 /// Docker Desktop's per-user socket on macOS.
 const DOCKER_DESKTOP_MAC_SOCKET: &str = ".docker/run/docker.sock";
 /// Rootless Podman socket, relative to the user runtime directory.
@@ -47,6 +51,7 @@ const ORBSTACK_SOCKET: &str = ".orbstack/run/docker.sock";
 pub(crate) enum Platform {
     Linux,
     MacOs,
+    Windows,
 }
 
 impl Platform {
@@ -54,6 +59,8 @@ impl Platform {
     pub(crate) fn current() -> Self {
         if cfg!(target_os = "macos") {
             Self::MacOs
+        } else if cfg!(windows) {
+            Self::Windows
         } else {
             Self::Linux
         }
@@ -128,6 +135,21 @@ pub(crate) fn socket_candidates(env: &DiscoveryEnv) -> Vec<SocketCandidate> {
         push_unique(&mut candidates, address, CandidateSource::DockerHost);
     }
 
+    if env.platform == Platform::Windows {
+        push_unique(
+            &mut candidates,
+            EngineAddress::NamedPipe(String::from(DOCKER_WINDOWS_PIPE)),
+            CandidateSource::Docker,
+        );
+        push_unique(
+            &mut candidates,
+            EngineAddress::NamedPipe(String::from(PODMAN_WINDOWS_PIPE)),
+            CandidateSource::Podman,
+        );
+
+        return candidates;
+    }
+
     for path in docker_socket_paths(env) {
         let address = EngineAddress::Unix(path);
         push_unique(&mut candidates, address, CandidateSource::Docker);
@@ -179,6 +201,9 @@ pub(crate) fn colima_dir(
     inputs: &ColimaInputs<'_>,
     exists: impl Fn(&Path) -> bool,
 ) -> Option<PathBuf> {
+    if inputs.platform == Platform::Windows {
+        return None;
+    }
     if let Some(colima_home) = inputs.colima_home
         && exists(colima_home)
     {
@@ -208,17 +233,27 @@ pub(crate) fn colima_dir(
     match inputs.platform {
         Platform::MacOs => dot_colima,
         Platform::Linux => config_colima,
+        _ => None,
     }
 }
 
 /// Read a `DOCKER_HOST` value. Only local kinds are supported: `unix://`
-/// sockets and plain `tcp://` (or `http://`) addresses.
+/// sockets, `npipe://` Windows named pipes, and plain `tcp://` (or `http://`)
+/// addresses.
 fn docker_host_address(value: &str) -> Option<EngineAddress> {
     if let Some(path) = value.strip_prefix("unix://") {
         if path.is_empty() {
             return None;
         }
         return Some(EngineAddress::Unix(PathBuf::from(path)));
+    }
+
+    if let Some(pipe) = value.strip_prefix("npipe://") {
+        let normalized = pipe.trim_end_matches(['/', '\\']).replace('/', "\\");
+        if normalized.is_empty() {
+            return None;
+        }
+        return Some(EngineAddress::NamedPipe(normalized));
     }
 
     let host = value
@@ -273,6 +308,7 @@ fn podman_socket_paths(env: &DiscoveryEnv) -> Vec<PathBuf> {
                 }
             }
         },
+        _ => {},
     }
 
     paths
@@ -563,9 +599,7 @@ mod tests {
 
     #[test]
     fn remote_or_unknown_docker_host_is_skipped() {
-        for value in
-            ["ssh://ann@build", "npipe:////./pipe/docker", "unix://", ""]
-        {
+        for value in ["ssh://ann@build", "npipe://", "unix://", ""] {
             let env = DiscoveryEnv {
                 docker_host: Some(String::from(value)),
                 ..linux_env()
@@ -1006,5 +1040,67 @@ mod tests {
             !candidate.address().to_string().contains("colima")
         }));
         assert_eq!(candidates.len(), 4);
+    }
+
+    #[test]
+    fn windows_without_docker_host_lists_docker_and_podman_named_pipes() {
+        let env = DiscoveryEnv {
+            platform: Platform::Windows,
+            docker_host: None,
+            xdg_runtime_dir: None,
+            home: Some(PathBuf::from(r"C:\Users\ann")),
+            tmpdir: None,
+            uid: None,
+            colima_dir: None,
+        };
+
+        assert_eq!(
+            socket_candidates(&env),
+            vec![
+                SocketCandidate::new(
+                    EngineAddress::NamedPipe(String::from(
+                        r"\\.\pipe\docker_engine"
+                    )),
+                    CandidateSource::Docker,
+                ),
+                SocketCandidate::new(
+                    EngineAddress::NamedPipe(String::from(
+                        r"\\.\pipe\podman-machine-default"
+                    )),
+                    CandidateSource::Podman,
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn npipe_docker_host_is_normalized_and_listed_once_first() {
+        let env = DiscoveryEnv {
+            platform: Platform::Windows,
+            docker_host: Some(String::from("npipe:////./pipe/docker_engine")),
+            xdg_runtime_dir: None,
+            home: None,
+            tmpdir: None,
+            uid: None,
+            colima_dir: None,
+        };
+
+        assert_eq!(
+            socket_candidates(&env),
+            vec![
+                SocketCandidate::new(
+                    EngineAddress::NamedPipe(String::from(
+                        r"\\.\pipe\docker_engine"
+                    )),
+                    CandidateSource::DockerHost,
+                ),
+                SocketCandidate::new(
+                    EngineAddress::NamedPipe(String::from(
+                        r"\\.\pipe\podman-machine-default"
+                    )),
+                    CandidateSource::Podman,
+                ),
+            ]
+        );
     }
 }
