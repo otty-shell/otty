@@ -8,6 +8,12 @@
 //!   so higher-level code can multiplex I/O and lifecycle events without
 //!   caring about the transport.
 
+// `libssh2-sys` only emits `extern crate openssl_sys` on Unix, even when
+// `openssl-on-win32` is enabled, so rustc would otherwise drop `openssl-sys`
+// and its `advapi32` link directive on Windows MSVC.
+#[cfg(windows)]
+extern crate openssl as _;
+
 mod errors;
 mod size;
 mod ssh;

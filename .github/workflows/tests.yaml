@@ -81,3 +81,53 @@ jobs:
       # The data types of otty-containers without its engine client, as the
       # feature crates use them.
       - run: cargo test --locked -p otty-containers --no-default-features --verbose
+
+  Windows:
+    name: windows-latest / rust
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust ${{ env.rust_stable }}
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.rust_stable }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      # Run portable crates whose test suites do not rely on a Unix PTY or
+      # POSIX shell paths. More crates join as Windows support lands (#30).
+      # Uses the default PowerShell shell so Strawberry Perl stays ahead of
+      # MSYS2 perl when building vendored OpenSSL.
+      - run: |
+          $crates = @(
+            'otty-vte'
+            'otty-escape'
+            'otty-pty'
+            'otty-surface'
+            'otty-libterm'
+            'otty-plugin-types'
+            'otty-plugin-sdk'
+            'otty-plugin-operations'
+            'otty-plugin-registry'
+            'otty-ui-kit'
+            'otty-ui-term'
+            'otty-ui-tree'
+            'otty-app-background'
+            'otty-app-browser'
+            'otty-app-i18n'
+            'otty-app-theme'
+            'otty-app-notifications'
+            'otty-app-palette'
+            'otty-app-modes'
+            'otty-app-modes-io'
+          )
+          $pkg_args = $crates | ForEach-Object { '-p', $_ }
+          cargo nextest run --locked --all-features --profile ci @pkg_args
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Nextest does not run doctests.
+          cargo test --locked --doc --all-features @pkg_args
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
